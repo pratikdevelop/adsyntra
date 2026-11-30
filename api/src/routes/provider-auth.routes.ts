@@ -1,5 +1,4 @@
 import express, { type Request, type Response } from "express";
-import crypto from "node:crypto";
 import { getAuth } from "@clerk/express";
 
 import {
@@ -20,12 +19,20 @@ import {
 
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 
+import {
+  createProviderOAuthState,
+  consumeProviderOAuthState,
+} from "../services/oauth/provider-oauth-state.service.js";
+import {
+  assertOnboardingProviderCanConnect,
+  markOnboardingProviderConnected,
+} from "../services/onboarding/onboarding-oauth.service.js";
+
 const router = express.Router();
 
 const FRONTEND_URL =
   process.env.FRONTEND_URL || "http://localhost:3000";
 
-const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_META_AD_ACCOUNTS = 1000;
 
 type OAuthProvider = "googleAds" | "metaAds";
@@ -34,7 +41,7 @@ type FrontendProvider = "google" | "meta";
 interface OAuthState {
   userId: string;
   provider: OAuthProvider;
-  createdAt: number;
+  onboardingRunId: string | null;
 }
 
 interface MetaTokenResponse {
@@ -413,117 +420,29 @@ async function discoverGoogleAdsAccounts(
 }
 
 // ------------------------------------------------------------------
-// OAUTH STATE
+// PERSISTENT OAUTH STATE
 // ------------------------------------------------------------------
 
-// The in-memory store makes states single-use within one backend
-// process. For multiple backend instances, move this store to Redis
-// or another shared store.
-
-const pendingOAuthStates = new Map<string, OAuthState>();
-
-function getOAuthStateSecret(): string {
-  // SESSION_SECRET is retained as a transition fallback because
-  // the existing Meta OAuth implementation already uses it.
-  const secret =
-    process.env.OAUTH_STATE_SECRET || process.env.SESSION_SECRET;
-
-  if (!secret) {
-    throw new Error(
-      "OAUTH_STATE_SECRET or SESSION_SECRET must be configured."
-    );
-  }
-
-  return secret;
-}
-
-function signOAuthNonce(nonce: string): string {
-  return crypto
-    .createHmac("sha256", getOAuthStateSecret())
-    .update(nonce)
-    .digest("base64url");
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const aBuffer = Buffer.from(a);
-  const bBuffer = Buffer.from(b);
-
-  if (aBuffer.length !== bBuffer.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(aBuffer, bBuffer);
-}
-
-function removeExpiredOAuthStates(): void {
-  const now = Date.now();
-
-  for (const [nonce, state] of pendingOAuthStates.entries()) {
-    if (now - state.createdAt > OAUTH_STATE_TTL_MS) {
-      pendingOAuthStates.delete(nonce);
-    }
-  }
-}
-
-function createOAuthState(
+async function createOAuthState(
   userId: string,
-  provider: OAuthProvider
-): string {
-  removeExpiredOAuthStates();
-
-  const nonce = crypto.randomBytes(32).toString("hex");
-  const signature = signOAuthNonce(nonce);
-
-  pendingOAuthStates.set(nonce, {
-    userId,
-    provider,
-    createdAt: Date.now(),
-  });
-
-  return `${nonce}.${signature}`;
+  provider: OAuthProvider,
+  onboardingRunId?: string,
+): Promise<string> {
+  return createProviderOAuthState(userId, provider, onboardingRunId);
 }
 
-function consumeOAuthState(
+async function consumeOAuthState(
   state: string,
-  expectedProvider: OAuthProvider
-): OAuthState | null {
-  const parts = state.split(".");
+  expectedProvider: OAuthProvider,
+): Promise<OAuthState | null> {
+  const consumed = await consumeProviderOAuthState(state, expectedProvider);
+  if (!consumed) return null;
 
-  if (parts.length !== 2) {
-    return null;
-  }
-
-  const [nonce, signature] = parts;
-
-  if (!nonce || !signature) {
-    return null;
-  }
-
-  const expectedSignature = signOAuthNonce(nonce);
-
-  if (!safeEqual(signature, expectedSignature)) {
-    return null;
-  }
-
-  const savedState = pendingOAuthStates.get(nonce);
-
-  // Consume the state before checking the remaining fields.
-  // A valid state cannot be reused after a callback attempt.
-  pendingOAuthStates.delete(nonce);
-
-  if (!savedState) {
-    return null;
-  }
-
-  if (Date.now() - savedState.createdAt > OAUTH_STATE_TTL_MS) {
-    return null;
-  }
-
-  if (savedState.provider !== expectedProvider) {
-    return null;
-  }
-
-  return savedState;
+  return {
+    userId: consumed.clerkUserId,
+    provider: consumed.provider,
+    onboardingRunId: consumed.onboardingRunId,
+  };
 }
 
 function createMetaAuthorizationUrl(state: string): string {
@@ -558,8 +477,11 @@ function getAuthenticatedUserId(req: Request): string | null {
 function getFrontendProviderUrl(
   provider: FrontendProvider,
   status: "connected" | "error",
-  accountSync?: "success" | "error"
+  accountSync?: "success" | "error",
+  onboardingRunId?: string | null,
 ): string {
+  // Keep the existing Provider Settings return location. The run ID lets
+  // that page resume the correct onboarding workflow after OAuth.
   const url = new URL("/dashboard/provider", FRONTEND_URL);
 
   url.searchParams.set(provider, status);
@@ -568,7 +490,28 @@ function getFrontendProviderUrl(
     url.searchParams.set(`${provider}Accounts`, accountSync);
   }
 
+  if (onboardingRunId) {
+    url.searchParams.set("onboardingRunId", onboardingRunId);
+  }
+
   return url.toString();
+}
+
+async function getOptionalOnboardingRunId(
+  req: Request,
+  userId: string,
+  provider: OAuthProvider,
+): Promise<string | undefined> {
+  const rawRunId = req.query.onboardingRunId;
+
+  if (rawRunId === undefined) return undefined;
+  if (typeof rawRunId !== "string" || !rawRunId.trim()) {
+    throw new Error("A valid onboardingRunId is required.");
+  }
+
+  const onboardingRunId = rawRunId.trim();
+  await assertOnboardingProviderCanConnect(userId, onboardingRunId, provider);
+  return onboardingRunId;
 }
 
 async function requestMetaJson<T>(url: URL): Promise<T> {
@@ -604,7 +547,7 @@ async function requestMetaJson<T>(url: URL): Promise<T> {
 // ------------------------------------------------------------------
 
 // GET /auth/google
-router.get("/google", (req, res) => {
+router.get("/google", async (req, res) => {
   try {
     const userId = getAuthenticatedUserId(req);
 
@@ -614,7 +557,20 @@ router.get("/google", (req, res) => {
       });
     }
 
-    const state = createOAuthState(userId, "googleAds");
+    let onboardingRunId: string | undefined;
+    try {
+      onboardingRunId = await getOptionalOnboardingRunId(
+        req,
+        userId,
+        "googleAds",
+      );
+    } catch (error) {
+      return res.status(400).json({
+        message: error instanceof Error ? error.message : "Invalid onboarding run.",
+      });
+    }
+
+    const state = await createOAuthState(userId, "googleAds", onboardingRunId);
     const oauthClient = createGoogleOAuthClient();
 
     const authUrl = oauthClient.generateAuthUrl({
@@ -638,6 +594,7 @@ router.get("/google", (req, res) => {
 
 // GET /auth/google/callback
 router.get("/google/callback", async (req: Request, res: Response) => {
+  let onboardingRunId: string | null = null;
   try {
     const state = req.query[`state`];
     const googleError = req.query[`error`];
@@ -647,18 +604,19 @@ router.get("/google/callback", async (req: Request, res: Response) => {
       return res.redirect(getFrontendProviderUrl("google", "error"));
     }
 
-    const stateData = consumeOAuthState(state, "googleAds");
+    const stateData = await consumeOAuthState(state, "googleAds");
 
     if (!stateData) {
       return res.redirect(getFrontendProviderUrl("google", "error"));
     }
+    onboardingRunId = stateData.onboardingRunId;
 
     if (typeof googleError === "string") {
-      return res.redirect(getFrontendProviderUrl("google", "error"));
+      return res.redirect(getFrontendProviderUrl("google", "error", undefined, onboardingRunId));
     }
 
     if (typeof code !== "string") {
-      return res.redirect(getFrontendProviderUrl("google", "error"));
+      return res.redirect(getFrontendProviderUrl("google", "error", undefined, onboardingRunId));
     }
 
     const userId = stateData.userId;
@@ -666,7 +624,7 @@ router.get("/google/callback", async (req: Request, res: Response) => {
     const tokens = await exchangeGoogleAuthorizationCode(code);
 
     if (!tokens.access_token) {
-      return res.redirect(getFrontendProviderUrl("google", "error"));
+      return res.redirect(getFrontendProviderUrl("google", "error", undefined, onboardingRunId));
     }
 
     // Google may omit refresh_token when the user has already
@@ -705,7 +663,9 @@ router.get("/google/callback", async (req: Request, res: Response) => {
   } catch (error) {
     console.error("Google OAuth callback error:", error);
 
-    return res.redirect(getFrontendProviderUrl("google", "error"));
+    return res.redirect(
+      getFrontendProviderUrl("google", "error", undefined, onboardingRunId)
+    );
   }
 });
 
@@ -802,7 +762,7 @@ router.get("/google/accounts", async (req, res) => {
 // ------------------------------------------------------------------
 
 // GET /auth/meta
-router.get("/meta", (req, res) => {
+router.get("/meta", async (req, res) => {
   try {
     const userId = getAuthenticatedUserId(req);
 
@@ -812,7 +772,20 @@ router.get("/meta", (req, res) => {
       });
     }
 
-    const state = createOAuthState(userId, "metaAds");
+    let onboardingRunId: string | undefined;
+    try {
+      onboardingRunId = await getOptionalOnboardingRunId(
+        req,
+        userId,
+        "metaAds",
+      );
+    } catch (error) {
+      return res.status(400).json({
+        message: error instanceof Error ? error.message : "Invalid onboarding run.",
+      });
+    }
+
+    const state = await createOAuthState(userId, "metaAds", onboardingRunId);
     const authUrl = createMetaAuthorizationUrl(state);
 
     return res.json({ authUrl });
@@ -875,6 +848,34 @@ async function exchangeForLongLivedMetaToken(
   }
 
   return result;
+}
+
+interface MetaPermissionsResponse {
+  data?: Array<{
+    permission?: string;
+    status?: string;
+  }>;
+}
+
+async function fetchGrantedMetaPermissions(
+  accessToken: string,
+): Promise<string[]> {
+  const config = getMetaOAuthConfig();
+  const url = new URL(
+    `https://graph.facebook.com/${config.graphApiVersion}/me/permissions`,
+  );
+  url.searchParams.set("access_token", accessToken);
+
+  const result = await requestMetaJson<MetaPermissionsResponse>(url);
+
+  return (result.data ?? [])
+    .filter(
+      (item) =>
+        item.status === "granted" &&
+        typeof item.permission === "string" &&
+        item.permission.trim().length > 0,
+    )
+    .map((item) => item.permission!.trim());
 }
 
 // ------------------------------------------------------------------
@@ -969,6 +970,7 @@ async function fetchAllMetaAdAccounts(
 
 // GET /auth/meta/callback
 router.get("/meta/callback", async (req: any, res: any) => {
+  let onboardingRunId: string | null = null;
   try {
     const state = req.query[`state`];
     const metaError = req.query[`error`];
@@ -978,18 +980,19 @@ router.get("/meta/callback", async (req: any, res: any) => {
       return res.redirect(getFrontendProviderUrl("meta", "error"));
     }
 
-    const stateData = consumeOAuthState(state, "metaAds");
+    const stateData = await consumeOAuthState(state, "metaAds");
 
     if (!stateData) {
       return res.redirect(getFrontendProviderUrl("meta", "error"));
     }
+    onboardingRunId = stateData.onboardingRunId;
 
     if (typeof metaError === "string") {
-      return res.redirect(getFrontendProviderUrl("meta", "error"));
+      return res.redirect(getFrontendProviderUrl("meta", "error", undefined, onboardingRunId));
     }
 
     if (typeof code !== "string") {
-      return res.redirect(getFrontendProviderUrl("meta", "error"));
+      return res.redirect(getFrontendProviderUrl("meta", "error", undefined, onboardingRunId));
     }
 
     const userId = stateData.userId;
@@ -1017,13 +1020,34 @@ router.get("/meta/callback", async (req: any, res: any) => {
         ? Date.now() + finalToken.expires_in * 1000
         : null;
 
+    // Read the permissions Meta actually granted. Permission lookup is
+    // best-effort; it must not discard an otherwise valid OAuth token.
+    let grantedMetaScopes: string[] | undefined;
+    try {
+      grantedMetaScopes = await fetchGrantedMetaPermissions(finalToken.access_token);
+    } catch (permissionError) {
+      console.warn(
+        "Meta connected, but granted permissions could not be loaded.",
+        permissionError,
+      );
+    }
+
     // Persist the token before account discovery. A discovery failure
     // should not undo a successful OAuth connection.
     await saveProviderTokens(userId, "metaAds", {
       accessToken: finalToken.access_token,
       refreshToken: null,
       expiryDate,
+      scopes: grantedMetaScopes,
     });
+
+    if (onboardingRunId) {
+      await markOnboardingProviderConnected(
+        userId,
+        onboardingRunId,
+        "metaAds",
+      );
+    }
 
     try {
       const accounts = await fetchAllMetaAdAccounts(
@@ -1037,7 +1061,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
 
       return res.redirect(
-        getFrontendProviderUrl("meta", "connected", "success")
+        getFrontendProviderUrl("meta", "connected", "success", onboardingRunId)
       );
     } catch (accountError) {
       console.error(
@@ -1046,13 +1070,15 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
 
       return res.redirect(
-        getFrontendProviderUrl("meta", "connected", "error")
+        getFrontendProviderUrl("meta", "connected", "error", onboardingRunId)
       );
     }
   } catch (error) {
     console.error("Meta OAuth callback error:", error);
 
-    return res.redirect(getFrontendProviderUrl("meta", "error"));
+    return res.redirect(
+      getFrontendProviderUrl("meta", "error", undefined, onboardingRunId)
+    );
   }
 });
 

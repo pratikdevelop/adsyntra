@@ -1,0 +1,23 @@
+--- a/src/app/dashboard/dashboard-shell.tsx
++++ b/src/app/dashboard/dashboard-shell.tsx
+@@ -22,6 +22,7 @@
+ 
+ // ── MUI Icons ───────────────────────────────────────────
+ import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
++import RocketLaunchOutlinedIcon from "@mui/icons-material/RocketLaunchOutlined";
+ import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
+ import CableOutlinedIcon from "@mui/icons-material/CableOutlined";
+ import MenuOutlinedIcon from "@mui/icons-material/MenuOutlined";
+@@ -330,6 +331,12 @@
+         icon: DashboardOutlinedIcon,
+         description: "Workspace summary & KPIs",
+       },
++      {
++        label: "Get started",
++        href: "/dashboard/onboarding",
++        icon: RocketLaunchOutlinedIcon,
++        description: "Choose your advertising onboarding path",
++      },
+     ],
+   },
+   {

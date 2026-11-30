@@ -1684,17 +1684,17 @@ async function fetchMetaAdsBillingCapabilities(
   if (!response.ok || payload?.success !== true) {
     throw new Error(
       payload?.message ||
-        `Meta billing-event lookup failed (${response.status}).`,
+      `Meta billing-event lookup failed (${response.status}).`,
     );
   }
 
   const supportedBillingEvents = Array.isArray(payload.supportedBillingEvents)
     ? [...new Set(
-        payload.supportedBillingEvents
-          .filter((event): event is string => typeof event === "string")
-          .map((event) => event.trim().toUpperCase())
-          .filter(Boolean),
-      )]
+      payload.supportedBillingEvents
+        .filter((event): event is string => typeof event === "string")
+        .map((event) => event.trim().toUpperCase())
+        .filter(Boolean),
+    )]
     : [];
 
   if (supportedBillingEvents.length === 0) {
@@ -4283,14 +4283,14 @@ export default function CreateCampaignPage() {
       : null;
   const metaBillingLookupContextAvailable = Boolean(
     isLoaded &&
-      isSignedIn &&
-      connections.metaAds.selectedAccountId &&
-      metaCampaignObjective &&
-      effectiveMetaOptimizationGoal,
+    isSignedIn &&
+    connections.metaAds.selectedAccountId &&
+    metaCampaignObjective &&
+    effectiveMetaOptimizationGoal,
   );
   const metaBillingLookupLoading = Boolean(
     metaBillingLookupContextAvailable &&
-      (!currentMetaBillingLookup || currentMetaBillingLookup.status === "loading"),
+    (!currentMetaBillingLookup || currentMetaBillingLookup.status === "loading"),
   );
   const metaBillingLookupError =
     currentMetaBillingLookup?.status === "error"
@@ -4299,9 +4299,9 @@ export default function CreateCampaignPage() {
   const availableMetaBillingOptions =
     currentMetaBillingLookup?.status === "success"
       ? (currentMetaBillingLookup.supportedBillingEvents ?? []).map((value) => ({
-          value,
-          label: formatMetaBillingEventLabel(value),
-        }))
+        value,
+        label: formatMetaBillingEventLabel(value),
+      }))
       : [];
   const intendedMetaBillingEvent = metaCatalogCreativeEnabled
     ? "LINK_CLICKS"
@@ -13514,8 +13514,8 @@ export default function CreateCampaignPage() {
                       {googleAppId.trim() && (
                         <p
                           className={`mt-2 text-xs ${googleAppIdentityValidation.valid
-                              ? "text-emerald-700"
-                              : "text-red-600"
+                            ? "text-emerald-700"
+                            : "text-red-600"
                             }`}
                         >
                           {googleAppIdentityValidation.valid
@@ -13945,7 +13945,7 @@ export default function CreateCampaignPage() {
                         </Stack>
 
                         {supportsGoogleProximityTargeting && (
-                          <Box sx={{ mt: 2, p: 2, border: 1, borderColor: "divider", borderRadius: 2, bgcolor: "background.paper" }}>
+                          <Box sx={{ mt: 2, p: 2, border: 1, borderColor: "divider", borderRadius: 2, bgcolor: "background.paper", width: "100%" }} >
                             <Typography variant="subtitle2" fontWeight={600}>
                               Radius targeting
                             </Typography>
@@ -14916,8 +14916,8 @@ export default function CreateCampaignPage() {
                             type="button"
                             onClick={() => { setMetaSelectedLocationOptions([]); setMetaLocationTargetMode("INCLUDE"); }}
                             className={`rounded-lg border px-3 py-2 text-xs font-semibold ${metaLocationTargetMode === "INCLUDE"
-                                ? "border-blue-600 bg-blue-50 text-blue-700"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                              ? "border-blue-600 bg-blue-50 text-blue-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                               }`}
                           >
                             Include locations
@@ -14926,8 +14926,8 @@ export default function CreateCampaignPage() {
                             type="button"
                             onClick={() => { setMetaSelectedLocationOptions([]); setMetaLocationTargetMode("EXCLUDE"); }}
                             className={`rounded-lg border px-3 py-2 text-xs font-semibold ${metaLocationTargetMode === "EXCLUDE"
-                                ? "border-rose-600 bg-rose-50 text-rose-700"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                              ? "border-rose-600 bg-rose-50 text-rose-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                               }`}
                           >
                             Exclude locations

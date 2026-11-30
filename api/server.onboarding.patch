@@ -1,0 +1,18 @@
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -19,6 +19,7 @@
+ import userSettingsRouter from "./routes/user-settings.routes.js";
+ import billingRouter from "./routes/billing.routes.js";
+ import campaignCapabilitiesRouter from "./routes/campaign-capabilities.routes.js";
++import onboardingRouter from "./routes/onboarding.routes.js";
+ 
+ 
+ const app = express();
+@@ -91,6 +92,7 @@
+ app.use("/api/conversions", conversionsRouter);
+ app.use("/api/user-settings", userSettingsRouter);
+ app.use("/api/billing", billingRouter);
++app.use("/api/onboarding", onboardingRouter);
+ 
+ // --------------------------------------------------
+ // 404 handler

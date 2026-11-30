@@ -61,6 +61,19 @@ const defaultGoogleNextSteps = [
   "If you use a Manager Account (MCC), make sure the manager account itself is directly accessible to this Google login, then refresh discovery.",
 ];
 
+function buildOAuthStartUrl(provider: "google" | "meta"): string {
+  const url = new URL(`${API_BASE_URL}/api/auth/${provider}`);
+  const onboardingRunId =
+    new URLSearchParams(window.location.search).get("onboardingRunId");
+
+  if (onboardingRunId) {
+    url.searchParams.set("onboardingRunId", onboardingRunId);
+  }
+
+  return url.toString();
+}
+
+
 function normalizeProvider(
   provider?: Partial<ProviderConnection>,
 ): ProviderConnection {
@@ -420,7 +433,7 @@ export default function ProviderPage() {
       const token = await getToken();
       if (!token) throw new Error("Please sign in first.");
 
-      const response = await fetch(`${API_BASE_URL}/api/auth/google`, {
+      const response = await fetch(buildOAuthStartUrl("google"), {
         method: "GET",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
@@ -451,7 +464,7 @@ export default function ProviderPage() {
       const token = await getToken();
       if (!token) throw new Error("Please sign in first.");
 
-      const response = await fetch(`${API_BASE_URL}/api/auth/meta`, {
+      const response = await fetch(buildOAuthStartUrl("meta"), {
         method: "GET",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",

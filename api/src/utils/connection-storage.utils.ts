@@ -347,6 +347,7 @@ export async function getUserConnection(
         return null;
     }
 
+    
     const [googleDocument, metaDocument] = await Promise.all([
         findProviderConnection(userId, "googleAds", true),
         findProviderConnection(userId, "metaAds", true),
@@ -403,6 +404,8 @@ export async function saveProviderTokens(
         accessToken: string;
         refreshToken?: string | null;
         expiryDate?: number | null;
+        /** Actual permissions granted by the provider, not merely requested scopes. */
+        scopes?: string[];
     }
 ): Promise<void> {
     if (!tokens.accessToken) {
@@ -446,6 +449,14 @@ export async function saveProviderTokens(
             : {}),
     };
 
+    const scopes =
+        tokens.scopes !== undefined
+            ? [...new Set(tokens.scopes
+                .filter((scope): scope is string => typeof scope === "string")
+                .map((scope) => scope.trim())
+                .filter(Boolean))]
+            : existingConnection?.scopes ?? [];
+
     const tokenIsValid =
         expiresAt === null || expiresAt.getTime() > Date.now();
 
@@ -459,6 +470,7 @@ export async function saveProviderTokens(
         existingConnection.status = isConnected
             ? "connected"
             : "expired";
+        existingConnection.scopes = scopes;
 
         await existingConnection.save();
         return;
@@ -469,7 +481,7 @@ export async function saveProviderTokens(
         provider,
         status: isConnected ? "connected" : "expired",
         credentials,
-        scopes: [],
+        scopes,
         connectedAt: new Date(),
     });
 }

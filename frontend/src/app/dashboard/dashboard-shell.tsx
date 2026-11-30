@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { useEffect, useMemo, useRef, useState } from "react";
+import RocketLaunchOutlinedIcon from "@mui/icons-material/RocketLaunchOutlined";
 
 // ── MUI Components ──────────────────────────────────────
 import {
@@ -330,6 +331,12 @@ const navigationGroups = [
         icon: DashboardOutlinedIcon,
         description: "Workspace summary & KPIs",
       },
+       {
+      label: "Get started",
+      href: "/dashboard/onboarding",
+      icon: RocketLaunchOutlinedIcon,
+      description: "Choose your advertising onboarding path",
+    },
     ],
   },
   {

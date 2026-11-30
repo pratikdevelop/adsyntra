@@ -860,3 +860,41 @@ Do not mark a provider feature **DONE** just because the UI or route exists. Mar
 - Meta documentation surfaced for the current research is versioned v27.0. AdSyntra remains configured for v26.0; final v26.0 contract verification is still required.
 - **Prepared files:** campaign wizard page, global campaign route, Meta campaign creation service, `plan.md`, and this backlog. Local integration and provider verification are pending.
 - **Verification policy:** no tests, lint, typecheck, build or Meta provider calls were run. These remain deferred to final product-readiness.
+
+
+## 10. AI-02 — AI-Powered Automated Campaign Setup (30 November 2026)
+
+**Status:** IN PROGRESS — AI-02A contract/validation, AI-02B secure website research foundation and initial AI-02D capability resolver are implemented in the combined source overlay. Not integrated into the user's local working tree and not production verified.
+
+### Product workflow
+1. Minimal intake: business name, optional website, industry and primary goal.
+2. Safe read-only research of permitted public website pages.
+3. AI blueprint generation using only server-created evidence.
+4. Deterministic resolution through the existing Campaign Capability Registry and account-owned lookups.
+5. Editable review and handoff to existing paused campaign creation services.
+
+### Implemented in source
+- Phase 1: typed intake/blueprint contracts, strict v1.0.0 JSON Schema, runtime and business-rule validation, prompt versioning, evidence provenance checks, and initial Google/Meta capability resolver.
+- Phase 2: URL validation, public IPv4 DNS validation and connection pinning, bounded redirect handling, robots.txt parsing, capped sitemap/page discovery, HTML metadata/headings/text/link extraction, selected JSON-LD extraction and blueprint-compatible evidence records.
+- No website input returns `NOT_PROVIDED` without a network request. Partial, unavailable and robots-disallowed outcomes carry limitations; the model must not fill gaps with invented facts.
+
+### Security and v1 constraints
+- Only public HTTP(S) domain names on standard ports are accepted. IP literals, local/private hosts, private/reserved DNS answers and non-public protocols are rejected.
+- DNS is re-resolved and pinned per request/redirect. Redirects are capped, restricted to the original hostname or its `www` variant, and cannot downgrade HTTPS.
+- Robots access failures and restrictive responses fail closed; missing robots.txt (404/410) allows retrieval where no rules were published.
+- Research has a 60-second wall-clock budget, maximum 8 default pages (hard cap 10), maximum 3 sitemap files and bounded response bytes. No JavaScript, browser execution, authenticated content, media downloads or cross-domain links are followed.
+- IPv6-only websites are unavailable in v1. Production still needs network-level outbound egress restrictions.
+
+### Not yet implemented
+- Persistent owner-scoped research jobs, idempotency and status API.
+- Background worker/queue and AI model adapter.
+- Blueprint generation from extracted evidence, full campaign form mapper and account-specific resource resolution.
+- Frontend intake, progress and editable review.
+- Campaign create/activation handoff.
+
+### Verification / user release policy
+- Isolated strict TypeScript compilation of Phase 1 + Phase 2 AI modules and required registry dependencies passed.
+- All 24 focused tests across the Phase 1 + Phase 2 AI modules passed. They use fake responses; no live website crawl was performed.
+- Do not run `npm run test:ai-campaign-setup`, `npm run typecheck` or `npm run build` during feature development. The user requested that these commands remain deferred until final product-readiness checks.
+
+**Next implementation:** AI-02C — MongoDB job persistence, idempotent job state transitions, background worker/queue and separate AI model adapter. Preserve the manual Campaign Builder and current AI Creative Studio.

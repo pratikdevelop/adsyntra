@@ -1,6 +1,6 @@
 # AdSyntra — Product & Implementation Roadmap
 
-**Updated:** 27 November 2026 (Meta App Install Ad Set + creative execution source prepared; local integration and provider verification remain pending)  
+**Updated:** 30 November 2026 (AI Campaign Setup AI-02A contract/validation, AI-02B secure website research foundation and initial AI-02D capability resolver added to API source)  
 **Document owner:** AdSyntra project  
 **Purpose:** Single working roadmap for the next implementation passes, Google Ads product transitions, campaign-type support, migration workflows, and existing implementation gaps.
 
@@ -46,6 +46,8 @@ Status labels:
 | Google Hotel | Legacy lookup/flow foundations; no Hotel Center account linked in previously tested account | Preserve existing campaign management; avoid making legacy Hotel the long-term new-creation path. |
 | Search campaigns for Travel | PENDING | Research/implement the Search + AI Max + Hotel Center travel-feed workflow. |
 | Meta creative creation | META-01 source correction and follow-up frontend fixes PREPARED; Instant Form validation success reported by user; Messaging PREPARED SOURCE | Single Image/Video now has prepared Website, Instant Form and Engagement → Conversations Messaging paths. No external Meta resources were created by the user-reported validate-only response. Keep Meta Live blocked until final QA/provider checks. |
+| AI-Powered Automated Campaign Setup | IN PROGRESS — AI-02A contract/validation and AI-02B bounded secure website research foundation added to source on 30 November 2026; async job/model orchestration and UI remain pending | Add a minimal intake → safe website research → evidence-backed blueprint → capability-resolved editable review → paused create workflow. Keep existing manual Campaign Builder and AI Creative Studio separate. |
+| Meta billing-event frontend integration | PREPARED AS SEPARATE UPDATE — user integration not confirmed | Connect the wizard selector to the existing authenticated backend lookup before starting the next provider campaign feature. |
 | Meta Single Video + Website | PREPARED incremental overlay and latest frontend source | Private video selection from Asset Library, account-scoped video upload/processing, and video creative payload are prepared. Only the selected video should be sent for this format. |
 | Meta Carousel + Website | PREPARED incremental overlay, dependent on the Single Video source chain | Structured 2–5 card flow with private image upload and ordered `child_attachments`; local integration not confirmed. |
 | Meta Catalog / Product Set creatives | PREPARED INCREMENTAL FRONTEND + BACKEND SOURCE — pending local integration | Adds account-scoped Catalog/Product Set revalidation and native Dynamic Product Ad Campaign, Ad Set and `template_data` creative mapping. Live Meta creation remains gated. |
@@ -290,7 +292,7 @@ Passes 4.1A (Meta location exclusions), 4.1B (Google location exclusions) and 4.
 | 9 | Phase 8 | Remaining Google campaign types and management | Adds Shopping, App subtypes, ad-level actions and broader conversion coverage. |
 | Final gate | Phase 9 | Integrated testing and release readiness | Run the consolidated automated, build, provider and end-to-end test plan only after the planned feature build is complete. |
 
-**Current continuation point: reconcile and integrate the prepared Phase 2C2B3C3D Native Meta Catalog / Product Set Dynamic Product Ad source overlay with the current local page and campaign route. After that, continue with Phase 3 — Google Demand Gen.** Phase 2C2B3C3C now prepares the App Install campaign/Ad Set/creative path on top of the account-scoped Meta App selector and Android/iOS store identity validation. The prepared mapping uses `OUTCOME_APP_PROMOTION`, `APP_INSTALLS`, `IMPRESSIONS`, Ad Set `destination_type: APP_STORE`, matching `promoted_object.application_id` + `object_store_url`, mobile-only targeting with the selected `user_os`, and a single-image/single-video `INSTALL_MOBILE_APP` CTA whose link matches the selected store URL. It also adds the `mobile_app_install` tracking specification for that same Meta Application. Website Pixel / Purchase configuration is excluded from basic App Install. Google App campaigns, App Events optimization, Carousel App creatives and manual App placements remain out of scope. The Campaign Capability Registry still keeps Meta Live gated until consolidated final product-readiness checks. These files are prepared overlays only; local integration is not confirmed.
+**Current active implementation initiative: AI-02 — AI-Powered Automated Campaign Setup.** The previous campaign-capability continuation items (including the prepared Meta Catalog / Product Set DPA and Google Demand Gen work) remain on the provider roadmap, but the user has approved prioritising the AI setup workflow. The next AI implementation slice is AI-02C — persistent owner-scoped research jobs, idempotent job lifecycle, background worker/queue and a separate AI model adapter. Do not treat prepared campaign/provider overlays as locally integrated unless the user confirms integration. The Campaign Capability Registry continues to gate provider execution, and Meta Live remains subject to consolidated final product-readiness checks.
 
 ### Phase 0 — Pass 4.1C Google proximity radius
 **Priority: P0 — COMPLETE (user confirmed, 25 November 2026)**
@@ -839,3 +841,70 @@ Provider documentation and account eligibility can change. Re-check these refere
 - Meta App Install remains **PREVIEW ONLY** because there is currently no published Android/iOS application available to advertise and no advertiser-accessible Meta application has been returned by the selected Ad Account lookup.
 - Keep the account-scoped `advertisable_applications` lookup and backend ownership check. Do not accept manual/fabricated Meta Application IDs for provider execution.
 - Live App Install creation remains an external dependency until an eligible authorised application and store listing are available. Do not mark this capability production-ready based on preview payloads.
+
+
+## 11. AI-Powered Automated Campaign Setup — 30 November 2026
+
+**Feature ID:** AI-02 — AI-Powered Automated Campaign Setup  
+**Priority:** P1 — core campaign creation experience  
+**Status:** AI-02A CONTRACT/VALIDATION + INITIAL AI-02D RESOLVER + AI-02B WEBSITE RESEARCH FOUNDATION IMPLEMENTED IN SOURCE; NOT YET INTEGRATED/DEPLOYED  
+**Specification:** `AI_POWERED_CAMPAIGN_SETUP_ARCHITECTURE.md`  
+**Structured output:** `schemas/ai-campaign-blueprint.v1.schema.json`  
+**Example output:** `schemas/ai-campaign-blueprint.v1.example.json`
+
+### Product decision
+
+Add **Create with AI** as the primary guided entry point, while preserving the existing manual Campaign Builder. The AI pipeline researches the business, returns an evidence-backed, versioned business-level blueprint and maps it into existing campaign-builder form state. It does not replace provider-specific campaign creation services or the Campaign Capability Registry.
+
+### Existing-source audit
+
+- The uploaded `frontend/src/app/dashboard/ai-creation/page.tsx` and `/api/ai-creative` route are the existing AI Creative Studio; they generate ad copy/media and are not a campaign research/strategy agent.
+- The originally uploaded application ZIP had no dedicated campaign-setup job, website crawler, blueprint schema or AI-to-campaign mapper. The combined implementation delivery now adds the Phase 1 contract/schema and Phase 2 read-only research service; job orchestration and mapping remain pending.
+- Reuse existing Clerk authentication patterns, MongoDB, campaign builder, Campaign Capability Registry, provider account lookups and campaign creation orchestration. Keep the AI Campaign Setup service separate from AI Creative.
+
+### Required workflow
+
+1. **Minimal intake:** business name, optional website URL, industry and primary goal; optional provider selection only if the user's connected account state does not settle it.
+2. **Async research:** authenticated job with bounded safe website crawling, source evidence extraction, optional licensed public search enrichment and observable progress.
+3. **Auto-configuration:** model produces only business facts, evidence, strategic intent, messaging, audience/keyword themes and provider candidates. Deterministic server code maps supported options through the capability registry and account-scoped resource lookups.
+4. **Editable review:** user sees provenance, confidence, warnings, budget, locations, conversion setup, creative and provider settings; all suggestions can be edited and revalidated.
+5. **Create safely:** hand off to current provider create services; all new resources remain PAUSED. Activation is separate and requires explicit spend approval.
+
+### Non-negotiable rules
+
+- No invented budget, currency, geo, conversion ID, Page/Pixel/App/Catalog ID, account ID or provider resource name.
+- No unsupported objective/optimization/billing/bidding/placement combination may reach a provider create call.
+- No demographic or sensitive-trait targeting inferred from website content.
+- Treat fetched site content as untrusted evidence; prompt injection in web pages cannot change system instructions or grant tool access.
+- SSRF controls include DNS/IP validation, connection pinning, redirect revalidation, response/time/page caps and network egress isolation.
+- Blueprint/job ownership is scoped to the authenticated Clerk user; enforce idempotency, retention, audit logs and deletion.
+- Existing manual Campaign Builder remains available and working throughout rollout.
+
+### Implementation phases
+
+| Phase | Status | Scope |
+|---|---|---|
+| AI-02A — Contract and schema | IMPLEMENTED IN SOURCE | Intake types/validation, canonical v1.0.0 JSON Schema runtime validation, trusted-evidence checks, business rules, versioned prompt and focused tests. Not yet full-project typechecked or runtime-tested in the user environment. |
+| AI-02B — Secure website research | IMPLEMENTED IN SOURCE — focused tests added; integration/final QA deferred | Safe HTTP(S) fetcher with public IPv4 DNS validation and connection pinning, bounded same-host redirects that recheck robots policy, robots rules, bounded sitemap/page discovery, HTML/JSON-LD extraction and evidence records. IPv6-only sites are unavailable in v1; no route/worker is connected yet. Combined Phase 1 + Phase 2 isolated suite: 24/24 tests passed; full release commands remain deferred. |
+| AI-02C — Async jobs + model adapter | PENDING | Mongo job state machine, queue/worker, provider adapter supporting structured output where available, refusal/timeout handling and bounded repair. |
+| AI-02D — Capability resolver + mapper | PARTIAL — RESOLVER IMPLEMENTED | Deterministic provider candidate resolution against the current Campaign Capability Registry, exact objective/optimization option checks and no silent semantic-to-native enum translation. Campaign Builder payload mapper and account-scoped resource resolution remain pending. |
+| AI-02E — Intake/progress UI | PENDING | Minimal intake, progress/retry, partial research and no-website fallback. |
+| AI-02F — Review editor | PENDING | Editable prefilled campaign review, provenance, blocking questions, stale-account re-resolution and manual-builder handoff. |
+| AI-02G — Safe create handoff | PENDING | Existing campaign orchestrator, PAUSED resources, partial-success persistence, idempotent recovery and separate activation approval. |
+
+**Sequencing:** Meta billing-event frontend lookup remains a prepared update pending confirmation in the local app. AI-02A contract/validation, AI-02B secure website research foundation and the initial AI-02D capability resolver are now present in the combined source delivery. Next implement AI-02C async job/model orchestration, then complete the mapper/resource resolver (AI-02D) and build the intake/review UI (AI-02E/AI-02F). AI-02G remains the safe create handoff. The user requested that `npm run test:ai-campaign-setup`, `npm run typecheck` and `npm run build` be deferred until the final product-readiness gate; do not run these during feature development.
+
+### Edge cases to cover
+
+No website; invalid/unreachable/blocked URL; DNS rebinding/private IP; unsafe redirects; robots-disallowed pages; JS-only sites; no product/service pages; contradictory sources; unsupported country/language; no budget; missing connected accounts; missing provider resources; stale capability registry; regulated/special-ad category; unknown conversion event; low-confidence or malformed AI output; model refusal/quota/timeout; duplicate submissions; account changed after review; partial provider creation; repeat Launch clicks; unsupported claims and media-rights uncertainty.
+
+See the architecture specification for endpoint contracts, state transitions, schema rules, security requirements and acceptance criteria.
+
+
+### AI-02B implementation update — 30 November 2026
+
+Phase 2 adds an isolated read-only website research service under `api/src/ai-campaign-setup/website-research/`. The current upload did not include the earlier Phase 1 source overlay, so the Phase 2 delivery includes both Phase 1 foundation and Phase 2 research files.
+
+Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.ts`, `sitemap-discovery.ts`, `html-extractor.ts`, `website-research.service.ts`, shared types and focused test fixtures. The service performs bounded first-party website retrieval, creates evidence records compatible with blueprint v1.0.0, and returns explicit no-website/partial/unavailable/disallowed states. It does not invoke AI, persist a job, expose an endpoint or create campaigns.
+
+**Validation policy:** keep the following full-project checks deferred until release readiness, as requested: `npm run test:ai-campaign-setup`, `npm run typecheck`, `npm run build`. Do not mark Phase 2 as production verified.

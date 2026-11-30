@@ -358,6 +358,51 @@ type MetaAdvertisableApplicationsLookupResponse = {
     nextCursor?: string | null;
   };
 };
+
+type MetaAdsBillingCapabilitiesResponse = {
+  success: boolean;
+  provider?: "metaAds";
+  apiVersion: string;
+  adAccountId: string;
+  campaignObjective: string;
+  optimizationGoal: string;
+  supportedBillingEvents: string[];
+  accountEligibility: "META_CHECKS_ON_AD_SET_CREATE";
+  note?: string;
+  message?: string;
+};
+
+type MetaBillingLookupState = {
+  lookupKey: string;
+  status: "loading" | "success" | "error";
+  apiVersion?: string;
+  supportedBillingEvents?: string[];
+  note?: string;
+  message?: string;
+};
+
+const META_BILLING_EVENT_LABELS: Record<string, string> = {
+  IMPRESSIONS: "Impressions",
+  LINK_CLICKS: "Link clicks",
+  APP_INSTALLS: "App installs",
+  POST_ENGAGEMENT: "Post engagement",
+  PAGE_LIKES: "Page likes",
+  THRUPLAY: "ThruPlay",
+  OFFSITE_CONVERSIONS: "Offsite conversions",
+};
+
+function formatMetaBillingEventLabel(value: string): string {
+  const normalized = value.trim().toUpperCase();
+  if (META_BILLING_EVENT_LABELS[normalized]) {
+    return META_BILLING_EVENT_LABELS[normalized];
+  }
+
+  return normalized
+    .toLowerCase()
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
 async function requestMetaMessagingDestinations(
   getToken: () => Promise<string | null>,
   pageId: string,
@@ -1606,6 +1651,64 @@ async function fetchMetaCommerceLookup<T>(
   return payload as T;
 }
 
+async function fetchMetaAdsBillingCapabilities(
+  apiBaseUrl: string,
+  token: string,
+  input: {
+    accountId: string;
+    objective: string;
+    optimizationGoal: string;
+  },
+  signal?: AbortSignal,
+): Promise<MetaAdsBillingCapabilitiesResponse> {
+  const url = new URL(
+    `${apiBaseUrl.replace(/\/$/, "")}/api/campaigns/lookups/meta/billing-events`,
+  );
+  url.searchParams.set("accountId", input.accountId.trim());
+  url.searchParams.set("objective", input.objective.trim().toUpperCase());
+  url.searchParams.set("optimizationGoal", input.optimizationGoal.trim().toUpperCase());
+
+  const response = await fetch(url.toString(), {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+    },
+    cache: "no-store",
+    signal,
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | MetaAdsBillingCapabilitiesResponse
+    | null;
+
+  if (!response.ok || payload?.success !== true) {
+    throw new Error(
+      payload?.message ||
+        `Meta billing-event lookup failed (${response.status}).`,
+    );
+  }
+
+  const supportedBillingEvents = Array.isArray(payload.supportedBillingEvents)
+    ? [...new Set(
+        payload.supportedBillingEvents
+          .filter((event): event is string => typeof event === "string")
+          .map((event) => event.trim().toUpperCase())
+          .filter(Boolean),
+      )]
+    : [];
+
+  if (supportedBillingEvents.length === 0) {
+    throw new Error(
+      "AdSyntra did not return any billing events for this Meta campaign setup. Review the campaign objective and optimization goal.",
+    );
+  }
+
+  return {
+    ...payload,
+    supportedBillingEvents,
+  };
+}
+
 function normalizeGoogleCustomerId(value: string): string {
   return value
     .trim()
@@ -2272,6 +2375,9 @@ export default function CreateCampaignPage() {
     "OFFSITE_CONVERSIONS",
   );
   const [metaBillingEvent, setMetaBillingEvent] = useState("IMPRESSIONS");
+  const [metaBillingLookupState, setMetaBillingLookupState] =
+    useState<MetaBillingLookupState | null>(null);
+  const [metaBillingLookupRetry, setMetaBillingLookupRetry] = useState(0);
   const [metaBidStrategy, setMetaBidStrategy] = useState<MetaBidStrategy>(
     "LOWEST_COST_WITHOUT_CAP",
   );
@@ -4165,16 +4271,126 @@ export default function CreateCampaignPage() {
     )
       ? metaOptimizationGoal
       : availableMetaOptimizationOptions[0]?.value || "";
+  const metaCampaignObjective = metaObjectiveMap[objective] || "";
+  const metaBillingLookupKey = JSON.stringify([
+    connections.metaAds.selectedAccountId || "",
+    metaCampaignObjective,
+    effectiveMetaOptimizationGoal,
+  ]);
+  const currentMetaBillingLookup =
+    metaBillingLookupState?.lookupKey === metaBillingLookupKey
+      ? metaBillingLookupState
+      : null;
+  const metaBillingLookupContextAvailable = Boolean(
+    isLoaded &&
+      isSignedIn &&
+      connections.metaAds.selectedAccountId &&
+      metaCampaignObjective &&
+      effectiveMetaOptimizationGoal,
+  );
+  const metaBillingLookupLoading = Boolean(
+    metaBillingLookupContextAvailable &&
+      (!currentMetaBillingLookup || currentMetaBillingLookup.status === "loading"),
+  );
+  const metaBillingLookupError =
+    currentMetaBillingLookup?.status === "error"
+      ? currentMetaBillingLookup.message || "Unable to load Meta billing events."
+      : "";
   const availableMetaBillingOptions =
-    metaBillingOptionsByGoal[effectiveMetaOptimizationGoal] ||
-    metaBillingOptionsByGoal.DEFAULT;
-  const effectiveMetaBillingEvent = metaCatalogCreativeEnabled
+    currentMetaBillingLookup?.status === "success"
+      ? (currentMetaBillingLookup.supportedBillingEvents ?? []).map((value) => ({
+          value,
+          label: formatMetaBillingEventLabel(value),
+        }))
+      : [];
+  const intendedMetaBillingEvent = metaCatalogCreativeEnabled
     ? "LINK_CLICKS"
-    : availableMetaBillingOptions.some(
-      (item) => item.value === metaBillingEvent,
-    )
-      ? metaBillingEvent
-      : availableMetaBillingOptions[0]?.value || "IMPRESSIONS";
+    : metaBillingEvent.trim().toUpperCase();
+  // Preserve the user's current choice. When the objective/account changes and
+  // that choice is no longer supported, require an explicit new selection.
+  const effectiveMetaBillingEvent = availableMetaBillingOptions.some(
+    (item) => item.value === intendedMetaBillingEvent,
+  )
+    ? intendedMetaBillingEvent
+    : "";
+
+  useEffect(() => {
+    const selectedAccountId = String(
+      connections.metaAds.selectedAccountId ?? "",
+    ).trim();
+
+    if (
+      !isLoaded ||
+      !isSignedIn ||
+      !selectedAccountId ||
+      !metaCampaignObjective ||
+      !effectiveMetaOptimizationGoal
+    ) {
+      setMetaBillingLookupState(null);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const lookupKey = metaBillingLookupKey;
+
+    setMetaBillingLookupState({ lookupKey, status: "loading" });
+
+    const loadMetaBillingCapabilities = async () => {
+      try {
+        const token = await getToken();
+        if (!token) {
+          throw new Error("Unable to retrieve your Clerk authentication token.");
+        }
+
+        const result = await fetchMetaAdsBillingCapabilities(
+          API_BASE_URL,
+          token,
+          {
+            accountId: selectedAccountId,
+            objective: metaCampaignObjective,
+            optimizationGoal: effectiveMetaOptimizationGoal,
+          },
+          controller.signal,
+        );
+
+        if (cancelled) return;
+        setMetaBillingLookupState({
+          lookupKey,
+          status: "success",
+          apiVersion: result.apiVersion,
+          supportedBillingEvents: result.supportedBillingEvents,
+          note: result.note,
+        });
+      } catch (lookupError) {
+        if (cancelled || controller.signal.aborted) return;
+        setMetaBillingLookupState({
+          lookupKey,
+          status: "error",
+          message:
+            lookupError instanceof Error
+              ? lookupError.message
+              : "Unable to load Meta billing events for the selected setup.",
+        });
+      }
+    };
+
+    void loadMetaBillingCapabilities();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    getToken,
+    isLoaded,
+    isSignedIn,
+    connections.metaAds.selectedAccountId,
+    metaCampaignObjective,
+    effectiveMetaOptimizationGoal,
+    metaBillingLookupKey,
+    metaBillingLookupRetry,
+  ]);
 
   useEffect(() => {
     if (!metaCatalogCreativeEnabled) return;
@@ -6160,6 +6376,24 @@ export default function CreateCampaignPage() {
     ) {
       setError("Choose a Meta optimization goal for the selected objective.");
       return false;
+    }
+    if (selectedPlatforms.includes("metaAds")) {
+      if (metaBillingLookupLoading) {
+        setError("Wait for Meta billing-event compatibility options to finish loading.");
+        return false;
+      }
+      if (metaBillingLookupError) {
+        setError(`Unable to load Meta billing-event options: ${metaBillingLookupError}`);
+        return false;
+      }
+      if (currentMetaBillingLookup?.status !== "success") {
+        setError("Meta billing-event compatibility has not been verified for the selected account, objective and optimization goal.");
+        return false;
+      }
+      if (!effectiveMetaBillingEvent) {
+        setError("The current Meta billing event is not supported for this setup. Select one of the billing events returned by AdSyntra.");
+        return false;
+      }
     }
     if (selectedPlatforms.includes("metaAds")) {
       const splitMetaLocations = (value: string) =>
@@ -14511,23 +14745,62 @@ export default function CreateCampaignPage() {
                     <label className={labelClass}>Billing Event *</label>
                     <select
                       value={effectiveMetaBillingEvent}
+                      disabled={
+                        metaBillingLookupLoading ||
+                        !connections.metaAds.selectedAccountId ||
+                        availableMetaBillingOptions.length === 0 ||
+                        metaCatalogCreativeEnabled
+                      }
+                      aria-busy={metaBillingLookupLoading}
                       onChange={(e) => {
                         setMetaBillingEvent(e.target.value);
                         clearPreview();
                       }}
                       className={inputClass}
                     >
+                      {!effectiveMetaBillingEvent && (
+                        <option value="" disabled>
+                          {metaBillingLookupLoading
+                            ? "Loading compatible billing events..."
+                            : "Select a supported billing event"}
+                        </option>
+                      )}
                       {availableMetaBillingOptions.map((item) => (
                         <option key={item.value} value={item.value}>
                           {item.label}
                         </option>
                       ))}
                     </select>
-                    <p className="mt-2 text-xs text-slate-500">
-                      Choices are narrowed by the optimization goal; the backend
-                      must still verify the selected pair against the account
-                      and API version.
-                    </p>
+                    {metaBillingLookupLoading && (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Loading billing events for this Meta Ad Account, campaign objective and performance goal...
+                      </p>
+                    )}
+                    {metaBillingLookupError && (
+                      <div className="mt-2" role="alert">
+                        <p className="text-xs text-red-600">
+                          {metaBillingLookupError}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setMetaBillingLookupRetry((current) => current + 1)}
+                          className="mt-1 text-xs font-medium text-blue-700 underline underline-offset-2"
+                        >
+                          Retry billing-event lookup
+                        </button>
+                      </div>
+                    )}
+                    {currentMetaBillingLookup?.status === "success" && (
+                      <p className="mt-2 text-xs text-slate-500">
+                        {currentMetaBillingLookup.note ||
+                          `Options are allowlisted for Meta Graph API ${currentMetaBillingLookup.apiVersion || "the configured version"}. Meta still checks account-specific billing eligibility when the Ad Set is created.`}
+                      </p>
+                    )}
+                    {metaCatalogCreativeEnabled && (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Catalog Dynamic Product Ads use Link Clicks billing in this workflow.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className={labelClass}>Bid Strategy *</label>

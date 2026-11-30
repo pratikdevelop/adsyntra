@@ -1,0 +1,991 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adsyntra.app/schemas/ai-campaign-blueprint.v1.schema.json",
+  "title": "AdSyntra AI Campaign Blueprint v1",
+  "description": "Business-level campaign recommendations. This is not a provider API request and must be resolved and validated by AdSyntra before it can populate a campaign draft.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "enum": [
+        "1.0.0"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "READY_FOR_REVIEW",
+        "NEEDS_USER_INPUT",
+        "INSUFFICIENT_EVIDENCE"
+      ]
+    },
+    "businessProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "businessName": {
+          "type": "string"
+        },
+        "websiteUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "industry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "evidenceIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "name",
+            "confidence",
+            "evidenceIds"
+          ]
+        },
+        "businessModel": {
+          "type": "string",
+          "enum": [
+            "ECOMMERCE",
+            "LOCAL_SERVICE",
+            "B2B",
+            "B2C_SERVICE",
+            "SAAS",
+            "MOBILE_APP",
+            "LEAD_GENERATION",
+            "PUBLISHER",
+            "NONPROFIT",
+            "OTHER",
+            "UNKNOWN"
+          ]
+        },
+        "offerings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "PRODUCT",
+                  "SERVICE",
+                  "SOFTWARE",
+                  "SUBSCRIPTION",
+                  "APPOINTMENT",
+                  "EVENT",
+                  "OTHER",
+                  "UNKNOWN"
+                ]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "landingPageUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "priceText": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "summary",
+              "landingPageUrl",
+              "priceText",
+              "evidenceIds"
+            ]
+          }
+        },
+        "valueProposition": {
+          "type": "string"
+        },
+        "differentiators": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "customerProblems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "serviceArea": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "LOCAL",
+                "REGIONAL",
+                "NATIONAL",
+                "INTERNATIONAL",
+                "ONLINE_ONLY",
+                "UNKNOWN"
+              ]
+            },
+            "locations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "countryCode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "evidenceIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "countryCode",
+                  "evidenceIds"
+                ]
+              }
+            },
+            "remoteAvailable": {
+              "type": "boolean"
+            },
+            "evidenceIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mode",
+            "locations",
+            "remoteAvailable",
+            "evidenceIds"
+          ]
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "businessName",
+        "websiteUrl",
+        "industry",
+        "businessModel",
+        "offerings",
+        "valueProposition",
+        "differentiators",
+        "customerProblems",
+        "serviceArea",
+        "evidenceIds"
+      ]
+    },
+    "research": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "COMPLETE",
+            "PARTIAL",
+            "UNAVAILABLE"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "USER_INPUT",
+                  "WEBSITE_HOME",
+                  "WEBSITE_ABOUT",
+                  "WEBSITE_PRODUCT",
+                  "WEBSITE_SERVICE",
+                  "WEBSITE_PRICING",
+                  "WEBSITE_FAQ",
+                  "WEBSITE_CONTACT",
+                  "WEBSITE_SITEMAP",
+                  "PUBLIC_SEARCH_RESULT",
+                  "STRUCTURED_DATA",
+                  "OTHER"
+                ]
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "retrievedAt": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "trustLevel": {
+                "type": "string",
+                "enum": [
+                  "HIGH",
+                  "MEDIUM",
+                  "LOW"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "url",
+              "title",
+              "retrievedAt",
+              "summary",
+              "trustLevel"
+            ]
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "sources",
+        "limitations",
+        "conflicts"
+      ]
+    },
+    "strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "primaryGoal": {
+          "type": "string",
+          "enum": [
+            "SALES",
+            "LEADS",
+            "WEBSITE_TRAFFIC",
+            "AWARENESS",
+            "ENGAGEMENT",
+            "APP_INSTALLS",
+            "UNKNOWN"
+          ]
+        },
+        "conversionEvent": {
+          "type": "string",
+          "enum": [
+            "PURCHASE",
+            "LEAD",
+            "CONTACT",
+            "BOOKING",
+            "SIGN_UP",
+            "DOWNLOAD",
+            "ADD_TO_CART",
+            "OTHER",
+            "NONE",
+            "UNKNOWN"
+          ]
+        },
+        "funnelStage": {
+          "type": "string",
+          "enum": [
+            "PROSPECTING",
+            "CONSIDERATION",
+            "RETARGETING",
+            "MIXED",
+            "UNKNOWN"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "recommendedChannels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "googleAds",
+                  "metaAds"
+                ]
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "priority",
+              "rationale",
+              "evidenceIds"
+            ]
+          }
+        },
+        "audiences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "customerNeeds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "intentSignals": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "customerNeeds",
+              "intentSignals",
+              "evidenceIds",
+              "confidence"
+            ]
+          }
+        },
+        "keywordThemes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "negativeKeywordThemes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "primaryGoal",
+        "conversionEvent",
+        "funnelStage",
+        "summary",
+        "recommendedChannels",
+        "audiences",
+        "keywordThemes",
+        "negativeKeywordThemes",
+        "confidence"
+      ]
+    },
+    "targeting": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "geoStatus": {
+          "type": "string",
+          "enum": [
+            "CONFIRMED_FROM_EVIDENCE",
+            "SUGGESTED_REQUIRES_CONFIRMATION",
+            "UNKNOWN"
+          ]
+        },
+        "includedLocations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "countryCode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "countryCode",
+              "evidenceIds"
+            ]
+          }
+        },
+        "excludedLocations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "countryCode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "countryCode",
+              "evidenceIds"
+            ]
+          }
+        },
+        "languageCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "audienceThemes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "keywordThemes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requiresUserConfirmation": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "geoStatus",
+        "includedLocations",
+        "excludedLocations",
+        "languageCodes",
+        "audienceThemes",
+        "keywordThemes",
+        "requiresUserConfirmation",
+        "notes"
+      ]
+    },
+    "messaging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tone": {
+          "type": "string",
+          "enum": [
+            "PROFESSIONAL",
+            "FRIENDLY",
+            "EXPERT",
+            "PREMIUM",
+            "PLAYFUL",
+            "DIRECT",
+            "EMPATHETIC",
+            "INFORMATIVE",
+            "URGENT",
+            "UNKNOWN"
+          ]
+        },
+        "angles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "valuePropositions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "headlines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "primaryTexts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "descriptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "callToActionSuggestions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "SHOP_NOW",
+              "LEARN_MORE",
+              "SIGN_UP",
+              "BOOK_NOW",
+              "CONTACT_US",
+              "GET_QUOTE",
+              "DOWNLOAD",
+              "APPLY_NOW",
+              "SUBSCRIBE",
+              "BUY_NOW",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tone",
+        "angles",
+        "valuePropositions",
+        "headlines",
+        "primaryTexts",
+        "descriptions",
+        "callToActionSuggestions",
+        "evidenceIds"
+      ]
+    },
+    "campaignDefaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "campaignName": {
+          "type": "string"
+        },
+        "dailyBudgetMinor": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "currencyCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "budgetStatus": {
+          "type": "string",
+          "enum": [
+            "USER_INPUT_REQUIRED",
+            "PROVIDED_BY_USER",
+            "ACCOUNT_CURRENCY_REQUIRED"
+          ]
+        },
+        "startDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduleStatus": {
+          "type": "string",
+          "enum": [
+            "PROVIDER_DEFAULT",
+            "USER_INPUT_REQUIRED",
+            "SUGGESTED_REQUIRES_CONFIRMATION"
+          ]
+        }
+      },
+      "required": [
+        "campaignName",
+        "dailyBudgetMinor",
+        "currencyCode",
+        "budgetStatus",
+        "startDate",
+        "endDate",
+        "scheduleStatus"
+      ]
+    },
+    "providerRecommendations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "googleAds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "recommended": {
+              "type": "boolean"
+            },
+            "campaignType": {
+              "type": "string",
+              "enum": [
+                "SEARCH",
+                "PERFORMANCE_MAX",
+                "DEMAND_GEN",
+                "SHOPPING",
+                "APP",
+                "HOTEL",
+                "UNKNOWN",
+                "NOT_RECOMMENDED"
+              ]
+            },
+            "businessObjective": {
+              "type": "string",
+              "enum": [
+                "SALES",
+                "LEADS",
+                "WEBSITE_TRAFFIC",
+                "AWARENESS",
+                "APP_INSTALLS",
+                "UNKNOWN"
+              ]
+            },
+            "optimizationIntent": {
+              "type": "string",
+              "enum": [
+                "CONVERSIONS",
+                "CONVERSION_VALUE",
+                "CLICKS",
+                "REACH",
+                "LEADS",
+                "APP_INSTALLS",
+                "VIDEO_VIEWS",
+                "UNKNOWN"
+              ]
+            },
+            "creativeApproach": {
+              "type": "string",
+              "enum": [
+                "RESPONSIVE_SEARCH",
+                "ASSET_GROUP",
+                "MULTI_ASSET",
+                "PRODUCT_FEED",
+                "APP_ASSETS",
+                "UNKNOWN"
+              ]
+            },
+            "keywordThemes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "audienceThemes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rationale": {
+              "type": "string"
+            },
+            "evidenceIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "recommended",
+            "campaignType",
+            "businessObjective",
+            "optimizationIntent",
+            "creativeApproach",
+            "keywordThemes",
+            "audienceThemes",
+            "rationale",
+            "evidenceIds"
+          ]
+        },
+        "metaAds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "recommended": {
+              "type": "boolean"
+            },
+            "objective": {
+              "type": "string",
+              "enum": [
+                "OUTCOME_SALES",
+                "OUTCOME_LEADS",
+                "OUTCOME_TRAFFIC",
+                "OUTCOME_AWARENESS",
+                "OUTCOME_ENGAGEMENT",
+                "OUTCOME_APP_PROMOTION",
+                "UNKNOWN",
+                "NOT_RECOMMENDED"
+              ]
+            },
+            "destination": {
+              "type": "string",
+              "enum": [
+                "WEBSITE",
+                "INSTANT_FORM",
+                "MESSAGING",
+                "APP_STORE",
+                "CATALOG",
+                "UNKNOWN"
+              ]
+            },
+            "optimizationIntent": {
+              "type": "string",
+              "enum": [
+                "CONVERSIONS",
+                "CONVERSION_VALUE",
+                "LINK_CLICKS",
+                "IMPRESSIONS",
+                "LEAD_GENERATION",
+                "APP_INSTALLS",
+                "ENGAGEMENT",
+                "UNKNOWN"
+              ]
+            },
+            "creativeApproach": {
+              "type": "string",
+              "enum": [
+                "SINGLE_IMAGE",
+                "SINGLE_VIDEO",
+                "CAROUSEL",
+                "CATALOG",
+                "UNKNOWN"
+              ]
+            },
+            "rationale": {
+              "type": "string"
+            },
+            "evidenceIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "recommended",
+            "objective",
+            "destination",
+            "optimizationIntent",
+            "creativeApproach",
+            "rationale",
+            "evidenceIds"
+          ]
+        }
+      },
+      "required": [
+        "googleAds",
+        "metaAds"
+      ]
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readiness": {
+          "type": "string",
+          "enum": [
+            "READY_FOR_REVIEW",
+            "NEEDS_USER_INPUT",
+            "INSUFFICIENT_EVIDENCE"
+          ]
+        },
+        "blockingQuestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "fieldPath": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "blocking": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "fieldPath",
+              "question",
+              "reason",
+              "blocking"
+            ]
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requiredConfirmations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "AD_ACCOUNT_SELECTION",
+              "CAMPAIGN_BUDGET",
+              "GEO_TARGETING",
+              "LANGUAGE_TARGETING",
+              "CONVERSION_EVENT",
+              "TRACKING_RESOURCE",
+              "CAMPAIGN_DATES",
+              "PROVIDER_CONFIGURATION",
+              "CREATIVE_ASSETS",
+              "AD_COPY",
+              "POLICY_CATEGORY",
+              "FINAL_SPEND_APPROVAL"
+            ]
+          }
+        }
+      },
+      "required": [
+        "readiness",
+        "blockingQuestions",
+        "warnings",
+        "requiredConfirmations"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "status",
+    "businessProfile",
+    "research",
+    "strategy",
+    "targeting",
+    "messaging",
+    "campaignDefaults",
+    "providerRecommendations",
+    "review"
+  ]
+}

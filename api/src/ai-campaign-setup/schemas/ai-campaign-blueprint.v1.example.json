@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "1.0.0",
+  "status": "NEEDS_USER_INPUT",
+  "businessProfile": {
+    "businessName": "Acme Demo Store",
+    "websiteUrl": null,
+    "industry": {
+      "name": "Online retail",
+      "confidence": 0.48,
+      "evidenceIds": [
+        "user-1"
+      ]
+    },
+    "businessModel": "ECOMMERCE",
+    "offerings": [],
+    "valueProposition": "Not established from the submitted information yet.",
+    "differentiators": [],
+    "customerProblems": [],
+    "serviceArea": {
+      "mode": "UNKNOWN",
+      "locations": [],
+      "remoteAvailable": true,
+      "evidenceIds": [
+        "user-1"
+      ]
+    },
+    "evidenceIds": [
+      "user-1"
+    ]
+  },
+  "research": {
+    "status": "UNAVAILABLE",
+    "sources": [
+      {
+        "id": "user-1",
+        "kind": "USER_INPUT",
+        "url": null,
+        "title": "Business intake",
+        "retrievedAt": "2026-11-30T00:00:00.000Z",
+        "summary": "User-entered business name, industry (Online retail) and primary goal (Sales); no website URL was supplied.",
+        "trustLevel": "HIGH"
+      }
+    ],
+    "limitations": [
+      "No website URL was supplied. Product, audience and value proposition could not be independently researched."
+    ],
+    "conflicts": []
+  },
+  "strategy": {
+    "primaryGoal": "SALES",
+    "conversionEvent": "PURCHASE",
+    "funnelStage": "UNKNOWN",
+    "summary": "A sales objective was selected, but more product and market detail is required before a reliable provider-specific recommendation can be made.",
+    "recommendedChannels": [],
+    "audiences": [],
+    "keywordThemes": [],
+    "negativeKeywordThemes": [],
+    "confidence": 0.24
+  },
+  "targeting": {
+    "geoStatus": "UNKNOWN",
+    "includedLocations": [],
+    "excludedLocations": [],
+    "languageCodes": [],
+    "audienceThemes": [],
+    "keywordThemes": [],
+    "requiresUserConfirmation": true,
+    "notes": [
+      "Do not infer a geographic market from the business name. Ask the user to supply the countries or service locations."
+    ]
+  },
+  "messaging": {
+    "tone": "UNKNOWN",
+    "angles": [],
+    "valuePropositions": [],
+    "headlines": [],
+    "primaryTexts": [],
+    "descriptions": [],
+    "callToActionSuggestions": [],
+    "evidenceIds": [
+      "user-1"
+    ]
+  },
+  "campaignDefaults": {
+    "campaignName": "Acme Demo Store - Sales",
+    "dailyBudgetMinor": null,
+    "currencyCode": null,
+    "budgetStatus": "USER_INPUT_REQUIRED",
+    "startDate": null,
+    "endDate": null,
+    "scheduleStatus": "USER_INPUT_REQUIRED"
+  },
+  "providerRecommendations": {
+    "googleAds": {
+      "recommended": false,
+      "campaignType": "UNKNOWN",
+      "businessObjective": "SALES",
+      "optimizationIntent": "UNKNOWN",
+      "creativeApproach": "UNKNOWN",
+      "keywordThemes": [],
+      "audienceThemes": [],
+      "rationale": "Not enough evidence to recommend a campaign type.",
+      "evidenceIds": [
+        "user-1"
+      ]
+    },
+    "metaAds": {
+      "recommended": false,
+      "objective": "UNKNOWN",
+      "destination": "UNKNOWN",
+      "optimizationIntent": "UNKNOWN",
+      "creativeApproach": "UNKNOWN",
+      "rationale": "Not enough evidence to recommend an objective or destination.",
+      "evidenceIds": [
+        "user-1"
+      ]
+    }
+  },
+  "review": {
+    "readiness": "NEEDS_USER_INPUT",
+    "blockingQuestions": [
+      {
+        "fieldPath": "businessProfile.offerings",
+        "question": "What products or services do you want to advertise?",
+        "reason": "The campaign offer cannot be identified without a website or product/service description.",
+        "blocking": true
+      },
+      {
+        "fieldPath": "targeting.includedLocations",
+        "question": "Which countries, regions or cities should the ads target?",
+        "reason": "The target market is not supported by available evidence.",
+        "blocking": true
+      },
+      {
+        "fieldPath": "campaignDefaults.dailyBudgetMinor",
+        "question": "What is your daily budget and account currency?",
+        "reason": "AdSyntra must not invent a spend amount.",
+        "blocking": true
+      }
+    ],
+    "warnings": [
+      "This is a partial blueprint and must not be launched yet."
+    ],
+    "requiredConfirmations": [
+      "AD_ACCOUNT_SELECTION",
+      "CAMPAIGN_BUDGET",
+      "GEO_TARGETING",
+      "PROVIDER_CONFIGURATION",
+      "CREATIVE_ASSETS",
+      "FINAL_SPEND_APPROVAL"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "businessName": "Acme Demo Store",
+  "websiteUrl": "https://shop.example.test",
+  "industry": "Online retail",
+  "primaryGoal": "SALES",
+  "selectedProviders": [
+    "googleAds",
+    "metaAds"
+  ]
+}

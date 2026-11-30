@@ -1,0 +1,196 @@
+import {
+  CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
+  getCampaignCapabilityRegistry,
+} from "../../campaign-capabilities/campaign-capability.registry.js";
+import type {
+  CampaignCapabilityDefinition,
+  CampaignProvider,
+  CapabilityOption,
+} from "../../campaign-capabilities/campaign-capability.types.js";
+import type {
+  AiCampaignBlueprint,
+  AiCampaignCapabilityResolution,
+  AiCampaignSetupIntake,
+  AiCampaignSetupProvider,
+  CampaignCapabilityResolutionStatus,
+  ResolvedProviderCampaignCapability,
+} from "../ai-campaign-setup.types.js";
+
+function toOptionList(options: CapabilityOption[] | undefined): Array<{ value: string; label: string }> {
+  return (options ?? []).map(({ value, label }) => ({ value, label }));
+}
+
+function selectedProvidersFor(intake: AiCampaignSetupIntake): Set<AiCampaignSetupProvider> {
+  return new Set(intake.selectedProviders ?? ["googleAds", "metaAds"]);
+}
+
+function findGoogleCapability(
+  campaignType: string,
+  capabilities: CampaignCapabilityDefinition[],
+): CampaignCapabilityDefinition | undefined {
+  const normalized = campaignType.trim().toUpperCase();
+  return capabilities.find((capability) => capability.builderCampaignType.toUpperCase() === normalized);
+}
+
+function resolveGoogle(
+  blueprint: AiCampaignBlueprint,
+  intake: AiCampaignSetupIntake,
+  apiVersion: string,
+): ResolvedProviderCampaignCapability {
+  const provider: CampaignProvider = "googleAds";
+  const recommendation = blueprint.providerRecommendations.googleAds;
+  const capabilities = getCampaignCapabilityRegistry().providers.find((item) => item.provider === provider)?.campaignTypes ?? [];
+  const empty = (status: CampaignCapabilityResolutionStatus, reasons: string[]): ResolvedProviderCampaignCapability => ({
+    provider,
+    status,
+    registryVersion: CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
+    apiVersion,
+    capabilityId: null,
+    label: null,
+    builderCampaignType: null,
+    providerCampaignType: null,
+    selectedObjective: null,
+    selectedOptimizationIntent: null,
+    allowedObjectives: [],
+    allowedOptimizationOptions: [],
+    allowedBiddingStrategies: [],
+    createOperationStatus: null,
+    reasons,
+  });
+
+  if (!selectedProvidersFor(intake).has(provider)) return empty("NOT_SELECTED", ["Google Ads was not selected for this setup."]);
+  if (!recommendation.recommended || ["UNKNOWN", "NOT_RECOMMENDED"].includes(recommendation.campaignType)) {
+    return empty("NOT_RECOMMENDED", [recommendation.rationale || "The blueprint does not recommend Google Ads for this business."]);
+  }
+
+  const capability = findGoogleCapability(recommendation.campaignType, capabilities);
+  if (!capability) return empty("UNSUPPORTED", [`Campaign type '${recommendation.campaignType}' is not present in the current Google Ads capability registry.`]);
+
+  const reasons: string[] = [];
+  const allowedObjectives = toOptionList(capability.options?.businessObjectives);
+  const allowedOptimizationOptions = toOptionList(capability.options?.performanceGoals);
+  const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
+  const objectiveSupported = !capability.options?.businessObjectives || capability.options.businessObjectives.some((option) => option.value === recommendation.businessObjective);
+  const optimizationSupported = allowedOptimizationOptions.some((option) => option.value === recommendation.optimizationIntent);
+  if (!objectiveSupported) reasons.push(`Business objective '${recommendation.businessObjective}' is not listed for ${capability.label}.`);
+  if (!optimizationSupported) reasons.push(recommendation.optimizationIntent === "UNKNOWN"
+    ? `The AI did not identify a supported optimization intent for ${capability.label}; choose one of the registry options during review.`
+    : `Optimization intent '${recommendation.optimizationIntent}' is not an exact option for ${capability.label}; choose from the registry options during review.`);
+  if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") reasons.push(capability.operations.create.summary);
+
+  let status: CampaignCapabilityResolutionStatus = "READY";
+  if (!objectiveSupported) status = "UNSUPPORTED";
+  else if (!optimizationSupported) status = "NEEDS_USER_INPUT";
+  else if (capability.operations.create.status === "NOT_IMPLEMENTED" || capability.operations.create.status === "BLOCKED_EXTERNAL" || capability.operations.create.status === "READ_ONLY") status = "UNSUPPORTED";
+  else if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") status = "PARTIAL";
+
+  return {
+    provider,
+    status,
+    registryVersion: CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
+    apiVersion,
+    capabilityId: capability.id,
+    label: capability.label,
+    builderCampaignType: capability.builderCampaignType,
+    providerCampaignType: capability.providerCampaignType,
+    selectedObjective: objectiveSupported ? recommendation.businessObjective : null,
+    selectedOptimizationIntent: optimizationSupported ? recommendation.optimizationIntent : null,
+    allowedObjectives,
+    allowedOptimizationOptions,
+    allowedBiddingStrategies,
+    createOperationStatus: capability.operations.create.status,
+    reasons,
+  };
+}
+
+function resolveMeta(
+  blueprint: AiCampaignBlueprint,
+  intake: AiCampaignSetupIntake,
+  apiVersion: string,
+): ResolvedProviderCampaignCapability {
+  const provider: CampaignProvider = "metaAds";
+  const recommendation = blueprint.providerRecommendations.metaAds;
+  const capabilities = getCampaignCapabilityRegistry().providers.find((item) => item.provider === provider)?.campaignTypes ?? [];
+  const empty = (status: CampaignCapabilityResolutionStatus, reasons: string[]): ResolvedProviderCampaignCapability => ({
+    provider,
+    status,
+    registryVersion: CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
+    apiVersion,
+    capabilityId: null,
+    label: null,
+    builderCampaignType: null,
+    providerCampaignType: null,
+    selectedObjective: null,
+    selectedOptimizationIntent: null,
+    allowedObjectives: [],
+    allowedOptimizationOptions: [],
+    allowedBiddingStrategies: [],
+    createOperationStatus: null,
+    reasons,
+  });
+
+  if (!selectedProvidersFor(intake).has(provider)) return empty("NOT_SELECTED", ["Meta Ads was not selected for this setup."]);
+  if (!recommendation.recommended || ["UNKNOWN", "NOT_RECOMMENDED"].includes(recommendation.objective)) {
+    return empty("NOT_RECOMMENDED", [recommendation.rationale || "The blueprint does not recommend Meta Ads for this business."]);
+  }
+
+  const capability = capabilities.find((item) => item.builderCampaignType === "CAMPAIGN");
+  if (!capability) return empty("UNSUPPORTED", ["The Meta Campaign capability is missing from the current registry."]);
+
+  const allowedObjectives = toOptionList(capability.options?.providerObjectives);
+  const allowedOptimizationOptions = toOptionList(capability.options?.optimizationGoalsByObjective?.[recommendation.objective]);
+  const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
+  const objectiveSupported = allowedObjectives.some((option) => option.value === recommendation.objective);
+  const optimizationSupported = allowedOptimizationOptions.some((option) => option.value === recommendation.optimizationIntent);
+  const reasons: string[] = [];
+  if (!objectiveSupported) reasons.push(`Objective '${recommendation.objective}' is not listed in the current Meta capability registry.`);
+  if (!optimizationSupported) reasons.push(recommendation.optimizationIntent === "UNKNOWN"
+    ? `The AI did not identify a supported v${apiVersion} optimization goal for ${recommendation.objective}; choose from the returned provider options.`
+    : `Optimization intent '${recommendation.optimizationIntent}' is not an exact v${apiVersion} optimization goal for ${recommendation.objective}. Select from the returned provider options; AdSyntra will not silently translate it.`);
+  if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") reasons.push(capability.operations.create.summary);
+
+  let status: CampaignCapabilityResolutionStatus = "READY";
+  if (!objectiveSupported) status = "UNSUPPORTED";
+  else if (!optimizationSupported) status = "NEEDS_USER_INPUT";
+  else if (capability.operations.create.status === "NOT_IMPLEMENTED" || capability.operations.create.status === "BLOCKED_EXTERNAL" || capability.operations.create.status === "READ_ONLY") status = "UNSUPPORTED";
+  else if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") status = "PARTIAL";
+
+  return {
+    provider,
+    status,
+    registryVersion: CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
+    apiVersion,
+    capabilityId: capability.id,
+    label: capability.label,
+    builderCampaignType: capability.builderCampaignType,
+    providerCampaignType: capability.providerCampaignType,
+    selectedObjective: objectiveSupported ? recommendation.objective : null,
+    selectedOptimizationIntent: optimizationSupported ? recommendation.optimizationIntent : null,
+    allowedObjectives,
+    allowedOptimizationOptions,
+    allowedBiddingStrategies,
+    createOperationStatus: capability.operations.create.status,
+    reasons,
+  };
+}
+
+/**
+ * Resolve only against AdSyntra's current, versioned registry. This does not
+ * perform account-specific eligibility checks or create provider resources.
+ */
+export function resolveBlueprintCampaignCapabilities(
+  blueprint: AiCampaignBlueprint,
+  intake: AiCampaignSetupIntake,
+): AiCampaignCapabilityResolution {
+  const registry = getCampaignCapabilityRegistry();
+  const googleApiVersion = registry.apiVersions.googleAds;
+  const metaApiVersion = registry.apiVersions.metaAds;
+  return {
+    registryVersion: registry.registryVersion,
+    apiVersions: registry.apiVersions,
+    providers: {
+      googleAds: resolveGoogle(blueprint, intake, googleApiVersion),
+      metaAds: resolveMeta(blueprint, intake, metaApiVersion),
+    },
+  };
+}

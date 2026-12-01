@@ -1,0 +1,241 @@
+import { Router, type Request, type Response } from "express";
+import { Types } from "mongoose";
+import { getAuth } from "@clerk/express";
+
+import BusinessProfileModel from "../../models/business-profile.model.js";
+import OnboardingRunModel from "../../models/onboarding-run.model.js";
+import {
+  getUserConnection,
+  type ProviderConnection,
+} from "../../utils/connection-storage.utils.js";
+import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { discoverMetaAssetReadiness } from "../meta-asset-discovery.service.js";
+import {
+  evaluateGoogleAccountCreationEligibility,
+  evaluateMetaAccountCreationEligibility,
+  normalizeGoogleManagerCustomerId,
+  validateGoogleManagerCanCreateClient,
+  type GoogleAccountSnapshot,
+  type ProviderAccountCreationEligibility,
+} from "./provider-account-creation-eligibility.service.js";
+
+const router = Router();
+
+function getAuthenticatedUserId(req: Request): string | null {
+  const auth = getAuth(req);
+  return auth.isAuthenticated && auth.userId ? auth.userId : null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function accountName(value: unknown): string {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  const record = asRecord(value);
+  const name = record.name ?? record.descriptiveName ?? record.descriptive_name;
+  if (typeof name === "string" && name.trim()) return name.trim();
+  const id = record.resourceName ?? record.resource_name ?? record.customerId ??
+    record.customer_id ?? record.accountId ?? record.account_id ?? record.id;
+  return typeof id === "string" || typeof id === "number"
+    ? `Account ${String(id)}`
+    : "Advertising account";
+}
+
+function googleAccountSnapshots(accounts: unknown[]): GoogleAccountSnapshot[] {
+  return accounts.map((account) => {
+    const record = asRecord(account);
+    const id = record.resourceName ?? record.resource_name ?? record.customerId ??
+      record.customer_id ?? record.id;
+    const status = record.accountStatus ?? record.account_status ?? record.status;
+    const source = record.source;
+    const isManager = record.isManager ?? record.manager;
+
+    return {
+      id: typeof id === "string" || typeof id === "number" ? String(id) : "",
+      name: accountName(account),
+      isManager: typeof isManager === "boolean" ? isManager : null,
+      accountStatus: typeof status === "string" ? status : null,
+      source: typeof source === "string" ? source : null,
+    };
+  });
+}
+
+function isGoogleManagerCandidate(account: GoogleAccountSnapshot): boolean {
+  const status = (account.accountStatus ?? "").toUpperCase();
+  return account.isManager === true &&
+    (!account.source || account.source === "DIRECT_ACCESS") &&
+    !["SUSPENDED", "CANCELED", "CLOSED"].includes(status) &&
+    normalizeGoogleManagerCustomerId(account.id) !== null;
+}
+
+function providerAccounts(connection: ProviderConnection | undefined): unknown[] {
+  return Array.isArray(connection?.accounts) ? connection.accounts : [];
+}
+
+function emptyEligibility(
+  provider: "google" | "meta",
+  title: string,
+  summary: string,
+): ProviderAccountCreationEligibility {
+  return {
+    provider,
+    status: "unable_to_verify",
+    title,
+    summary,
+    actions: [{
+      id: `retry-${provider}-eligibility`,
+      title: `Retry ${provider === "google" ? "Google Ads" : "Meta Ads"} eligibility check`,
+      description: "AdSyntra could not finish this read-only provider check. Refresh the result after the connection or provider configuration is available.",
+      owner: "you",
+      blocking: true,
+    }],
+    facts: [],
+    readOnly: true,
+    noAssetsCreated: true,
+  };
+}
+
+/**
+ * GET /api/onboarding/runs/:runId/creation-eligibility
+ *
+ * Read-only assessment for the beginner onboarding path. Google uses
+ * CreateCustomerClient(validateOnly=true) only when a direct manager account
+ * is available. Meta discovery is read-only. This route never creates assets.
+ */
+router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Response) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
+  if (!Types.ObjectId.isValid(req.params.runId)) {
+    return res.status(400).json({ success: false, message: "Invalid onboarding run ID." });
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId: userId,
+    }).lean().exec();
+
+    if (!run) return res.status(404).json({ success: false, message: "Onboarding run not found." });
+    if (run.mode !== "beginner") {
+      return res.status(409).json({
+        success: false,
+        message: "Provider account creation eligibility is available only in the beginner onboarding path. Existing advertisers should select one of their discovered accounts.",
+      });
+    }
+    if (!run.selectedProviders?.length) {
+      return res.status(409).json({ success: false, message: "Choose Google Ads, Meta Ads, or both before checking account setup eligibility." });
+    }
+
+    const profile = await BusinessProfileModel.findOne({
+      clerkUserId: userId,
+    }).lean().exec();
+    if (!profile) {
+      return res.status(409).json({ success: false, message: "Save your business profile before checking provider account eligibility." });
+    }
+
+    const connection = await getUserConnection(userId);
+    const providers: Partial<Record<"google" | "meta", ProviderAccountCreationEligibility>> = {};
+
+    if (run.selectedProviders.includes("google")) {
+      const googleConnection = connection?.providers.googleAds;
+      const accounts = providerAccounts(googleConnection);
+      const snapshots = googleAccountSnapshots(accounts);
+      const discoveryCompleted = (run.discoveredProviders ?? []).includes("google");
+      const manager = snapshots.find(isGoogleManagerCandidate);
+      const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() ?? "";
+      let managerValidation = null;
+
+      if (googleConnection?.connected && discoveryCompleted && manager && developerToken) {
+        try {
+          const accessToken = await getProviderAccessToken(userId, "googleAds");
+          managerValidation = await validateGoogleManagerCanCreateClient({
+            accessToken,
+            developerToken,
+            managerCustomerId: manager.id,
+            profile: {
+              businessName: profile.businessName,
+              currency: profile.currency,
+              timezone: profile.timezone,
+            },
+          });
+        } catch (error) {
+          managerValidation = {
+            status: "error" as const,
+            errorCode: "CONNECTION_OR_TOKEN_ERROR",
+            message: error instanceof Error ? error.message : "Google Ads connection could not be validated.",
+          };
+        }
+      }
+
+      providers.google = evaluateGoogleAccountCreationEligibility({
+        connected: googleConnection?.connected === true,
+        discoveryCompleted,
+        accounts: snapshots,
+        developerTokenConfigured: Boolean(developerToken),
+        profile: {
+          businessName: profile.businessName,
+          currency: profile.currency,
+          timezone: profile.timezone,
+        },
+        managerValidation,
+      });
+    }
+
+    if (run.selectedProviders.includes("meta")) {
+      const metaConnection = connection?.providers.metaAds;
+      const existingAccounts = providerAccounts(metaConnection).map(accountName);
+      let metaDiscovery = null;
+
+      if (metaConnection?.connected) {
+        try {
+          const accessToken = await getProviderAccessToken(userId, "metaAds");
+          // A selected ad account is deliberately not required for the beginner
+          // journey. Business Portfolios and Pages are discovered independently.
+          metaDiscovery = await discoverMetaAssetReadiness(accessToken, null);
+        } catch (error) {
+          console.error("Meta beginner eligibility discovery failed:", error);
+        }
+      }
+
+      providers.meta = evaluateMetaAccountCreationEligibility({
+        connected: metaConnection?.connected === true,
+        discovery: metaDiscovery,
+        existingAdAccountNames: existingAccounts,
+      });
+
+      if (metaConnection?.connected && !metaDiscovery) {
+        providers.meta = {
+          ...emptyEligibility("meta", "Meta setup could not be checked", "Meta is connected, but AdSyntra could not read Business Portfolios and Pages for this identity."),
+          actions: [{
+            id: "retry-meta-discovery",
+            title: "Refresh Meta asset discovery",
+            description: "Reconnect only if the Meta access token has expired or the required permission is missing.",
+            owner: "you",
+            blocking: true,
+          }],
+        };
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      mode: run.mode,
+      checkedAt: new Date().toISOString(),
+      providers,
+      readOnly: true,
+      noAssetsCreated: true,
+      message: "Eligibility checks completed. No provider accounts or business assets were created or changed.",
+    });
+  } catch (error) {
+    console.error("Beginner provider account eligibility check failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check provider account setup eligibility right now.",
+    });
+  }
+});
+
+export default router;

@@ -158,6 +158,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
             managerCustomerId: manager.id,
             profile: {
               businessName: profile.businessName,
+              businessEmail: profile.businessEmail,
               currency: profile.currency,
               timezone: profile.timezone,
             },
@@ -178,6 +179,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
         developerTokenConfigured: Boolean(developerToken),
         profile: {
           businessName: profile.businessName,
+          businessEmail: profile.businessEmail,
           currency: profile.currency,
           timezone: profile.timezone,
         },
@@ -205,6 +207,11 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
         connected: metaConnection?.connected === true,
         discovery: metaDiscovery,
         existingAdAccountNames: existingAccounts,
+        profile: {
+          businessName: profile.businessName,
+          businessEmail: profile.businessEmail,
+          timezone: profile.timezone,
+        },
       });
 
       if (metaConnection?.connected && !metaDiscovery) {

@@ -730,9 +730,11 @@ router.get("/google/accounts", async (req, res) => {
       process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
 
     if (!developerToken) {
-      return res.status(500).json({
+      return res.status(503).json({
         success: false,
-        message: "Google Ads developer token is not configured.",
+        connected: false,
+        status: "configuration_required",
+        message: "Google Ads developer token is not configured. Ask the AdSyntra operator to complete provider API configuration.",
       });
     }
 
@@ -827,17 +829,29 @@ router.get("/google/accounts", async (req, res) => {
 
     const authenticationRejected =
       error instanceof GoogleAdsApiRequestError && error.httpStatus === 401;
-    return res.status(authenticationRejected ? 401 : 500).json({
+    const providerAccessDenied =
+      error instanceof GoogleAdsApiRequestError && error.httpStatus === 403;
+    const refreshRejected =
+      error instanceof Error && /token refresh failed|refresh token is missing|reconnect Google Ads/i.test(error.message);
+
+    return res.status(authenticationRejected || refreshRejected ? 409 : providerAccessDenied ? 403 : 502).json({
       success: false,
-      connected: true,
-      status: "discovery_error",
-      message: authenticationRejected
-        ? "Google Ads rejected the OAuth access token after AdSyntra retried with a refreshed token. Please reconnect Google Ads and try again."
-        : error instanceof Error
-          ? error.message
-          : "Google Ads account discovery failed.",
+      connected: !authenticationRejected && !refreshRejected,
+      status: authenticationRejected || refreshRejected
+        ? "reconnect_required"
+        : providerAccessDenied
+          ? "provider_access_denied"
+          : "discovery_error",
+      message: authenticationRejected || refreshRejected
+        ? "Google Ads could not authenticate the saved OAuth connection, including after a refresh attempt. Reconnect Google Ads and try again."
+        : providerAccessDenied
+          ? "Google Ads denied this API request. Check the developer-token access level and the connected identity's access. This is not an empty-account result."
+          : "Google Ads account discovery failed. Retry the discovery request; no account inventory was treated as empty.",
       ...(error instanceof GoogleAdsApiRequestError && error.requestId
         ? { requestId: error.requestId }
+        : {}),
+      ...(error instanceof GoogleAdsApiRequestError && error.apiStatus
+        ? { apiStatus: error.apiStatus }
         : {}),
     });
   }

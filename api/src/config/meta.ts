@@ -25,6 +25,28 @@ export interface MetaOAuthConfig {
   frontendUrl: string;
 }
 
+export interface MetaProvisioningFeatureFlags {
+  businessPortfolioCreationEnabled: boolean;
+  adAccountCreationEnabled: boolean;
+}
+
+/**
+ * Provider-side asset creation is fail-closed. These switches must remain off
+ * until app access, external-user permissions and authorised provider tests
+ * have been verified.
+ */
+export function getMetaProvisioningFeatureFlags(
+  env: NodeJS.ProcessEnv = process.env,
+): MetaProvisioningFeatureFlags {
+  const enabled = (name: string): boolean =>
+    env[name]?.trim().toLowerCase() === "true";
+
+  return {
+    businessPortfolioCreationEnabled: enabled("META_BUSINESS_CREATION_ENABLED"),
+    adAccountCreationEnabled: enabled("META_AD_ACCOUNT_CREATION_ENABLED"),
+  };
+}
+
 export function getMetaOAuthConfig(): MetaOAuthConfig {
   const graphApiVersion =
     process.env.META_GRAPH_API_VERSION?.trim() || "v26.0";

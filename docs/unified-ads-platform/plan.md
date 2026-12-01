@@ -971,3 +971,24 @@ The approved architecture for beginner onboarding across Google Ads and Meta Ads
 - Implementation sequence: Phase 0 provider prerequisites; Phase 1 OAuth/discovery stability; Phase 2 shared provisioning foundation; Phase 3 Google adapter; Phase 4 Meta adapter; Phase 5 unified UI/resume; Phase 6 security, QA and production release.
 
 This architecture is the reference for implementation. Do not redesign the ownership model or replace existing working discovery/OAuth modules unless a documented provider restriction requires a change. Accumulate the complete feature changes and create one logical Git commit only when the agreed feature implementation scope is complete.
+
+
+---
+
+## Cross-provider account provisioning implementation tracker — 1 December 2026
+
+The frozen implementation reference remains [Unified Google Ads + Meta Ads Account Provisioning Architecture](./unified-provider-account-provisioning-architecture.md). Update both this tracker and that architecture document after each phase changes status. Do not mark a phase complete until its exit criteria and validation are satisfied.
+
+| Phase | Status | Current result / remaining gate |
+|---|---|---|
+| **0 — External provider readiness** | **IN PROGRESS — external checks pending** | Added separate Google platform MCC credential configuration and disabled-by-default Google/Meta provisioning gates; expanded `api/.env.example`. Still need to verify the actual AdSyntra MCC, platform OAuth/developer token and live Google `validateOnly`; Meta app Live mode, Advanced Access/App Review, Ads Management Standard Access and Login for Business configuration are not verified from repository source. |
+| **1 — OAuth and discovery stability** | **IN PROGRESS — source hardening added; validation pending** | Google discovery now distinguishes missing API config, OAuth rejection/reconnect and provider access denial; Meta invalid/expired tokens now produce a reconnect-required state distinct from missing permissions; expiry-unknown Meta tokens are no longer rejected before provider validation. Added focused regression tests. Still need to run the API test suite/typecheck/build and real provider OAuth/discovery checks. |
+| **2 — Shared provisioning foundation** | **PENDING** | Begin only after Phase 0 external readiness and Phase 1 verification gates are satisfied. Shared operation model, coordinator, idempotency and preview/confirmation contract remain unimplemented. |
+| **3 — Google hybrid adapter** | **PENDING** | Separate platform MCC credentials are defined but not yet wired to live account creation. Requires real MCC validation and explicit provider test. |
+| **4 — Meta customer-owned adapter** | **PENDING** | Provisioning flags are present and remain off. Requires external app access verification and the shared provisioning foundation. |
+| **5 — Unified onboarding UI and resume** | **PENDING** | No provisioning UI or operation-progress screens have been added. |
+| **6 — Security, QA and production release** | **PENDING** | No production account creation is enabled; end-to-end tests and provider verification remain outstanding. |
+
+**Current safety posture:** no new Google Ads customer, Meta Business Portfolio, Meta Ad Account, Page, campaign, ad, payment method or budget was created. The Google and Meta account-provisioning switches remain disabled by default. Platform credentials must be configured only in the deployment secret store and must never be committed to Git or exposed to frontend responses.
+
+**Commit policy:** each agreed implementation slice is accumulated and pushed as one logical commit after its source and documentation updates are complete; do not create intermediate commits for partial work.

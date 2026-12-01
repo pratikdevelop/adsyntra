@@ -3,7 +3,10 @@ import { getAuth } from "@clerk/express";
 
 import AdAccountModel from "../models/ad-account.model.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
-import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
+import {
+  discoverMetaAssetReadiness,
+  isMetaAuthenticationError,
+} from "../services/meta-asset-discovery.service.js";
 
 const router = Router();
 
@@ -50,11 +53,11 @@ router.get("/discovery", async (req: Request, res: Response) => {
     const message = error instanceof Error ? error.message : "Meta asset discovery failed.";
     const isConnectionProblem = /not connected|expired|reconnect|access token is missing/i.test(message);
 
-    if (isConnectionProblem) {
+    if (isConnectionProblem || isMetaAuthenticationError(error)) {
       return res.status(409).json({
         success: false,
-        status: "connection_required",
-        message: "Connect or reconnect Meta Ads before checking Business Portfolio assets.",
+        status: "reconnect_required",
+        message: "Meta rejected the saved access token. Reconnect Meta Ads, then refresh Business Portfolio and Page discovery.",
       });
     }
 

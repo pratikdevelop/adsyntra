@@ -9,7 +9,11 @@ import {
   type ProviderConnection,
 } from "../utils/connection-storage.utils.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
-import { discoverMetaAssetReadiness, type MetaAssetDiscoveryResult } from "../services/meta-asset-discovery.service.js";
+import {
+  discoverMetaAssetReadiness,
+  isMetaAuthenticationError,
+  type MetaAssetDiscoveryResult,
+} from "../services/meta-asset-discovery.service.js";
 import {
   evaluateGoogleAccountCreationEligibility,
   evaluateMetaAccountCreationEligibility,
@@ -207,6 +211,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       const metaConnection = connection?.providers.metaAds;
       const existingAccounts = metaExistingAdAccounts(providerAccounts(metaConnection));
       let metaDiscovery: MetaAssetDiscoveryResult | null = null;
+      let metaDiscoveryErrorIsAuthenticationFailure = false;
 
       if (metaConnection?.connected) {
         try {
@@ -215,7 +220,12 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
           // journey. Business Portfolios and Pages are discovered independently.
           metaDiscovery = await discoverMetaAssetReadiness(accessToken, null);
         } catch (error) {
-          console.error("Meta beginner eligibility discovery failed:", error);
+          metaDiscoveryErrorIsAuthenticationFailure = isMetaAuthenticationError(error) ||
+            (error instanceof Error && /expired|reconnect Meta/i.test(error.message));
+          console.error("Meta beginner eligibility discovery failed:", {
+            authenticationFailure: metaDiscoveryErrorIsAuthenticationFailure,
+            message: error instanceof Error ? error.message : "Unknown Meta discovery error.",
+          });
         }
       }
 
@@ -232,12 +242,21 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       });
 
       if (metaConnection?.connected && !metaDiscovery) {
+        const reconnectRequired = metaDiscoveryErrorIsAuthenticationFailure;
         providers.meta = {
-          ...emptyEligibility("meta", "Meta setup could not be checked", "Meta is connected, but AdSyntra could not read Business Portfolios and Pages for this identity."),
+          ...emptyEligibility(
+            "meta",
+            reconnectRequired ? "Reconnect Meta Ads" : "Meta setup could not be checked",
+            reconnectRequired
+              ? "Meta rejected the saved user access token. Reconnect Meta Ads to refresh the session, then run discovery again."
+              : "Meta is connected, but AdSyntra could not read Business Portfolios and Pages for this identity.",
+          ),
           actions: [{
-            id: "retry-meta-discovery",
-            title: "Refresh Meta asset discovery",
-            description: "Reconnect only if the Meta access token has expired or the required permission is missing.",
+            id: reconnectRequired ? "reconnect-meta" : "retry-meta-discovery",
+            title: reconnectRequired ? "Reconnect Meta Ads" : "Refresh Meta asset discovery",
+            description: reconnectRequired
+              ? "Complete Meta Login for Business again so AdSyntra can obtain a valid user access token and verify the permissions actually granted."
+              : "Reconnect only if the Meta access token has expired or the required permission is missing.",
             owner: "you",
             blocking: true,
           }],

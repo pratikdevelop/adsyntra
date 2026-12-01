@@ -144,16 +144,29 @@ export interface SelectedMetaAdAccount {
   providerData?: Record<string, unknown>;
 }
 
-class MetaGraphRequestError extends Error {
+export class MetaGraphRequestError extends Error {
   readonly code?: number;
   readonly subcode?: number;
+  readonly httpStatus?: number;
 
-  constructor(message: string, code?: number, subcode?: number) {
+  constructor(
+    message: string,
+    code?: number,
+    subcode?: number,
+    httpStatus?: number,
+  ) {
     super(message);
     this.name = "MetaGraphRequestError";
     this.code = code;
     this.subcode = subcode;
+    this.httpStatus = httpStatus;
   }
+}
+
+export function isMetaAuthenticationError(error: unknown): boolean {
+  if (!(error instanceof MetaGraphRequestError)) return false;
+  return error.httpStatus === 401 ||
+    [102, 190, 463, 467].includes(error.code ?? -1);
 }
 
 const MAX_ITEMS_PER_EDGE = 500;
@@ -388,6 +401,7 @@ async function graphGet<T>(
       error?.message || `Meta Graph API request failed with HTTP ${response.status}.`,
       error?.code,
       error?.error_subcode,
+      response.status,
     );
   }
   if (!body || typeof body !== "object") {
@@ -492,6 +506,9 @@ export async function discoverMetaAssetReadiness(
     }
     permissionLookupSucceeded = true;
   } catch (error) {
+    // An invalid or expired user token is not an empty inventory or a
+    // missing-permission result. Stop discovery so the caller can request login.
+    if (isMetaAuthenticationError(error)) throw error;
     warnings.push(`Meta permissions could not be verified: ${errorMessage(error)}`);
   }
 

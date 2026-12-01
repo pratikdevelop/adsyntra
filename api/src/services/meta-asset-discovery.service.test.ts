@@ -6,6 +6,8 @@ import {
   classifyMetaUserTasks,
   metaPageCanAdvertise,
   normalizeMetaPermissionState,
+  MetaGraphRequestError,
+  isMetaAuthenticationError,
 } from "./meta-asset-discovery.service.js";
 
 test("Meta active account is ready", () => {
@@ -80,4 +82,29 @@ test("Meta reporting-only tasks require campaign access before campaign work", (
 test("Meta missing and unknown task values are not guessed", () => {
   assert.equal(classifyMetaUserTasks([]).status, "permission_missing");
   assert.equal(classifyMetaUserTasks(undefined).status, "unable_to_verify");
+});
+
+
+test("Meta invalid and expired access tokens are classified as authentication failures", () => {
+  for (const code of [102, 190, 463, 467]) {
+    assert.equal(
+      isMetaAuthenticationError(new MetaGraphRequestError("Meta auth failed", code)),
+      true,
+    );
+  }
+  assert.equal(
+    isMetaAuthenticationError(new MetaGraphRequestError("Unauthorised", undefined, undefined, 401)),
+    true,
+  );
+});
+
+test("Meta permission errors remain distinct from invalid-token errors", () => {
+  assert.equal(
+    isMetaAuthenticationError(new MetaGraphRequestError("Permission denied", 200, 10, 400)),
+    false,
+  );
+  assert.equal(
+    isMetaAuthenticationError(new MetaGraphRequestError("Temporary server error", 2, undefined, 500)),
+    false,
+  );
 });

@@ -391,7 +391,21 @@ All POST operations require authenticated ownership checks, explicit confirmatio
 
 ## 8. Phased implementation plan — final sequence
 
-### Phase 0 — External provider readiness (no provisioning code yet)
+### Phase 0 — External provider readiness
+
+**Status — IN PROGRESS (1 December 2026):** repository-side configuration groundwork is documented and guarded; external provider requirements remain NOT VERIFIED. Do not enable account provisioning.
+
+**Implementation completed in this slice:**
+- Added `api/src/config/google-ads-platform.ts` for a separate AdSyntra operator OAuth identity, MCC ID, developer token and a fail-closed provisioning switch.
+- Added Meta Business Portfolio and Ad Account provisioning switches. Both default to disabled.
+- Expanded `api/.env.example` to include the Meta settings already required by `getMetaOAuthConfig()` and separate platform-only Google settings. No secrets or real IDs were added to the repository.
+- Added focused configuration tests; execution remains pending because no runnable local dependency environment is attached to this session.
+
+**External verification still pending:**
+- Google MCC existence/eligibility, direct operator access, developer-token access and platform OAuth refresh token.
+- A real `CreateCustomerClient(validateOnly=true)` using the AdSyntra platform identity.
+- Meta app Live mode, Login for Business configuration, actual external-user grants, `business_management` and `ads_management` Advanced Access/App Review, and Ads Management Standard Access.
+- Meta endpoint/version compatibility using the production app.
 
 **Google:**
 - Create/identify AdSyntra's actual Google Ads MCC.
@@ -409,6 +423,20 @@ All POST operations require authenticated ownership checks, explicit confirmatio
 **Exit criteria:** external requirements are documented with verified state (available / pending / unavailable). Provisioning feature flags remain off until provider prerequisites pass.
 
 ### Phase 1 — Stabilize authentication and discovery
+
+**Status — IN PROGRESS (1 December 2026):** targeted source hardening and regression tests have been added; the phase is not complete until the focused suite, backend typecheck/build and live OAuth/discovery checks pass.
+
+**Implemented in this slice:**
+- Google account discovery now reports a missing developer token as `503 configuration_required`, a repeated OAuth 401/refresh rejection as `409 reconnect_required`, and a provider 403 as `provider_access_denied`. These are not confused with a successful empty-account response.
+- Meta Graph discovery now captures HTTP status and classifies invalid/expired sessions separately from permission-denied errors. An invalid Meta token stops discovery and returns a reconnect-required response.
+- Beginner eligibility reports an explicit Meta reconnect action for authentication rejection rather than a generic asset-discovery failure.
+- Meta tokens with no returned expiry timestamp are treated as expiry-unknown and reach Graph API validation; Google tokens with unknown expiry continue through the refresh-token path.
+- Added focused tests for Google platform configuration gates, Meta provisioning defaults, Meta auth-vs-permission classification and provider-token expiry handling.
+
+**Still required before Phase 1 can be marked COMPLETED:**
+- Run `npm run test:onboarding-provider-access`, `npm run typecheck` and `npm run build` in the API environment.
+- Run authenticated Google and Meta OAuth/discovery against real provider test identities, including denied/missing permissions and zero-account responses.
+- Confirm the frontend reconnect/configuration/error states are understandable and do not present failed discovery as an empty inventory.
 
 - Resolve Google 401/refresh/discovery issue separately from empty account inventory.
 - For Meta, keep using Login for Business `config_id`; verify actual granted scopes after OAuth.

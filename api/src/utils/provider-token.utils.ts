@@ -16,6 +16,20 @@ export interface ProviderAccessTokenOptions {
 const TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 
 /**
+ * If expiry metadata is absent, use the provider-specific safe behavior:
+ * Google must refresh through its refresh token; Meta must validate the
+ * unknown-expiry token with Graph API instead of assuming it has expired.
+ */
+export function isStoredProviderTokenUsable(
+    provider: AdProvider,
+    expiryTime: number | null,
+    now = Date.now(),
+): boolean {
+    if (expiryTime === null) return provider === "metaAds";
+    return expiryTime > now + TOKEN_EXPIRY_BUFFER_MS;
+}
+
+/**
  * Returns the access token belonging to a specific user and provider.
  *
  * Google Ads:
@@ -72,9 +86,7 @@ const expiryTime =
           ? tokens.expiryDate
           : null;
 
-const tokenIsValid =
-    expiryTime !== null &&
-    expiryTime > now + TOKEN_EXPIRY_BUFFER_MS;
+const tokenIsValid = isStoredProviderTokenUsable(provider, expiryTime, now);
 
     // Return the saved token when it has not expired.
     if (tokenIsValid && !options.forceRefresh) {

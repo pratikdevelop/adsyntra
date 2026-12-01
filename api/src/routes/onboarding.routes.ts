@@ -13,6 +13,7 @@ import {
   parseUpdateOnboardingRun,
 } from "../services/onboarding/onboarding-run.validation.js";
 import onboardingProviderRoutes from "./onboarding-provider.routes.js";
+import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibility.routes.js";
 
 const router = Router();
 
@@ -256,5 +257,6 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
 });
 
 router.use(onboardingProviderRoutes);
+router.use(onboardingCreationEligibilityRoutes);
 
 export default router;

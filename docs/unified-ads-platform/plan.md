@@ -930,7 +930,7 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
   - Runs Business Portfolio and Page discovery without requiring a selected Ad Account.
   - Prefers an existing Ad Account when available.
   - Checks `business_management`, `pages_show_list`, `ads_management`, Business Portfolio role information and Page management tasks.
-  - Checks for a primary Page specifically when the workflow needs to create a new Business Portfolio. An existing Business Portfolio is not blocked merely because no Page was returned by the discovery query.
+  - Checks for a primary Page with confirmed `MANAGE` access when creating a new Business Portfolio, and requires a business-owned Page with confirmed `MANAGE` access under an existing Business Portfolio before assessing Ad Account creation. Incomplete Page discovery produces an `unable_to_verify` outcome rather than a guess.
   - Keeps Meta app/API access level as an AdSyntra platform configuration dependency. User-granted OAuth scopes alone do not prove app review/access level.
   - Does not claim that a conditional assessment guarantees Meta will accept Ad Account creation; Meta's API enforces its account limits and business eligibility during the later provider call.
 - The beginner Asset Readiness screen no longer requires an existing ad account to be selected before showing eligibility. Zero discovered accounts are labelled as "not created yet" for beginner users. Existing advertiser flow keeps its account selection and account-specific access checks.
@@ -939,7 +939,7 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
 ### Provider constraints that shape the UX
 
 - **Google Ads:** the first standalone Google Ads setup must be completed with Google when the connected identity has no eligible Manager Account. Once an eligible Manager Account exists, AdSyntra can check the client-account creation request with `validateOnly`; a separate user-approved provisioning step is still required.
-- **Meta:** creating a new Business Portfolio requires a primary Facebook Page and appropriate business/app access. The current AdSyntra app's eligibility for API-based Page creation has not been verified, so the workflow must not promise automatic Page creation. If there is no manageable Page, the user is guided to the provider step. For an existing Business Portfolio, AdSyntra checks admin access and user permissions before it can proceed to a separately approved Ad Account creation step.
+- **Meta:** creating a new Business Portfolio requires a primary Facebook Page, business name, valid business email and appropriate business/app access. Ad Account creation also requires a valid business/Page setup and a Business Portfolio admin; Meta may reject creation if a Page is unpublished or the business has incomplete Ad Accounts. The current discovery query does not expose Page publication status, so that remains a provider-side validation. The current AdSyntra app's eligibility for API-based Page creation has not been verified; the workflow must not promise automatic Page creation.
 - Google Business Profile remains optional and deferred; it is not required for Google Ads or Meta Ads onboarding.
 
 ### Still pending

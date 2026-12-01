@@ -18,6 +18,11 @@ import {
 } from "../utils/connection-storage.utils.js";
 
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
+import {
+  GoogleAdsApiRequestError,
+  listAccessibleGoogleAdsCustomers,
+  requestGoogleAdsJson,
+} from "../services/google-ads-api-request.service.js";
 
 import {
   createProviderOAuthState,
@@ -87,14 +92,6 @@ interface GoogleAccessibleCustomersResponse {
   [key: string]: unknown;
 }
 
-interface GoogleAdsApiErrorBody {
-  error?: {
-    message?: string;
-    status?: string;
-    code?: number;
-    details?: unknown[];
-  };
-}
 
 interface GoogleAdsSearchResponse {
   results?: Array<{
@@ -151,17 +148,6 @@ function googleResourceName(customerId: string): string {
   return `customers/${customerId}`;
 }
 
-function getGoogleApiErrorMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object" && "error" in body) {
-    const error = (body as GoogleAdsApiErrorBody).error;
-
-    if (typeof error?.message === "string" && error.message.trim()) {
-      return error.message.trim();
-    }
-  }
-
-  return fallback;
-}
 
 async function searchGoogleAds<T>(
   accessToken: string,
@@ -179,39 +165,21 @@ async function searchGoogleAds<T>(
   let pageToken: string | undefined;
 
   while (true) {
-    const response = await fetch(
-      `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${normalizedCustomerId}/googleAds:search`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "developer-token": developerToken,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          query,
-          ...(pageToken ? { pageToken } : {}),
-        }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
-
-    const body: unknown = await response.json().catch(() => null);
-
-    if (!response.ok) {
-      throw new Error(
-        `Google Ads account lookup failed for ${normalizedCustomerId}: ${getGoogleApiErrorMessage(
-          body,
-          `HTTP ${response.status}`,
-        )}`,
-      );
-    }
-
-    const page = (body ?? {}) as {
+    const page = await requestGoogleAdsJson<{
       results?: T[];
       nextPageToken?: string;
-    };
+    }>({
+      url: "https://googleads.googleapis.com/" + GOOGLE_ADS_API_VERSION +
+        "/customers/" + normalizedCustomerId + "/googleAds:search",
+      method: "POST",
+      accessToken,
+      developerToken,
+      body: {
+        query,
+        ...(pageToken ? { pageToken } : {}),
+      },
+      timeoutMs: 30_000,
+    });
 
     if (Array.isArray(page.results)) {
       results.push(...page.results);
@@ -276,95 +244,36 @@ async function discoverGoogleAdsAccounts(
   managerAccountsExpanded: number;
   warnings: string[];
 }> {
-  // Use Google's authenticated OAuth client instead of raw fetch.
-  const oauthClient = createGoogleOAuthClient();
-
-  oauthClient.setCredentials({
-    access_token: accessToken.trim(),
-  });
-
+  // Use an explicit OAuth Bearer header for ListAccessibleCustomers.
   let accessibleCustomerResourceNames: string[] = [];
 
-  // Step 1: Retrieve directly accessible Google Ads accounts.
   try {
-    const response = await oauthClient.request<{
-      resourceNames?: string[];
-    }>({
-      url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
-      method: "GET",
-      headers: {
-        "developer-token": developerToken.trim(),
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-    });
-
-    const resourceNames = response.data.resourceNames;
-
-    accessibleCustomerResourceNames = Array.isArray(resourceNames)
-      ? resourceNames.filter(
-        (value): value is string =>
-          typeof value === "string" &&
-          Boolean(normalizeGoogleCustomerId(value)),
-      )
-      : [];
-
+    const response = await listAccessibleGoogleAdsCustomers(
+      accessToken,
+      developerToken,
+    );
+    accessibleCustomerResourceNames = response.resourceNames.filter(
+      (value) => Boolean(normalizeGoogleCustomerId(value)),
+    );
     console.info("Google Ads accessible customers result:", {
-      status: response.status,
       customerCount: accessibleCustomerResourceNames.length,
     });
   } catch (error: unknown) {
-
-    const googleError = error as {
-      message?: string;
-      response?: {
-        status?: number;
-        data?: unknown;
-        headers?: Record<string, unknown>;
-      };
-    };
-
-    const responseData = googleError.response?.data as
-      | {
-        error?: {
-          code?: number;
-          message?: string;
-          status?: string;
-          errors?: unknown[];
-          details?: unknown[];
-        };
-      }
-      | undefined;
-
-    const responseHeaders = googleError.response?.headers;
-
-    console.error(
-      "Google Ads FULL authentication error:",
-      JSON.stringify(
-        {
-          httpStatus: googleError.response?.status,
-          apiCode: responseData?.error?.code,
-          apiStatus: responseData?.error?.status,
-          apiMessage: responseData?.error?.message,
-          errors: responseData?.error?.errors,
-          details: responseData?.error?.details,
-          requestId:
-            responseHeaders?.["request-id"] ??
-            responseHeaders?.["google-ads-request-id"],
-        },
-        null,
-        2,
-      ),
-    );
-
+    if (error instanceof GoogleAdsApiRequestError) {
+      console.error("Google Ads ListAccessibleCustomers failed:", {
+        httpStatus: error.httpStatus,
+        apiCode: error.apiCode,
+        apiStatus: error.apiStatus,
+        requestId: error.requestId,
+        message: error.message,
+      });
+      throw error;
+    }
     throw new Error(
-      `Google Ads could not list accessible customers: ${responseData?.error?.message ??
-      googleError.message ??
-      "Unknown Google Ads API error."
-      }`,
+      "Google Ads could not list accessible customers: " +
+        (error instanceof Error ? error.message : "Unknown Google Ads API error."),
     );
   }
-
 
   // Step 2: Apply the account discovery safety limit.
   if (
@@ -412,6 +321,7 @@ async function discoverGoogleAdsAccounts(
         ].join(" "),
       );
     } catch (error) {
+      if (error instanceof GoogleAdsApiRequestError && error.httpStatus === 401) throw error;
       warnings.push(
         `Could not load details for Google Ads account ${customerId}: ${error instanceof Error
           ? error.message
@@ -492,6 +402,7 @@ async function discoverGoogleAdsAccounts(
         }
       }
     } catch (error) {
+      if (error instanceof GoogleAdsApiRequestError && error.httpStatus === 401) throw error;
       warnings.push(
         `Manager account ${customerId} was found, but its client-account hierarchy could not be fully loaded: ${error instanceof Error
           ? error.message
@@ -826,24 +737,33 @@ router.get("/google/accounts", async (req, res) => {
     }
 
     // Get the user's valid Google Ads access token.
-    const accessToken = (
-      await getProviderAccessToken(userId, "googleAds")
-    )
-      .trim()
-      .replace(/^Bearer\s+/i, "");
+    let accessToken = await getProviderAccessToken(userId, "googleAds");
 
-    if (!accessToken) {
+    if (!accessToken.trim()) {
       return res.status(401).json({
         success: false,
         message: "Google Ads access token is missing. Please reconnect.",
       });
     }
 
-    // Discover accessible accounts using the authenticated discovery service.
-    const discovery = await discoverGoogleAdsAccounts(
-      accessToken,
-      developerToken,
-    );
+    // If Google rejects a cached token, force one refresh using the saved
+    // refresh token and retry discovery exactly once.
+    let discovery: Awaited<ReturnType<typeof discoverGoogleAdsAccounts>>;
+    try {
+      discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+    } catch (error) {
+      if (!(error instanceof GoogleAdsApiRequestError) || error.httpStatus !== 401) {
+        throw error;
+      }
+
+      console.warn("Google Ads rejected the cached OAuth token; refreshing once.", {
+        requestId: error.requestId,
+      });
+      accessToken = await getProviderAccessToken(userId, "googleAds", {
+        forceRefresh: true,
+      });
+      discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+    }
 
     // Save accounts belonging to the currently authorized Google identity.
     await saveProviderAccounts(
@@ -905,14 +825,20 @@ router.get("/google/accounts", async (req, res) => {
   } catch (error) {
     console.error("Google Ads account discovery error:", error);
 
-    return res.status(500).json({
+    const authenticationRejected =
+      error instanceof GoogleAdsApiRequestError && error.httpStatus === 401;
+    return res.status(authenticationRejected ? 401 : 500).json({
       success: false,
       connected: true,
       status: "discovery_error",
-      message:
-        error instanceof Error
+      message: authenticationRejected
+        ? "Google Ads rejected the OAuth access token after AdSyntra retried with a refreshed token. Please reconnect Google Ads and try again."
+        : error instanceof Error
           ? error.message
           : "Google Ads account discovery failed.",
+      ...(error instanceof GoogleAdsApiRequestError && error.requestId
+        ? { requestId: error.requestId }
+        : {}),
     });
   }
 });

@@ -112,30 +112,35 @@ export default function ProviderAccountCreationEligibilityPanel({
   }, [enabled, isLoaded, isSignedIn, runId, load]);
 
   const runAction = async (action: EligibilityAction) => {
-    if (action.id === "discover-google") {
-      setIsLoading(true);
-      setError("");
-      try {
-        const token = await getToken();
-        if (!token) throw new Error("Unable to get your authentication token.");
-        const response = await fetch(
-          `${API_BASE_URL}/api/auth/google/accounts?onboardingRunId=${encodeURIComponent(runId)}`,
-          {
-            method: "GET",
-            headers: { Authorization: `Bearer ${token}` },
-            cache: "no-store",
-          },
-        );
-        const payload = await response.json().catch(() => ({})) as { message?: string };
-        if (!response.ok) throw new Error(payload.message || "Google Ads discovery failed.");
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Google Ads discovery failed.");
-      } finally {
-        await load();
-      }
+    if (action.id !== "discover-google") {
+      await load();
       return;
     }
-    await load();
+
+    setIsLoading(true);
+    setError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const response = await fetch(
+        API_BASE_URL + "/api/auth/google/accounts?onboardingRunId=" + encodeURIComponent(runId),
+        {
+          method: "GET",
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) {
+        throw new Error(payload.message || "Google Ads discovery failed (HTTP " + response.status + ").");
+      }
+
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Google Ads discovery failed.");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   if (!enabled || !isLoaded || !isSignedIn) return null;
@@ -234,12 +239,7 @@ export default function ProviderAccountCreationEligibilityPanel({
             })}
           </div>
 
-          <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
-            <p className="text-xs font-semibold text-blue-900">No advertising accounts or business assets were created</p>
-            <p className="mt-1 text-xs leading-5 text-blue-800">
-              These checks only read provider permissions and available account information. Any future creation request will be a separate step with your review and explicit approval. Campaigns will not be published and no advertising spend will be started by onboarding.
-            </p>
-          </div>
+
         </>
       )}
     </section>

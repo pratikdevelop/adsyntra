@@ -9,6 +9,10 @@ import {
 
 export type AdProvider = ProviderName;
 
+export interface ProviderAccessTokenOptions {
+    forceRefresh?: boolean;
+}
+
 const TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 
 /**
@@ -26,6 +30,7 @@ const TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 export async function getProviderAccessToken(
     userId: string,
     provider: AdProvider,
+    options: ProviderAccessTokenOptions = {},
 ): Promise<string> {
     if (!userId?.trim()) {
         throw new Error("Authenticated user ID is required.");
@@ -48,24 +53,13 @@ export async function getProviderAccessToken(
     }
 
     const tokens = providerConnection.tokens;
-    console.log("Google token diagnostics:", {
-    connected: providerConnection.connected,
-    hasAccessToken: Boolean(tokens?.accessToken),
-    hasRefreshToken: Boolean(tokens?.refreshToken),
-    expiryDate: tokens?.expiryDate ?? null,
-    accessTokenLength: tokens?.accessToken?.length ?? 0,
-});
+    const currentAccessToken = tokens?.accessToken
+        ?.trim()
+        .replace(/^Bearer\s+/i, "")
+        .trim();
 
-    if (!tokens?.accessToken) {
-        throw new Error(
-            `${provider} access token is missing. Please reconnect your account.`,
-        );
-    }
-
-    if (!tokens?.accessToken) {
-        throw new Error(
-            `${provider} is not connected. Please connect your account.`,
-        );
+    if (!currentAccessToken) {
+        throw new Error(provider + " access token is missing. Please reconnect your account.");
     }
 
     const now = Date.now();
@@ -83,8 +77,8 @@ const tokenIsValid =
     expiryTime > now + TOKEN_EXPIRY_BUFFER_MS;
 
     // Return the saved token when it has not expired.
-    if (tokenIsValid) {
-        return tokens.accessToken;
+    if (tokenIsValid && !options.forceRefresh) {
+        return currentAccessToken;
     }
 
     // Google Ads: refresh using this user's refresh token.
@@ -121,8 +115,9 @@ const tokenIsValid =
         try {
             const result = await oauthClient.getAccessToken();
 
-            const newAccessToken =
-                result.token ?? oauthClient.credentials.access_token;
+            const newAccessToken = (
+                result.token ?? oauthClient.credentials.access_token ?? ""
+            ).trim().replace(/^Bearer\s+/i, "").trim();
 
             if (!newAccessToken) {
                 throw new Error(

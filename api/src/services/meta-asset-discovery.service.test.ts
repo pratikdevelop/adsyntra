@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   classifyMetaAccountStatus,
+  classifyMetaUserTasks,
   metaPageCanAdvertise,
   normalizeMetaPermissionState,
 } from "./meta-asset-discovery.service.js";
@@ -52,4 +53,31 @@ test("Meta permission states are normalized without assuming a grant", () => {
   assert.equal(normalizeMetaPermissionState("declined"), "declined");
   assert.equal(normalizeMetaPermissionState("expired"), "expired");
   assert.equal(normalizeMetaPermissionState("not_requested"), "not_granted");
+});
+
+test("Meta ad account admin tasks are classified correctly", () => {
+  const result = classifyMetaUserTasks(["MANAGE", "ADVERTISE", "ANALYZE"]);
+  assert.equal(result.status, "ready");
+  assert.equal(result.label, "Ad account admin");
+  assert.equal(result.canManage, true);
+  assert.equal(result.canAdvertise, true);
+  assert.equal(result.canAnalyze, true);
+});
+
+test("Meta advertiser tasks allow campaign work but not account administration", () => {
+  const result = classifyMetaUserTasks(["ADVERTISE", "ANALYZE"]);
+  assert.equal(result.status, "ready");
+  assert.equal(result.label, "Advertiser");
+  assert.equal(result.canManage, false);
+});
+
+test("Meta reporting-only tasks require campaign access before campaign work", () => {
+  const result = classifyMetaUserTasks(["ANALYZE"]);
+  assert.equal(result.status, "action_required");
+  assert.equal(result.canAdvertise, false);
+});
+
+test("Meta missing and unknown task values are not guessed", () => {
+  assert.equal(classifyMetaUserTasks([]).status, "permission_missing");
+  assert.equal(classifyMetaUserTasks(undefined).status, "unable_to_verify");
 });

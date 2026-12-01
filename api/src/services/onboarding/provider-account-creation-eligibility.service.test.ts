@@ -130,6 +130,20 @@ test("Google does not guess when an account's type or status is unknown", () => 
   assert.match(result.summary, /could not verify/i);
 });
 
+test("Google does not use a Manager Account with unknown direct-access provenance", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput({
+    accounts: [{
+      id: "customers/1234567890",
+      name: "Manager with unknown source",
+      isManager: true,
+      accountStatus: "ENABLED",
+      source: null,
+    }],
+  }));
+  assert.equal(result.status, "unable_to_verify");
+  assert.match(result.summary, /direct access/i);
+});
+
 test("Google Manager Account passes only after validate-only succeeds", () => {
   const result = evaluateGoogleAccountCreationEligibility(googleInput({
     accounts: [{

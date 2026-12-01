@@ -27,9 +27,9 @@ export function recommendChannels({
   goal,
   businessModel,
   industry,
-  const normalizedIndustry = industry.trim().toLowerCase();
-
+  
 }: ChannelRecommendationInput): ChannelRecommendation {
+  const normalizedIndustry = industry.trim().toLowerCase();
   const visualProductBusiness = includesAny(normalizedIndustry, [
     "fashion", "apparel", "clothing", "garment", "jewellery", "jewelry",
     "cosmetic", "beauty", "skincare", "furniture", "home decor", "decor",

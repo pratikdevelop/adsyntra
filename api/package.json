@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "pack:source": "git archive --format=zip --output=source-only.zip HEAD",
     "test:capabilities": "tsx --test src/campaign-capabilities/campaign-capability.registry.test.ts src/campaign-capabilities/campaign-capability.enforcement.test.ts",
-    "test:ai-campaign-setup": "tsx --test src/ai-campaign-setup/ai-campaign-setup.validation.test.ts src/ai-campaign-setup/mapping/campaign-capability.resolver.test.ts"
+    "test:ai-campaign-setup": "tsx --test src/ai-campaign-setup/ai-campaign-setup.validation.test.ts src/ai-campaign-setup/mapping/campaign-capability.resolver.test.ts",
+    "test:onboarding-provider-access": "tsx --test src/services/meta-asset-discovery.service.test.ts src/services/google-ads-access-readiness.service.test.ts"
   },
   "keywords": [],
   "author": "",

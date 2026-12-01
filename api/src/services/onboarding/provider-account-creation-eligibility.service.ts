@@ -289,6 +289,26 @@ export function evaluateGoogleAccountCreationEligibility(input: {
       };
     }
 
+    const unknownManagerSources = input.accounts.filter((account) =>
+      account.isManager === true && !account.source,
+    );
+    if (unknownManagerSources.length > 0) {
+      return {
+        ...base,
+        status: "unable_to_verify",
+        title: "Google Manager Account access type needs verification",
+        summary: "AdSyntra found a Manager Account but the saved discovery record does not say whether this Google identity has direct access or only an indirect hierarchy relationship. It will not use an unverified manager to request account creation.",
+        actions: [{
+          id: "discover-google",
+          title: "Refresh Google Ads account discovery",
+          description: "Refresh the account inventory so AdSyntra can verify whether the Manager Account is directly accessible to this Google identity.",
+          owner: "you",
+          blocking: true,
+        }],
+        facts: unknownManagerSources.map((account) => account.name),
+      };
+    }
+
     return {
       ...base,
       status: "manual_setup_required",

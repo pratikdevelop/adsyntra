@@ -256,6 +256,25 @@ test("Meta Business Portfolio admin with a business-owned manageable Page is con
   assert.match(result.facts.join(" "), /Page publication status is not exposed/i);
 });
 
+test("Meta does not assume a Page is missing when Page discovery is incomplete", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery({
+      portfolios: [{
+        id: "business-1",
+        name: "Example Business",
+        verificationStatus: null,
+        permittedRoles: ["ADMIN"],
+      }],
+      pagesStatus: "partial",
+    }),
+    existingAdAccountNames: [],
+    profile,
+  });
+  assert.equal(result.status, "unable_to_verify");
+  assert.match(result.summary, /could not confirm a complete Page inventory/i);
+});
+
 test("Meta does not assume Business Portfolio admin access when role data is absent", () => {
   const result = evaluateMetaAccountCreationEligibility({
     connected: true,

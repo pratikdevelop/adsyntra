@@ -17,6 +17,7 @@ import {
   validateGoogleManagerCanCreateClient,
   type GoogleAccountSnapshot,
   type GoogleManagerValidation,
+  type MetaExistingAdAccount,
   type ProviderAccountCreationEligibility,
 } from "../services/onboarding/provider-account-creation-eligibility.service.js";
 
@@ -75,6 +76,19 @@ function isGoogleManagerCandidate(account: GoogleAccountSnapshot): boolean {
 function providerAccounts(connection: ProviderConnection | undefined): unknown[] {
   return Array.isArray(connection?.accounts) ? connection.accounts : [];
 }
+function metaExistingAdAccounts(accounts: unknown[]): MetaExistingAdAccount[] {
+  return accounts.map((account) => {
+    const record = asRecord(account);
+    const rawStatus = record.accountStatus ?? record.account_status ?? record.status;
+    const status = typeof rawStatus === "number" && Number.isInteger(rawStatus)
+      ? rawStatus
+      : typeof rawStatus === "string" && /^\\d+$/.test(rawStatus.trim())
+        ? Number(rawStatus.trim())
+        : null;
+    return { name: accountName(account), status };
+  });
+}
+
 
 function emptyEligibility(
   provider: "google" | "meta",
@@ -191,7 +205,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
 
     if (run.selectedProviders.includes("meta")) {
       const metaConnection = connection?.providers.metaAds;
-      const existingAccounts = providerAccounts(metaConnection).map(accountName);
+      const existingAccounts = metaExistingAdAccounts(providerAccounts(metaConnection));
       let metaDiscovery: MetaAssetDiscoveryResult | null = null;
 
       if (metaConnection?.connected) {
@@ -208,7 +222,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       providers.meta = evaluateMetaAccountCreationEligibility({
         connected: metaConnection?.connected === true,
         discovery: metaDiscovery,
-        existingAdAccountNames: existingAccounts,
+        existingAdAccounts: existingAccounts,
         profile: {
           businessName: profile.businessName,
           businessEmail: profile.businessEmail,

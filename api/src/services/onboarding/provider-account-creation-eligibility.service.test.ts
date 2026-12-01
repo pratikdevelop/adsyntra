@@ -196,7 +196,7 @@ test("Meta may proceed to Business Portfolio confirmation when a manageable Page
   assert.equal(result.noAssetsCreated, true);
 });
 
-test("Meta existing Business Portfolio admin is not blocked when Page inventory is empty", () => {
+test("Meta requires a business-owned Page before creating an Ad Account", () => {
   const result = evaluateMetaAccountCreationEligibility({
     connected: true,
     discovery: metaDiscovery({
@@ -210,8 +210,36 @@ test("Meta existing Business Portfolio admin is not blocked when Page inventory 
     existingAdAccountNames: [],
     profile,
   });
+  assert.equal(result.status, "manual_setup_required");
+  assert.match(result.summary, /business-owned Page/i);
+});
+
+test("Meta Business Portfolio admin with a business-owned manageable Page is conditional", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery({
+      portfolios: [{
+        id: "business-1",
+        name: "Example Business",
+        verificationStatus: null,
+        permittedRoles: ["ADMIN"],
+      }],
+      pages: [{
+        id: "page-1",
+        name: "Example Business Page",
+        category: "Retail",
+        source: ["business_owned"],
+        tasks: ["MANAGE"],
+        canAdvertise: true,
+        adAccountAssociation: "not_checked",
+      }],
+    }),
+    existingAdAccountNames: [],
+    profile,
+  });
   assert.equal(result.status, "conditional");
   assert.match(result.summary, /no validate-only/i);
+  assert.match(result.facts.join(" "), /Page publication status is not exposed/i);
 });
 
 test("Meta does not assume Business Portfolio admin access when role data is absent", () => {

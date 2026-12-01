@@ -1,0 +1,467 @@
+import type { MetaAssetDiscoveryResult } from "../meta-asset-discovery.service.js";
+
+export type ProviderEligibilityStatus =
+  | "not_connected"
+  | "discovery_required"
+  | "existing_account_available"
+  | "ready_for_confirmation"
+  | "conditional"
+  | "manual_setup_required"
+  | "permission_required"
+  | "platform_configuration_required"
+  | "not_eligible"
+  | "unable_to_verify";
+
+export interface EligibilityAction {
+  id: string;
+  title: string;
+  description: string;
+  owner: "you" | "adsyntra" | "provider";
+  blocking: boolean;
+  url?: string;
+}
+
+export interface ProviderAccountCreationEligibility {
+  provider: "google" | "meta";
+  status: ProviderEligibilityStatus;
+  title: string;
+  summary: string;
+  actions: EligibilityAction[];
+  facts: string[];
+  readOnly: true;
+  noAssetsCreated: true;
+}
+
+export interface GoogleAccountSnapshot {
+  id: string;
+  name: string;
+  isManager: boolean | null;
+  accountStatus: string | null;
+  source: string | null;
+}
+
+export interface GoogleManagerValidation {
+  status: "eligible" | "not_eligible" | "error";
+  message: string;
+  errorCode?: string;
+}
+
+export interface BusinessProfileSetup {
+  businessName: string;
+  currency: string;
+  timezone: string;
+}
+
+function normalizedText(value: unknown): string {
+  return typeof value === "string" ? value.trim().toUpperCase() : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+export function normalizeGoogleManagerCustomerId(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const match = String(value).trim().match(/^(?:customers\/)?(\d{6,20})$/);
+  return match?.[1] ?? null;
+}
+
+/**
+ * Google Ads createCustomerClient supports validateOnly. This call checks
+ * parameters and manager eligibility without creating a customer account.
+ */
+export async function validateGoogleManagerCanCreateClient(
+  input: {
+    accessToken: string;
+    developerToken: string;
+    managerCustomerId: string;
+    profile: BusinessProfileSetup;
+  },
+  fetcher: typeof fetch = fetch,
+): Promise<GoogleManagerValidation> {
+  const managerId = normalizeGoogleManagerCustomerId(input.managerCustomerId);
+  if (!managerId) {
+    return { status: "error", errorCode: "INVALID_MANAGER_ID", message: "The discovered Google Manager Account ID could not be verified." };
+  }
+
+  try {
+    const response = await fetcher(
+      `https://googleads.googleapis.com/v26/customers/${managerId}:createCustomerClient`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+          "developer-token": input.developerToken,
+          "login-customer-id": managerId,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          customerClient: {
+            descriptiveName: input.profile.businessName,
+            currencyCode: input.profile.currency,
+            timeZone: input.profile.timezone,
+          },
+          validateOnly: true,
+        }),
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+
+    const body: unknown = await response.json().catch(() => null);
+    if (response.ok) {
+      return {
+        status: "eligible",
+        message: "Google Ads accepted the validate-only request. The manager passed this API check; no account was created.",
+      };
+    }
+
+    const error = asRecord(asRecord(body).error);
+    const message = typeof error.message === "string"
+      ? error.message
+      : `Google Ads returned HTTP ${response.status} during the validate-only check.`;
+    const serialized = JSON.stringify(body ?? "");
+    const knownCodes = [
+      "CREATION_DENIED_INELIGIBLE_MCC",
+      "CREATION_DENIED_FOR_POLICY_VIOLATION",
+      "TOO_MANY_ACCOUNTS",
+      "TOO_MANY_ACCOUNTS_AT_MANAGER",
+      "MAX_DEPTH_EXCEEDED",
+    ];
+    const errorCode = knownCodes.find((code) => serialized.includes(code));
+
+    return {
+      status: errorCode ? "not_eligible" : "error",
+      message,
+      ...(errorCode ? { errorCode } : {}),
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      errorCode: "REQUEST_FAILED",
+      message: error instanceof Error ? error.message : "Google Ads manager eligibility could not be checked.",
+    };
+  }
+}
+
+export function evaluateGoogleAccountCreationEligibility(input: {
+  connected: boolean;
+  discoveryCompleted: boolean;
+  accounts: GoogleAccountSnapshot[];
+  developerTokenConfigured: boolean;
+  profile: BusinessProfileSetup;
+  managerValidation?: GoogleManagerValidation | null;
+}): ProviderAccountCreationEligibility {
+  const base = { provider: "google" as const, readOnly: true as const, noAssetsCreated: true as const };
+
+  if (!input.connected) {
+    return {
+      ...base,
+      status: "not_connected",
+      title: "Connect Google Ads",
+      summary: "Connect the Google identity that should manage your advertising. An existing Ads account is not required just to connect.",
+      actions: [{ id: "connect-google", title: "Connect Google", description: "Authorize the Google identity you want to use with AdSyntra.", owner: "you", blocking: true }],
+      facts: [],
+    };
+  }
+
+  if (!input.discoveryCompleted) {
+    return {
+      ...base,
+      status: "discovery_required",
+      title: "Check Google account access",
+      summary: "Google is connected, but account discovery has not completed for this onboarding run.",
+      actions: [{ id: "discover-google", title: "Refresh Google Ads discovery", description: "AdSyntra must check whether this identity can access an advertiser account or a Manager Account.", owner: "you", blocking: true }],
+      facts: [],
+    };
+  }
+
+  const activeAccounts = input.accounts.filter((account) => {
+    const status = normalizedText(account.accountStatus);
+    return account.isManager === false && !["SUSPENDED", "CANCELED", "CLOSED"].includes(status);
+  });
+
+  if (activeAccounts.length > 0) {
+    return {
+      ...base,
+      status: "existing_account_available",
+      title: "An existing Google Ads account is available",
+      summary: "AdSyntra found an advertiser account this Google identity can access. Reuse it where possible instead of creating a duplicate.",
+      actions: [{ id: "select-google-existing", title: "Review and select the existing account", description: "Choose the advertiser account in Account Connections before preparing campaigns.", owner: "you", blocking: false }],
+      facts: activeAccounts.map((account) => account.name),
+    };
+  }
+
+  const managers = input.accounts.filter((account) => {
+    const status = normalizedText(account.accountStatus);
+    const direct = !account.source || account.source === "DIRECT_ACCESS";
+    return account.isManager === true && direct && !["SUSPENDED", "CANCELED", "CLOSED"].includes(status);
+  });
+
+  if (managers.length === 0) {
+    return {
+      ...base,
+      status: "manual_setup_required",
+      title: "One first-time Google Ads setup step is required",
+      summary: "Google's API creates a client account under an existing eligible Manager Account. It does not create the first standalone Ads account for a new Google identity, so AdSyntra cannot complete this first step through the current API flow.",
+      actions: [{ id: "google-first-account", title: "Complete your first Google Ads setup", description: "Open Google Ads while signed in with this same Google identity. Complete Google's initial account setup, then return to AdSyntra and refresh discovery.", owner: "you", blocking: true, url: "https://ads.google.com/home/" }],
+      facts: [
+        `${input.accounts.length} accessible Google account(s) were discovered.`,
+        "No directly accessible, eligible Manager Account was identified.",
+      ],
+    };
+  }
+
+  if (!input.developerTokenConfigured) {
+    return {
+      ...base,
+      status: "platform_configuration_required",
+      title: "Google Ads API configuration is required",
+      summary: "A Manager Account was found, but AdSyntra's server does not have a Google Ads developer token configured. This is a platform configuration task, not a task for the advertiser.",
+      actions: [{ id: "google-developer-token", title: "Configure the Google Ads developer token", description: "The AdSyntra operator must verify the token and its access level before running the API eligibility check.", owner: "adsyntra", blocking: true }],
+      facts: managers.map((account) => account.name),
+    };
+  }
+
+  if (!input.managerValidation) {
+    return {
+      ...base,
+      status: "unable_to_verify",
+      title: "Google Manager Account check is incomplete",
+      summary: "AdSyntra found a Manager Account but did not receive a validate-only result. Retry before making a creation decision.",
+      actions: [{ id: "retry-google-validation", title: "Retry the Google eligibility check", description: "Google's validateOnly option checks eligibility without creating an account.", owner: "you", blocking: true }],
+      facts: managers.map((account) => account.name),
+    };
+  }
+
+  if (input.managerValidation.status === "eligible") {
+    return {
+      ...base,
+      status: "ready_for_confirmation",
+      title: "Google account creation passed the eligibility check",
+      summary: "Google Ads accepted the validate-only request for this Manager Account. The new client account can be prepared for review, but it will not be created until you approve a separate provisioning step.",
+      actions: [{ id: "review-google-account", title: "Review account name, currency and time zone", description: "Confirm these details before the separate creation step. Google treats currency and time zone as immutable after account creation.", owner: "you", blocking: true }],
+      facts: [
+        `Manager Account: ${managers[0]?.name ?? "Available"}`,
+        `Business name: ${input.profile.businessName}`,
+        `Currency: ${input.profile.currency}`,
+        `Time zone: ${input.profile.timezone}`,
+        "Google's validate-only request succeeded; no account was created.",
+      ],
+    };
+  }
+
+  const code = input.managerValidation.errorCode ?? "";
+  if (code === "CREATION_DENIED_INELIGIBLE_MCC") {
+    return {
+      ...base,
+      status: "manual_setup_required",
+      title: "This Google Manager Account cannot create a client account yet",
+      summary: "Google rejected the manager eligibility check. Its documented requirement includes more than USD 1,000 in advertiser spend and good standing with Google Ads policies.",
+      actions: [{ id: "google-manager-eligibility", title: "Review Manager Account eligibility with Google", description: "Use an eligible Manager Account or complete the required provider-side steps, then refresh the validate-only check.", owner: "you", blocking: true, url: "https://support.google.com/google-ads/" }],
+      facts: [input.managerValidation.message],
+    };
+  }
+
+  if (code === "CREATION_DENIED_FOR_POLICY_VIOLATION") {
+    return {
+      ...base,
+      status: "not_eligible",
+      title: "Google did not approve client-account creation",
+      summary: "Google Ads returned a policy-related creation denial. AdSyntra cannot override this provider decision.",
+      actions: [{ id: "google-policy-review", title: "Review the Google Ads policy restriction", description: "Follow Google's guidance for the affected Manager Account.", owner: "you", blocking: true, url: "https://support.google.com/google-ads/" }],
+      facts: [input.managerValidation.message],
+    };
+  }
+
+  if (["TOO_MANY_ACCOUNTS", "TOO_MANY_ACCOUNTS_AT_MANAGER", "MAX_DEPTH_EXCEEDED"].includes(code)) {
+    return {
+      ...base,
+      status: "manual_setup_required",
+      title: "Google's manager hierarchy limit was reached",
+      summary: "Google rejected client-account creation because of an account or hierarchy limit. Resolve the condition before retrying.",
+      actions: [{ id: "google-manager-limit", title: "Review the Manager Account hierarchy", description: "Use another eligible Manager Account or resolve the limit with Google.", owner: "you", blocking: true, url: "https://support.google.com/google-ads/" }],
+      facts: [input.managerValidation.message],
+    };
+  }
+
+  return {
+    ...base,
+    status: "unable_to_verify",
+    title: "Google could not confirm Manager Account eligibility",
+    summary: "The validate-only request did not complete successfully. AdSyntra has not created an account. Review the provider response and retry after the issue is resolved.",
+    actions: [{ id: "retry-google-validation", title: "Review the Google API check and retry", description: "This validation-only call does not create an account.", owner: "adsyntra", blocking: true }],
+    facts: [input.managerValidation.message],
+  };
+}
+
+function granted(discovery: MetaAssetDiscoveryResult, name: string): boolean | null {
+  const state = discovery.permissions.find((permission) => permission.name === name)?.state;
+  if (state === "granted") return true;
+  if (state === "unknown" || state === undefined) return null;
+  return false;
+}
+
+export function evaluateMetaAccountCreationEligibility(input: {
+  connected: boolean;
+  discovery: MetaAssetDiscoveryResult | null;
+  existingAdAccountNames: string[];
+}): ProviderAccountCreationEligibility {
+  const base = { provider: "meta" as const, readOnly: true as const, noAssetsCreated: true as const };
+
+  if (!input.connected) {
+    return {
+      ...base,
+      status: "not_connected",
+      title: "Connect Meta",
+      summary: "Connect the Facebook identity that manages your business assets. An existing Meta Ad Account is not required just to connect.",
+      actions: [{ id: "connect-meta", title: "Connect Meta", description: "Authorize the Facebook identity you want AdSyntra to use.", owner: "you", blocking: true }],
+      facts: [],
+    };
+  }
+
+  if (!input.discovery) {
+    return {
+      ...base,
+      status: "unable_to_verify",
+      title: "Meta assets could not be checked",
+      summary: "The Meta identity is connected, but AdSyntra could not complete a fresh read-only check of Business Portfolios and Pages.",
+      actions: [{ id: "retry-meta-discovery", title: "Refresh Meta asset discovery", description: "AdSyntra needs to read Business Portfolio roles and Facebook Page tasks before evaluating creation eligibility.", owner: "you", blocking: true }],
+      facts: [],
+    };
+  }
+
+  if (input.existingAdAccountNames.length > 0) {
+    return {
+      ...base,
+      status: "existing_account_available",
+      title: "An existing Meta Ad Account is available",
+      summary: "AdSyntra found an advertising account this Meta identity can access. Reuse it where possible instead of creating a duplicate.",
+      actions: [{ id: "select-meta-existing", title: "Review and select the existing account", description: "Choose the account in Account Connections before preparing campaigns.", owner: "you", blocking: false }],
+      facts: input.existingAdAccountNames,
+    };
+  }
+
+  const businessManagement = granted(input.discovery, "business_management");
+  if (businessManagement === false) {
+    return {
+      ...base,
+      status: "permission_required",
+      title: "Meta Business Management permission is required",
+      summary: "The connected Meta identity has not granted business_management. AdSyntra needs it to discover and manage Business Portfolios and their assets.",
+      actions: [{ id: "grant-meta-business-management", title: "Reconnect Meta with Business Management access", description: "Enable the approved business_management permission in the Meta Login for Business consent flow.", owner: "you", blocking: true }],
+      facts: [],
+    };
+  }
+  if (businessManagement === null) {
+    return {
+      ...base,
+      status: "unable_to_verify",
+      title: "Meta Business Management permission is unverified",
+      summary: "Meta did not return a complete permission list. AdSyntra cannot safely evaluate Business Portfolio creation.",
+      actions: [{ id: "retry-meta-permissions", title: "Refresh Meta permissions", description: "Reconnect only if Meta reports that the required permission is missing or expired.", owner: "you", blocking: true }],
+      facts: input.discovery.warnings,
+    };
+  }
+
+  const pagesShowList = granted(input.discovery, "pages_show_list");
+  if (pagesShowList === false) {
+    return {
+      ...base,
+      status: "permission_required",
+      title: "Meta Page discovery permission is required",
+      summary: "AdSyntra needs pages_show_list to discover Pages the connected Facebook identity can manage.",
+      actions: [{ id: "grant-meta-pages-show-list", title: "Reconnect Meta with Page-list access", description: "Enable pages_show_list in the approved Meta Login for Business configuration.", owner: "you", blocking: true }],
+      facts: [],
+    };
+  }
+
+  const adsManagement = granted(input.discovery, "ads_management");
+  const pages = input.discovery.pages.items;
+  const manageablePages = pages.filter((page) => page.tasks.some((task) => task.toUpperCase() === "MANAGE"));
+  const portfolios = input.discovery.businessPortfolios.items;
+
+  if (portfolios.length === 0) {
+    if (manageablePages.length === 0) {
+      return {
+        ...base,
+        status: input.discovery.pages.status === "unable_to_verify" ? "unable_to_verify" : "manual_setup_required",
+        title: "A Facebook Page is needed before Meta Business setup",
+        summary: "Meta requires a primary Facebook Page when creating a Business Portfolio. No Page with confirmed MANAGE access was found for this identity. Create or gain admin access to a Page, then return to AdSyntra.",
+        actions: [{ id: "meta-create-page", title: "Create or gain admin access to a Facebook Page", description: "Complete this provider-side Page setup, then return to AdSyntra and refresh discovery. API-based Page creation is restricted to test users or apps explicitly allowlisted by Meta; AdSyntra has not verified that exception.", owner: "you", blocking: true, url: "https://www.facebook.com/pages/create" }],
+        facts: ["Business Portfolio creation requires a primary Facebook Page.", "The current AdSyntra Meta permission set does not include pages_manage_metadata."],
+      };
+    }
+
+    const actions: EligibilityAction[] = [
+      { id: "meta-verify-app-access", title: "Verify AdSyntra's Meta API access level", description: "The required Marketing API access level is an AdSyntra app setting and cannot be inferred from user OAuth permissions.", owner: "adsyntra", blocking: true },
+    ];
+    if (adsManagement !== true) {
+      actions.push({ id: "meta-grant-ads-management", title: "Grant Ads Management permission", description: "AdSyntra needs approved ads_management access before it can manage or create an Ad Account.", owner: "you", blocking: true });
+    }
+    actions.push({ id: "meta-confirm-business-details", title: "Review business details and primary Page", description: "AdSyntra will ask for approval before a separate Business Portfolio creation request.", owner: "you", blocking: true });
+
+    return {
+      ...base,
+      status: adsManagement === false ? "permission_required" : "conditional",
+      title: "Meta Business Portfolio creation may be handled by AdSyntra",
+      summary: "A Facebook Page with MANAGE access and business_management permission are available. Meta documents an API to create a Business Portfolio using that Page. AdSyntra must verify its app-level access and required permissions before asking you to approve creation.",
+      actions,
+      facts: [`Facebook Page available: ${manageablePages[0]?.name ?? "Yes"}`, "Business Portfolio creation is separate from Ad Account creation.", "No Business Portfolio or Ad Account has been created."],
+    };
+  }
+
+  const adminPortfolios = portfolios.filter((business) => business.permittedRoles.some((role) => role.toUpperCase() === "ADMIN"));
+  if (adminPortfolios.length === 0) {
+    return {
+      ...base,
+      status: "manual_setup_required",
+      title: "Business Portfolio admin access is required",
+      summary: "Meta returned existing Business Portfolios, but none reports the ADMIN role for this identity. AdSyntra cannot create a new Ad Account under a Business Portfolio where the connected identity is not an admin.",
+      actions: [{ id: "meta-request-business-admin", title: "Ask a Business Portfolio admin to grant admin access", description: "After the access change is accepted, return to AdSyntra and refresh discovery.", owner: "you", blocking: true, url: "https://business.facebook.com/settings/" }],
+      facts: portfolios.map((business) => business.name),
+    };
+  }
+
+  const businessOwnedPages = pages.filter((page) => page.source.includes("business_owned"));
+  if (businessOwnedPages.length === 0) {
+    return {
+      ...base,
+      status: "manual_setup_required",
+      title: "Add a Page to the Business Portfolio",
+      summary: "A Business Portfolio admin was found, but AdSyntra could not confirm a Page owned by the Business Portfolio. Complete the Page setup, then refresh discovery.",
+      actions: [{ id: "meta-add-primary-page", title: "Add your business Page to the Business Portfolio", description: "Use Meta Business Settings to add or confirm the business's Page, then refresh discovery.", owner: "you", blocking: true, url: "https://business.facebook.com/settings/pages" }],
+      facts: adminPortfolios.map((business) => business.name),
+    };
+  }
+
+  if (adsManagement !== true) {
+    return {
+      ...base,
+      status: adsManagement === false ? "permission_required" : "unable_to_verify",
+      title: "Meta Ads Management permission is required",
+      summary: "The Business Portfolio and Page are present, but AdSyntra cannot confirm ads_management permission for this identity. Account creation eligibility cannot be assessed until the required permission is granted.",
+      actions: [{ id: "grant-meta-ads-management", title: "Reconnect Meta with Ads Management access", description: "Grant the approved ads_management permission and refresh the eligibility check.", owner: "you", blocking: true }],
+      facts: adminPortfolios.map((business) => business.name),
+    };
+  }
+
+  return {
+    ...base,
+    status: "conditional",
+    title: "Meta Ad Account creation prerequisites are mostly present",
+    summary: "The identity is an admin of a Business Portfolio and a business-owned Page was discovered. Meta has no validate-only Ad Account creation request in this flow, so final standing, incomplete assets and API creation limits are enforced by Meta during a separately approved creation request.",
+    actions: [
+      { id: "meta-verify-app-access", title: "Verify AdSyntra's Meta Marketing API access level", description: "This app-level requirement must be confirmed by the AdSyntra operator before provisioning.", owner: "adsyntra", blocking: true },
+      { id: "meta-confirm-account-details", title: "Review Ad Account details", description: "Confirm the account name, currency, time zone and business relationship fields. Meta requires a numeric timezone_id; AdSyntra must map the saved IANA time zone before creation.", owner: "you", blocking: true },
+      { id: "meta-provider-limit-check", title: "Confirm Meta account creation limits and business standing", description: "Meta enforces its API-created Ad Account limit and may reject creation when a business has incomplete Ad Accounts or unpublished Pages.", owner: "provider", blocking: true },
+    ],
+    facts: [
+      `Business Portfolio admin access: ${adminPortfolios.map((business) => business.name).join(", ")}`,
+      `${businessOwnedPages.length} business-owned Page(s) discovered.`,
+      "This is a conditional assessment, not a guarantee that Meta will accept account creation.",
+    ],
+  };
+}

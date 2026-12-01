@@ -67,7 +67,7 @@ function googleAccountSnapshots(accounts: unknown[]): GoogleAccountSnapshot[] {
 function isGoogleManagerCandidate(account: GoogleAccountSnapshot): boolean {
   const status = (account.accountStatus ?? "").toUpperCase();
   return account.isManager === true &&
-    (!account.source || account.source === "DIRECT_ACCESS") &&
+    account.source === "DIRECT_ACCESS" &&
     !["SUSPENDED", "CANCELED", "CLOSED"].includes(status) &&
     normalizeGoogleManagerCustomerId(account.id) !== null;
 }

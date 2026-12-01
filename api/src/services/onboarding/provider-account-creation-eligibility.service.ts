@@ -179,35 +179,129 @@ export function evaluateGoogleAccountCreationEligibility(input: {
     };
   }
 
-  const activeAccounts = input.accounts.filter((account) => {
-    const status = normalizedText(account.accountStatus);
-    return account.isManager === false && !["SUSPENDED", "CANCELED", "CLOSED"].includes(status);
-  });
+  const activeAccounts = input.accounts.filter((account) =>
+    account.isManager === false && normalizedText(account.accountStatus) === "ENABLED",
+  );
 
   if (activeAccounts.length > 0) {
     return {
       ...base,
       status: "existing_account_available",
       title: "An existing Google Ads account is available",
-      summary: "AdSyntra found an advertiser account this Google identity can access. Reuse it where possible instead of creating a duplicate.",
-      actions: [{ id: "select-google-existing", title: "Review and select the existing account", description: "Choose the advertiser account in Account Connections before preparing campaigns.", owner: "you", blocking: false }],
+      summary: "AdSyntra found an enabled advertiser account this Google identity can access. Reuse it where possible instead of creating a duplicate.",
+      actions: [{
+        id: "select-google-existing",
+        title: "Review and select the existing account",
+        description: "Choose the advertiser account in Account Connections before preparing campaigns.",
+        owner: "you",
+        blocking: false,
+      }],
       facts: activeAccounts.map((account) => account.name),
     };
   }
 
-  const managers = input.accounts.filter((account) => {
-    const status = normalizedText(account.accountStatus);
-    const direct = !account.source || account.source === "DIRECT_ACCESS";
-    return account.isManager === true && direct && !["SUSPENDED", "CANCELED", "CLOSED"].includes(status);
-  });
+  const unclassifiedAccounts = input.accounts.filter((account) =>
+    account.isManager === null || !account.accountStatus,
+  );
+  if (unclassifiedAccounts.length > 0) {
+    return {
+      ...base,
+      status: "unable_to_verify",
+      title: "Google Ads account details need another check",
+      summary: "Google returned accessible customer accounts, but AdSyntra could not verify their manager type or account status. It will not recommend creating a new account until those details are clear.",
+      actions: [{
+        id: "discover-google",
+        title: "Refresh Google Ads account discovery",
+        description: "AdSyntra will reload the customer details before deciding whether an account can be reused or created under a Manager Account.",
+        owner: "you",
+        blocking: true,
+      }],
+      facts: unclassifiedAccounts.map((account) => account.name),
+    };
+  }
+
+  const inactiveAdvertisers = input.accounts.filter((account) =>
+    account.isManager === false && normalizedText(account.accountStatus) !== "ENABLED",
+  );
+  if (inactiveAdvertisers.length > 0) {
+    return {
+      ...base,
+      status: "not_eligible",
+      title: "The discovered Google Ads account is not active",
+      summary: "Google returned advertiser accounts, but none is in ENABLED status. AdSyntra will not silently create another account to bypass a provider restriction.",
+      actions: [{
+        id: "google-review-account-status",
+        title: "Review the Google Ads account status",
+        description: "Resolve the provider-side account restriction or confirm which other authorized account should be used.",
+        owner: "you",
+        blocking: true,
+        url: "https://ads.google.com/home/",
+      }],
+      facts: inactiveAdvertisers.map((account) => `${account.name}: ${account.accountStatus}`),
+    };
+  }
+
+  const directManagers = input.accounts.filter((account) =>
+    account.isManager === true &&
+    (!account.source || account.source === "DIRECT_ACCESS"),
+  );
+  const managers = directManagers.filter((account) =>
+    normalizedText(account.accountStatus) === "ENABLED",
+  );
+
+  if (directManagers.length > 0 && managers.length === 0) {
+    return {
+      ...base,
+      status: "not_eligible",
+      title: "The accessible Google Manager Account is not active",
+      summary: "A directly accessible Manager Account was found, but Google did not report it as ENABLED. AdSyntra cannot use it to create a client account.",
+      actions: [{
+        id: "google-review-manager-status",
+        title: "Review the Manager Account status with Google",
+        description: "Resolve the provider restriction or connect a different eligible Manager Account.",
+        owner: "you",
+        blocking: true,
+        url: "https://ads.google.com/home/",
+      }],
+      facts: directManagers.map((account) => `${account.name}: ${account.accountStatus}`),
+    };
+  }
 
   if (managers.length === 0) {
+    const indirectManagers = input.accounts.filter((account) =>
+      account.isManager === true && account.source === "MANAGER_HIERARCHY",
+    );
+    if (indirectManagers.length > 0) {
+      return {
+        ...base,
+        status: "manual_setup_required",
+        title: "Direct Manager Account access is required",
+        summary: "A Manager Account appears in the discovered hierarchy, but this identity does not have direct access to it. Google requires an eligible Manager Account to create a new client; AdSyntra cannot use an indirect manager relationship as proof of creation authority.",
+        actions: [{
+          id: "google-request-manager-access",
+          title: "Ask the Manager Account admin for direct access",
+          description: "After the admin grants the appropriate access, return to AdSyntra and refresh discovery.",
+          owner: "you",
+          blocking: true,
+          url: "https://ads.google.com/home/",
+        }],
+        facts: indirectManagers.map((account) => account.name),
+      };
+    }
+
     return {
       ...base,
       status: "manual_setup_required",
       title: "One first-time Google Ads setup step is required",
       summary: "Google's API creates a client account under an existing eligible Manager Account. It does not create the first standalone Ads account for a new Google identity, so AdSyntra cannot complete this first step through the current API flow.",
-      actions: [{ id: "google-first-account", title: "Complete your first Google Ads setup", description: "Open Google Ads while signed in with this same Google identity. Complete Google's initial account setup, then return to AdSyntra and refresh discovery.", owner: "you", blocking: true, url: "https://ads.google.com/home/" }],
+      actions: [{
+        id: "google-first-account",
+        title: "Complete your first Google Ads setup",
+        description: "Open Google Ads while signed in with this same Google identity. Complete Google's initial account setup, then return to AdSyntra and refresh discovery.",
+        owner: "you",
+        blocking: true,
+        url: "https://ads.google.com/home/",
+      }],
       facts: [
         `${input.accounts.length} accessible Google account(s) were discovered.`,
         "No directly accessible, eligible Manager Account was identified.",

@@ -1,0 +1,768 @@
+import { getMetaOAuthConfig } from "../config/meta.js";
+
+type MetaReadiness =
+  | "ready"
+  | "action_required"
+  | "not_eligible"
+  | "permission_missing"
+  | "not_selected"
+  | "no_assets"
+  | "partial"
+  | "unable_to_verify";
+
+type MetaPermissionState =
+  | "granted"
+  | "declined"
+  | "expired"
+  | "not_granted"
+  | "unknown";
+
+interface MetaGraphError {
+  message?: string;
+  type?: string;
+  code?: number;
+  error_subcode?: number;
+  fbtrace_id?: string;
+}
+
+interface MetaGraphEnvelope<T> {
+  data?: T[];
+  paging?: {
+    cursors?: { after?: string };
+    next?: string;
+  };
+  error?: MetaGraphError;
+  id?: string;
+  name?: string;
+  account_status?: number;
+  business?: { id?: string; name?: string };
+  connected_instagram_accounts?: MetaInstagramAccount[];
+}
+
+interface MetaPermissionRow {
+  permission?: string;
+  status?: string;
+}
+
+interface MetaBusiness {
+  id?: string;
+  name?: string;
+  verification_status?: string;
+  permitted_roles?: string[];
+}
+
+interface MetaPage {
+  id?: string;
+  name?: string;
+  category?: string;
+  tasks?: string[];
+}
+
+interface MetaInstagramAccount {
+  id?: string;
+  username?: string;
+  name?: string;
+}
+
+interface MetaPixel {
+  id?: string;
+  name?: string;
+}
+
+interface MetaAssetGroup<T> {
+  status: MetaReadiness;
+  items: T[];
+  message: string;
+}
+
+export interface MetaAssetDiscoveryResult {
+  success: true;
+  apiVersion: string;
+  checkedAt: string;
+  permissions: Array<{
+    name: string;
+    label: string;
+    state: MetaPermissionState;
+    purpose: string;
+  }>;
+  selectedAdAccount: null | {
+    id: string;
+    name: string;
+    providerStatusCode: number | null;
+    providerStatusLabel: string;
+    readiness: MetaReadiness;
+    message: string;
+    linkedInstagramAccounts: Array<{ id: string; username: string | null }>;
+    business: { id: string; name: string | null } | null;
+  };
+  businessPortfolios: MetaAssetGroup<{
+    id: string;
+    name: string;
+    verificationStatus: string | null;
+    permittedRoles: string[];
+  }>;
+  pages: MetaAssetGroup<{
+    id: string;
+    name: string;
+    category: string | null;
+    source: string[];
+    tasks: string[];
+    canAdvertise: boolean | null;
+    adAccountAssociation: "not_checked";
+  }>;
+  instagramAccounts: MetaAssetGroup<{
+    id: string;
+    username: string | null;
+    name: string | null;
+    source: string[];
+    businessId: string | null;
+  }>;
+  pixels: MetaAssetGroup<{
+    id: string;
+    name: string;
+    businessId: string;
+    businessName: string;
+    selectedAdAccountAssociation: "not_checked";
+  }>;
+  warnings: string[];
+  readOnly: true;
+}
+
+export interface SelectedMetaAdAccount {
+  externalAccountId: string;
+  name: string;
+  providerData?: Record<string, unknown>;
+}
+
+class MetaGraphRequestError extends Error {
+  readonly code?: number;
+  readonly subcode?: number;
+
+  constructor(message: string, code?: number, subcode?: number) {
+    super(message);
+    this.name = "MetaGraphRequestError";
+    this.code = code;
+    this.subcode = subcode;
+  }
+}
+
+const MAX_ITEMS_PER_EDGE = 500;
+const MAX_PAGES_PER_EDGE = 10;
+const MAX_BUSINESSES_TO_EXPAND = 25;
+const GRAPH_TIMEOUT_MS = 20_000;
+
+const PERMISSION_DEFINITIONS = [
+  {
+    name: "ads_management",
+    label: "Ads management",
+    purpose: "Campaign and ad management on accounts where the user has the required asset role.",
+  },
+  {
+    name: "ads_read",
+    label: "Ads read",
+    purpose: "Read-only advertising data and Meta Pixel / Dataset inventory.",
+  },
+  {
+    name: "business_management",
+    label: "Business management",
+    purpose: "Business Portfolio and business-owned/shared asset discovery.",
+  },
+  {
+    name: "pages_show_list",
+    label: "Pages list",
+    purpose: "Discover Facebook Pages the connected user can access.",
+  },
+  {
+    name: "pages_read_engagement",
+    label: "Pages read engagement",
+    purpose: "Read additional Page information and engagement-related metadata where allowed.",
+  },
+  {
+    name: "instagram_basic",
+    label: "Instagram basic",
+    purpose: "Read basic Instagram identity details where the connected flow exposes them.",
+  },
+] as const;
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean);
+}
+
+function toNumericStatus(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value)) return value;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return null;
+}
+
+export function classifyMetaAccountStatus(value: unknown): {
+  code: number | null;
+  label: string;
+  readiness: "ready" | "action_required" | "not_eligible" | "unable_to_verify";
+  message: string;
+} {
+  const code = toNumericStatus(value);
+  const known: Record<number, { label: string; readiness: "ready" | "action_required" | "not_eligible"; message: string }> = {
+    1: { label: "Active", readiness: "ready", message: "The Meta ad account is active." },
+    2: { label: "Disabled", readiness: "not_eligible", message: "Meta reports that this ad account is disabled." },
+    3: { label: "Unsettled", readiness: "action_required", message: "Resolve the account settlement issue in Meta before relying on this account for delivery." },
+    7: { label: "Pending risk review", readiness: "not_eligible", message: "Meta has the account under risk review; campaign readiness cannot be confirmed." },
+    8: { label: "Pending settlement", readiness: "action_required", message: "The account has a pending settlement status. Review billing in Meta." },
+    9: { label: "In grace period", readiness: "action_required", message: "The account is in a billing grace period. Review the outstanding billing action in Meta." },
+    100: { label: "Pending closure", readiness: "not_eligible", message: "The account is pending closure and should not be used for a new campaign." },
+    101: { label: "Closed", readiness: "not_eligible", message: "Meta reports that this ad account is closed." },
+  };
+
+  if (code !== null && known[code]) return { code, ...known[code] };
+  if (code === 201 || code === 202) {
+    return {
+      code,
+      label: `API filter value (${code})`,
+      readiness: "unable_to_verify",
+      message: "Meta documents this value as an API filter, not an individual account status.",
+    };
+  }
+  return {
+    code,
+    label: code === null ? "Unknown" : `Unknown status (${code})`,
+    readiness: "unable_to_verify",
+    message: "Meta did not return a recognized individual ad account status.",
+  };
+}
+
+export function normalizeMetaPermissionState(value: unknown): MetaPermissionState {
+  if (typeof value !== "string") return "not_granted";
+  const status = value.trim().toLowerCase();
+  if (status === "granted") return "granted";
+  if (status === "declined") return "declined";
+  if (status === "expired") return "expired";
+  return "not_granted";
+}
+
+export function metaPageCanAdvertise(tasks: unknown): boolean | null {
+  if (!Array.isArray(tasks)) return null;
+  const normalized = tasks.filter((task): task is string => typeof task === "string").map((task) => task.toUpperCase());
+  if (normalized.includes("ADVERTISE") || normalized.includes("MANAGE")) return true;
+  return false;
+}
+
+function readinessForGraphError(error: unknown): MetaReadiness {
+  if (error instanceof MetaGraphRequestError && (error.code === 10 || error.code === 200)) return "permission_missing";
+  return "unable_to_verify";
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  return "Meta did not return a usable response.";
+}
+
+function isGranted(
+  permissionStates: Map<string, MetaPermissionState>,
+  permission: string,
+  permissionLookupSucceeded: boolean,
+): boolean {
+  const state = permissionStates.get(permission);
+  return state === "granted" || (!permissionLookupSucceeded && state === undefined);
+}
+
+async function graphGet<T>(
+  apiVersion: string,
+  path: string,
+  accessToken: string,
+  params: Record<string, string> = {},
+): Promise<MetaGraphEnvelope<T>> {
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\/+/, "")}`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+  });
+  const body = await response.json().catch(() => null) as MetaGraphEnvelope<T> | null;
+
+  if (!response.ok || body?.error) {
+    const error = body?.error;
+    throw new MetaGraphRequestError(
+      error?.message || `Meta Graph API request failed with HTTP ${response.status}.`,
+      error?.code,
+      error?.error_subcode,
+    );
+  }
+  if (!body || typeof body !== "object") {
+    throw new MetaGraphRequestError("Meta returned an invalid Graph API response.");
+  }
+  return body;
+}
+
+async function graphList<T>(
+  apiVersion: string,
+  path: string,
+  accessToken: string,
+  fields: string,
+): Promise<T[]> {
+  const items: T[] = [];
+  let after: string | undefined;
+  let pageCount = 0;
+
+  while (true) {
+    pageCount += 1;
+    const page = await graphGet<T>(apiVersion, path, accessToken, {
+      fields,
+      limit: "100",
+      ...(after ? { after } : {}),
+    });
+    if (Array.isArray(page.data)) items.push(...page.data);
+
+    if (items.length > MAX_ITEMS_PER_EDGE) {
+      throw new MetaGraphRequestError(`Meta returned more than ${MAX_ITEMS_PER_EDGE} assets for ${path}; discovery was stopped for safety.`);
+    }
+
+    const hasNextPage = Boolean(page.paging?.next);
+    if (!hasNextPage) break;
+
+    const next = page.paging?.cursors?.after;
+    if (!next) {
+      throw new MetaGraphRequestError(`Meta returned another page for ${path} without an after cursor; discovery was stopped rather than silently truncating the inventory.`);
+    }
+    if (pageCount >= MAX_PAGES_PER_EDGE) {
+      throw new MetaGraphRequestError(`Meta asset discovery reached the ${MAX_PAGES_PER_EDGE}-page safety limit for ${path}.`);
+    }
+    after = next;
+  }
+
+  return items;
+}
+
+function buildGroupStatus(
+  itemsCount: number,
+  sourceStates: MetaReadiness[],
+): MetaReadiness {
+  if (itemsCount > 0) {
+    return sourceStates.some((state) => state === "unable_to_verify" || state === "permission_missing")
+      ? "partial"
+      : "ready";
+  }
+  if (sourceStates.length > 0 && sourceStates.every((state) => state === "permission_missing")) return "permission_missing";
+  if (sourceStates.some((state) => state === "unable_to_verify")) return "unable_to_verify";
+  if (sourceStates.some((state) => state === "permission_missing")) return "permission_missing";
+  if (sourceStates.some((state) => state === "partial")) return "partial";
+  return "no_assets";
+}
+
+function metaConnectionId(value: string): string | null {
+  const raw = value.trim().replace(/^act_/i, "");
+  return /^\d+$/.test(raw) ? `act_${raw}` : null;
+}
+
+function toPermissionResult(
+  permissionStates: Map<string, MetaPermissionState>,
+  permissionLookupSucceeded: boolean,
+) {
+  return PERMISSION_DEFINITIONS.map((definition) => ({
+    name: definition.name,
+    label: definition.label,
+    state: permissionLookupSucceeded
+      ? permissionStates.get(definition.name) ?? "not_granted"
+      : "unknown" as MetaPermissionState,
+    purpose: definition.purpose,
+  }));
+}
+
+export async function discoverMetaAssetReadiness(
+  accessToken: string,
+  selectedAdAccount: SelectedMetaAdAccount | null,
+): Promise<MetaAssetDiscoveryResult> {
+  const { graphApiVersion } = getMetaOAuthConfig();
+  const warnings: string[] = [];
+
+  let permissionLookupSucceeded = false;
+  const permissionStates = new Map<string, MetaPermissionState>();
+  try {
+    const permissionRows = await graphList<MetaPermissionRow>(
+      graphApiVersion,
+      "me/permissions",
+      accessToken,
+      "permission,status",
+    );
+    for (const row of permissionRows) {
+      const permission = asString(row.permission);
+      if (permission) permissionStates.set(permission, normalizeMetaPermissionState(row.status));
+    }
+    permissionLookupSucceeded = true;
+  } catch (error) {
+    warnings.push(`Meta permissions could not be verified: ${errorMessage(error)}`);
+  }
+
+  const hasBusinessManagement = isGranted(permissionStates, "business_management", permissionLookupSucceeded);
+  const hasPagesShowList = isGranted(permissionStates, "pages_show_list", permissionLookupSucceeded);
+  const hasAdsRead = isGranted(permissionStates, "ads_read", permissionLookupSucceeded);
+  const hasAdsManagement = isGranted(permissionStates, "ads_management", permissionLookupSucceeded);
+
+  const businessPortfolios: MetaAssetDiscoveryResult["businessPortfolios"] = {
+    status: "unable_to_verify",
+    items: [],
+    message: "Business Portfolio access has not been verified.",
+  };
+  const pages: MetaAssetDiscoveryResult["pages"] = {
+    status: "unable_to_verify",
+    items: [],
+    message: "Facebook Page access has not been verified.",
+  };
+  const instagramAccounts: MetaAssetDiscoveryResult["instagramAccounts"] = {
+    status: "unable_to_verify",
+    items: [],
+    message: "Instagram identity access has not been verified.",
+  };
+  const pixels: MetaAssetDiscoveryResult["pixels"] = {
+    status: "unable_to_verify",
+    items: [],
+    message: "Meta Pixel / Dataset access has not been verified.",
+  };
+
+  let businesses: MetaBusiness[] = [];
+  let businessState: MetaReadiness;
+  if (!hasBusinessManagement && permissionLookupSucceeded) {
+    businessState = "permission_missing";
+    businessPortfolios.status = "permission_missing";
+    businessPortfolios.message = "Grant business_management in the Meta Login for Business configuration to discover Business Portfolios.";
+  } else {
+    try {
+      businesses = await graphList<MetaBusiness>(graphApiVersion, "me/businesses", accessToken, "id,name,verification_status,permitted_roles");
+      businesses = businesses.filter((item) => Boolean(asString(item.id)));
+      businessState = businesses.length ? "ready" : "no_assets";
+      businessPortfolios.items = businesses.map((item) => ({
+        id: asString(item.id)!,
+        name: asString(item.name) ?? `Business Portfolio ${item.id}`,
+        verificationStatus: asString(item.verification_status),
+        permittedRoles: asStringArray(item.permitted_roles),
+      }));
+      businessPortfolios.status = businessState;
+      businessPortfolios.message = businesses.length
+        ? `${businesses.length} Business Portfolio${businesses.length === 1 ? "" : "s"} discovered.`
+        : "No Business Portfolios were returned for this Meta identity.";
+    } catch (error) {
+      businessState = readinessForGraphError(error);
+      businessPortfolios.status = businessState;
+      businessPortfolios.message = errorMessage(error);
+      warnings.push(`Business Portfolio discovery failed: ${errorMessage(error)}`);
+    }
+  }
+
+  const pageMap = new Map<string, {
+    id: string; name: string; category: string | null; source: Set<string>; tasks: Set<string>;
+  }>();
+  const pageSourceStates: MetaReadiness[] = [];
+
+  if (!hasPagesShowList && permissionLookupSucceeded) {
+    pageSourceStates.push("permission_missing");
+  } else {
+    try {
+      const directPages = await graphList<MetaPage>(graphApiVersion, "me/accounts", accessToken, "id,name,category,tasks");
+      pageSourceStates.push(directPages.length ? "ready" : "no_assets");
+      for (const item of directPages) {
+        const id = asString(item.id);
+        if (!id) continue;
+        const existing = pageMap.get(id) ?? {
+          id,
+          name: asString(item.name) ?? `Facebook Page ${id}`,
+          category: asString(item.category),
+          source: new Set<string>(),
+          tasks: new Set<string>(),
+        };
+        existing.source.add("direct_user_access");
+        for (const task of asStringArray(item.tasks)) existing.tasks.add(task.toUpperCase());
+        pageMap.set(id, existing);
+      }
+    } catch (error) {
+      pageSourceStates.push(readinessForGraphError(error));
+      warnings.push(`Direct Facebook Page discovery failed: ${errorMessage(error)}`);
+    }
+  }
+
+  const instagramMap = new Map<string, {
+    id: string; username: string | null; name: string | null; source: Set<string>; businessId: string | null;
+  }>();
+  const instagramSourceStates: MetaReadiness[] = [];
+  const pixelMap = new Map<string, {
+    id: string; name: string; businessId: string; businessName: string;
+  }>();
+  const pixelSourceStates: MetaReadiness[] = [];
+
+  if (businesses.length > 0 && hasBusinessManagement) {
+    const limitedBusinesses = businesses.slice(0, MAX_BUSINESSES_TO_EXPAND);
+    if (businesses.length > limitedBusinesses.length) {
+      warnings.push(`Only the first ${MAX_BUSINESSES_TO_EXPAND} Business Portfolios were expanded in this discovery pass.`);
+    }
+
+    for (const business of limitedBusinesses) {
+      const businessId = asString(business.id);
+      if (!businessId || !/^\d+$/.test(businessId)) continue;
+      const businessName = asString(business.name) ?? `Business Portfolio ${businessId}`;
+
+      const [ownedPagesResult, clientPagesResult, ownedInstagramResult, clientInstagramResult, pixelsResult] = await Promise.allSettled([
+        graphList<MetaPage>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_pages`, accessToken, "id,name,category,tasks"),
+        graphList<MetaPage>(graphApiVersion, `${encodeURIComponent(businessId)}/client_pages`, accessToken, "id,name,category,tasks"),
+        hasAdsManagement
+          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_instagram_assets`, accessToken, "id,username,name")
+          : Promise.reject(new MetaGraphRequestError("Grant ads_management to discover Business Portfolio Instagram assets." , 200)),
+        hasAdsManagement
+          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/client_instagram_assets`, accessToken, "id,username,name")
+          : Promise.reject(new MetaGraphRequestError("Grant ads_management to discover client Instagram assets.", 200)),
+        hasAdsRead
+          ? graphList<MetaPixel>(graphApiVersion, `${encodeURIComponent(businessId)}/adspixels`, accessToken, "id,name")
+          : Promise.reject(new MetaGraphRequestError("Grant ads_read to discover Meta Pixels / Datasets.", 200)),
+      ]);
+
+      const addPages = (result: PromiseSettledResult<MetaPage[]>, relationship: string) => {
+        if (result.status === "rejected") {
+          pageSourceStates.push(readinessForGraphError(result.reason));
+          warnings.push(`${relationship} for ${businessName} could not be loaded: ${errorMessage(result.reason)}`);
+          return;
+        }
+        pageSourceStates.push(result.value.length ? "ready" : "no_assets");
+        for (const item of result.value) {
+          const id = asString(item.id);
+          if (!id) continue;
+          const existing = pageMap.get(id) ?? {
+            id,
+            name: asString(item.name) ?? `Facebook Page ${id}`,
+            category: asString(item.category),
+            source: new Set<string>(),
+            tasks: new Set<string>(),
+          };
+          existing.source.add(relationship);
+          for (const task of asStringArray(item.tasks)) existing.tasks.add(task.toUpperCase());
+          pageMap.set(id, existing);
+        }
+      };
+
+      addPages(ownedPagesResult, "business_owned");
+      addPages(clientPagesResult, "business_client_access");
+
+      const addInstagram = (result: PromiseSettledResult<MetaInstagramAccount[]>, source: string) => {
+        if (result.status === "rejected") {
+          instagramSourceStates.push(readinessForGraphError(result.reason));
+          warnings.push(`${source} for ${businessName} could not be loaded: ${errorMessage(result.reason)}`);
+          return;
+        }
+        instagramSourceStates.push(result.value.length ? "ready" : "no_assets");
+        for (const item of result.value) {
+          const id = asString(item.id);
+          if (!id) continue;
+          const existing = instagramMap.get(id) ?? {
+            id,
+            username: asString(item.username),
+            name: asString(item.name),
+            source: new Set<string>(),
+            businessId,
+          };
+          existing.source.add(source);
+          if (!existing.username) existing.username = asString(item.username);
+          if (!existing.name) existing.name = asString(item.name);
+          instagramMap.set(id, existing);
+        }
+      };
+
+      addInstagram(ownedInstagramResult, "business_owned");
+      addInstagram(clientInstagramResult, "business_client_access");
+
+      if (pixelsResult.status === "rejected") {
+        pixelSourceStates.push(readinessForGraphError(pixelsResult.reason));
+        warnings.push(`Pixel / Dataset inventory for ${businessName} could not be loaded: ${errorMessage(pixelsResult.reason)}`);
+      } else {
+        pixelSourceStates.push(pixelsResult.value.length ? "ready" : "no_assets");
+        for (const item of pixelsResult.value) {
+          const id = asString(item.id);
+          if (!id) continue;
+          pixelMap.set(id, {
+            id,
+            name: asString(item.name) ?? `Meta Pixel ${id}`,
+            businessId,
+            businessName,
+          });
+        }
+      }
+    }
+  } else if (businesses.length === 0 && businessState === "no_assets") {
+    pageSourceStates.push("no_assets");
+    instagramSourceStates.push("no_assets");
+    pixelSourceStates.push("no_assets");
+  } else {
+    pageSourceStates.push(hasBusinessManagement ? "no_assets" : "permission_missing");
+    instagramSourceStates.push(hasBusinessManagement && hasAdsManagement ? "no_assets" : "permission_missing");
+    pixelSourceStates.push(hasBusinessManagement && hasAdsRead ? "no_assets" : "permission_missing");
+  }
+
+  const pageItems = Array.from(pageMap.values()).map((item) => {
+    const tasks = Array.from(item.tasks);
+    return {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      source: Array.from(item.source),
+      tasks,
+      canAdvertise: tasks.length ? metaPageCanAdvertise(tasks) : null,
+      adAccountAssociation: "not_checked" as const,
+    };
+  });
+
+  pages.items = pageItems;
+  pages.status = buildGroupStatus(pageItems.length, pageSourceStates);
+  pages.message = pageItems.length
+    ? `${pageItems.length} Facebook Page${pageItems.length === 1 ? "" : "s"} discovered. Page access tasks are reported where Meta returned them; Page-to-ad-account compatibility is not inferred.`
+    : pages.status === "permission_missing"
+      ? "Grant pages_show_list and/or business_management in Meta Login for Business to discover accessible Pages."
+      : pages.status === "unable_to_verify"
+        ? "Meta could not verify Facebook Page access. Review the warning details and retry."
+        : "No Facebook Pages were returned for the connected Meta identity and discovered Business Portfolios.";
+
+  const instagramItems = Array.from(instagramMap.values()).map((item) => ({
+    id: item.id,
+    username: item.username,
+    name: item.name,
+    source: Array.from(item.source),
+    businessId: item.businessId,
+  }));
+  instagramAccounts.items = instagramItems;
+  instagramAccounts.status = buildGroupStatus(instagramItems.length, instagramSourceStates);
+  instagramAccounts.message = instagramItems.length
+    ? `${instagramItems.length} Instagram business asset${instagramItems.length === 1 ? "" : "s"} discovered from accessible Business Portfolios.`
+    : instagramAccounts.status === "permission_missing"
+      ? "Grant business_management and ads_management in Meta Login for Business to discover Business Portfolio Instagram assets."
+      : instagramAccounts.status === "unable_to_verify"
+        ? "Meta could not verify Instagram asset access. Review the warning details and retry."
+        : "No Instagram business assets were returned from the discovered Business Portfolios.";
+
+  const pixelItems = Array.from(pixelMap.values()).map((item) => ({
+    ...item,
+    selectedAdAccountAssociation: "not_checked" as const,
+  }));
+  pixels.items = pixelItems;
+  pixels.status = buildGroupStatus(pixelItems.length, pixelSourceStates);
+  pixels.message = pixelItems.length
+    ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. Their relationship to the selected ad account is not yet verified.`
+    : pixels.status === "permission_missing"
+      ? "Grant ads_read and business_management in Meta Login for Business to discover Pixels / Datasets."
+      : pixels.status === "unable_to_verify"
+        ? "Meta could not verify Pixel / Dataset access. Review the warning details and retry."
+        : "No Meta Pixels / Datasets were returned from the discovered Business Portfolios.";
+
+  let selectedAccountResult: MetaAssetDiscoveryResult["selectedAdAccount"] = null;
+  if (!selectedAdAccount) {
+    selectedAccountResult = null;
+  } else {
+    const accountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (!accountNodeId) {
+      selectedAccountResult = {
+        id: selectedAdAccount.externalAccountId,
+        name: selectedAdAccount.name,
+        providerStatusCode: null,
+        providerStatusLabel: "Invalid account ID",
+        readiness: "unable_to_verify",
+        message: "The saved Meta ad account ID is not in the expected act_<id> format.",
+        linkedInstagramAccounts: [],
+        business: null,
+      };
+    } else {
+      try {
+        const node = await graphGet<never>(graphApiVersion, accountNodeId, accessToken, {
+          fields: "id,name,account_status,business{id,name}",
+        });
+        const status = classifyMetaAccountStatus(node.account_status);
+        selectedAccountResult = {
+          id: asString(node.id) ?? accountNodeId,
+          name: asString(node.name) ?? selectedAdAccount.name,
+          providerStatusCode: status.code,
+          providerStatusLabel: status.label,
+          readiness: status.readiness,
+          message: status.message,
+          linkedInstagramAccounts: [],
+          business: node.business?.id
+            ? { id: String(node.business.id), name: asString(node.business.name) }
+            : null,
+        };
+
+        if (hasAdsRead || hasAdsManagement) {
+          try {
+            const linkedInstagram = await graphList<MetaInstagramAccount>(
+              graphApiVersion,
+              `${accountNodeId}/connected_instagram_accounts`,
+              accessToken,
+              "id,username",
+            );
+            selectedAccountResult.linkedInstagramAccounts = linkedInstagram
+              .filter((item) => Boolean(asString(item.id)))
+              .map((item) => ({ id: asString(item.id)!, username: asString(item.username) }));
+            if (selectedAccountResult.linkedInstagramAccounts.length > 0) {
+              for (const account of selectedAccountResult.linkedInstagramAccounts) {
+                const existing = instagramMap.get(account.id);
+                if (!existing) {
+                  instagramMap.set(account.id, {
+                    id: account.id,
+                    username: account.username,
+                    name: null,
+                    source: new Set(["selected_ad_account_connection"]),
+                    businessId: null,
+                  });
+                } else {
+                  existing.source.add("selected_ad_account_connection");
+                }
+              }
+              const refreshed = Array.from(instagramMap.values()).map((item) => ({
+                id: item.id,
+                username: item.username,
+                name: item.name,
+                source: Array.from(item.source),
+                businessId: item.businessId,
+              }));
+              instagramAccounts.items = refreshed;
+              instagramAccounts.status = buildGroupStatus(refreshed.length, instagramSourceStates);
+              instagramAccounts.message = `${refreshed.length} Instagram identity asset${refreshed.length === 1 ? "" : "s"} discovered across Business Portfolios and the selected ad account.`;
+            }
+          } catch (error) {
+            warnings.push(`Instagram identities linked to the selected ad account could not be loaded: ${errorMessage(error)}`);
+          }
+        } else {
+          warnings.push("The selected account's linked Instagram identities were not checked because neither ads_read nor ads_management is granted.");
+        }
+      } catch (error) {
+        const cachedStatus = classifyMetaAccountStatus(
+          selectedAdAccount.providerData?.account_status ?? selectedAdAccount.providerData?.status,
+        );
+        selectedAccountResult = {
+          id: accountNodeId,
+          name: selectedAdAccount.name,
+          providerStatusCode: cachedStatus.code,
+          providerStatusLabel: cachedStatus.code === null ? "Live status unavailable" : cachedStatus.label,
+          readiness: "unable_to_verify",
+          message: `The selected ad account could not be re-validated with Meta: ${errorMessage(error)}`,
+          linkedInstagramAccounts: [],
+          business: null,
+        };
+        warnings.push(`Selected Meta ad account validation failed: ${errorMessage(error)}`);
+      }
+    }
+  }
+
+  return {
+    success: true,
+    apiVersion: graphApiVersion,
+    checkedAt: new Date().toISOString(),
+    permissions: toPermissionResult(permissionStates, permissionLookupSucceeded),
+    selectedAdAccount: selectedAccountResult,
+    businessPortfolios,
+    pages,
+    instagramAccounts,
+    pixels,
+    warnings,
+    readOnly: true,
+  };
+}

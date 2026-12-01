@@ -48,6 +48,13 @@ export async function getProviderAccessToken(
     }
 
     const tokens = providerConnection.tokens;
+    console.log("Google token diagnostics:", {
+    connected: providerConnection.connected,
+    hasAccessToken: Boolean(tokens?.accessToken),
+    hasRefreshToken: Boolean(tokens?.refreshToken),
+    expiryDate: tokens?.expiryDate ?? null,
+    accessTokenLength: tokens?.accessToken?.length ?? 0,
+});
 
     if (!tokens?.accessToken) {
         throw new Error(
@@ -63,9 +70,17 @@ export async function getProviderAccessToken(
 
     const now = Date.now();
 
-    const tokenIsValid =
-        tokens.expiryDate === null ||
-        tokens.expiryDate > now + TOKEN_EXPIRY_BUFFER_MS;
+
+const expiryTime =
+    tokens.expiryDate instanceof Date
+        ? tokens.expiryDate.getTime()
+        : typeof tokens.expiryDate === "number"
+          ? tokens.expiryDate
+          : null;
+
+const tokenIsValid =
+    expiryTime !== null &&
+    expiryTime > now + TOKEN_EXPIRY_BUFFER_MS;
 
     // Return the saved token when it has not expired.
     if (tokenIsValid) {

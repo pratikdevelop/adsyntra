@@ -37,6 +37,8 @@ export interface OnboardingRun {
   primaryGoal?: OnboardingGoal;
   selectedProviders: OnboardingProvider[];
   connectedProviders: OnboardingProvider[];
+  /** Providers for which account discovery completed successfully, even if zero accounts were found. */
+  discoveredProviders: OnboardingProvider[];
   status: OnboardingRunStatus;
   currentStep: OnboardingRunStep;
   idempotencyKey: string;
@@ -73,6 +75,10 @@ const onboardingRunSchema = new Schema<OnboardingRun>(
       default: [],
     },
     connectedProviders: {
+      type: [{ type: String, enum: ONBOARDING_PROVIDERS }],
+      default: [],
+    },
+    discoveredProviders: {
       type: [{ type: String, enum: ONBOARDING_PROVIDERS }],
       default: [],
     },

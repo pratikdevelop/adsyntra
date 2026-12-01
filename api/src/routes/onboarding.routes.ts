@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
@@ -13,6 +12,7 @@ import {
   parseCreateOnboardingRun,
   parseUpdateOnboardingRun,
 } from "../services/onboarding/onboarding-run.validation.js";
+import onboardingProviderRoutes from "./onboarding-provider.routes.js";
 
 const router = Router();
 
@@ -254,5 +254,7 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
     return sendError(res, 500, "Unable to update onboarding progress right now.");
   }
 });
+
+router.use(onboardingProviderRoutes);
 
 export default router;

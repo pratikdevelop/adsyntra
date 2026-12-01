@@ -32,28 +32,38 @@ export async function assertOnboardingProviderCanConnect(
     .lean()
     .exec();
 
-  if (!run) throw new Error("Onboarding run was not found or is no longer active.");
+  if (!run) {
+    throw new Error("Onboarding run was not found or is no longer active.");
+  }
 
   if (!run.selectedProviders.includes(selectedProvider)) {
     if (run.mode !== "existing_accounts") {
       throw new Error("This provider was not selected for the current onboarding run.");
     }
 
-    // On the quick-connect path, the user can add Google or Meta as they
-    // choose each provider in the existing Provider Settings screen.
+    // The quick-connect path adds a provider only when the user starts
+    // connecting that provider from Provider Settings.
     await OnboardingRunModel.updateOne(
-      { _id: onboardingRunId, clerkUserId, status: { $nin: ["completed", "blocked", "failed"] } },
+      {
+        _id: onboardingRunId,
+        clerkUserId,
+        status: { $nin: ["completed", "blocked", "failed"] },
+      },
       {
         $addToSet: { selectedProviders: selectedProvider },
-        $set: { status: "awaiting_connections", currentStep: "provider_connection" },
+        $set: {
+          status: "awaiting_connections",
+          currentStep: "provider_connection",
+        },
       },
     ).exec();
   }
 }
 
 /**
- * Records OAuth completion only. This does not claim that advertiser accounts
- * were discovered, linked, verified, or provisioned.
+ * Records OAuth completion only. It deliberately clears this provider's
+ * discovery marker: after a new authorization, the account list must be
+ * refreshed before onboarding can move to asset review.
  */
 export async function markOnboardingProviderConnected(
   clerkUserId: string,
@@ -72,10 +82,11 @@ export async function markOnboardingProviderConnected(
     },
     {
       $addToSet: { connectedProviders: selectedProvider },
+      $pull: { discoveredProviders: selectedProvider },
     },
     { new: true, runValidators: true },
   )
-    .select("_id selectedProviders connectedProviders")
+    .select("_id selectedProviders connectedProviders discoveredProviders")
     .lean()
     .exec();
 
@@ -86,6 +97,11 @@ export async function markOnboardingProviderConnected(
     updatedRun.selectedProviders.length > 0 &&
     updatedRun.selectedProviders.every((item) => connectedProviders.includes(item));
 
+  const discoveredProviders = updatedRun.discoveredProviders ?? [];
+  const allSelectedProvidersDiscovered =
+    updatedRun.selectedProviders.length > 0 &&
+    updatedRun.selectedProviders.every((item) => discoveredProviders.includes(item));
+
   await OnboardingRunModel.updateOne(
     {
       _id: onboardingRunId,
@@ -94,8 +110,16 @@ export async function markOnboardingProviderConnected(
     },
     {
       $set: {
-        status: allSelectedProvidersConnected ? "discovering" : "awaiting_connections",
-        currentStep: allSelectedProvidersConnected ? "asset_discovery" : "provider_connection",
+        status: !allSelectedProvidersConnected
+          ? "awaiting_connections"
+          : allSelectedProvidersDiscovered
+            ? "awaiting_asset_decisions"
+            : "discovering",
+        currentStep: !allSelectedProvidersConnected
+          ? "provider_connection"
+          : allSelectedProvidersDiscovered
+            ? "asset_review"
+            : "asset_discovery",
       },
     },
   ).exec();

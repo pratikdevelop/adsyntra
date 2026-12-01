@@ -27,6 +27,9 @@ import {
   assertOnboardingProviderCanConnect,
   markOnboardingProviderConnected,
 } from "../services/onboarding/onboarding-oauth.service.js";
+import {
+  markOnboardingProviderDiscovered,
+} from "../services/onboarding/onboarding-account-discovery.service.js";
 
 const router = express.Router();
 
@@ -645,9 +648,11 @@ router.get("/google/callback", async (req: Request, res: Response) => {
         "Google authorization did not return a refresh token."
       );
 
-      return res.redirect(getFrontendProviderUrl("google", "error"));
+      return res.redirect(
+        getFrontendProviderUrl("google", "error", undefined, onboardingRunId)
+      );
     }
-  
+
     await saveProviderTokens(userId, "googleAds", {
       accessToken: tokens.access_token,
       refreshToken,
@@ -657,8 +662,25 @@ router.get("/google/callback", async (req: Request, res: Response) => {
           : null,
     });
 
+    if (onboardingRunId) {
+      try {
+        await markOnboardingProviderConnected(
+          userId,
+          onboardingRunId,
+          "googleAds",
+        );
+      } catch (progressError) {
+        // OAuth credentials are already stored. A progress-sync failure must
+        // not turn a successful provider connection into an OAuth failure.
+        console.error(
+          "Unable to update Google onboarding connection progress:",
+          progressError,
+        );
+      }
+    }
+
     return res.redirect(
-      getFrontendProviderUrl("google", "connected")
+      getFrontendProviderUrl("google", "connected", undefined, onboardingRunId)
     );
   } catch (error) {
     console.error("Google OAuth callback error:", error);
@@ -685,6 +707,20 @@ router.get("/google/accounts", async (req, res) => {
       });
     }
 
+    let onboardingRunId: string | undefined;
+    try {
+      onboardingRunId = await getOptionalOnboardingRunId(
+        req,
+        userId,
+        "googleAds",
+      );
+    } catch (error) {
+      return res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : "Invalid onboarding run.",
+      });
+    }
+
     const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
 
     if (!developerToken) {
@@ -701,6 +737,10 @@ router.get("/google/accounts", async (req, res) => {
     // the accounts it can access so accounts from a previous Google identity
     // are not incorrectly displayed under the new connection.
     await saveProviderAccounts(userId, "googleAds", discovery.accounts);
+
+    if (onboardingRunId) {
+      await markOnboardingProviderDiscovered(userId, onboardingRunId, "google");
+    }
 
     if (discovery.accounts.length === 0) {
       return res.status(200).json({
@@ -1042,11 +1082,19 @@ router.get("/meta/callback", async (req: any, res: any) => {
     });
 
     if (onboardingRunId) {
-      await markOnboardingProviderConnected(
-        userId,
-        onboardingRunId,
-        "metaAds",
-      );
+      try {
+        await markOnboardingProviderConnected(
+          userId,
+          onboardingRunId,
+          "metaAds",
+        );
+      } catch (progressError) {
+        // Token persistence succeeded; preserve the successful OAuth result.
+        console.error(
+          "Unable to update Meta onboarding connection progress:",
+          progressError,
+        );
+      }
     }
 
     try {
@@ -1059,6 +1107,10 @@ router.get("/meta/callback", async (req: any, res: any) => {
         "metaAds",
         accounts
       );
+
+      if (onboardingRunId) {
+        await markOnboardingProviderDiscovered(userId, onboardingRunId, "meta");
+      }
 
       return res.redirect(
         getFrontendProviderUrl("meta", "connected", "success", onboardingRunId)
@@ -1097,6 +1149,20 @@ router.get("/meta/accounts", async (req, res) => {
       });
     }
 
+    let onboardingRunId: string | undefined;
+    try {
+      onboardingRunId = await getOptionalOnboardingRunId(
+        req,
+        userId,
+        "metaAds",
+      );
+    } catch (error) {
+      return res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : "Invalid onboarding run.",
+      });
+    }
+
     const accessToken = await getProviderAccessToken(
       userId,
       "metaAds"
@@ -1109,6 +1175,10 @@ router.get("/meta/accounts", async (req, res) => {
       "metaAds",
       accounts
     );
+
+    if (onboardingRunId) {
+      await markOnboardingProviderDiscovered(userId, onboardingRunId, "meta");
+    }
 
     return res.json({
       message: "Meta ad account discovery successful.",

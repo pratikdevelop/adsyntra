@@ -1,6 +1,6 @@
 # AdSyntra — Product & Implementation Roadmap
 
-**Updated:** 30 November 2026 (AI Campaign Setup AI-02A contract/validation, AI-02B secure website research foundation and initial AI-02D capability resolver added to API source)  
+**Updated:** 1 December 2026 (Provider Account Creation Eligibility foundation and beginner no-account flow added to API/frontend source)  
 **Document owner:** AdSyntra project  
 **Purpose:** Single working roadmap for the next implementation passes, Google Ads product transitions, campaign-type support, migration workflows, and existing implementation gaps.
 
@@ -908,3 +908,47 @@ Phase 2 adds an isolated read-only website research service under `api/src/ai-ca
 Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.ts`, `sitemap-discovery.ts`, `html-extractor.ts`, `website-research.service.ts`, shared types and focused test fixtures. The service performs bounded first-party website retrieval, creates evidence records compatible with blueprint v1.0.0, and returns explicit no-website/partial/unavailable/disallowed states. It does not invoke AI, persist a job, expose an endpoint or create campaigns.
 
 **Validation policy:** keep the following full-project checks deferred until release readiness, as requested: `npm run test:ai-campaign-setup`, `npm run typecheck`, `npm run build`. Do not mark Phase 2 as production verified.
+
+
+---
+
+## Provider account creation eligibility — 1 December 2026
+
+**Current phase:** Phase 3 — Business Asset Discovery, Access and Eligibility. The implementation below is a read-only eligibility assessment; it does not create provider accounts or business assets.
+
+### Implemented in source
+
+- `GET /api/onboarding/runs/:runId/creation-eligibility` is mounted under the authenticated onboarding API and is scoped to the signed-in user's beginner onboarding run.
+- `api/src/services/onboarding/provider-account-creation-eligibility.service.ts` provides provider-independent result types and Google/Meta eligibility rules.
+- Google Ads:
+  - Reuses an accessible advertiser account when one is found.
+  - Treats an empty account inventory as a new-advertiser state, not an OAuth failure.
+  - Explains that Google's API creates client accounts under an existing eligible Manager Account; it does not create a first standalone Ads account.
+  - When a directly accessible Manager Account is available and the AdSyntra developer token is configured, calls `CreateCustomerClient` with `validateOnly: true`. This checks provider eligibility without creating an account.
+  - Separates manager eligibility, provider policy restrictions and AdSyntra developer-token configuration.
+- Meta:
+  - Runs Business Portfolio and Page discovery without requiring a selected Ad Account.
+  - Prefers an existing Ad Account when available.
+  - Checks `business_management`, `pages_show_list`, `ads_management`, Business Portfolio role information and Page management tasks.
+  - Checks for a primary Page specifically when the workflow needs to create a new Business Portfolio. An existing Business Portfolio is not blocked merely because no Page was returned by the discovery query.
+  - Keeps Meta app/API access level as an AdSyntra platform configuration dependency. User-granted OAuth scopes alone do not prove app review/access level.
+  - Does not claim that a conditional assessment guarantees Meta will accept Ad Account creation; Meta's API enforces its account limits and business eligibility during the later provider call.
+- The beginner Asset Readiness screen no longer requires an existing ad account to be selected before showing eligibility. Zero discovered accounts are labelled as "not created yet" for beginner users. Existing advertiser flow keeps its account selection and account-specific access checks.
+- Added focused regression tests in `api/src/services/onboarding/provider-account-creation-eligibility.service.test.ts` and included them in `npm run test:onboarding-provider-access`.
+
+### Provider constraints that shape the UX
+
+- **Google Ads:** the first standalone Google Ads setup must be completed with Google when the connected identity has no eligible Manager Account. Once an eligible Manager Account exists, AdSyntra can check the client-account creation request with `validateOnly`; a separate user-approved provisioning step is still required.
+- **Meta:** creating a new Business Portfolio requires a primary Facebook Page and appropriate business/app access. The current AdSyntra app's eligibility for API-based Page creation has not been verified, so the workflow must not promise automatic Page creation. If there is no manageable Page, the user is guided to the provider step. For an existing Business Portfolio, AdSyntra checks admin access and user permissions before it can proceed to a separately approved Ad Account creation step.
+- Google Business Profile remains optional and deferred; it is not required for Google Ads or Meta Ads onboarding.
+
+### Still pending
+
+1. Confirm the Meta app's actual Marketing API access level and app-review state in the Meta developer console.
+2. Complete provider-specific setup intake fields and review screens (Google business name, currency, time zone; Meta Business Portfolio/Ad Account details and time-zone ID mapping).
+3. Implement explicit user-confirmation records and auditable consent for each provider-asset creation.
+4. Implement idempotent Google client-account and Meta Business Portfolio/Ad Account provisioning, including provider error mapping, partial success and retry/resume handling.
+5. Verify the created assets by rediscovering them, link the selected account into AdSyntra, then continue to campaign setup. Campaign publishing and spend approval remain separate.
+6. Run the focused onboarding tests, full backend typecheck/build, frontend checks and provider live validation at the agreed product-readiness gate. The GitHub source changes have not been locally typechecked or runtime-tested in this session.
+
+**Safety rule:** eligibility checks are read-only. No Business Portfolio, Page, Google Ads customer, Meta Ad Account, Pixel/Dataset, campaign or billing setting may be created or changed by this phase. Any later provisioning endpoint must require explicit user confirmation and idempotency protection.

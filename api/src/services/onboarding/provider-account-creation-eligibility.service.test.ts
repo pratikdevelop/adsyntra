@@ -11,6 +11,7 @@ import type { MetaAssetDiscoveryResult } from "../meta-asset-discovery.service.j
 
 const profile = {
   businessName: "Example Store",
+  businessEmail: "owner@example.com",
   currency: "INR",
   timezone: "Asia/Kolkata",
 };
@@ -153,6 +154,7 @@ test("Meta first-time user without a Business Portfolio or manageable Page gets 
     connected: true,
     discovery: metaDiscovery(),
     existingAdAccountNames: [],
+    profile,
   });
   assert.equal(result.status, "manual_setup_required");
   assert.match(result.summary, /primary Facebook Page/i);
@@ -217,6 +219,7 @@ test("Meta prefers reusing an existing ad account over creating another one", ()
     connected: true,
     discovery: metaDiscovery(),
     existingAdAccountNames: ["Existing Meta Ad Account"],
+    profile,
   });
   assert.equal(result.status, "existing_account_available");
 });

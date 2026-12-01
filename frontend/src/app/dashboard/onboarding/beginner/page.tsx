@@ -1,0 +1,484 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+
+import { authenticatedApiRequest } from "@/lib/api";
+
+type BusinessModel = "STORE_FRONT" | "SERVICE_AREA" | "HYBRID" | "ONLINE_ONLY";
+type OnboardingGoal = "SALES" | "LEADS" | "STORE_VISITS" | "APP_INSTALLS" | "AWARENESS" | "OTHER";
+type OnboardingProvider = "google" | "meta";
+
+interface OnboardingRunResponse {
+  run?: {
+    mode?: string;
+    primaryGoal?: OnboardingGoal;
+    selectedProviders?: OnboardingProvider[];
+  } | null;
+}
+
+interface BusinessProfileResponse {
+  profile?: {
+    businessName?: string;
+    industry?: { code?: string; label?: string };
+    businessModel?: BusinessModel;
+    websiteUrl?: string;
+    businessEmail?: string;
+    phoneE164?: string;
+    countryCode?: string;
+    address?: {
+      line1?: string;
+      line2?: string;
+      locality?: string;
+      administrativeArea?: string;
+      postalCode?: string;
+      countryCode?: string;
+    };
+    serviceAreas?: string[];
+    timezone?: string;
+    currency?: string;
+    description?: string;
+  } | null;
+}
+
+const GOALS: Array<{ id: OnboardingGoal; title: string; description: string }> = [
+  { id: "SALES", title: "Sell products or services", description: "Get more purchases, bookings or orders." },
+  { id: "LEADS", title: "Get enquiries and leads", description: "Receive calls, forms, messages or quote requests." },
+  { id: "STORE_VISITS", title: "Attract local customers", description: "Help people discover or visit a physical business." },
+  { id: "APP_INSTALLS", title: "Grow my app", description: "Encourage people to install and use an app." },
+  { id: "AWARENESS", title: "Build awareness", description: "Reach more people and introduce them to the business." },
+  { id: "OTHER", title: "Something else", description: "I have a different advertising objective." },
+];
+
+const BUSINESS_MODELS: Array<{ value: BusinessModel; label: string; description: string }> = [
+  { value: "STORE_FRONT", label: "Physical location", description: "Customers visit my shop, office or venue." },
+  { value: "SERVICE_AREA", label: "Service-area business", description: "I travel to customers or serve selected areas." },
+  { value: "HYBRID", label: "Both online and physical", description: "Customers can visit me and buy or enquire online." },
+  { value: "ONLINE_ONLY", label: "Online-only business", description: "I sell or provide services entirely online." },
+];
+
+const PROVIDERS: Array<{ id: OnboardingProvider; label: string; description: string }> = [
+  { id: "google", label: "Google Ads", description: "Reach people searching for products and services." },
+  { id: "meta", label: "Meta Ads", description: "Reach people across Facebook and Instagram." },
+];
+
+function toIndustryCode(label: string): string {
+  const code = label.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
+  return code || "OTHER";
+}
+
+function getRunIdFromLocation(): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("onboardingRunId") ?? "";
+}
+
+export default function BeginnerOnboardingPage() {
+  const router = useRouter();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+
+  const [runId, setRunId] = useState("");
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [businessName, setBusinessName] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [businessModel, setBusinessModel] = useState<BusinessModel | "">("");
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [businessEmail, setBusinessEmail] = useState("");
+  const [phoneE164, setPhoneE164] = useState("");
+  const [countryCode, setCountryCode] = useState("");
+  const [addressLine1, setAddressLine1] = useState("");
+  const [addressLine2, setAddressLine2] = useState("");
+  const [locality, setLocality] = useState("");
+  const [administrativeArea, setAdministrativeArea] = useState("");
+  const [postalCode, setPostalCode] = useState("");
+  const [serviceAreasText, setServiceAreasText] = useState("");
+  const [timezone, setTimezone] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [description, setDescription] = useState("");
+  const [primaryGoal, setPrimaryGoal] = useState<OnboardingGoal | "">("");
+  const [selectedProviders, setSelectedProviders] = useState<OnboardingProvider[]>([]);
+
+  const needsAddress = businessModel === "STORE_FRONT" || businessModel === "HYBRID";
+  const needsServiceAreas = businessModel === "SERVICE_AREA";
+  const businessModelDescription = useMemo(
+    () => BUSINESS_MODELS.find((item) => item.value === businessModel)?.description ?? "",
+    [businessModel],
+  );
+
+  useEffect(() => {
+    const id = getRunIdFromLocation();
+    if (!id) {
+      setError("Your onboarding session is missing. Please start again from the welcome screen.");
+      setLoadingProfile(false);
+      router.replace("/dashboard/onboarding");
+      return;
+    }
+    setRunId(id);
+  }, [router]);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !runId) return;
+
+    let cancelled = false;
+
+    const loadProfile = async () => {
+      try {
+        setLoadingProfile(true);
+        const token = await getToken();
+        if (!token) throw new Error("Unable to get your authentication token.");
+
+        const [profileResponse, runResponse] = await Promise.all([
+          authenticatedApiRequest(
+            "/api/onboarding/business-profile",
+            token,
+          ) as Promise<BusinessProfileResponse>,
+          authenticatedApiRequest(
+            `/api/onboarding/runs/${encodeURIComponent(runId)}`,
+            token,
+          ) as Promise<OnboardingRunResponse>,
+        ]);
+
+        if (cancelled) return;
+        if (runResponse.run?.mode !== "beginner") {
+          throw new Error("This onboarding session is not a beginner setup. Return to the welcome screen.");
+        }
+        setPrimaryGoal(runResponse.run.primaryGoal ?? "");
+        setSelectedProviders(runResponse.run.selectedProviders ?? []);
+        if (!profileResponse.profile) return;
+        const profile = profileResponse.profile;
+        setBusinessName(profile.businessName ?? "");
+        setIndustry(profile.industry?.label ?? "");
+        setBusinessModel(profile.businessModel ?? "");
+        setWebsiteUrl(profile.websiteUrl ?? "");
+        setBusinessEmail(profile.businessEmail ?? "");
+        setPhoneE164(profile.phoneE164 ?? "");
+        setCountryCode(profile.countryCode ?? "");
+        setAddressLine1(profile.address?.line1 ?? "");
+        setAddressLine2(profile.address?.line2 ?? "");
+        setLocality(profile.address?.locality ?? "");
+        setAdministrativeArea(profile.address?.administrativeArea ?? "");
+        setPostalCode(profile.address?.postalCode ?? "");
+        setServiceAreasText((profile.serviceAreas ?? []).join(", "));
+        setTimezone(profile.timezone ?? "");
+        setCurrency(profile.currency ?? "");
+        setDescription(profile.description ?? "");
+      } catch (cause) {
+        if (!cancelled) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Unable to load your saved business profile.",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingProfile(false);
+      }
+    };
+
+    void loadProfile();
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, isLoaded, isSignedIn, runId]);
+
+  const toggleProvider = (provider: OnboardingProvider) => {
+    setSelectedProviders((current) =>
+      current.includes(provider)
+        ? current.filter((item) => item !== provider)
+        : [...current, provider],
+    );
+  };
+
+  const saveAndContinue = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+
+    if (!runId) {
+      setError("Your onboarding session is missing. Return to the welcome screen and start again.");
+      return;
+    }
+    if (!businessModel) {
+      setError("Choose the type of business you operate.");
+      return;
+    }
+    if (!primaryGoal) {
+      setError("Choose the main result you want from advertising.");
+      return;
+    }
+    if (selectedProviders.length === 0) {
+      setError("Choose Google Ads, Meta Ads, or both.");
+      return;
+    }
+
+    const country = countryCode.trim().toUpperCase();
+    const industryLabel = industry.trim();
+    if (!/^[A-Z]{2}$/.test(country)) {
+      setError("Enter the two-letter country code for your business, such as IN or US.");
+      return;
+    }
+    if (!industryLabel) {
+      setError("Enter your business industry.");
+      return;
+    }
+
+    const serviceAreas = serviceAreasText
+      .split(/[,;\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    const profilePayload: Record<string, unknown> = {
+      businessName: businessName.trim(),
+      industry: { code: toIndustryCode(industryLabel), label: industryLabel },
+      businessModel,
+      businessEmail: businessEmail.trim(),
+      countryCode: country,
+      serviceAreas,
+      timezone: timezone.trim(),
+      currency: currency.trim().toUpperCase(),
+    };
+
+    if (websiteUrl.trim()) profilePayload.websiteUrl = websiteUrl.trim();
+    if (phoneE164.trim()) profilePayload.phoneE164 = phoneE164.trim();
+    if (description.trim()) profilePayload.description = description.trim();
+
+    if (!needsAddress) profilePayload.address = null;
+
+    if (needsAddress) {
+      profilePayload.address = {
+        line1: addressLine1.trim(),
+        ...(addressLine2.trim() ? { line2: addressLine2.trim() } : {}),
+        locality: locality.trim(),
+        ...(administrativeArea.trim() ? { administrativeArea: administrativeArea.trim() } : {}),
+        ...(postalCode.trim() ? { postalCode: postalCode.trim() } : {}),
+        countryCode: country,
+      };
+    }
+
+    try {
+      setSaving(true);
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+
+      await authenticatedApiRequest("/api/onboarding/business-profile", token, {
+        method: "PUT",
+        body: JSON.stringify(profilePayload),
+      });
+
+      await authenticatedApiRequest(`/api/onboarding/runs/${encodeURIComponent(runId)}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({
+          primaryGoal,
+          selectedProviders,
+        }),
+      });
+
+      setNotice("Your business profile and onboarding choices have been saved.");
+      router.push(`/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to save your onboarding details. Please try again.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!isLoaded || !isSignedIn || loadingProfile) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center px-6">
+        <p className="text-sm text-slate-500">Loading your guided setup…</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 sm:px-6 lg:py-12">
+      <div className="mx-auto max-w-4xl">
+        <div className="mb-7 flex items-center justify-between">
+          <Link href="/dashboard/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
+            ← Change onboarding path
+          </Link>
+          <span className="text-xs font-semibold text-slate-500">Step 1 of guided setup</span>
+        </div>
+
+        <header className="mb-8">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Beginner setup</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">Let’s understand your business</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
+            Share a few details once. AdSyntra will use them to guide your platform setup and prepare relevant advertising workflows. You can update these details later.
+          </p>
+        </header>
+
+        {error && <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        {notice && <div role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
+
+        <form onSubmit={saveAndContinue} className="space-y-7">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <div className="mb-5">
+              <h2 className="text-lg font-bold text-slate-900">Business details</h2>
+              <p className="mt-1 text-sm text-slate-500">We use this information to understand what you offer and where you operate.</p>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Business name" required>
+                <input required maxLength={160} value={businessName} onChange={(event) => setBusinessName(event.target.value)} className={inputClass} placeholder="e.g. Acme Studio" />
+              </Field>
+              <Field label="Industry" required>
+                <input required maxLength={120} value={industry} onChange={(event) => setIndustry(event.target.value)} className={inputClass} placeholder="e.g. Clothing, Education, Software" />
+              </Field>
+              <Field label="Business email" required>
+                <input required type="email" maxLength={320} value={businessEmail} onChange={(event) => setBusinessEmail(event.target.value)} className={inputClass} placeholder="you@business.com" />
+              </Field>
+              <Field label="Phone number" hint="Optional. Include country code, e.g. +919876543210.">
+                <input type="tel" value={phoneE164} onChange={(event) => setPhoneE164(event.target.value)} className={inputClass} placeholder="+919876543210" />
+              </Field>
+              <Field label="Website" hint="Optional. Include https:// or http://.">
+                <input type="url" value={websiteUrl} onChange={(event) => setWebsiteUrl(event.target.value)} className={inputClass} placeholder="https://example.com" />
+              </Field>
+              <Field label="Business country code" required hint="Two-letter country code, e.g. IN or US.">
+                <input required minLength={2} maxLength={2} value={countryCode} onChange={(event) => setCountryCode(event.target.value.toUpperCase())} className={inputClass} placeholder="IN" />
+              </Field>
+              <Field label="Business type" required>
+                <select required value={businessModel} onChange={(event) => setBusinessModel(event.target.value as BusinessModel | "")} className={inputClass}>
+                  <option value="">Choose business type</option>
+                  {BUSINESS_MODELS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+                {businessModelDescription && <span className="mt-1 block text-xs text-slate-500">{businessModelDescription}</span>}
+              </Field>
+              <Field label="Reporting timezone" required hint="Use an IANA timezone, e.g. Asia/Kolkata.">
+                <input required value={timezone} onChange={(event) => setTimezone(event.target.value)} className={inputClass} placeholder="Asia/Kolkata" />
+              </Field>
+              <Field label="Advertising account currency" required hint="Three-letter currency code, e.g. INR or USD. Confirm before account creation.">
+                <input required minLength={3} maxLength={3} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className={inputClass} placeholder="INR" />
+              </Field>
+            </div>
+
+            {needsAddress && (
+              <div className="mt-6 border-t border-slate-100 pt-6">
+                <h3 className="text-sm font-bold text-slate-900">Business address</h3>
+                <p className="mt-1 text-xs text-slate-500">Required for a physical or hybrid business. This does not mean the address will be published.</p>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Field label="Address line 1" required>
+                    <input required value={addressLine1} onChange={(event) => setAddressLine1(event.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="Address line 2">
+                    <input value={addressLine2} onChange={(event) => setAddressLine2(event.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="City / locality" required>
+                    <input required value={locality} onChange={(event) => setLocality(event.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="State / administrative area">
+                    <input value={administrativeArea} onChange={(event) => setAdministrativeArea(event.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="Postal code">
+                    <input value={postalCode} onChange={(event) => setPostalCode(event.target.value)} className={inputClass} />
+                  </Field>
+                </div>
+              </div>
+            )}
+
+            {needsServiceAreas && (
+              <div className="mt-6 border-t border-slate-100 pt-6">
+                <Field label="Service areas" required hint="Separate multiple cities or regions with commas.">
+                  <textarea required rows={3} value={serviceAreasText} onChange={(event) => setServiceAreasText(event.target.value)} className={inputClass} placeholder="e.g. Indore, Ujjain, Bhopal" />
+                </Field>
+              </div>
+            )}
+
+            <div className="mt-5">
+              <Field label="What does your business do?" hint="Optional. A short description helps future recommendations.">
+                <textarea rows={3} maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} placeholder="Describe your products, services and customers…" />
+              </Field>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <h2 className="text-lg font-bold text-slate-900">What do you want to achieve?</h2>
+            <p className="mt-1 text-sm text-slate-500">Choose the main result you want from advertising. You can work on other goals later.</p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {GOALS.map((goal) => {
+                const checked = primaryGoal === goal.id;
+                return (
+                  <label key={goal.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${checked ? "border-blue-300 bg-blue-50/60" : "border-slate-200 hover:border-slate-300"}`}>
+                    <input type="radio" name="primaryGoal" value={goal.id} checked={checked} onChange={() => setPrimaryGoal(goal.id)} className="mt-1 h-4 w-4 accent-blue-600" />
+                    <span>
+                      <span className="block text-sm font-semibold text-slate-900">{goal.title}</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-500">{goal.description}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <h2 className="text-lg font-bold text-slate-900">Which platforms should we prepare?</h2>
+            <p className="mt-1 text-sm text-slate-500">Choose Google, Meta, or both. AdSyntra will guide setup for the platforms you select.</p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {PROVIDERS.map((provider) => {
+                const checked = selectedProviders.includes(provider.id);
+                return (
+                  <label key={provider.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${checked ? "border-blue-300 bg-blue-50/60" : "border-slate-200 hover:border-slate-300"}`}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleProvider(provider.id)} className="mt-1 h-4 w-4 accent-blue-600" />
+                    <span>
+                      <span className="block text-sm font-semibold text-slate-900">{provider.label}</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-500">{provider.description}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <Link href="/dashboard/onboarding" className="inline-flex justify-center rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Back
+            </Link>
+            <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+              {saving ? "Saving your details…" : "Save and connect platforms"}
+              {!saving && <span aria-hidden="true">→</span>}
+            </button>
+          </div>
+        </form>
+
+        <p className="mt-6 text-center text-xs leading-5 text-slate-500">
+          Your profile is saved in AdSyntra. Provider account currency, timezone, ownership, verification and payment steps will be confirmed separately before any applicable account creation or campaign launch.
+        </p>
+      </div>
+    </main>
+  );
+}
+
+const inputClass =
+  "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+
+function Field({
+  label,
+  required = false,
+  hint,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block min-w-0 text-sm font-medium text-slate-700">
+      <span>
+        {label}
+        {required && <span className="ml-1 text-red-500">*</span>}
+      </span>
+      {children}
+      {hint && <span className="mt-1 block text-xs font-normal leading-5 text-slate-500">{hint}</span>}
+    </label>
+  );
+}

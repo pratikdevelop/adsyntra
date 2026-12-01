@@ -190,12 +190,12 @@ export default async function Home() {
           <Suspense fallback={<div className="h-9 w-24" />}>
             <div className="flex items-center gap-3">
               <Show when="signed-out">
-                <SignInButton mode="modal">
+                <SignInButton mode="modal" forceRedirectUrl="/dashboard">
                   <button className="hidden rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 sm:block">
                     Sign In
                   </button>
                 </SignInButton>
-                <SignUpButton mode="modal">
+                <SignUpButton mode="modal"  forceRedirectUrl="/dashboard/onboarding">
                   <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800">
                     Get Started
                   </button>
@@ -245,7 +245,7 @@ export default async function Home() {
             </p>
 
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <SignUpButton mode="modal" forceRedirectUrl="/dashboard/provider">
+              <SignUpButton mode="modal" forceRedirectUrl="/dashboard/onboarding">
                 <button className="group relative w-full overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-3.5 font-semibold text-white shadow-lg shadow-blue-500/25 transition hover:shadow-xl hover:shadow-blue-500/30 sm:w-auto">
                   <span className="relative z-10 flex items-center justify-center gap-2">
                     Start for free
@@ -266,7 +266,7 @@ export default async function Home() {
                 </button>
               </SignUpButton>
 
-              <SignInButton mode="modal" forceRedirectUrl="/dashboard/provider">
+              <SignInButton mode="modal" forceRedirectUrl="/dashboard">
                 <button className="w-full rounded-xl border border-slate-300 bg-white px-8 py-3.5 font-semibold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 sm:w-auto">
                   Sign in
                 </button>
@@ -369,7 +369,7 @@ export default async function Home() {
               single dashboard. Free to start.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <SignUpButton mode="modal" forceRedirectUrl="/dashboard/provider">
+              <SignUpButton mode="modal" forceRedirectUrl="/dashboard/onboarding">
                 <button className="w-full rounded-xl bg-white px-8 py-3.5 font-semibold text-slate-900 shadow-lg transition hover:bg-slate-100 sm:w-auto">
                   Create free account
                 </button>

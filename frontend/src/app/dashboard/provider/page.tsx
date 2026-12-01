@@ -219,8 +219,13 @@ export default function ProviderPage() {
 
       const token = await getToken();
       if (!token) throw new Error("Please sign in before refreshing Google Ads accounts.");
+const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
+      const onboardingRunId = new URLSearchParams(window.location.search).get("onboardingRunId");
+      if (onboardingRunId) {
+        discoveryUrl.searchParams.set("onboardingRunId", onboardingRunId);
+      }
 
-      const response = await fetch(`${API_BASE_URL}/api/auth/google/accounts`, {
+      const response = await fetch(discoveryUrl.toString(), {
         method: "GET",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",

@@ -1,5 +1,5 @@
 "use client";
-
+import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -166,6 +166,7 @@ export default function ProviderPage() {
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [onboardingRunId, setOnboardingRunId] = useState("");
   const [googleDiscovery, setGoogleDiscovery] = useState<GoogleDiscoveryState>({
     status: "idle",
     message: "",
@@ -378,6 +379,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
   // Handle OAuth redirect feedback and legacy Meta callback feedback.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    setOnboardingRunId(params.get("onboardingRunId") ?? "");
 
     if (params.get("google") === "connected") {
       setNotice("Google authorization completed. Checking accessible Google Ads accounts…");
@@ -942,6 +944,22 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             </p>
           </div>
         </div>
+        {onboardingRunId && (
+         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-5">
+           <div>
+             <p className="text-sm font-semibold text-blue-900">Continue your guided setup</p>
+             <p className="mt-1 text-xs leading-5 text-blue-800">
+               Review the advertising accounts found for your selected providers and see which additional business assets still need checking.
+             </p>
+           </div>
+           <Link
+             href={`/dashboard/onboarding/assets?onboardingRunId=${encodeURIComponent(onboardingRunId)}`}
+             className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+           >
+             Review discovered assets
+           </Link>
+         </div>
+       )}
       </div>
     </main>
   );

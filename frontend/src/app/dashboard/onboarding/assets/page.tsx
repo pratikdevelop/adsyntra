@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import MetaAssetReadinessPanel from "./MetaAssetReadinessPanel";
+import GoogleAdsAccessReadinessPanel from "./GoogleAdsAccessReadinessPanel";
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
@@ -544,32 +545,26 @@ export default function OnboardingAssetReadinessPage() {
         </section>
 
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-          <h2 className="text-lg font-bold">Other business assets</h2>
-           <p className="mt-1 text-sm text-slate-500">Google Business Profile discovery is kept separate because it requires Google Business Profile API project approval and the business.manage OAuth scope.</p>
-
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <h2 className="text-lg font-bold">Optional business assets</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Google Business Profile is intentionally deferred. AdSyntra's Google Cloud project still needs Business Profile API approval; you do not need to create a Business Profile just to use AdSyntra.
+          </p>
+          <div className="mt-5">
             <AssetStatusCard
               title="Google Business Profile"
               provider="Google"
-              description="Optional for eligible local businesses. A separate Business Profile access and location-discovery flow is required."
-            />
-            <AssetStatusCard
-              title="Meta Business Portfolio"
-              provider="Meta"
-              description="The current Meta onboarding lookup returns advertising accounts; it does not yet inventory Business Portfolios."
-            />
-            <AssetStatusCard
-              title="Facebook Page and Instagram identity"
-              provider="Meta"
-              description="Page ownership, Instagram identity and permissions need a separate asset lookup before they can be marked ready."
-            />
-            <AssetStatusCard
-              title="Meta Pixel / Dataset"
-              provider="Meta"
-              description="Tracking assets and their selected ad-account permissions have not been checked in this step."
+              statusLabel="Deferred · API approval required"
+              description="Optional for local-business workflows. Revisit this integration when the project is approved and a customer authorizes access to an existing profile."
             />
           </div>
         </section>
+
+        {selectedProviders.includes("google") && (
+          <GoogleAdsAccessReadinessPanel enabled={true} />
+        )}
+        {selectedProviders.includes("meta") && (
+          <MetaAssetReadinessPanel enabled={true} />
+        )}
 
         <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">
           <p className="text-sm font-semibold text-blue-900">No provider assets were created or changed</p>
@@ -591,16 +586,18 @@ function AssetStatusCard({
   title,
   provider,
   description,
+  statusLabel = "Not checked",
 }: {
   title: string;
   provider: string;
   description: string;
+  statusLabel?: string;
 }) {
   return (
     <div className="rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{provider} · Not checked</span>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{provider} · {statusLabel}</span>
       </div>
       <p className="mt-2 text-xs leading-5 text-slate-500">{description}</p>
     </div>

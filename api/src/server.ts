@@ -22,6 +22,7 @@ import billingRouter from "./routes/billing.routes.js";
 import campaignCapabilitiesRouter from "./routes/campaign-capabilities.routes.js";
 import onboardingRouter from "./routes/onboarding.routes.js";
 import metaAssetReadinessRoutes from "./routes/meta-asset-readiness.routes.js";
+import googleAssetReadinessRoutes from "./routes/google-asset-readiness.routes.js";
 
 // --------------------------------------------------
 // Runtime configuration
@@ -182,6 +183,7 @@ app.use("/api/ads", adsRouter);
 app.use("/api/assets", assetRouter);
 app.use("/api/auth", providerAuthRoutes);
 app.use("/api/auth/meta-assets", metaAssetReadinessRoutes);
+app.use("/api/auth/google-assets", googleAssetReadinessRoutes);
 app.use("/api/ai-creative", aiCreativeRouter);
 app.use("/api/audiences", audiencesRouter);
 app.use("/api/overview", overviewRouter);

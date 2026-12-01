@@ -48,6 +48,7 @@ export interface GoogleManagerValidation {
 
 export interface BusinessProfileSetup {
   businessName: string;
+  businessEmail: string;
   currency: string;
   timezone: string;
 }
@@ -308,6 +309,7 @@ export function evaluateMetaAccountCreationEligibility(input: {
   connected: boolean;
   discovery: MetaAssetDiscoveryResult | null;
   existingAdAccountNames: string[];
+  profile: Pick<BusinessProfileSetup, "businessName" | "businessEmail" | "timezone">;
 }): ProviderAccountCreationEligibility {
   const base = { provider: "meta" as const, readOnly: true as const, noAssetsCreated: true as const };
 
@@ -448,13 +450,16 @@ export function evaluateMetaAccountCreationEligibility(input: {
         {
           id: "meta-confirm-business-details",
           title: "Review business details and primary Page",
-          description: "AdSyntra will ask for approval before a separate Business Portfolio creation request.",
+          description: "Review the business name, contact email, business category and time zone. AdSyntra must map the IANA time zone and supported business vertical to Meta values, then ask for approval before a separate Business Portfolio creation request.",
           owner: "you",
           blocking: true,
         },
       ],
       facts: [
-        `Facebook Page available: ${manageablePages[0]?.name ?? "Yes"}`,
+        `Business name: ${input.profile.businessName}`,
+        `Business contact email: ${input.profile.businessEmail}`,
+        `Primary Page: ${manageablePages[0]?.name ?? "Available"}`,
+        `Business time zone: ${input.profile.timezone} (requires Meta timezone_id mapping)`,
         "Business Portfolio creation is separate from Ad Account creation.",
         "No Business Portfolio or Ad Account has been created.",
       ],

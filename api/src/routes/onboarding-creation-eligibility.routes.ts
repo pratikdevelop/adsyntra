@@ -16,6 +16,7 @@ import {
   normalizeGoogleManagerCustomerId,
   validateGoogleManagerCanCreateClient,
   type GoogleAccountSnapshot,
+  type GoogleManagerValidation,
   type ProviderAccountCreationEligibility,
 } from "./provider-account-creation-eligibility.service.js";
 
@@ -146,7 +147,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       const discoveryCompleted = (run.discoveredProviders ?? []).includes("google");
       const manager = snapshots.find(isGoogleManagerCandidate);
       const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() ?? "";
-      let managerValidation = null;
+      let managerValidation: GoogleManagerValidation | null = null;
 
       if (googleConnection?.connected && discoveryCompleted && manager && developerToken) {
         try {
@@ -187,7 +188,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
     if (run.selectedProviders.includes("meta")) {
       const metaConnection = connection?.providers.metaAds;
       const existingAccounts = providerAccounts(metaConnection).map(accountName);
-      let metaDiscovery = null;
+      let metaDiscovery: MetaAssetDiscoveryResult | null = null;
 
       if (metaConnection?.connected) {
         try {

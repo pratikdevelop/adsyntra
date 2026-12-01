@@ -175,6 +175,7 @@ test("Meta may proceed to Business Portfolio confirmation when a manageable Page
       }],
     }),
     existingAdAccountNames: [],
+    profile,
   });
   assert.equal(result.status, "conditional");
   assert.ok(result.actions.some((action) => action.owner === "adsyntra"));
@@ -193,6 +194,7 @@ test("Meta existing Business Portfolio admin is not blocked when Page inventory 
       }],
     }),
     existingAdAccountNames: [],
+    profile,
   });
   assert.equal(result.status, "conditional");
   assert.match(result.summary, /no validate-only/i);
@@ -210,6 +212,7 @@ test("Meta does not assume Business Portfolio admin access when role data is abs
       }],
     }),
     existingAdAccountNames: [],
+    profile,
   });
   assert.equal(result.status, "unable_to_verify");
 });
@@ -234,6 +237,7 @@ test("Meta missing business_management permission is not treated as a successful
     connected: true,
     discovery,
     existingAdAccountNames: [],
+    profile,
   });
   assert.equal(result.status, "permission_required");
 });

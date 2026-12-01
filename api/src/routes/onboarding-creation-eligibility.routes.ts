@@ -2,14 +2,14 @@ import { Router, type Request, type Response } from "express";
 import { Types } from "mongoose";
 import { getAuth } from "@clerk/express";
 
-import BusinessProfileModel from "../../models/business-profile.model.js";
-import OnboardingRunModel from "../../models/onboarding-run.model.js";
+import BusinessProfileModel from "../models/business-profile.model.js";
+import OnboardingRunModel from "../models/onboarding-run.model.js";
 import {
   getUserConnection,
   type ProviderConnection,
-} from "../../utils/connection-storage.utils.js";
-import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
-import { discoverMetaAssetReadiness } from "../meta-asset-discovery.service.js";
+} from "../utils/connection-storage.utils.js";
+import { getProviderAccessToken } from "../utils/provider-token.utils.js";
+import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
 import {
   evaluateGoogleAccountCreationEligibility,
   evaluateMetaAccountCreationEligibility,
@@ -18,7 +18,7 @@ import {
   type GoogleAccountSnapshot,
   type GoogleManagerValidation,
   type ProviderAccountCreationEligibility,
-} from "./provider-account-creation-eligibility.service.js";
+} from "../services/onboarding/provider-account-creation-eligibility.service.js";
 
 const router = Router();
 

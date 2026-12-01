@@ -923,7 +923,7 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
 - Google Ads:
   - Reuses an accessible advertiser account when one is found.
   - Treats an empty account inventory as a new-advertiser state, not an OAuth failure.
-  - Explains that Google's API creates client accounts under an existing eligible Manager Account; it does not create a first standalone Ads account.
+  - Explains that Google's API creates client accounts under an existing eligible Manager Account; it does not create a first standalone Ads account. The Manager Account must be directly accessible to the connected identity; an indirect hierarchy relationship is not accepted as creation authority.
   - When a directly accessible Manager Account is available and the AdSyntra developer token is configured, calls `CreateCustomerClient` with `validateOnly: true`. This checks provider eligibility without creating an account.
   - Separates manager eligibility, provider policy restrictions and AdSyntra developer-token configuration.
 - Meta:
@@ -945,7 +945,7 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
 ### Still pending
 
 1. Confirm the Meta app's actual Marketing API access level and app-review state in the Meta developer console.
-2. Complete provider-specific setup intake fields and review screens (Google business name, currency, time zone; Meta Business Portfolio/Ad Account details and time-zone ID mapping).
+2. Complete provider-specific setup intake fields and review screens (Google business name, currency, time zone; Meta business name, valid contact email, industry-to-vertical mapping, primary Page, Ad Account details and time-zone ID mapping).
 3. Implement explicit user-confirmation records and auditable consent for each provider-asset creation.
 4. Implement idempotent Google client-account and Meta Business Portfolio/Ad Account provisioning, including provider error mapping, partial success and retry/resume handling.
 5. Verify the created assets by rediscovering them, link the selected account into AdSyntra, then continue to campaign setup. Campaign publishing and spend approval remain separate.

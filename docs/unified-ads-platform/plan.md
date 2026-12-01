@@ -953,3 +953,21 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
 6. Run the focused onboarding tests, full backend typecheck/build, frontend checks and provider live validation at the agreed product-readiness gate. The GitHub source changes have not been locally typechecked or runtime-tested in this session.
 
 **Safety rule:** eligibility checks are read-only. No Business Portfolio, Page, Google Ads customer, Meta Ad Account, Pixel/Dataset, campaign or billing setting may be created or changed by this phase. Any later provisioning endpoint must require explicit user confirmation and idempotency protection.
+
+---
+
+## Final cross-provider account provisioning architecture (1 December 2026)
+
+The approved architecture for beginner onboarding across Google Ads and Meta Ads is documented in:
+
+- [Unified Google Ads + Meta Ads Account Provisioning Architecture](./unified-provider-account-provisioning-architecture.md)
+
+**Frozen MVP decisions:**
+- One shared provider-account setup coordinator and persistent provisioning operation model, with separate Google Ads and Meta Ads adapters.
+- Google: use an eligible AdSyntra Manager Account (MCC) to create customer client accounts and invite customers directly as Admins; otherwise guide customers through Google's first-time account setup.
+- Meta: use the customer's Business Portfolio and Page; create a customer-owned Business Portfolio and Ad Account through Meta APIs only when app, user, Page, role and provider eligibility checks pass. Otherwise guide the customer through the required manual Page/Business setup.
+- Defer Meta 2-Tier Parent/Child Business Manager and Line-of-Credit billing, API-based Facebook Page creation, customer-owned Google MCC automation, and campaign/ad publishing.
+- Keep discovery and eligibility read-only; provisioning requires explicit customer confirmation, persistent idempotent operations, partial-failure recovery and provider-side verification.
+- Implementation sequence: Phase 0 provider prerequisites; Phase 1 OAuth/discovery stability; Phase 2 shared provisioning foundation; Phase 3 Google adapter; Phase 4 Meta adapter; Phase 5 unified UI/resume; Phase 6 security, QA and production release.
+
+This architecture is the reference for implementation. Do not redesign the ownership model or replace existing working discovery/OAuth modules unless a documented provider restriction requires a change. Accumulate the complete feature changes and create one logical Git commit only when the agreed feature implementation scope is complete.

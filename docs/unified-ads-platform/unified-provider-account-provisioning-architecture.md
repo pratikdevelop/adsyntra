@@ -1,0 +1,559 @@
+# AdSyntra — Unified Google Ads + Meta Ads Account Provisioning Architecture
+
+**Architecture status:** Approved and frozen implementation reference  
+**Research date:** 1 December 2026  
+**Repository reviewed:** `pratikdevelop/adsyntra`, current `main` at review time  
+**Scope:** Beginner onboarding for users who may not yet have Google Ads or Meta Ads accounts.
+
+---
+
+## 1. Final architecture decision
+
+AdSyntra will use **one shared provider-account setup and provisioning framework**, with a dedicated adapter for each advertising provider.
+
+The framework owns the common workflow: authentication checks, asset discovery, eligibility, setup plan, customer confirmation, provisioning operation tracking, failure recovery, and final account verification.
+
+Each provider adapter owns only the provider-specific rules and API calls.
+
+### Ownership model to freeze for the MVP
+
+| Provider | Default automated route | Fallback | Who owns the advertiser/business assets? |
+|---|---|---|---|
+| Google Ads | Create a client account under an eligible AdSyntra Manager Account (MCC), then invite the customer directly as an Admin | Customer completes Google's first-time Ads account setup manually; AdSyntra reconnects/discovers it | Customer gets direct Admin access to the advertiser account; the account remains under AdSyntra MCC management |
+| Meta Ads | Reuse the customer's Business Portfolio; if none exists, create a customer-owned Business Portfolio via the customer's Meta user token when the Page and app prerequisites pass; then create the Ad Account inside it | Customer creates or gains Admin/Manage access to a Facebook Page, fixes Business permissions/ownership, or completes any blocked Business setup manually; then AdSyntra retries | Customer-owned Business Portfolio and customer-owned Ad Account; AdSyntra operates through the customer's approved OAuth and asset permissions |
+
+**Do not use Meta's 2-Tier Business Manager model as the MVP default.** That is a separate commercial/finance arrangement: the Parent Business Manager owns a Line of Credit, pays for activity in Child Business Managers, and bills clients separately. It is not equivalent to creating a customer-owned Business Portfolio. Keep it as a possible future enterprise/managed-spend product only if AdSyntra deliberately adopts that financial model.
+
+**Do not make AdSyntra-owned Meta Business Portfolios or Ad Accounts the default.** This keeps customer asset ownership and billing separate from AdSyntra's platform operations.
+
+---
+
+## 2. What is already in the repository — retain it
+
+The current implementation already contains useful discovery and eligibility foundations. Do not replace them with a new onboarding architecture.
+
+| Existing source | Current responsibility | Decision |
+|---|---|---|
+| `api/src/services/meta-asset-discovery.service.ts` | Reads Meta permissions, Business Portfolios, Pages, Instagram assets and Pixels/Datasets | Retain and extend only where provisioning needs verified fields |
+| `api/src/services/onboarding/provider-account-creation-eligibility.service.ts` | Shared eligibility types and Google/Meta provider-specific readiness decisions | Retain; separate eligibility from provisioning lifecycle |
+| `api/src/routes/onboarding-creation-eligibility.routes.ts` | Authenticated, read-only onboarding eligibility endpoint | Retain as read-only; never create assets in this GET route |
+| `api/src/routes/provider-auth.routes.ts` | Google and Meta OAuth, token persistence and ad-account discovery | Retain; fix/extend scoped OAuth and discovery only as required |
+| `api/src/services/google-ads-api-request.service.ts` | Explicit Google Ads REST requests and auth error handling | Retain |
+| `frontend/src/app/dashboard/onboarding/assets/ProviderAccountCreationEligibilityPanel.tsx` | Current provider eligibility UI | Extend this UI for shared setup plans and operation status; do not create a parallel onboarding page |
+| `docs/unified-ads-platform/plan.md` | Product and implementation roadmap | Add this final cross-provider architecture and phases |
+
+The existing Meta discovery code currently uses the configured Graph API version (default `v26.0`), and the Login for Business flow uses a Meta `config_id`. The current permission catalogue covers `ads_management`, `ads_read`, `business_management`, `pages_show_list`, `pages_read_engagement`, and `instagram_basic`. It does not include `pages_manage_metadata`, which is only relevant if the app later qualifies to create Pages through the restricted Page-creation API.
+
+The current Google eligibility code validates a directly accessible Manager Account with `CreateCustomerClient(validateOnly=true)`. That check is currently tied to the connected customer's discovered Manager Account; the final hybrid design must additionally check AdSyntra's **separate platform MCC credentials**.
+
+---
+
+## 3. Target system architecture
+
+```text
+Beginner Onboarding UI
+        |
+        v
+Authenticated Onboarding API
+        |
+        v
+Provider Account Setup Coordinator
+        |
+        +---------------- Shared workflow ----------------+
+        |                                                   |
+        |  1. validate onboarding run and business profile  |
+        |  2. verify provider connection/authentication     |
+        |  3. discover existing provider assets             |
+        |  4. evaluate prerequisites and eligibility        |
+        |  5. produce a setup plan (read-only)               |
+        |  6. require explicit customer confirmation         |
+        |  7. create/resume an idempotent operation          |
+        |  8. execute provider adapter                       |
+        |  9. reconcile partial/unknown outcomes             |
+        | 10. verify account access and mark provider ready  |
+        +---------------------------------------------------+
+             |                                      |
+             v                                      v
+   Google Ads Provisioning Adapter       Meta Ads Provisioning Adapter
+             |                                      |
+   Customer OAuth: discovery             Customer Meta OAuth token
+   AdSyntra platform MCC OAuth           User's Business Portfolio
+   CreateCustomerClient                  Create Business if required
+   Invite customer Admin                 Create Ad Account
+   Verify direct account access          Verify asset and user access
+             |                                      |
+             +------------------+-------------------+
+                                |
+                                v
+                 Shared Provisioning Operation Store
+                                |
+                                v
+                   Unified Onboarding Completion
+                                |
+                                v
+                     Unified Ads Dashboard
+```
+
+### Architectural rules
+
+1. **One coordinator, provider adapters.** The UI and onboarding coordinator must not contain provider-specific API payload logic.
+2. **Discovery is not provisioning.** Existing discovery endpoints remain read-only.
+3. **Eligibility and provisioning are separate state machines.** `ready_for_confirmation` does not mean an account has already been created.
+4. **Customer approval is mandatory.** The preview must show provider, Business/Manager container, account name, currency, time zone, access/invitation details and any irreversible fields.
+5. **No automatic publishing or spend.** This feature may create provider account containers only. It does not create campaigns, publish ads, set budgets, attach a payment method or start spend.
+6. **Provider truth wins.** AdSyntra may report `eligible_to_attempt`; only a successful provider response and subsequent verification can report `created` or `ready`.
+7. **No blind retries.** If a create request times out or its response is lost, reconcile provider assets before attempting creation again.
+8. **No duplicate Business Portfolio creation.** Meta Business creation is not a harmless retry. Meta documentation says Business Managers cannot be deleted. Persist each successful step and resume from it.
+9. **No credential mixing.** Google customer OAuth and AdSyntra platform MCC credentials are separate. Meta's customer OAuth token is used for customer-owned business setup. Do not use one customer's token or a platform token as a substitute for another identity.
+10. **Provider version centralization.** All Meta calls use `getMetaOAuthConfig().graphApiVersion`; no endpoint should hardcode a Graph API version.
+
+---
+
+## 4. Provider-specific final flows
+
+### 4.1 Google Ads — Hybrid AdSyntra MCC / customer first-time setup
+
+#### Discovery and decision order
+
+1. Connect the customer's Google identity.
+2. Run `ListAccessibleCustomers` and expand any directly accessible Manager Account hierarchy.
+3. If an enabled advertiser account is available, reuse it; do not create a duplicate.
+4. If no advertiser account exists, use AdSyntra's dedicated platform MCC credentials to check the configured Manager Account.
+5. Run `CreateCustomerClient(validateOnly=true)` using the platform Manager Account ID, developer token and platform OAuth access token.
+6. If the platform MCC passes the provider validation and the platform configuration is enabled, show the account creation preview.
+7. If the platform MCC is missing, auth fails, the API validation fails, or Google rejects eligibility, show the appropriate blocked state and route the customer to Google's first-time setup. Do not treat a 401/403 as an empty customer account list.
+8. After manual setup, reconnect/refresh customer discovery and reuse the new advertiser account.
+
+#### Actual creation and customer access
+
+- Use `CustomerService.CreateCustomerClient` under AdSyntra's Manager Account.
+- Supply the approved account name, currency and time zone. These account settings are not changeable after account creation, so they must be reviewed before confirmation.
+- Create the account using platform credentials, not customer credentials.
+- Create a separate customer Admin invitation. Do not rely on Manager Account creation to grant the customer direct account access.
+- Store the created Customer ID before attempting the invitation, so an invitation failure does not cause a second account to be created.
+- Keep invitation-pending separate from account-created and customer-access-confirmed.
+- Customer completes payment/billing setup with Google; account creation does not mean billing is ready.
+
+#### Platform prerequisites
+
+- An existing AdSyntra Google Ads Manager Account (MCC); the API cannot create the root MCC.
+- Direct manager access and a platform operator identity.
+- Google Ads API developer token and required API access level.
+- Server-side platform OAuth credentials with the Google Ads scope.
+- Successful live `validateOnly` test before provisioning is enabled.
+- Secure secret storage and redacted logs.
+
+Google's official account-creation guide says the new customer is created under a specified Manager Account and that account creation is available only to advertisers with more than USD 1,000 spend and good policy standing. The `validateOnly` option checks the request/manager eligibility without creating the account.
+
+### 4.2 Meta Ads — Customer-owned Business Portfolio / Ad Account
+
+Meta does not have the same account hierarchy as Google MCC. Separate the Meta **Business Portfolio** (business container), **Facebook Page** (business presence/primary Page), and **Ad Account** (advertising account). These are separate assets and may require separate actions.
+
+#### Discovery and decision order
+
+1. Connect the customer's Facebook identity through the configured Meta Login for Business flow.
+2. Read the actual granted permissions using `me/permissions`; do not infer granted permission from the requested Login configuration.
+3. Discover the user's Ad Accounts (`me/adaccounts`), Business Portfolios (`me/businesses`), directly accessible Pages (`me/accounts`) and Business-owned Pages (`/{business_id}/owned_pages`).
+4. If an active Ad Account is available and the customer can use it, reuse it. If an existing account is disabled, in review, unsettled or closed, do not create another account to bypass the restriction; guide the customer to resolve the provider state.
+5. If a Business Portfolio exists, prefer it over creating another one:
+   - Require the connected identity to have the Business Admin role for account creation.
+   - Require a suitable Page owned by that Business Portfolio and the required Page management access.
+   - If the Page is missing, not business-owned, unpublished/restricted, or its role cannot be verified, show the relevant manual action and re-run discovery afterwards.
+6. If no Business Portfolio exists but the customer has a suitable Page with `MANAGE` access, and the app/user permissions and app-level review/access are verified, offer API-assisted creation of a **customer-owned** Business Portfolio.
+7. The customer reviews and confirms the Business name, primary Page, business vertical and time zone mapping. Then call `POST /{user_id}/businesses` using the customer's access token.
+8. Persist the new Business ID immediately and re-discover/verify it. The creating user becomes the Business Admin; do not create a second Business if the next step fails.
+9. With the Business Admin and Page prerequisites verified, show a separate Ad Account preview. After customer confirmation call `POST /{business_id}/adaccount` using the customer's token.
+10. Persist the returned Ad Account ID immediately, then refresh `me/adaccounts` and Business asset discovery. Mark the account ready only after its status and required access are verified.
+
+#### Meta Business Portfolio creation API
+
+Official endpoint: `POST /{user_id}/businesses`.
+
+Required concepts/fields include:
+
+- User access token and the user's app-scoped ID.
+- `business_management` granted to the user and approved for the app, plus the appropriate Marketing API access level.
+- A primary Facebook Page ID.
+- Business name and supported Meta business `vertical`.
+- Numeric Meta `timezone_id`, mapped from the saved IANA time zone.
+- Business email where the current endpoint/configuration requires or supports it.
+
+The Page is the public primary representation of the business. The user who creates the Business becomes its Admin. Reuse an existing Business Portfolio where possible: Meta specifically says not to create another Business Manager just to get another Ad Account or Page access, and Business Manager deletion is not supported.
+
+#### Meta Ad Account creation API
+
+Official endpoint: `POST /{business_id}/adaccount`.
+
+Preconditions include:
+
+- The customer token belongs to a user who is an Admin of the target Business.
+- A valid Business and Page setup exists.
+- No incomplete Ad Accounts or Pages unpublished by Meta are blocking creation.
+- The app has the required Marketing API access and approved permissions for users outside the app's roles.
+- The target Business has not exceeded Meta's currently documented API-created Ad Account allowance and remains in provider-good-standing.
+
+The creation request requires `name`, `currency`, `timezone_id`, `end_advertiser`, `media_agency` and `partner`. The `end_advertiser`, `media_agency` and `partner` values must be resolved from the actual customer/business relationship and the endpoint's accepted entity formats. Use `NONE` or `UNFOUND` only when the official field semantics actually apply. Do not invent these IDs or set a convenient value by default. Some advertiser identity values cannot be changed after being set, so display them in the confirmation preview.
+
+Meta's Business Asset Management guide currently documents an API limit of five Ad Accounts and says more must be created manually. Meta can also reject creation when account limits are exceeded, the Business has accounts in bad standing/in review, two-factor authentication is required, or the request contains invalid values. Treat these as provider-enforced outcomes, not as a promise that every account below five is eligible.
+
+Meta's Ad Account creation endpoint does not expose an equivalent of Google's `validateOnly`. AdSyntra can perform read-only preflight checks, but the final result remains conditional until Meta accepts the create request.
+
+#### Facebook Page creation — explicit manual prerequisite
+
+The Graph API Page-creation edge is `POST /{user_id}/accounts` and requires `pages_manage_metadata` and `pages_show_list`. Meta's current documentation limits Page creation to test users or apps explicitly allowlisted by Meta. AdSyntra has not verified that allowlisting and the current implementation does not request `pages_manage_metadata`.
+
+Therefore:
+
+- MVP behavior: if no suitable Page exists, ask the user to create a Page manually or gain the required Page Admin/Manage access, then refresh discovery.
+- Do not silently add `pages_manage_metadata` or assume App Review alone makes Page creation available.
+- Only add API-based Page creation in a later phase if Meta explicitly allowlists the AdSyntra app and the permission is reviewed/granted.
+
+#### Meta app-level access requirements
+
+For a public SaaS user who is not an AdSyntra app admin/developer, verify the app's production configuration before enabling API provisioning:
+
+- App is public and no longer in Development Mode for the reviewed production use case.
+- `business_management` has the appropriate Advanced Access/App Review approval for external users.
+- `ads_management` has the appropriate Advanced Access/App Review approval.
+- Ads Management Standard Access is available/approved for external users to create and manage Ad Accounts where required by the Meta Business Management / 2-Tier documentation.
+- The Login for Business configuration actually requests the needed scopes and `me/permissions` confirms the user's grants.
+
+Current OAuth/discovery scope purpose:
+
+| Permission | Use in AdSyntra |
+|---|---|
+| `business_management` | Discover/manage Business Portfolios and business assets; create a Business Portfolio where app/user eligibility permits |
+| `ads_management` | Ad Account and advertising asset management; needed for account creation path |
+| `ads_read` | Read advertising data and discover Pixels/Datasets; not a substitute for `ads_management` |
+| `pages_show_list` | Discover Pages the user can access; required by Page-creation API too |
+| `pages_read_engagement` | Read supported Page information/engagement metadata |
+| `instagram_basic` | Discover basic Instagram identity details where relevant |
+| `pages_manage_metadata` | Not part of MVP provisioning; only relevant if a separately approved/allowlisted Page-creation capability is later implemented |
+
+The Login for Business URL uses a `config_id`; consequently, permissions must be checked and managed in the Meta app's Login for Business configuration/App Dashboard, not assumed from a `scope` parameter in the backend route.
+
+#### Why Meta 2-Tier Business Manager is deferred
+
+Meta's 2-Tier solution allows a platform Parent Business Manager to create/manage Child Business Managers for clients. However, Meta's official setup guide says the Parent Business Manager must own the Line of Credit and pays for activity in Child Business Managers; the platform then bills its clients. It also requires a parent Business Manager, a Marketing App, app permissions/access, an Admin System User and finance configuration.
+
+This is a different product/billing/credit-risk model. It would make AdSyntra responsible for payment flow and client billing rather than simply connecting users to their own assets. Do not implement it in the current MVP. Revisit only with an explicit commercial, legal, finance and support decision.
+
+---
+
+## 5. Shared state model
+
+Keep the **eligibility state** separate from the **provisioning operation state**.
+
+### Eligibility state (read-only assessment)
+
+- `not_connected`
+- `discovery_required`
+- `existing_account_available`
+- `prerequisite_required`
+- `permission_required`
+- `platform_configuration_required`
+- `ready_for_confirmation`
+- `manual_setup_required`
+- `not_eligible`
+- `unable_to_verify`
+
+### Provisioning operation state (persistent lifecycle)
+
+- `not_started`
+- `awaiting_confirmation`
+- `in_progress`
+- `business_created` (Meta only; persisted intermediate step)
+- `account_created`
+- `invitation_pending` (Google customer invitation)
+- `access_pending`
+- `ready`
+- `manual_action_required`
+- `failed`
+- `outcome_unknown` (request may have succeeded; reconcile before retry)
+- `cancelled_before_creation`
+
+A provider can move through different operations: Meta may create a Business Portfolio successfully and then fail to create the Ad Account. The persisted operation must resume at the Ad Account step without creating another Business Portfolio. Google may create the Ad Account and then fail to invite the customer; retry only the invitation.
+
+---
+
+## 6. Shared data model
+
+Add one provider-neutral `ProviderProvisioningOperation` model/collection. Do not create unrelated Google and Meta onboarding databases.
+
+Suggested fields:
+
+```ts
+interface ProviderProvisioningOperation {
+  _id: ObjectId;
+  clerkUserId: string;
+  onboardingRunId: ObjectId;
+  provider: "google" | "meta";
+  ownershipModel:
+    | "adsyntra_manager_customer_account" // Google
+    | "customer_owned_business_portfolio"; // Meta
+  status: ProvisioningStatus;
+  currentStep: string;
+  idempotencyKey: string;
+  approvedPlan: {
+    businessName: string;
+    accountName: string;
+    currency: string;
+    timezone: string;
+    providerTimezoneId?: number;
+    providerVertical?: string;
+    primaryPageId?: string;
+    endAdvertiser?: string;
+    mediaAgency?: string;
+    partner?: string;
+    customerAdminEmail?: string;
+  };
+  providerResources: {
+    managerCustomerId?: string; // Google MCC
+    businessId?: string;        // Meta Business Portfolio
+    pageId?: string;            // Meta Page
+    adAccountId?: string;       // Meta act_... or Google Customer ID
+  };
+  invitation?: {
+    email: string;
+    status: "not_required" | "pending" | "accepted" | "failed";
+  };
+  providerRequestId?: string;
+  safeError?: { code?: string; message: string; retryable: boolean };
+  attempts: number;
+  confirmedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+```
+
+Implementation notes:
+
+- Enforce a unique idempotency key scoped to user + onboarding run + provider + requested operation.
+- Store only normalized identifiers and safe response metadata; never persist access tokens in this model.
+- Keep secrets in the existing encrypted provider-connection storage or deployment secret manager.
+- Store the approved immutable account details snapshot. A retry must not silently change currency, timezone, primary Page or Meta advertiser/agency/partner fields.
+- Store provider IDs as soon as they are returned, before executing a subsequent step.
+- Make all write operations authenticated and scoped to the signed-in user and beginner onboarding run.
+
+---
+
+## 7. Backend structure and API contract
+
+### Shared services
+
+```text
+api/src/services/onboarding/
+  provider-account-setup.coordinator.ts
+  provider-account-provisioning.types.ts
+  provider-account-provisioning.service.ts
+  provider-account-provisioning.repository.ts
+  adapters/
+    google-ads-provisioning.adapter.ts
+    meta-ads-provisioning.adapter.ts
+  platform/
+    google-ads-platform-credentials.service.ts
+```
+
+Provider-specific Meta API helpers may live under the existing Meta API service layout if that is already the established convention. Avoid duplicating Graph API request/error/pagination helpers.
+
+### Adapter contract (conceptual)
+
+```ts
+interface ProviderAccountProvisioningAdapter {
+  discoverExistingAssets(context): Promise<ProviderAssetSnapshot>;
+  assessEligibility(context, snapshot): Promise<ProviderEligibility>;
+  buildSetupPlan(context, snapshot): Promise<ProviderSetupPlan>;
+  provision(context, approvedPlan, operation): Promise<ProvisioningStepResult>;
+  reconcile(context, operation): Promise<ReconciliationResult>;
+  getManualSetupInstructions(context, reason): ManualSetupInstructions;
+}
+```
+
+The adapters may implement different internal steps. The coordinator owns lifecycle, authorization, idempotency, audit metadata and response shape.
+
+### Routes
+
+Retain:
+
+- `GET /api/onboarding/runs/:runId/creation-eligibility` — read-only, no provider assets created.
+
+Add a provider-neutral API surface (exact route names can follow existing routing conventions):
+
+- `POST /api/onboarding/runs/:runId/providers/:provider/provisioning/preview` — build or refresh a read-only setup plan; no creation.
+- `POST /api/onboarding/runs/:runId/providers/:provider/provisioning/confirm` — validates the approved plan and starts/resumes an idempotent provider operation.
+- `GET /api/onboarding/runs/:runId/providers/:provider/provisioning/:operationId` — retrieves operation progress.
+- `POST /api/onboarding/runs/:runId/providers/:provider/provisioning/:operationId/reconcile` — safe reconciliation of uncertain provider outcomes; do not blindly repeat the create call.
+- `POST /api/onboarding/runs/:runId/providers/:provider/provisioning/:operationId/retry-invitation` — Google invitation-only retry when account creation already succeeded.
+
+All POST operations require authenticated ownership checks, explicit confirmation, request validation, idempotency protection, rate limits, and redacted audit logs.
+
+---
+
+## 8. Phased implementation plan — final sequence
+
+### Phase 0 — External provider readiness (no provisioning code yet)
+
+**Google:**
+- Create/identify AdSyntra's actual Google Ads MCC.
+- Confirm developer token/API access, direct Manager access, platform OAuth identity and refresh token.
+- Run a real read-only account check and `CreateCustomerClient(validateOnly=true)`.
+- Decide whether the platform MCC is enabled for the first customer cohort.
+
+**Meta:**
+- In Meta App Dashboard, verify public/live mode and the Login for Business configuration.
+- Verify app-level Advanced Access/App Review for `business_management` and `ads_management`, and Ads Management Standard Access for external users as required.
+- Confirm test/production users can grant the required scopes and that `me/permissions` returns them.
+- Confirm the app is not relying on the restricted Page-creation API; do not request/assume allowlisting.
+- Check the Meta Graph/Marketing API version policy. The repository currently defaults to `v26.0`; Meta's documentation lists `v27.0` as latest on the research date. Test the relevant endpoints and existing feature suite before changing the deployed version. New provisioning code must use the central configured version, never a hardcoded version.
+
+**Exit criteria:** external requirements are documented with verified state (available / pending / unavailable). Provisioning feature flags remain off until provider prerequisites pass.
+
+### Phase 1 — Stabilize authentication and discovery
+
+- Resolve Google 401/refresh/discovery issue separately from empty account inventory.
+- For Meta, keep using Login for Business `config_id`; verify actual granted scopes after OAuth.
+- Ensure a discovery error, missing permission, empty asset inventory and provider restriction produce distinct outcomes.
+- Ensure no account provisioning can start from failed/incomplete discovery.
+- Add targeted discovery tests for Google direct vs manager hierarchy and Meta Page/Business ownership/tasks.
+
+**Exit criteria:** for both providers, AdSyntra can reliably distinguish existing account, no account, missing prerequisite, insufficient permission and unknown/error.
+
+### Phase 2 — Shared provisioning foundation
+
+- Add provider-neutral operation types and persistent operation model.
+- Add idempotency key and unique index.
+- Implement shared setup coordinator, adapter contract and common API response shape.
+- Add read-only setup-plan preview and explicit customer confirmation contract.
+- Add safe error taxonomy, operation audit fields and reconciliation framework.
+- Keep the current eligibility GET endpoint read-only.
+
+**Exit criteria:** mocked adapter tests prove the coordinator can handle multi-step work, duplicate confirmations, partial completion, unknown outcomes and retry without duplicates.
+
+### Phase 3 — Google hybrid adapter
+
+- Add separate AdSyntra platform MCC credential service.
+- Move platform MCC validation out of customer discovery and run it with platform credentials.
+- Add preview with immutable account fields and customer admin email.
+- Implement `CreateCustomerClient` under the platform MCC.
+- Persist account ID, then create/track the customer Admin invitation.
+- Implement invitation retry and customer access verification.
+- If platform MCC is unavailable/ineligible, show first-time Google setup guidance; after the customer completes setup, rediscover and reuse that account.
+
+**Exit criteria:** mock tests cover all Google routes; real `validateOnly` passes; approved low-risk real test account creation and invitation acceptance are verified before production enablement.
+
+### Phase 4 — Meta customer-owned Business Portfolio + Ad Account adapter
+
+- Extend discovery to retain the exact Page ID, Page tasks, Page source/ownership, Business Admin role, Business ID and required account status facts.
+- Add a mapping layer for saved business industry → supported Meta vertical and IANA time zone → Meta numeric timezone ID. Validate the mappings before showing a confirm button.
+- Existing Business Portfolio path: require Admin access and a suitable Business-owned Page; use the existing Business rather than create another one.
+- No Business Portfolio path: if a suitable Page and app/user access exist, create the customer-owned Business Portfolio using `POST /{user_id}/businesses`; persist its ID immediately and verify by fresh discovery.
+- Create the Ad Account using `POST /{business_id}/adaccount` only after separate preview and confirmation.
+- Persist the `act_...` account ID immediately and verify with fresh discovery.
+- If no Page exists, route to manual Page creation/admin access. If a Business exists but Page ownership/roles are incomplete, route to Business Settings and refresh discovery.
+- Map known Meta errors (invalid token, missing permission, 2FA, account cap, bad standing, invalid immutable advertiser relationship, provider technical error) to recoverable customer-facing states.
+- Do not add a Meta platform-owned Parent/Child Business Manager or LOC billing model in this phase.
+
+**Exit criteria:** mocked tests cover the full Meta branch matrix; App Review/access prerequisites are verified; API-assisted Business creation and Ad Account creation are separately tested with explicit approval; Page-manual fallback works.
+
+### Phase 5 — Unified onboarding UI and resume experience
+
+- Extend the existing eligibility panel rather than build a second provider onboarding page.
+- Display a distinct setup plan for Google and Meta (because their asset containers differ).
+- Display customer-owned vs AdSyntra-MCC relationship clearly.
+- Add explicit review/confirm UI; disclose immutable currency/timezone/Meta entity fields.
+- Show persistent operation progress, Business created / account created / invitation pending / manual action required / unknown outcome.
+- Allow safe resume and refresh discovery.
+- Keep Google and Meta results independent when both are selected; one provider's failure must not block the other provider's completed setup.
+
+**Exit criteria:** customer can complete Google, Meta or both; the UI survives reloads and resumes from the persisted operation step.
+
+### Phase 6 — Security, QA and production release gate
+
+- Run backend typecheck/build, frontend lint/build and all onboarding/provider tests.
+- Run adapter contract tests with recorded provider response fixtures.
+- Test OAuth revocation, missing/declined permissions, expired token, API throttling, invalid business details, 2FA requirement and provider account restrictions.
+- Test duplicate confirmations, concurrency, timeouts after provider success, partial operations and safe reconciliation.
+- Perform real-provider sandbox/test business validation where permitted; then explicitly approve a real test account. Never use a real customer's assets without informed consent.
+- Verify logs contain no access tokens, refresh tokens, app secrets or sensitive OAuth data.
+- Verify no campaign, ad, payment method, budget or spend is created by the onboarding provisioning feature.
+- Enable provider provisioning flags only for providers whose prerequisites and real verification passed.
+
+**Exit criteria:** both complete journeys work end-to-end, the fallbacks work, no duplicate assets are created by retry, and release evidence is recorded in `docs/unified-ads-platform/plan.md`.
+
+---
+
+## 9. Acceptance criteria — feature is complete only when
+
+### Google automated route
+
+Customer connects Google → discovery confirms no advertiser account → AdSyntra platform MCC passes `validateOnly` → customer reviews and confirms → AdSyntra creates client account → Google Admin invitation is sent → customer accepts → AdSyntra verifies direct account access → onboarding completes.
+
+### Google fallback route
+
+Customer connects Google → platform MCC is absent/ineligible/unavailable → customer completes first-time Google Ads setup → returns to AdSyntra → discovery finds advertiser account → account is selected and onboarding completes.
+
+### Meta automated route
+
+Customer connects Meta → discovery confirms no usable Ad Account → existing customer Business Portfolio is reused OR, if none exists, a suitable Page and app/user approvals allow API creation → customer-owned Business Portfolio is created/verified if needed → customer reviews and confirms Ad Account settings → Ad Account is created/verified → onboarding completes.
+
+### Meta fallback route
+
+Customer connects Meta → no suitable Page or required Business role/ownership/app permission exists → AdSyntra clearly explains the exact manual prerequisite → customer completes it in Meta → returns and refreshes discovery → AdSyntra resumes from the completed step → onboarding completes.
+
+### Shared safety criteria
+
+- No duplicate account or Business Portfolio from repeated clicks/retries.
+- Account creation cannot occur without a saved customer confirmation.
+- Google invitation failure does not re-create the account.
+- Meta Ad Account failure after Business creation does not re-create the Business Portfolio.
+- Unknown timeout outcome is reconciled before another create attempt.
+- No campaigns, creatives, payment setup, budgets, publishing or advertising spend are initiated.
+- Google and Meta provisioning results remain independent within one onboarding run.
+
+---
+
+## 10. Explicit non-goals for this feature
+
+- Meta 2-Tier Parent/Child Business Manager with AdSyntra-owned Line of Credit and client billing.
+- API-based Facebook Page creation unless Meta explicitly allowlists AdSyntra and approves the required permission.
+- Google root MCC creation through the Google Ads API.
+- Customer-owned Google MCC creation automation.
+- Campaign/ad/creative creation or publishing.
+- Payment method creation, credit lines, billing collection or spend automation.
+- Multi-workspace, multi-tenant agency client management, LinkedIn Ads and TikTok Ads.
+
+---
+
+## 11. Official documentation reviewed
+
+All provider behavior should be rechecked against the live docs during implementation, because permissions, access levels, endpoints, limits and API versions can change.
+
+### Google Ads
+
+- Create an account: https://developers.google.com/google-ads/api/docs/account-management/create-account
+- CustomerService / CreateCustomerClient: https://developers.google.com/google-ads/api/reference/rpc/v22/CustomerService/CreateCustomerClient
+- CustomerUserAccessInvitationService: https://developers.google.com/google-ads/api/docs/account-management/access-levels
+
+### Meta
+
+- Business Manager API — requirements and create Business Manager: https://developers.facebook.com/docs/business-management-apis/business-manager/get-started/
+- Meta 2-Tier Business Manager overview: https://developers.facebook.com/docs/business-management-apis/2tier-bm-solution/
+- Meta 2-Tier prerequisites: https://developers.facebook.com/docs/business-management-apis/2tier-bm-solution/get-started/
+- Parent Business Manager / Line of Credit requirements: https://developers.facebook.com/docs/business-management-apis/2tier-bm-solution/guides/setup-pbm
+- Ad Account creation requirements and API limit: https://developers.facebook.com/docs/business-management-apis/business-asset-management/guides/ad-accounts/
+- Graph API Business `/{user_id}/businesses`: https://developers.facebook.com/docs/graph-api/reference/user/businesses/
+- Graph API Business `/{business_id}/adaccount`: https://developers.facebook.com/docs/graph-api/reference/business/adaccount/
+- Graph API Page creation restrictions: https://developers.facebook.com/docs/graph-api/reference/user/accounts/
+- Business asset access / task roles: https://developers.facebook.com/docs/business-management-apis/business-asset-management/overview/
+- Graph API version changelog: https://developers.facebook.com/docs/graph-api/changelog/v27.0
+
+---
+
+## 12. Working agreement for implementation
+
+1. Freeze this architecture as the reference for the Google + Meta account setup feature.
+2. Implement one phase at a time without changing the agreed ownership model unless a provider policy makes the chosen path impossible.
+3. Before each implementation phase, inspect the current `main` branch and the affected files; do not assume source remains unchanged.
+4. Do not rewrite working discovery, OAuth or onboarding components merely to match a new folder naming preference.
+5. Add any newly discovered provider limitation to this document and the roadmap before changing code behavior.
+6. Accumulate all changes for this feature, execute the agreed checks, then create **one single logical Git commit** when the feature's agreed implementation scope is complete. Do not commit each file/phase separately unless the product owner explicitly changes this instruction.

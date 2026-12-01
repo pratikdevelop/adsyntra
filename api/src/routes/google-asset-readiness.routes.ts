@@ -27,14 +27,7 @@ router.get("/access", async (req: Request, res: Response) => {
   }
 
   try {
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-    if (!developerToken) {
-      return res.status(503).json({
-        success: false,
-        status: "configuration_required",
-        message: "Google Ads developer token is not configured.",
-      });
-    }
+    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     const selectedAccount = await AdAccountModel.findOne({
       userId,

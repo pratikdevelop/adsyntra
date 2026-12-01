@@ -151,7 +151,7 @@ function googleResourceName(customerId: string): string {
 
 async function searchGoogleAds<T>(
   accessToken: string,
-  developerToken: string,
+  developerToken: string | undefined,
   customerId: string,
   query: string,
 ): Promise<T[]> {
@@ -237,7 +237,7 @@ function mapGoogleAccount(
 
 async function discoverGoogleAdsAccounts(
   accessToken: string,
-  developerToken: string,
+  developerToken: string | undefined,
 ): Promise<{
   accessibleCustomerResourceNames: string[];
   accounts: GoogleDiscoveredAccount[];
@@ -443,7 +443,7 @@ async function consumeOAuthState(
 
   return {
     userId: consumed.clerkUserId,
-    provider: consumed.provider,
+    provider: expectedProvider,
     onboardingRunId: consumed.onboardingRunId,
   };
 }
@@ -726,17 +726,8 @@ router.get("/google/accounts", async (req, res) => {
       });
     }
 
-    const developerToken =
-      process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-
-    if (!developerToken) {
-      return res.status(503).json({
-        success: false,
-        connected: false,
-        status: "configuration_required",
-        message: "Google Ads developer token is not configured. Ask the AdSyntra operator to complete provider API configuration.",
-      });
-    }
+    // API access is assigned to the Cloud project that owns this OAuth client.
+    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     // Get the user's valid Google Ads access token.
     let accessToken = await getProviderAccessToken(userId, "googleAds");
@@ -845,7 +836,7 @@ router.get("/google/accounts", async (req, res) => {
       message: authenticationRejected || refreshRejected
         ? "Google Ads could not authenticate the saved OAuth connection, including after a refresh attempt. Reconnect Google Ads and try again."
         : providerAccessDenied
-          ? "Google Ads denied this API request. Check the developer-token access level and the connected identity's access. This is not an empty-account result."
+          ? "Google Ads denied this API request. Check the Google Cloud project API access level and the connected identity's permissions. This is not an empty-account result."
           : "Google Ads account discovery failed. Retry the discovery request; no account inventory was treated as empty.",
       ...(error instanceof GoogleAdsApiRequestError && error.requestId
         ? { requestId: error.requestId }

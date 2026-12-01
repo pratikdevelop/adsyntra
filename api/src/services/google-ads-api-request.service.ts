@@ -36,7 +36,7 @@ export async function requestGoogleAdsJson<T>(
   input: {
     url: string;
     accessToken: string;
-    developerToken: string;
+    developerToken?: string;
     method?: "GET" | "POST";
     body?: unknown;
     timeoutMs?: number;
@@ -44,20 +44,16 @@ export async function requestGoogleAdsJson<T>(
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
   const accessToken = normalizeGoogleOAuthAccessToken(input.accessToken);
-  const developerToken = input.developerToken.trim();
+  const developerToken = input.developerToken?.trim() ?? "";
 
   if (!accessToken) {
     throw new Error("Google Ads OAuth access token is empty. Reconnect Google Ads.");
   }
-  if (!developerToken) {
-    throw new Error("Google Ads developer token is not configured.");
-  }
-
   const response = await fetcher(input.url, {
     method: input.method ?? "GET",
     headers: {
       Authorization: "Bearer " + accessToken,
-      "developer-token": developerToken,
+      ...(developerToken ? { "developer-token": developerToken } : {}),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -92,7 +88,7 @@ export async function requestGoogleAdsJson<T>(
 
 export async function listAccessibleGoogleAdsCustomers(
   accessToken: string,
-  developerToken: string,
+  developerToken?: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ resourceNames: string[] }> {
   const payload = await requestGoogleAdsJson<{ resourceNames?: unknown }>({

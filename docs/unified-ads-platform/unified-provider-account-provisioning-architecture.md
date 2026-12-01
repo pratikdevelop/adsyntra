@@ -119,7 +119,7 @@ Provider Account Setup Coordinator
 2. Run `ListAccessibleCustomers` and expand any directly accessible Manager Account hierarchy.
 3. If an enabled advertiser account is available, reuse it; do not create a duplicate.
 4. If no advertiser account exists, use AdSyntra's dedicated platform MCC credentials to check the configured Manager Account.
-5. Run `CreateCustomerClient(validateOnly=true)` using the platform Manager Account ID, developer token and platform OAuth access token.
+5. Run `CreateCustomerClient(validateOnly=true)` using the platform Manager Account ID and separately authorized platform OAuth access token.
 6. If the platform MCC passes the provider validation and the platform configuration is enabled, show the account creation preview.
 7. If the platform MCC is missing, auth fails, the API validation fails, or Google rejects eligibility, show the appropriate blocked state and route the customer to Google's first-time setup. Do not treat a 401/403 as an empty customer account list.
 8. After manual setup, reconnect/refresh customer discovery and reuse the new advertiser account.
@@ -138,7 +138,7 @@ Provider Account Setup Coordinator
 
 - An existing AdSyntra Google Ads Manager Account (MCC); the API cannot create the root MCC.
 - Direct manager access and a platform operator identity.
-- Google Ads API developer token and required API access level.
+- Google Ads API access level for the Google Cloud project that owns the platform OAuth client. Developer tokens were sunset on 9 September 2026 and are no longer a required API credential.
 - Server-side platform OAuth credentials with the Google Ads scope.
 - Successful live `validateOnly` test before provisioning is enabled.
 - Secure secret storage and redacted logs.
@@ -391,25 +391,44 @@ All POST operations require authenticated ownership checks, explicit confirmatio
 
 ## 8. Phased implementation plan — final sequence
 
+### Google platform OAuth implementation note (1 December 2026)
+
+The platform operator authorization is separate from customer Google OAuth:
+
+- Start: `GET /api/auth/google/platform` (authenticated Clerk user must be listed in `GOOGLE_ADS_PLATFORM_OPERATOR_CLERK_USER_IDS`).
+- Callback: `GET /api/auth/google/platform/callback`; register the exact `GOOGLE_ADS_PLATFORM_REDIRECT_URI` in the Google Cloud OAuth client.
+- Status: `GET /api/auth/google/platform/status`.
+- Validation: `POST /api/auth/google/platform/validate`; this uses `customers:listAccessibleCustomers` to verify that the platform Google identity can directly access the configured MCC. It is read-only and creates no assets.
+- OAuth state is one-time, signed, persisted and uses a dedicated `googleAdsPlatform` provider discriminator.
+- The platform refresh token is encrypted with AES-256-GCM using the existing `TOKEN_ENCRYPTION_KEY` and stored in `google_ads_platform_oauth_credentials`. It is never stored in customer `provider_connections`, returned to the browser, or added to `.env`.
+- The platform OAuth Client ID/Secret may reuse the customer OAuth client, but the dedicated callback URI must also be registered. Authorize using the Google identity with direct access to the configured MCC.
+- If Google does not return a new refresh token, the callback does not reuse an old credential from a potentially different Google identity. Revoke the old AdSyntra app grant if required, then authorize again.
+- `GOOGLE_ADS_PLATFORM_PROVISIONING_ENABLED` remains false. OAuth authorization and MCC access verification do not create customer accounts or authorize account provisioning.
+
+Google sunset developer tokens on 9 September 2026. The developer-token header is optional and ignored for compatibility; API access levels are now associated with the Google Cloud project that owns the OAuth credentials. Verify the project's access level in Google Cloud before using production accounts.
+
 ### Phase 0 — External provider readiness
 
-**Status — IN PROGRESS (1 December 2026):** repository-side configuration groundwork is documented and guarded; external provider requirements remain NOT VERIFIED. Do not enable account provisioning.
+**Status — IN PROGRESS (1 December 2026):** the separate Google platform-operator OAuth foundation and encrypted MCC credential storage are implemented in source; external project access, operator authorization and provider eligibility remain NOT VERIFIED. Do not enable account provisioning.
 
 **Implementation completed in this slice:**
-- Added `api/src/config/google-ads-platform.ts` for a separate AdSyntra operator OAuth identity, MCC ID, developer token and a fail-closed provisioning switch.
+- Added `api/src/config/google-ads-platform.ts` for separate platform OAuth settings, MCC ID, operator allowlist and a fail-closed provisioning switch.
+- Added operator-only `GET /api/auth/google/platform`, `GET /api/auth/google/platform/callback`, `GET /api/auth/google/platform/status` and read-only `POST /api/auth/google/platform/validate` routes. OAuth state uses a dedicated `googleAdsPlatform` provider discriminator.
+- Added `google_ads_platform_oauth_credentials`, a separate singleton MongoDB record. The platform refresh token is AES-256-GCM encrypted with the existing `TOKEN_ENCRYPTION_KEY`; it is not stored in customer `provider_connections`, `.env`, frontend state or API responses.
+- Added a platform OAuth section in Provider Settings visible only to Clerk user IDs in `GOOGLE_ADS_PLATFORM_OPERATOR_CLERK_USER_IDS`. The existing customer Google reconnect flow is unchanged.
 - Added Meta Business Portfolio and Ad Account provisioning switches. Both default to disabled.
 - Expanded `api/.env.example` to include the Meta settings already required by `getMetaOAuthConfig()` and separate platform-only Google settings. No secrets or real IDs were added to the repository.
 - Added focused configuration tests; execution remains pending because no runnable local dependency environment is attached to this session.
 
 **External verification still pending:**
-- Google MCC existence/eligibility, direct operator access, developer-token access and platform OAuth refresh token.
+- Google MCC existence/eligibility, direct operator access, successful platform OAuth grant and Google Cloud project API access level.
 - A real `CreateCustomerClient(validateOnly=true)` using the AdSyntra platform identity.
 - Meta app Live mode, Login for Business configuration, actual external-user grants, `business_management` and `ads_management` Advanced Access/App Review, and Ads Management Standard Access.
 - Meta endpoint/version compatibility using the production app.
 
 **Google:**
 - Create/identify AdSyntra's actual Google Ads MCC.
-- Confirm developer token/API access, direct Manager access, platform OAuth identity and refresh token.
+- Confirm the Google Cloud project API access level, direct Manager Account access and platform OAuth identity.
 - Run a real read-only account check and `CreateCustomerClient(validateOnly=true)`.
 - Decide whether the platform MCC is enabled for the first customer cohort.
 
@@ -427,7 +446,7 @@ All POST operations require authenticated ownership checks, explicit confirmatio
 **Status — IN PROGRESS (1 December 2026):** targeted source hardening and regression tests have been added; the phase is not complete until the focused suite, backend typecheck/build and live OAuth/discovery checks pass.
 
 **Implemented in this slice:**
-- Google account discovery now reports a missing developer token as `503 configuration_required`, a repeated OAuth 401/refresh rejection as `409 reconnect_required`, and a provider 403 as `provider_access_denied`. These are not confused with a successful empty-account response.
+- Google account discovery now treats the old developer-token setting as optional; a repeated OAuth 401/refresh rejection remains `409 reconnect_required`, and a provider 403 is reported as `provider_access_denied`. A 403 must be investigated as a Google Cloud project access-level or identity-permission issue, not as an empty account list.
 - Meta Graph discovery now captures HTTP status and classifies invalid/expired sessions separately from permission-denied errors. An invalid Meta token stops discovery and returns a reconnect-required response.
 - Beginner eligibility reports an explicit Meta reconnect action for authentication rejection rather than a generic asset-discovery failure.
 - Meta tokens with no returned expiry timestamp are treated as expiry-unknown and reach Graph API validation; Google tokens with unknown expiry continue through the refresh-token path.
@@ -559,6 +578,8 @@ All provider behavior should be rechecked against the live docs during implement
 ### Google Ads
 
 - Create an account: https://developers.google.com/google-ads/api/docs/account-management/create-account
+- Google OAuth web-server flow / offline access: https://developers.google.com/identity/protocols/oauth2/web-server
+- Google Ads developer-token sunset: https://developers.google.com/google-ads/api/docs/api-policy/developer-token
 - CustomerService / CreateCustomerClient: https://developers.google.com/google-ads/api/reference/rpc/v22/CustomerService/CreateCustomerClient
 - CustomerUserAccessInvitationService: https://developers.google.com/google-ads/api/docs/account-management/access-levels
 

@@ -1,13 +1,11 @@
 
-import crypto from "node:crypto";
-
 import UserModel from "../models/user.model.js";
 import ProviderConnectionModel, {
     type AdvertisingProvider,
-    type EncryptedSecret,
     type ProviderConnectionDocument,
 } from "../models/provider-connection.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
+import { decryptSecret, encryptSecret } from "./encrypted-secret.utils.js";
 
 export type ProviderName = AdvertisingProvider;
 
@@ -34,67 +32,6 @@ export interface UserConnection {
         metaAds: ProviderConnection;
     };
     updatedAt: string;
-}
-
-function getEncryptionKey(): Buffer {
-    const encodedKey = process.env.TOKEN_ENCRYPTION_KEY;
-
-    if (!encodedKey) {
-        throw new Error("TOKEN_ENCRYPTION_KEY is missing from .env");
-    }
-
-    const key = Buffer.from(encodedKey, "base64");
-
-    if (key.length !== 32) {
-        throw new Error(
-            "TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key."
-        );
-    }
-
-    return key;
-}
-
-function encryptToken(value: string): EncryptedSecret {
-    const iv = crypto.randomBytes(12);
-
-    const cipher = crypto.createCipheriv(
-        "aes-256-gcm",
-        getEncryptionKey(),
-        iv
-    );
-
-    const ciphertext = Buffer.concat([
-        cipher.update(value, "utf8"),
-        cipher.final(),
-    ]);
-
-    return {
-        version: 1,
-        iv: iv.toString("base64"),
-        authTag: cipher.getAuthTag().toString("base64"),
-        ciphertext: ciphertext.toString("base64"),
-    };
-}
-
-function decryptToken(value: EncryptedSecret): string {
-    if (value.version !== 1) {
-        throw new Error("Unsupported encrypted token format.");
-    }
-
-    const decipher = crypto.createDecipheriv(
-        "aes-256-gcm",
-        getEncryptionKey(),
-        Buffer.from(value.iv, "base64")
-    );
-
-    decipher.setAuthTag(Buffer.from(value.authTag, "base64"));
-
-    const plaintext = Buffer.concat([
-        decipher.update(Buffer.from(value.ciphertext, "base64")),
-        decipher.final(),
-    ]);
-
-    return plaintext.toString("utf8");
 }
 
 async function ensureUserExists(userId: string): Promise<void> {
@@ -160,9 +97,9 @@ function decryptProviderTokens(
     }
 
     return {
-        accessToken: decryptToken(credentials.accessToken),
+        accessToken: decryptSecret(credentials.accessToken),
         refreshToken: credentials.refreshToken
-            ? decryptToken(credentials.refreshToken)
+            ? decryptSecret(credentials.refreshToken)
             : null,
         expiryDate: credentials.expiresAt?.getTime() ?? null,
     };
@@ -423,7 +360,7 @@ export async function saveProviderTokens(
     const existingCredentials = existingConnection?.credentials;
 
     const refreshToken = tokens.refreshToken
-        ? encryptToken(tokens.refreshToken)
+        ? encryptSecret(tokens.refreshToken)
         : existingCredentials?.refreshToken ?? null;
 
     const expiryTimestamp =
@@ -441,7 +378,7 @@ export async function saveProviderTokens(
     }
 
     const credentials = {
-        accessToken: encryptToken(tokens.accessToken),
+        accessToken: encryptSecret(tokens.accessToken),
         refreshToken,
         expiresAt,
         ...(existingCredentials?.tokenType

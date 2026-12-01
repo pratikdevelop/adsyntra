@@ -28,6 +28,15 @@ interface ConnectionsResponse {
   };
 }
 
+interface GooglePlatformOAuthStatus {
+  isOperator: boolean;
+  oauthConfigured: boolean;
+  connected: boolean;
+  validated: boolean;
+  managerCustomerId: string | null;
+  lastValidatedAt: string | null;
+}
+
 interface GoogleDiscoveryResponse {
   success?: boolean;
   connected?: boolean;
@@ -158,6 +167,9 @@ export default function ProviderPage() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [isConnectingGooglePlatform, setIsConnectingGooglePlatform] = useState(false);
+  const [isValidatingGooglePlatform, setIsValidatingGooglePlatform] = useState(false);
+  const [googlePlatformStatus, setGooglePlatformStatus] = useState<GooglePlatformOAuthStatus | null>(null);
   const [isConnectingMeta, setIsConnectingMeta] = useState(false);
   const [isRefreshingGoogle, setIsRefreshingGoogle] = useState(false);
   const [savingProvider, setSavingProvider] = useState<ProviderName | null>(
@@ -176,6 +188,32 @@ export default function ProviderPage() {
   });
 
   const googleAutoDiscoveryStarted = useRef(false);
+
+  const refreshGooglePlatformStatus = useCallback(async () => {
+    if (!isLoaded || !isSignedIn) return;
+
+    const token = await getToken();
+    if (!token) return;
+
+    const response = await fetch(`${API_BASE_URL}/api/auth/google/platform/status`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+
+    if (!response.ok) return;
+
+    const data = await response.json().catch(() => null);
+    if (data && typeof data.isOperator === "boolean") {
+      setGooglePlatformStatus(data as GooglePlatformOAuthStatus);
+    }
+  }, [getToken, isLoaded, isSignedIn]);
+
+  useEffect(() => {
+    void refreshGooglePlatformStatus().catch((statusError) => {
+      console.warn("Unable to load Google Ads platform authorization status.", statusError);
+    });
+  }, [refreshGooglePlatformStatus]);
 
   const connectedCount = Number(google.connected) + Number(meta.connected);
   const hasSelectedAccount =
@@ -411,6 +449,19 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
     }
   }, []);
 
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get("googlePlatform");
+
+    if (status === "connected") {
+      setNotice("AdSyntra's separate Google Ads platform authorization was saved securely.");
+      void refreshGooglePlatformStatus();
+    } else if (status === "missing_refresh") {
+      setError("Google did not return a refresh token. Revoke AdSyntra's old Google app grant if necessary, then authorize the platform MCC again.");
+    } else if (status === "error") {
+      setError("Google Ads platform authorization did not complete. Check the platform OAuth client and exact callback URI, then retry.");
+    }
+  }, [refreshGooglePlatformStatus]);
+
   // OAuth callback only stores Google's token. Discover Ads accounts after
   // returning to this page so the UI can explain an empty result accurately.
   useEffect(() => {
@@ -422,6 +473,55 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
     googleAutoDiscoveryStarted.current = true;
     void refreshGoogleAccounts(true);
   }, [getToken, isLoaded, isSignedIn, refreshGoogleAccounts]);
+
+  const connectGooglePlatform = async () => {
+    try {
+      setIsConnectingGooglePlatform(true);
+      setError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in first.");
+
+      const response = await fetch(`${API_BASE_URL}/api/auth/google/platform`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.authUrl) {
+        throw new Error(data.message || "Unable to start platform Google authorization.");
+      }
+
+      window.location.assign(data.authUrl);
+    } catch (connectError) {
+      setError(connectError instanceof Error ? connectError.message : "Unable to authorize AdSyntra's Google MCC.");
+      setIsConnectingGooglePlatform(false);
+    }
+  };
+
+  const validateGooglePlatform = async () => {
+    try {
+      setIsValidatingGooglePlatform(true);
+      setError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in first.");
+
+      const response = await fetch(`${API_BASE_URL}/api/auth/google/platform/validate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.message || "Google MCC access could not be verified.");
+      }
+
+      setNotice(`Google Ads platform access verified for MCC ${data.managerCustomerId}. This was a read-only check.`);
+      await refreshGooglePlatformStatus();
+    } catch (validationError) {
+      setError(validationError instanceof Error ? validationError.message : "Google MCC validation failed.");
+    } finally {
+      setIsValidatingGooglePlatform(false);
+    }
+  };
 
   // Start Google OAuth.
   const connectGoogle = async () => {
@@ -890,6 +990,36 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
               <p className="mt-5 text-sm leading-6 text-slate-600">Manage Google Search, Display and Performance Max campaigns from your workspace.</p>
               {renderAccounts("googleAds", google)}
+
+              {googlePlatformStatus?.isOperator && (
+                <div className="mt-5 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-slate-900">AdSyntra MCC authorization</p>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${googlePlatformStatus.validated ? "bg-green-100 text-green-700" : googlePlatformStatus.connected ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                      {googlePlatformStatus.validated ? "MCC verified" : googlePlatformStatus.connected ? "Connected · not verified" : "Not authorized"}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-slate-600">
+                    This separate platform credential lets AdSyntra access its Manager Account. It does not replace or modify your customer Google Ads connection. Account provisioning remains disabled.
+                  </p>
+                  {!googlePlatformStatus.oauthConfigured && (
+                    <p className="mt-2 text-xs text-amber-800">Platform OAuth settings are incomplete. Ask the AdSyntra operator to configure the server environment first.</p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={connectGooglePlatform} disabled={!googlePlatformStatus.oauthConfigured || isConnectingGooglePlatform} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                      {isConnectingGooglePlatform ? "Redirecting…" : googlePlatformStatus.connected ? "Reauthorize platform MCC" : "Authorize platform MCC"}
+                    </button>
+                    {googlePlatformStatus.connected && (
+                      <button type="button" onClick={validateGooglePlatform} disabled={isValidatingGooglePlatform || !googlePlatformStatus.managerCustomerId} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        {isValidatingGooglePlatform ? "Verifying…" : googlePlatformStatus.validated ? "Verify again" : "Verify MCC access"}
+                      </button>
+                    )}
+                  </div>
+                  {googlePlatformStatus.validated && googlePlatformStatus.lastValidatedAt && (
+                    <p className="mt-2 text-[11px] text-slate-500">Last verified: {new Date(googlePlatformStatus.lastValidatedAt).toLocaleString()}</p>
+                  )}
+                </div>
+              )}
 
               <button type="button" onClick={connectGoogle} disabled={isConnectingGoogle || isLoading} className="mt-auto pt-6">
                 <span className={`block w-full rounded-xl px-4 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${google.connected ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" : "bg-blue-600 text-white hover:bg-blue-700"}`}>

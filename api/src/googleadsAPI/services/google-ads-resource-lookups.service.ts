@@ -45,7 +45,7 @@ async function searchGoogleAdsRows(
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${context.accessToken}`,
-                    "developer-token": context.developerToken,
+                    ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
                     "Content-Type": "application/json",
                     Accept: "application/json",
                 },

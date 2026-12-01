@@ -82,7 +82,7 @@ export function normalizeGoogleManagerCustomerId(value: unknown): string | null 
 export async function validateGoogleManagerCanCreateClient(
   input: {
     accessToken: string;
-    developerToken: string;
+    developerToken?: string;
     managerCustomerId: string;
     profile: BusinessProfileSetup;
   },
@@ -100,7 +100,7 @@ export async function validateGoogleManagerCanCreateClient(
         method: "POST",
         headers: {
           Authorization: `Bearer ${input.accessToken}`,
-          "developer-token": input.developerToken,
+          ...(input.developerToken?.trim() ? { "developer-token": input.developerToken.trim() } : {}),
           "login-customer-id": managerId,
           "Content-Type": "application/json",
           Accept: "application/json",
@@ -157,7 +157,6 @@ export function evaluateGoogleAccountCreationEligibility(input: {
   connected: boolean;
   discoveryCompleted: boolean;
   accounts: GoogleAccountSnapshot[];
-  developerTokenConfigured: boolean;
   profile: BusinessProfileSetup;
   managerValidation?: GoogleManagerValidation | null;
 }): ProviderAccountCreationEligibility {
@@ -332,17 +331,6 @@ export function evaluateGoogleAccountCreationEligibility(input: {
         `${input.accounts.length} accessible Google account(s) were discovered.`,
         "No directly accessible, eligible Manager Account was identified.",
       ],
-    };
-  }
-
-  if (!input.developerTokenConfigured) {
-    return {
-      ...base,
-      status: "platform_configuration_required",
-      title: "Google Ads API configuration is required",
-      summary: "A Manager Account was found, but AdSyntra's server does not have a Google Ads developer token configured. This is a platform configuration task, not a task for the advertiser.",
-      actions: [{ id: "google-developer-token", title: "Configure the Google Ads developer token", description: "The AdSyntra operator must verify the token and its access level before running the API eligibility check.", owner: "adsyntra", blocking: true }],
-      facts: managers.map((account) => account.name),
     };
   }
 

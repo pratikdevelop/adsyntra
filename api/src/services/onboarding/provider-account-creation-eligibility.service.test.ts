@@ -22,7 +22,6 @@ function googleInput(overrides: Partial<Parameters<typeof evaluateGoogleAccountC
     connected: true,
     discoveryCompleted: true,
     accounts: [],
-    developerTokenConfigured: true,
     profile,
     ...overrides,
   };

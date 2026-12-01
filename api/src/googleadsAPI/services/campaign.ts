@@ -15,10 +15,8 @@ function getGoogleAdsApiVersion(): string {
     return version;
 }
 
-function getGoogleAdsDeveloperToken(): string {
-    const token = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-    if (!token) throw new Error("GOOGLE_ADS_DEVELOPER_TOKEN is not configured.");
-    return token;
+function getGoogleAdsDeveloperToken(): string | undefined {
+    return process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 }
 
 function normalizeCustomerResourceName(customerId: string): string {
@@ -181,11 +179,7 @@ export const getCampaigns = async (
     const customerResourceName = normalizeCustomerResourceName(customerId);
     // const datePreset = normalizeDatePreset(options.datePreset);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-
-    if (!developerToken) {
-        throw new Error("GOOGLE_ADS_DEVELOPER_TOKEN is not configured.");
-    }
+    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     const apiVersion = getGoogleAdsApiVersion();
 
@@ -240,7 +234,7 @@ export const getCampaigns = async (
         const headers: Record<string, string> = {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
-            "developer-token": developerToken,
+            ...(developerToken ? { "developer-token": developerToken } : {}),
         };
 
         // Required when accessing a client account through an MCC.
@@ -358,7 +352,7 @@ export const renameCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    "developer-token": developerToken,
+                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [
@@ -421,7 +415,7 @@ export const updateGoogleAdsStatus = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    "developer-token": developerToken,
+                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
 
                 body: JSON.stringify({
@@ -497,11 +491,7 @@ export const removeGoogleAdsCampaign = async (
         throw new Error("Connect your Google Ads account first.");
     }
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-
-    if (!developerToken) {
-        throw new Error("Google Ads developer token is not configured.");
-    }
+    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     const campaignResourceName =
         `customers/${normalizedCustomerId}/campaigns/${normalizedCampaignId}`;
@@ -514,7 +504,7 @@ export const removeGoogleAdsCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    "developer-token": developerToken,
+                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [

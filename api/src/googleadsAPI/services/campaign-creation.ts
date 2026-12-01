@@ -62,11 +62,7 @@ export async function getGoogleAdsCreationContext(
 
     const customerId = normalizeCustomerId(selectedAccountId);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-
-    if (!developerToken) {
-        throw new Error("Google Ads developer token is missing.");
-    }
+    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     const apiVersion =
         process.env[`GOOGLE_ADS_API_VERSION`]?.trim() || DEFAULT_API_VERSION;
@@ -2926,7 +2922,7 @@ async function googleAdsMutate(
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
                 "Content-Type": "application/json",
-                "developer-token": context.developerToken,
+                ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),

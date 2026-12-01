@@ -8,6 +8,7 @@ import { clerkMiddleware } from "@clerk/express";
 import { connectToMongoDB, disconnectFromMongoDB } from "./config/db.js";
 
 import providerAuthRoutes from "./routes/provider-auth.routes.js";
+import googleAdsPlatformOAuthRoutes from "./routes/google-ads-platform-oauth.routes.js";
 import connectionRouter from "./routes/connection.router.js";
 import campaignRouter from "./routes/campaign.routes.js";
 import adsRouter from "./routes/ads.routes.js";
@@ -181,6 +182,7 @@ app.use("/api/campaigns", campaignRouter);
 app.use("/api/campaign-capabilities", campaignCapabilitiesRouter);
 app.use("/api/ads", adsRouter);
 app.use("/api/assets", assetRouter);
+app.use("/api/auth/google/platform", googleAdsPlatformOAuthRoutes);
 app.use("/api/auth", providerAuthRoutes);
 app.use("/api/auth/meta-assets", metaAssetReadinessRoutes);
 app.use("/api/auth/google-assets", googleAssetReadinessRoutes);

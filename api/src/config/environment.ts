@@ -3,7 +3,13 @@ declare global {
         interface ProcessEnv {
             TOKEN_ENCRYPTION_KEY: any;
             NODE_ENV: 'development' | 'production' | 'test';
-            GOOGLE_ADS_DEVELOPER_TOKEN: any;
+            GOOGLE_ADS_DEVELOPER_TOKEN?: string;
+            GOOGLE_ADS_PLATFORM_PROVISIONING_ENABLED?: string;
+            GOOGLE_ADS_PLATFORM_MCC_CUSTOMER_ID?: string;
+            GOOGLE_ADS_PLATFORM_CLIENT_ID?: string;
+            GOOGLE_ADS_PLATFORM_CLIENT_SECRET?: string;
+            GOOGLE_ADS_PLATFORM_REDIRECT_URI?: string;
+            GOOGLE_ADS_PLATFORM_OPERATOR_CLERK_USER_IDS?: string;
             GOOGLE_CLIENT_ID: any;
             GOOGLE_CLIENT_SECRET: any;
             GOOGLE_REDIRECT_URI: any;

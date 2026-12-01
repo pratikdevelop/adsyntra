@@ -6,7 +6,7 @@ export const GOOGLE_ADS_BASE_URL =
 
 export type GoogleAdsConfig = {
     customerId: string;
-    developerToken: string;
+    developerToken: string | undefined;
 };
 
 export type GoogleAdsRow = {
@@ -57,18 +57,11 @@ export const getGoogleAdsConfig = (res: Response): GoogleAdsConfig | null => {
         process.env.GOOGLE_ADS_CUSTOMER_ID?.replace(/-/g, "");
 
     const developerToken =
-        process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+        process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     if (!customerId || !/^\d+$/.test(customerId)) {
         res.status(500).json({
             message: "Missing or invalid GOOGLE_ADS_CUSTOMER_ID",
-        });
-        return null;
-    }
-
-    if (!developerToken) {
-        res.status(500).json({
-            message: "Missing GOOGLE_ADS_DEVELOPER_TOKEN",
         });
         return null;
     }
@@ -79,7 +72,7 @@ export const getGoogleAdsConfig = (res: Response): GoogleAdsConfig | null => {
 export const googleAdsRequest = async (
     endpoint: string,
     accessToken: string,
-    developerToken: string,
+    developerToken: string | undefined,
     body: Record<string, unknown>,
 ): Promise<{
     response: globalThis.Response;
@@ -90,7 +83,7 @@ export const googleAdsRequest = async (
         headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
-            "developer-token": developerToken,
+            ...(developerToken ? { "developer-token": developerToken } : {}),
         },
         body: JSON.stringify(body),
     });
@@ -467,7 +460,7 @@ export async function associateAsset(
 interface CreateVideoAssetParams {
     customerId: string;
     accessToken: string;
-    developerToken: string;
+    developerToken: string | undefined;
     videoId: string;
     videoTitle: string;
     assetName?: string;

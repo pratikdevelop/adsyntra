@@ -197,7 +197,7 @@ function apiErrorMessage(value: unknown, fallback: string): string {
 async function searchAll<T>(
   customerId: string,
   accessToken: string,
-  developerToken: string,
+  developerToken: string | undefined,
   query: string,
 ): Promise<T[]> {
   const rows: T[] = [];
@@ -212,7 +212,7 @@ async function searchAll<T>(
         method: "POST",
         headers: {
           Authorization: "Bearer " + accessToken,
-          "developer-token": developerToken,
+          ...(developerToken?.trim() ? { "developer-token": developerToken.trim() } : {}),
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -270,7 +270,7 @@ function emptyUserAccessRoster(
 
 export async function discoverGoogleAdsAccessReadiness(
   accessToken: string,
-  developerToken: string,
+  developerToken: string | undefined,
   selectedAccount: SelectedGoogleAdsAccount | null,
 ): Promise<GoogleAdsAccessReadinessResult> {
   const warnings: string[] = [];

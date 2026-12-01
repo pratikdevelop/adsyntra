@@ -1,6 +1,6 @@
 import { Schema, model, Types, type HydratedDocument } from "mongoose";
 
-export type ProviderOAuthName = "googleAds" | "metaAds";
+export type ProviderOAuthName = "googleAds" | "metaAds" | "googleAdsPlatform";
 
 export interface ProviderOAuthState {
   nonceHash: string;
@@ -29,7 +29,7 @@ const providerOAuthStateSchema = new Schema<ProviderOAuthState>(
     },
     provider: {
       type: String,
-      enum: ["googleAds", "metaAds"],
+      enum: ["googleAds", "metaAds", "googleAdsPlatform"],
       required: true,
       immutable: true,
     },

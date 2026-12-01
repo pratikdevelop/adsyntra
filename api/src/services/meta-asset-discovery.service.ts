@@ -35,6 +35,7 @@ interface MetaGraphEnvelope<T> {
   id?: string;
   name?: string;
   account_status?: number;
+  user_tasks?: string[];
   business?: { id?: string; name?: string };
   connected_instagram_accounts?: MetaInstagramAccount[];
 }
@@ -93,6 +94,15 @@ export interface MetaAssetDiscoveryResult {
     readiness: MetaReadiness;
     message: string;
     linkedInstagramAccounts: Array<{ id: string; username: string | null }>;
+    userAccess: {
+      status: MetaReadiness;
+      label: string;
+      tasks: string[] | null;
+      canManage: boolean | null;
+      canAdvertise: boolean | null;
+      canAnalyze: boolean | null;
+      message: string;
+    };
     business: { id: string; name: string | null } | null;
   };
   businessPortfolios: MetaAssetGroup<{
@@ -248,6 +258,90 @@ export function metaPageCanAdvertise(tasks: unknown): boolean | null {
   const normalized = tasks.filter((task): task is string => typeof task === "string").map((task) => task.toUpperCase());
   if (normalized.includes("ADVERTISE") || normalized.includes("MANAGE")) return true;
   return false;
+}
+
+export function classifyMetaUserTasks(value: unknown): {
+  status: MetaReadiness;
+  label: string;
+  tasks: string[] | null;
+  canManage: boolean | null;
+  canAdvertise: boolean | null;
+  canAnalyze: boolean | null;
+  message: string;
+} {
+  if (!Array.isArray(value)) {
+    return {
+      status: "unable_to_verify",
+      label: "Unable to verify",
+      tasks: null,
+      canManage: null,
+      canAdvertise: null,
+      canAnalyze: null,
+      message: "Meta did not return user_tasks for the connected identity on this ad account.",
+    };
+  }
+
+  const tasks = Array.from(new Set(value
+    .filter((task): task is string => typeof task === "string")
+    .map((task) => task.trim().toUpperCase())
+    .filter(Boolean)));
+  const canManage = tasks.includes("MANAGE");
+  const canAdvertise = tasks.includes("ADVERTISE");
+  const canAnalyze = tasks.includes("ANALYZE");
+
+  if (canManage && canAdvertise && canAnalyze) {
+    return {
+      status: "ready",
+      label: "Ad account admin",
+      tasks,
+      canManage,
+      canAdvertise,
+      canAnalyze,
+      message: "The connected Meta identity has MANAGE, ADVERTISE and ANALYZE tasks on this ad account.",
+    };
+  }
+  if (canAdvertise && canAnalyze) {
+    return {
+      status: "ready",
+      label: "Advertiser",
+      tasks,
+      canManage,
+      canAdvertise,
+      canAnalyze,
+      message: "The connected Meta identity can view and create or edit ads, but does not have the MANAGE task.",
+    };
+  }
+  if (canAnalyze && !canAdvertise && !canManage) {
+    return {
+      status: "action_required",
+      label: "Reporting only",
+      tasks,
+      canManage,
+      canAdvertise,
+      canAnalyze,
+      message: "The connected Meta identity can view ad performance but does not have ADVERTISE access.",
+    };
+  }
+  if (tasks.length > 0) {
+    return {
+      status: "action_required",
+      label: "Custom or limited access",
+      tasks,
+      canManage,
+      canAdvertise,
+      canAnalyze,
+      message: "Meta returned a limited task set. Review the tasks before enabling campaign-management actions.",
+    };
+  }
+  return {
+    status: "permission_missing",
+    label: "No account tasks returned",
+    tasks: [],
+    canManage,
+    canAdvertise,
+    canAnalyze,
+    message: "Meta returned no user tasks for the connected identity on this ad account.",
+  };
 }
 
 function readinessForGraphError(error: unknown): MetaReadiness {
@@ -669,12 +763,13 @@ export async function discoverMetaAssetReadiness(
         readiness: "unable_to_verify",
         message: "The saved Meta ad account ID is not in the expected act_<id> format.",
         linkedInstagramAccounts: [],
+        userAccess: classifyMetaUserTasks(undefined),
         business: null,
       };
     } else {
       try {
         const node = await graphGet<never>(graphApiVersion, accountNodeId, accessToken, {
-          fields: "id,name,account_status,business{id,name}",
+          fields: "id,name,account_status,user_tasks,business{id,name}",
         });
         const status = classifyMetaAccountStatus(node.account_status);
         selectedAccountResult = {
@@ -685,6 +780,7 @@ export async function discoverMetaAssetReadiness(
           readiness: status.readiness,
           message: status.message,
           linkedInstagramAccounts: [],
+          userAccess: classifyMetaUserTasks(node.user_tasks),
           business: node.business?.id
             ? { id: String(node.business.id), name: asString(node.business.name) }
             : null,
@@ -745,6 +841,7 @@ export async function discoverMetaAssetReadiness(
           readiness: "unable_to_verify",
           message: `The selected ad account could not be re-validated with Meta: ${errorMessage(error)}`,
           linkedInstagramAccounts: [],
+          userAccess: classifyMetaUserTasks(undefined),
           business: null,
         };
         warnings.push(`Selected Meta ad account validation failed: ${errorMessage(error)}`);

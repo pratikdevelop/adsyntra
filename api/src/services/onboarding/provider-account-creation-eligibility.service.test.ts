@@ -116,6 +116,20 @@ test("Google prefers reusing an existing advertiser account", () => {
   assert.equal(result.status, "existing_account_available");
 });
 
+test("Google does not guess when an account's type or status is unknown", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput({
+    accounts: [{
+      id: "customers/1234567890",
+      name: "Account with incomplete discovery data",
+      isManager: null,
+      accountStatus: null,
+      source: "DIRECT_ACCESS",
+    }],
+  }));
+  assert.equal(result.status, "unable_to_verify");
+  assert.match(result.summary, /could not verify/i);
+});
+
 test("Google Manager Account passes only after validate-only succeeds", () => {
   const result = evaluateGoogleAccountCreationEligibility(googleInput({
     accounts: [{

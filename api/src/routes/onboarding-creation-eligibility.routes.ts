@@ -9,7 +9,7 @@ import {
   type ProviderConnection,
 } from "../utils/connection-storage.utils.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
-import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
+import { discoverMetaAssetReadiness, type MetaAssetDiscoveryResult } from "../services/meta-asset-discovery.service.js";
 import {
   evaluateGoogleAccountCreationEligibility,
   evaluateMetaAccountCreationEligibility,

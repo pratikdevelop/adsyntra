@@ -40,6 +40,11 @@ export interface GoogleAccountSnapshot {
   source: string | null;
 }
 
+export interface MetaExistingAdAccount {
+  name: string;
+  status: number | null;
+}
+
 export interface GoogleManagerValidation {
   status: "eligible" | "not_eligible" | "error";
   message: string;
@@ -423,7 +428,7 @@ function granted(discovery: MetaAssetDiscoveryResult, name: string): boolean | n
 export function evaluateMetaAccountCreationEligibility(input: {
   connected: boolean;
   discovery: MetaAssetDiscoveryResult | null;
-  existingAdAccountNames: string[];
+  existingAdAccounts: MetaExistingAdAccount[];
   profile: Pick<BusinessProfileSetup, "businessName" | "businessEmail" | "industry" | "timezone">;
 }): ProviderAccountCreationEligibility {
   const base = { provider: "meta" as const, readOnly: true as const, noAssetsCreated: true as const };
@@ -450,15 +455,86 @@ export function evaluateMetaAccountCreationEligibility(input: {
     };
   }
 
-  if (input.existingAdAccountNames.length > 0) {
-    return {
-      ...base,
-      status: "existing_account_available",
-      title: "An existing Meta Ad Account is available",
-      summary: "AdSyntra found an advertising account this Meta identity can access. Reuse it where possible instead of creating a duplicate.",
-      actions: [{ id: "select-meta-existing", title: "Review and select the existing account", description: "Choose the account in Account Connections before preparing campaigns.", owner: "you", blocking: false }],
-      facts: input.existingAdAccountNames,
-    };
+  if (input.existingAdAccounts.length > 0) {
+    const activeAccounts = input.existingAdAccounts.filter((account) => account.status === 1);
+    if (activeAccounts.length > 0) {
+      return {
+        ...base,
+        status: "existing_account_available",
+        title: "An active Meta Ad Account is available",
+        summary: "AdSyntra found an active advertising account this Meta identity can access. Reuse it where possible instead of creating a duplicate.",
+        actions: [{
+          id: "select-meta-existing",
+          title: "Review and select the existing account",
+          description: "Choose the active advertiser account in Account Connections before preparing campaigns.",
+          owner: "you",
+          blocking: false,
+        }],
+        facts: activeAccounts.map((account) => account.name),
+      };
+    }
+
+    const accountNames = input.existingAdAccounts.map((account) =>
+      account.status === null ? `${account.name}: status not returned` : `${account.name}: status ${account.status}`,
+    );
+    const billingActionAccounts = input.existingAdAccounts.filter((account) => [3, 8, 9].includes(account.status ?? -1));
+    const restrictedAccounts = input.existingAdAccounts.filter((account) => [2, 7, 100, 101].includes(account.status ?? -1));
+    const unknownAccounts = input.existingAdAccounts.filter((account) =>
+      account.status === null || ![1, 2, 3, 7, 8, 9, 100, 101].includes(account.status),
+    );
+
+    if (unknownAccounts.length > 0) {
+      return {
+        ...base,
+        status: "unable_to_verify",
+        title: "Meta Ad Account status needs verification",
+        summary: "AdSyntra found an existing Meta Ad Account but could not confirm whether it is active. It will not suggest creating another account until the current account status is verified.",
+        actions: [{
+          id: "retry-meta-discovery",
+          title: "Refresh Meta Ad Account status",
+          description: "Refresh the account inventory and status from Meta before deciding whether to reuse the account or follow a provider setup path.",
+          owner: "you",
+          blocking: true,
+        }],
+        facts: accountNames,
+      };
+    }
+
+    if (restrictedAccounts.length > 0) {
+      return {
+        ...base,
+        status: "not_eligible",
+        title: "Meta reported a restricted or closed Ad Account",
+        summary: "Meta returned an existing account in a disabled, risk-review or closed state. AdSyntra will not create another account to bypass a provider restriction. Review the restriction with Meta.",
+        actions: [{
+          id: "meta-review-account-status",
+          title: "Review the Ad Account restriction with Meta",
+          description: "Resolve the provider restriction or ask Meta which account setup path is permitted for this business.",
+          owner: "you",
+          blocking: true,
+          url: "https://business.facebook.com/settings/ad-accounts",
+        }],
+        facts: accountNames,
+      };
+    }
+
+    if (billingActionAccounts.length > 0) {
+      return {
+        ...base,
+        status: "manual_setup_required",
+        title: "The existing Meta Ad Account needs a billing action",
+        summary: "Meta reports an unsettled, pending-settlement or grace-period status. Resolve the provider-side billing action before using this account. AdSyntra will not create a duplicate to bypass it.",
+        actions: [{
+          id: "meta-review-account-billing",
+          title: "Review the account's billing status in Meta",
+          description: "Resolve the displayed balance or settlement issue, then return to AdSyntra and refresh account status.",
+          owner: "you",
+          blocking: true,
+          url: "https://business.facebook.com/billing_hub",
+        }],
+        facts: accountNames,
+      };
+    }
   }
 
   const businessManagement = granted(input.discovery, "business_management");

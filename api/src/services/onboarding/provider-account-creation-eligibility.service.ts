@@ -600,6 +600,36 @@ export function evaluateMetaAccountCreationEligibility(input: {
     };
   }
 
+  const businessOwnedManagedPages = pages.filter((page) =>
+    page.source.includes("business_owned") &&
+    page.tasks.some((task) => task.toUpperCase() === "MANAGE"),
+  );
+  if (businessOwnedManagedPages.length === 0) {
+    const pageDiscoveryIncomplete = ["unable_to_verify", "partial", "permission_missing"].includes(input.discovery.pages.status);
+    return {
+      ...base,
+      status: pageDiscoveryIncomplete ? "unable_to_verify" : "manual_setup_required",
+      title: pageDiscoveryIncomplete
+        ? "Meta Page ownership needs to be verified"
+        : "A business-owned Facebook Page is required",
+      summary: pageDiscoveryIncomplete
+        ? "AdSyntra could not confirm a complete Page inventory for this Business Portfolio. It will not assume that the business has a valid Page setup."
+        : "Meta requires a valid business and Page setup before a new Ad Account can be created. The connected identity is a Business Portfolio admin, but no business-owned Page with confirmed MANAGE access was discovered.",
+      actions: [{
+        id: "meta-add-primary-page",
+        title: "Add or confirm a business-owned Facebook Page",
+        description: "Use Meta Business Settings to add or claim the business's Page and confirm that this identity has Page management access. Return to AdSyntra and refresh discovery afterwards.",
+        owner: "you",
+        blocking: true,
+        url: "https://business.facebook.com/settings/pages",
+      }],
+      facts: [
+        `Business Portfolios with admin access: ${adminPortfolios.map((business) => business.name).join(", ")}`,
+        "Meta may also reject account creation if the Page is unpublished or the Business Portfolio has incomplete Ad Accounts; this discovery query does not currently expose Page publication status.",
+      ],
+    };
+  }
+
   if (adsManagement !== true) {
     return {
       ...base,
@@ -647,7 +677,7 @@ export function evaluateMetaAccountCreationEligibility(input: {
     ],
     facts: [
       `Business Portfolio admin access: ${adminPortfolios.map((business) => business.name).join(", ")}`,
-      "A primary Page is checked for creating a new Business Portfolio; it is not treated as a universal prerequisite when an existing Business Portfolio is present.",
+      "A business-owned Page with MANAGE access is required for this Ad Account creation path; Page publication status is not exposed by the current discovery query and remains provider-validated.",
       "This is a conditional assessment, not a guarantee that Meta will accept account creation.",
     ],
   };

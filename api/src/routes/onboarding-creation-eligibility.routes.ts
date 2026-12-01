@@ -159,6 +159,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
             profile: {
               businessName: profile.businessName,
               businessEmail: profile.businessEmail,
+              industry: profile.industry,
               currency: profile.currency,
               timezone: profile.timezone,
             },
@@ -180,6 +181,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
         profile: {
           businessName: profile.businessName,
           businessEmail: profile.businessEmail,
+          industry: profile.industry,
           currency: profile.currency,
           timezone: profile.timezone,
         },
@@ -210,6 +212,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
         profile: {
           businessName: profile.businessName,
           businessEmail: profile.businessEmail,
+          industry: profile.industry,
           timezone: profile.timezone,
         },
       });

@@ -928,13 +928,13 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
   - Separates manager eligibility, provider policy restrictions and AdSyntra developer-token configuration.
 - Meta:
   - Runs Business Portfolio and Page discovery without requiring a selected Ad Account.
-  - Prefers an existing Ad Account when available.
+  - Prefers an active existing Ad Account when available. Disabled, risk-review or closed accounts are not treated as reusable; unsettled/pending-settlement/grace-period accounts require provider-side billing action, and unknown status prevents a new-account recommendation.
   - Checks `business_management`, `pages_show_list`, `ads_management`, Business Portfolio role information and Page management tasks.
   - Checks for a primary Page with confirmed `MANAGE` access when creating a new Business Portfolio, and requires a business-owned Page with confirmed `MANAGE` access under an existing Business Portfolio before assessing Ad Account creation. Incomplete Page discovery produces an `unable_to_verify` outcome rather than a guess.
   - Keeps Meta app/API access level as an AdSyntra platform configuration dependency. User-granted OAuth scopes alone do not prove app review/access level.
   - Does not claim that a conditional assessment guarantees Meta will accept Ad Account creation; Meta's API enforces its account limits and business eligibility during the later provider call.
 - The beginner Asset Readiness screen no longer requires an existing ad account to be selected before showing eligibility. Zero discovered accounts are labelled as "not created yet" for beginner users. Existing advertiser flow keeps its account selection and account-specific access checks.
-- Added focused regression tests in `api/src/services/onboarding/provider-account-creation-eligibility.service.test.ts` and included them in `npm run test:onboarding-provider-access`.
+- Added 19 focused regression cases in `api/src/services/onboarding/provider-account-creation-eligibility.service.test.ts` and included them in `npm run test:onboarding-provider-access`. These are source-level test additions; the suite has not been executed in this session.
 
 ### Provider constraints that shape the UX
 

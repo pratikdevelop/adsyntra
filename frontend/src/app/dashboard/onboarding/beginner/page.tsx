@@ -6,10 +6,15 @@ import { useAuth } from "@clerk/nextjs";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { authenticatedApiRequest } from "@/lib/api";
+import {
+  recommendChannels,
+  type ChannelProvider,
+} from "@/lib/onboarding/channel-recommendations";
 
 type BusinessModel = "STORE_FRONT" | "SERVICE_AREA" | "HYBRID" | "ONLINE_ONLY";
 type OnboardingGoal = "SALES" | "LEADS" | "STORE_VISITS" | "APP_INSTALLS" | "AWARENESS" | "OTHER";
-type OnboardingProvider = "google" | "meta";
+// type OnboardingProvider = "google" | "meta";
+type OnboardingProvider = ChannelProvider;
 
 interface OnboardingRunResponse {
   run?: {
@@ -102,6 +107,7 @@ export default function BeginnerOnboardingPage() {
   const [description, setDescription] = useState("");
   const [primaryGoal, setPrimaryGoal] = useState<OnboardingGoal | "">("");
   const [selectedProviders, setSelectedProviders] = useState<OnboardingProvider[]>([]);
+  const [providersManuallySelected, setProvidersManuallySelected] = useState(false);
 
   const needsAddress = businessModel === "STORE_FRONT" || businessModel === "HYBRID";
   const needsServiceAreas = businessModel === "SERVICE_AREA";
@@ -109,7 +115,19 @@ export default function BeginnerOnboardingPage() {
     () => BUSINESS_MODELS.find((item) => item.value === businessModel)?.description ?? "",
     [businessModel],
   );
+const channelRecommendation = useMemo(
+  () =>
+    primaryGoal && businessModel
+      ? recommendChannels({ goal: primaryGoal, businessModel, industry })
+      : null,
+  [primaryGoal, businessModel, industry],
+);
 
+useEffect(() => {
+  if (!providersManuallySelected && channelRecommendation) {
+    setSelectedProviders(channelRecommendation.recommendedProviders);
+  }
+}, [channelRecommendation, providersManuallySelected]);
   useEffect(() => {
     const id = getRunIdFromLocation();
     if (!id) {
@@ -147,8 +165,10 @@ export default function BeginnerOnboardingPage() {
         if (runResponse.run?.mode !== "beginner") {
           throw new Error("This onboarding session is not a beginner setup. Return to the welcome screen.");
         }
-        setPrimaryGoal(runResponse.run.primaryGoal ?? "");
-        setSelectedProviders(runResponse.run.selectedProviders ?? []);
+        setPrimaryGoal(runResponse.run?.primaryGoal ?? "");
+const savedProviders = runResponse.run?.selectedProviders ?? [];
+setSelectedProviders(savedProviders);
+setProvidersManuallySelected(savedProviders.length > 0);
         if (!profileResponse.profile) return;
         const profile = profileResponse.profile;
         setBusinessName(profile.businessName ?? "");
@@ -187,6 +207,7 @@ export default function BeginnerOnboardingPage() {
   }, [getToken, isLoaded, isSignedIn, runId]);
 
   const toggleProvider = (provider: OnboardingProvider) => {
+    setProvidersManuallySelected(true);
     setSelectedProviders((current) =>
       current.includes(provider)
         ? current.filter((item) => item !== provider)
@@ -421,7 +442,7 @@ export default function BeginnerOnboardingPage() {
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
             <h2 className="text-lg font-bold text-slate-900">Which platforms should we prepare?</h2>
-            <p className="mt-1 text-sm text-slate-500">Choose Google, Meta, or both. AdSyntra will guide setup for the platforms you select.</p>
+            {/* <p className="mt-1 text-sm text-slate-500">Choose Google, Meta, or both. AdSyntra will guide setup for the platforms you select.</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {PROVIDERS.map((provider) => {
                 const checked = selectedProviders.includes(provider.id);
@@ -435,7 +456,102 @@ export default function BeginnerOnboardingPage() {
                   </label>
                 );
               })}
-            </div>
+            </div> */}
+
+            {channelRecommendation && (
+  <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-7">
+    <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">
+      AdSyntra channel suggestion
+    </p>
+    <h2 className="mt-2 text-lg font-bold text-slate-950">
+      {channelRecommendation.headline}
+    </h2>
+    <p className="mt-2 text-sm leading-6 text-slate-700">
+      {channelRecommendation.summary}
+    </p>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="rounded-xl border border-white bg-white/80 p-4">
+        <p className="text-sm font-semibold text-slate-900">Google Ads</p>
+        <p className="mt-1 text-xs leading-5 text-slate-600">
+          {channelRecommendation.providerReasons.google}
+        </p>
+      </div>
+      <div className="rounded-xl border border-white bg-white/80 p-4">
+        <p className="text-sm font-semibold text-slate-900">Meta Ads</p>
+        <p className="mt-1 text-xs leading-5 text-slate-600">
+          {channelRecommendation.providerReasons.meta}
+        </p>
+      </div>
+    </div>
+    {channelRecommendation.note && (
+      <p className="mt-4 text-xs leading-5 text-slate-600">
+        {channelRecommendation.note}
+      </p>
+    )}
+  </section>
+)}
+
+<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+  <div className="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 className="text-lg font-bold text-slate-900">
+        Confirm your advertising platforms
+      </h2>
+      <p className="mt-1 text-sm text-slate-500">
+        Your suggested platforms are preselected. You can change this selection at any time.
+      </p>
+    </div>
+    {channelRecommendation && providersManuallySelected && (
+      <button
+        type="button"
+        onClick={() => setProvidersManuallySelected(false)}
+        className="text-sm font-semibold text-blue-700 hover:text-blue-800"
+      >
+        Use recommendation
+      </button>
+    )}
+  </div>
+  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+    {PROVIDERS.map((provider) => {
+      const checked = selectedProviders.includes(provider.id);
+      const recommended =
+        channelRecommendation?.recommendedProviders.includes(provider.id) ?? false;
+
+      return (
+        <label
+          key={provider.id}
+          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+            checked
+              ? "border-blue-300 bg-blue-50/60"
+              : "border-slate-200 hover:border-slate-300"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => toggleProvider(provider.id)}
+            className="mt-1 h-4 w-4 accent-blue-600"
+          />
+          <span>
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-slate-900">
+                {provider.label}
+              </span>
+              {recommended && (
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-700">
+                  Suggested
+                </span>
+              )}
+            </span>
+            <span className="mt-1 block text-xs leading-5 text-slate-500">
+              {provider.description}
+            </span>
+          </span>
+        </label>
+      );
+    })}
+  </div>
+</section>
           </section>
 
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">

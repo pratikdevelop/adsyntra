@@ -12,6 +12,7 @@ import type { MetaAssetDiscoveryResult } from "../meta-asset-discovery.service.j
 const profile = {
   businessName: "Example Store",
   businessEmail: "owner@example.com",
+  industry: { code: "RETAIL", label: "Retail" },
   currency: "INR",
   timezone: "Asia/Kolkata",
 };

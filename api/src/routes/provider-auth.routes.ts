@@ -266,6 +266,7 @@ function mapGoogleAccount(
  * ListAccessibleCustomers intentionally returns only direct access roots.
  * It does not enumerate indirect clients under a manager account.
  */
+
 async function discoverGoogleAdsAccounts(
   accessToken: string,
   developerToken: string,
@@ -275,39 +276,101 @@ async function discoverGoogleAdsAccounts(
   managerAccountsExpanded: number;
   warnings: string[];
 }> {
-  const accessibleResponse = await fetch(
-    `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
-    {
+  // Use Google's authenticated OAuth client instead of raw fetch.
+  const oauthClient = createGoogleOAuthClient();
+
+  oauthClient.setCredentials({
+    access_token: accessToken.trim(),
+  });
+
+  let accessibleCustomerResourceNames: string[] = [];
+
+  // Step 1: Retrieve directly accessible Google Ads accounts.
+  try {
+    const response = await oauthClient.request<{
+      resourceNames?: string[];
+    }>({
+      url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
       method: "GET",
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "developer-token": developerToken,
+        "developer-token": developerToken.trim(),
+        "Content-Type": "application/json",
         Accept: "application/json",
       },
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
+    });
 
-  const accessibleBody: unknown = await accessibleResponse.json().catch(() => null);
+    const resourceNames = response.data.resourceNames;
 
-  if (!accessibleResponse.ok) {
+    accessibleCustomerResourceNames = Array.isArray(resourceNames)
+      ? resourceNames.filter(
+        (value): value is string =>
+          typeof value === "string" &&
+          Boolean(normalizeGoogleCustomerId(value)),
+      )
+      : [];
+
+    console.info("Google Ads accessible customers result:", {
+      status: response.status,
+      customerCount: accessibleCustomerResourceNames.length,
+    });
+  } catch (error: unknown) {
+
+    const googleError = error as {
+      message?: string;
+      response?: {
+        status?: number;
+        data?: unknown;
+        headers?: Record<string, unknown>;
+      };
+    };
+
+    const responseData = googleError.response?.data as
+      | {
+        error?: {
+          code?: number;
+          message?: string;
+          status?: string;
+          errors?: unknown[];
+          details?: unknown[];
+        };
+      }
+      | undefined;
+
+    const responseHeaders = googleError.response?.headers;
+
+    console.error(
+      "Google Ads FULL authentication error:",
+      JSON.stringify(
+        {
+          httpStatus: googleError.response?.status,
+          apiCode: responseData?.error?.code,
+          apiStatus: responseData?.error?.status,
+          apiMessage: responseData?.error?.message,
+          errors: responseData?.error?.errors,
+          details: responseData?.error?.details,
+          requestId:
+            responseHeaders?.["request-id"] ??
+            responseHeaders?.["google-ads-request-id"],
+        },
+        null,
+        2,
+      ),
+    );
+
     throw new Error(
-      `Google Ads could not list accessible customers: ${getGoogleApiErrorMessage(
-        accessibleBody,
-        `HTTP ${accessibleResponse.status}`,
-      )}`,
+      `Google Ads could not list accessible customers: ${responseData?.error?.message ??
+      googleError.message ??
+      "Unknown Google Ads API error."
+      }`,
     );
   }
 
-  const accessibleData = (accessibleBody ?? {}) as GoogleAccessibleCustomersResponse;
-  const accessibleCustomerResourceNames = Array.isArray(accessibleData.resourceNames)
-    ? accessibleData.resourceNames.filter(
-        (value): value is string =>
-          typeof value === "string" && Boolean(normalizeGoogleCustomerId(value)),
-      )
-    : [];
 
-  if (accessibleCustomerResourceNames.length > MAX_GOOGLE_ROOT_CUSTOMERS) {
+  // Step 2: Apply the account discovery safety limit.
+  if (
+    accessibleCustomerResourceNames.length >
+    MAX_GOOGLE_ROOT_CUSTOMERS
+  ) {
     throw new Error(
       `Google returned more than ${MAX_GOOGLE_ROOT_CUSTOMERS} directly accessible customers. Narrow account access before syncing.`,
     );
@@ -315,19 +378,28 @@ async function discoverGoogleAdsAccounts(
 
   const accountMap = new Map<string, GoogleDiscoveredAccount>();
   const warnings: string[] = [];
+
   let managerAccountsExpanded = 0;
 
+  // Step 3: Load details for each directly accessible account.
   for (const resourceName of accessibleCustomerResourceNames) {
     const customerId = normalizeGoogleCustomerId(resourceName);
-    if (!customerId) continue;
+
+    if (!customerId) {
+      continue;
+    }
 
     let customerDetails: Array<{
-      customer?: NonNullable<GoogleAdsSearchResponse["results"]>[number]["customer"];
+      customer?: NonNullable<
+        GoogleAdsSearchResponse["results"]
+      >[number]["customer"];
     }> = [];
 
     try {
       customerDetails = await searchGoogleAds<
-        NonNullable<GoogleAdsSearchResponse["results"]>[number]
+        NonNullable<
+          GoogleAdsSearchResponse["results"]
+        >[number]
       >(
         accessToken,
         developerToken,
@@ -341,8 +413,9 @@ async function discoverGoogleAdsAccounts(
       );
     } catch (error) {
       warnings.push(
-        `Could not load details for Google Ads account ${customerId}: ${
-          error instanceof Error ? error.message : "Unknown lookup error."
+        `Could not load details for Google Ads account ${customerId}: ${error instanceof Error
+          ? error.message
+          : "Unknown lookup error."
         }`,
       );
     }
@@ -351,9 +424,14 @@ async function discoverGoogleAdsAccounts(
 
     accountMap.set(
       customerId,
-      mapGoogleAccount(customerId, customer ?? {}, "DIRECT_ACCESS"),
+      mapGoogleAccount(
+        customerId,
+        customer ?? {},
+        "DIRECT_ACCESS",
+      ),
     );
 
+    // Step 4: Expand manager account hierarchy.
     if (customer?.manager !== true) {
       continue;
     }
@@ -362,7 +440,9 @@ async function discoverGoogleAdsAccounts(
 
     try {
       const hierarchyRows = await searchGoogleAds<
-        NonNullable<GoogleAdsSearchResponse["results"]>[number]
+        NonNullable<
+          GoogleAdsSearchResponse["results"]
+        >[number]
       >(
         accessToken,
         developerToken,
@@ -378,11 +458,14 @@ async function discoverGoogleAdsAccounts(
 
       for (const row of hierarchyRows) {
         const client = row.customerClient;
+
         const clientId =
           normalizeGoogleCustomerId(client?.id) ??
           normalizeGoogleCustomerId(client?.clientCustomer);
 
-        if (!clientId) continue;
+        if (!clientId) {
+          continue;
+        }
 
         accountMap.set(
           clientId,
@@ -399,7 +482,10 @@ async function discoverGoogleAdsAccounts(
           ),
         );
 
-        if (accountMap.size > MAX_GOOGLE_DISCOVERED_ACCOUNTS) {
+        if (
+          accountMap.size >
+          MAX_GOOGLE_DISCOVERED_ACCOUNTS
+        ) {
           throw new Error(
             `Google Ads account discovery exceeded the ${MAX_GOOGLE_DISCOVERED_ACCOUNTS} account safety limit.`,
           );
@@ -407,13 +493,15 @@ async function discoverGoogleAdsAccounts(
       }
     } catch (error) {
       warnings.push(
-        `Manager account ${customerId} was found, but its client-account hierarchy could not be fully loaded: ${
-          error instanceof Error ? error.message : "Unknown hierarchy error."
+        `Manager account ${customerId} was found, but its client-account hierarchy could not be fully loaded: ${error instanceof Error
+          ? error.message
+          : "Unknown hierarchy error."
         }`,
       );
     }
   }
 
+  // Step 5: Return the discovered accounts.
   return {
     accessibleCustomerResourceNames,
     accounts: Array.from(accountMap.values()),
@@ -421,6 +509,7 @@ async function discoverGoogleAdsAccounts(
     warnings,
   };
 }
+
 
 // ------------------------------------------------------------------
 // PERSISTENT OAUTH STATE
@@ -696,6 +785,7 @@ router.get("/google/callback", async (req: Request, res: Response) => {
 // ------------------------------------------------------------------
 
 // GET /accounts
+
 router.get("/google/accounts", async (req, res) => {
   try {
     const userId = getAuthenticatedUserId(req);
@@ -708,6 +798,7 @@ router.get("/google/accounts", async (req, res) => {
     }
 
     let onboardingRunId: string | undefined;
+
     try {
       onboardingRunId = await getOptionalOnboardingRunId(
         req,
@@ -717,11 +808,15 @@ router.get("/google/accounts", async (req, res) => {
     } catch (error) {
       return res.status(400).json({
         success: false,
-        message: error instanceof Error ? error.message : "Invalid onboarding run.",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Invalid onboarding run.",
       });
     }
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+    const developerToken =
+      process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
 
     if (!developerToken) {
       return res.status(500).json({
@@ -730,16 +825,40 @@ router.get("/google/accounts", async (req, res) => {
       });
     }
 
-    const accessToken = await getProviderAccessToken(userId, "googleAds");
-    const discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+    // Get the user's valid Google Ads access token.
+    const accessToken = (
+      await getProviderAccessToken(userId, "googleAds")
+    )
+      .trim()
+      .replace(/^Bearer\s+/i, "");
 
-    // The newly authorized Google identity is authoritative. Persist exactly
-    // the accounts it can access so accounts from a previous Google identity
-    // are not incorrectly displayed under the new connection.
-    await saveProviderAccounts(userId, "googleAds", discovery.accounts);
+    if (!accessToken) {
+      return res.status(401).json({
+        success: false,
+        message: "Google Ads access token is missing. Please reconnect.",
+      });
+    }
 
+    // Discover accessible accounts using the authenticated discovery service.
+    const discovery = await discoverGoogleAdsAccounts(
+      accessToken,
+      developerToken,
+    );
+
+    // Save accounts belonging to the currently authorized Google identity.
+    await saveProviderAccounts(
+      userId,
+      "googleAds",
+      discovery.accounts,
+    );
+
+    // Mark Google discovery as completed for this onboarding run.
     if (onboardingRunId) {
-      await markOnboardingProviderDiscovered(userId, onboardingRunId, "google");
+      await markOnboardingProviderDiscovered(
+        userId,
+        onboardingRunId,
+        "google",
+      );
     }
 
     if (discovery.accounts.length === 0) {
@@ -768,7 +887,8 @@ router.get("/google/accounts", async (req, res) => {
     return res.status(200).json({
       success: true,
       connected: true,
-      status: discovery.warnings.length > 0 ? "partial" : "success",
+      status:
+        discovery.warnings.length > 0 ? "partial" : "success",
       hasAccounts: true,
       accountCount: discovery.accounts.length,
       message:
@@ -796,6 +916,7 @@ router.get("/google/accounts", async (req, res) => {
     });
   }
 });
+
 
 // ------------------------------------------------------------------
 // META ADS OAUTH

@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  evaluateGoogleAccountCreationEligibility,
+  evaluateMetaAccountCreationEligibility,
+  normalizeGoogleManagerCustomerId,
+  validateGoogleManagerCanCreateClient,
+} from "./provider-account-creation-eligibility.service.js";
+import type { MetaAssetDiscoveryResult } from "../meta-asset-discovery.service.js";
+
+const profile = {
+  businessName: "Example Store",
+  currency: "INR",
+  timezone: "Asia/Kolkata",
+};
+
+function googleInput(overrides: Partial<Parameters<typeof evaluateGoogleAccountCreationEligibility>[0]> = {}) {
+  return {
+    connected: true,
+    discoveryCompleted: true,
+    accounts: [],
+    developerTokenConfigured: true,
+    profile,
+    ...overrides,
+  };
+}
+
+function metaDiscovery(overrides: {
+  permissions?: MetaAssetDiscoveryResult["permissions"];
+  portfolios?: MetaAssetDiscoveryResult["businessPortfolios"]["items"];
+  portfolioStatus?: MetaAssetDiscoveryResult["businessPortfolios"]["status"];
+  pages?: MetaAssetDiscoveryResult["pages"]["items"];
+  pagesStatus?: MetaAssetDiscoveryResult["pages"]["status"];
+} = {}): MetaAssetDiscoveryResult {
+  return {
+    success: true,
+    apiVersion: "v26.0",
+    checkedAt: new Date(0).toISOString(),
+    permissions: overrides.permissions ?? [
+      { name: "business_management", label: "Business Management", state: "granted", purpose: "Test" },
+      { name: "pages_show_list", label: "Page list", state: "granted", purpose: "Test" },
+      { name: "ads_management", label: "Ads Management", state: "granted", purpose: "Test" },
+      { name: "ads_read", label: "Ads Read", state: "granted", purpose: "Test" },
+      { name: "pages_read_engagement", label: "Page engagement", state: "granted", purpose: "Test" },
+      { name: "instagram_basic", label: "Instagram", state: "granted", purpose: "Test" },
+    ],
+    selectedAdAccount: null,
+    businessPortfolios: {
+      status: overrides.portfolioStatus ?? (overrides.portfolios?.length ? "ready" : "no_assets"),
+      items: overrides.portfolios ?? [],
+      message: "Test portfolios",
+    },
+    pages: {
+      status: overrides.pagesStatus ?? (overrides.pages?.length ? "ready" : "no_assets"),
+      items: overrides.pages ?? [],
+      message: "Test pages",
+    },
+    instagramAccounts: { status: "no_assets", items: [], message: "No Instagram assets" },
+    pixels: { status: "no_assets", items: [], message: "No Pixels" },
+    warnings: [],
+    readOnly: true,
+  };
+}
+
+test("Google Manager Account IDs are normalized safely", () => {
+  assert.equal(normalizeGoogleManagerCustomerId("customers/1234567890"), "1234567890");
+  assert.equal(normalizeGoogleManagerCustomerId(1234567890), "1234567890");
+  assert.equal(normalizeGoogleManagerCustomerId("123"), null);
+  assert.equal(normalizeGoogleManagerCustomerId("12x4567890"), null);
+});
+
+test("Google validate-only sends customer details and never submits a create request", async () => {
+  let requestBody: Record<string, unknown> | null = null;
+  let requestedUrl = "";
+  const result = await validateGoogleManagerCanCreateClient({
+    accessToken: "access-token",
+    developerToken: "developer-token",
+    managerCustomerId: "1234567890",
+    profile,
+  }, async (input, init) => {
+    requestedUrl = String(input);
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({}), { status: 200 });
+  });
+
+  assert.equal(result.status, "eligible");
+  assert.match(requestedUrl, /customers\/1234567890:createCustomerClient$/);
+  assert.equal(requestBody?.validateOnly, true);
+  assert.deepEqual(requestBody?.customerClient, {
+    descriptiveName: "Example Store",
+    currencyCode: "INR",
+    timeZone: "Asia/Kolkata",
+  });
+});
+
+test("Google reports first-time no-account setup as a provider-side manual step", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput());
+  assert.equal(result.status, "manual_setup_required");
+  assert.match(result.summary, /first standalone Ads account/i);
+  assert.equal(result.noAssetsCreated, true);
+  assert.equal(result.actions[0]?.owner, "you");
+});
+
+test("Google prefers reusing an existing advertiser account", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput({
+    accounts: [{
+      id: "customers/1234567890",
+      name: "Existing Ads Account",
+      isManager: false,
+      accountStatus: "ENABLED",
+      source: "DIRECT_ACCESS",
+    }],
+  }));
+  assert.equal(result.status, "existing_account_available");
+});
+
+test("Google Manager Account passes only after validate-only succeeds", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput({
+    accounts: [{
+      id: "customers/1234567890",
+      name: "Manager Account",
+      isManager: true,
+      accountStatus: "ENABLED",
+      source: "DIRECT_ACCESS",
+    }],
+    managerValidation: { status: "eligible", message: "Validation succeeded." },
+  }));
+  assert.equal(result.status, "ready_for_confirmation");
+  assert.match(result.summary, /will not be created until you approve/i);
+});
+
+test("Google manager policy denial does not become eligible", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput({
+    accounts: [{
+      id: "1234567890",
+      name: "Manager Account",
+      isManager: true,
+      accountStatus: "ENABLED",
+      source: "DIRECT_ACCESS",
+    }],
+    managerValidation: {
+      status: "not_eligible",
+      errorCode: "CREATION_DENIED_FOR_POLICY_VIOLATION",
+      message: "Policy restriction",
+    },
+  }));
+  assert.equal(result.status, "not_eligible");
+});
+
+test("Meta first-time user without a Business Portfolio or manageable Page gets a Page setup step", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery(),
+    existingAdAccountNames: [],
+  });
+  assert.equal(result.status, "manual_setup_required");
+  assert.match(result.summary, /primary Facebook Page/i);
+});
+
+test("Meta may proceed to Business Portfolio confirmation when a manageable Page is available", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery({
+      pages: [{
+        id: "page-1",
+        name: "Example Page",
+        category: "Retail",
+        source: ["direct_user_access"],
+        tasks: ["MANAGE"],
+        canAdvertise: true,
+        adAccountAssociation: "not_checked",
+      }],
+    }),
+    existingAdAccountNames: [],
+  });
+  assert.equal(result.status, "conditional");
+  assert.ok(result.actions.some((action) => action.owner === "adsyntra"));
+  assert.equal(result.noAssetsCreated, true);
+});
+
+test("Meta existing Business Portfolio admin is not blocked when Page inventory is empty", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery({
+      portfolios: [{
+        id: "business-1",
+        name: "Example Business",
+        verificationStatus: null,
+        permittedRoles: ["ADMIN"],
+      }],
+    }),
+    existingAdAccountNames: [],
+  });
+  assert.equal(result.status, "conditional");
+  assert.match(result.summary, /no validate-only/i);
+});
+
+test("Meta does not assume Business Portfolio admin access when role data is absent", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery({
+      portfolios: [{
+        id: "business-1",
+        name: "Example Business",
+        verificationStatus: null,
+        permittedRoles: [],
+      }],
+    }),
+    existingAdAccountNames: [],
+  });
+  assert.equal(result.status, "unable_to_verify");
+});
+
+test("Meta prefers reusing an existing ad account over creating another one", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery(),
+    existingAdAccountNames: ["Existing Meta Ad Account"],
+  });
+  assert.equal(result.status, "existing_account_available");
+});
+
+test("Meta missing business_management permission is not treated as a successful check", () => {
+  const discovery = metaDiscovery({
+    permissions: [
+      { name: "business_management", label: "Business Management", state: "declined", purpose: "Test" },
+    ],
+  });
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery,
+    existingAdAccountNames: [],
+  });
+  assert.equal(result.status, "permission_required");
+});

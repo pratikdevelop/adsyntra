@@ -77,6 +77,15 @@ interface MetaDiscoveryResponse {
     readiness: ReadinessStatus;
     message: string;
     linkedInstagramAccounts: Array<{ id: string; username: string | null }>;
+    userAccess: {
+      status: ReadinessStatus;
+      label: string;
+      tasks: string[] | null;
+      canManage: boolean | null;
+      canAdvertise: boolean | null;
+      canAnalyze: boolean | null;
+      message: string;
+    };
     business: { id: string; name: string | null } | null;
   };
   businessPortfolios: MetaAssetGroup<MetaBusinessPortfolio>;
@@ -276,6 +285,15 @@ export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean 
                 <p className="mt-2 text-sm font-semibold text-slate-900">{result.selectedAdAccount.name}</p>
                 <p className="mt-1 font-mono text-[11px] text-slate-500">{result.selectedAdAccount.id}</p>
                 <p className="mt-2 text-xs leading-5 text-slate-600">Provider status: {result.selectedAdAccount.providerStatusLabel}. {result.selectedAdAccount.message}</p>
+                <div className="mt-3 rounded-lg border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-900">Connected identity access</p>
+                    <StatusPill status={result.selectedAdAccount.userAccess.status} />
+                  </div>
+                  <p className="mt-2 text-xs font-semibold text-slate-800">{result.selectedAdAccount.userAccess.label}</p>
+                  <p className="mt-1 text-[11px] leading-5 text-slate-600">Tasks: {result.selectedAdAccount.userAccess.tasks?.join(", ") || "Not returned"}</p>
+                  <p className="mt-1 text-[11px] leading-5 text-slate-600">{result.selectedAdAccount.userAccess.message}</p>
+                </div>
                 {result.selectedAdAccount.business && (
                   <p className="mt-1 text-xs text-slate-500">Business: {result.selectedAdAccount.business.name || result.selectedAdAccount.business.id}</p>
                 )}

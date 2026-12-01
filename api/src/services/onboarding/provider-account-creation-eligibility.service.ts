@@ -49,6 +49,7 @@ export interface GoogleManagerValidation {
 export interface BusinessProfileSetup {
   businessName: string;
   businessEmail: string;
+  industry: { code: string; label: string };
   currency: string;
   timezone: string;
 }
@@ -423,7 +424,7 @@ export function evaluateMetaAccountCreationEligibility(input: {
   connected: boolean;
   discovery: MetaAssetDiscoveryResult | null;
   existingAdAccountNames: string[];
-  profile: Pick<BusinessProfileSetup, "businessName" | "businessEmail" | "timezone">;
+  profile: Pick<BusinessProfileSetup, "businessName" | "businessEmail" | "industry" | "timezone">;
 }): ProviderAccountCreationEligibility {
   const base = { provider: "meta" as const, readOnly: true as const, noAssetsCreated: true as const };
 
@@ -564,7 +565,7 @@ export function evaluateMetaAccountCreationEligibility(input: {
         {
           id: "meta-confirm-business-details",
           title: "Review business details and primary Page",
-          description: "Review the business name, contact email, business category and time zone. AdSyntra must map the IANA time zone and supported business vertical to Meta values, then ask for approval before a separate Business Portfolio creation request.",
+          description: "Review the business name, contact email, industry and time zone. AdSyntra must map the saved industry to a supported Meta business vertical and the IANA time zone to Meta timezone_id, then ask for approval before a separate Business Portfolio creation request.",
           owner: "you",
           blocking: true,
         },
@@ -572,6 +573,7 @@ export function evaluateMetaAccountCreationEligibility(input: {
       facts: [
         `Business name: ${input.profile.businessName}`,
         `Business contact email: ${input.profile.businessEmail}`,
+        `Industry: ${input.profile.industry.label} (${input.profile.industry.code}; Meta vertical mapping required)`,
         `Primary Page: ${manageablePages[0]?.name ?? "Available"}`,
         `Business time zone: ${input.profile.timezone} (requires Meta timezone_id mapping)`,
         "Business Portfolio creation is separate from Ad Account creation.",

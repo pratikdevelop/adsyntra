@@ -182,7 +182,7 @@ test("Meta first-time user without a Business Portfolio or manageable Page gets 
   const result = evaluateMetaAccountCreationEligibility({
     connected: true,
     discovery: metaDiscovery(),
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "manual_setup_required");
@@ -203,7 +203,7 @@ test("Meta may proceed to Business Portfolio confirmation when a manageable Page
         adAccountAssociation: "not_checked",
       }],
     }),
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "conditional");
@@ -222,7 +222,7 @@ test("Meta requires a business-owned Page before creating an Ad Account", () => 
         permittedRoles: ["ADMIN"],
       }],
     }),
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "manual_setup_required");
@@ -249,7 +249,7 @@ test("Meta Business Portfolio admin with a business-owned manageable Page is con
         adAccountAssociation: "not_checked",
       }],
     }),
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "conditional");
@@ -269,7 +269,7 @@ test("Meta does not assume a Page is missing when Page discovery is incomplete",
       }],
       pagesStatus: "partial",
     }),
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "unable_to_verify");
@@ -287,7 +287,7 @@ test("Meta does not assume Business Portfolio admin access when role data is abs
         permittedRoles: [],
       }],
     }),
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "unable_to_verify");
@@ -297,10 +297,43 @@ test("Meta prefers reusing an existing ad account over creating another one", ()
   const result = evaluateMetaAccountCreationEligibility({
     connected: true,
     discovery: metaDiscovery(),
-    existingAdAccountNames: ["Existing Meta Ad Account"],
+    existingAdAccounts: [{ name: "Existing Meta Ad Account", status: 1 }],
     profile,
   });
   assert.equal(result.status, "existing_account_available");
+});
+
+test("Meta does not recommend new account creation for a disabled existing account", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery(),
+    existingAdAccounts: [{ name: "Disabled account", status: 2 }],
+    profile,
+  });
+  assert.equal(result.status, "not_eligible");
+  assert.match(result.summary, /will not create another account/i);
+});
+
+test("Meta billing status requires provider action rather than a duplicate account", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery(),
+    existingAdAccounts: [{ name: "Unsettled account", status: 3 }],
+    profile,
+  });
+  assert.equal(result.status, "manual_setup_required");
+  assert.match(result.summary, /billing action/i);
+});
+
+test("Meta does not assume an existing account is active when its status is unknown", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery(),
+    existingAdAccounts: [{ name: "Unknown status account", status: null }],
+    profile,
+  });
+  assert.equal(result.status, "unable_to_verify");
+  assert.match(result.summary, /could not confirm whether it is active/i);
 });
 
 test("Meta missing business_management permission is not treated as a successful check", () => {
@@ -312,7 +345,7 @@ test("Meta missing business_management permission is not treated as a successful
   const result = evaluateMetaAccountCreationEligibility({
     connected: true,
     discovery,
-    existingAdAccountNames: [],
+    existingAdAccounts: [],
     profile,
   });
   assert.equal(result.status, "permission_required");

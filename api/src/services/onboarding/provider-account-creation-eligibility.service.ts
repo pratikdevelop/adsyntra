@@ -367,73 +367,137 @@ export function evaluateMetaAccountCreationEligibility(input: {
   }
 
   const pagesShowList = granted(input.discovery, "pages_show_list");
-  if (pagesShowList === false) {
-    return {
-      ...base,
-      status: "permission_required",
-      title: "Meta Page discovery permission is required",
-      summary: "AdSyntra needs pages_show_list to discover Pages the connected Facebook identity can manage.",
-      actions: [{ id: "grant-meta-pages-show-list", title: "Reconnect Meta with Page-list access", description: "Enable pages_show_list in the approved Meta Login for Business configuration.", owner: "you", blocking: true }],
-      facts: [],
-    };
-  }
-
   const adsManagement = granted(input.discovery, "ads_management");
   const pages = input.discovery.pages.items;
   const manageablePages = pages.filter((page) => page.tasks.some((task) => task.toUpperCase() === "MANAGE"));
   const portfolios = input.discovery.businessPortfolios.items;
 
   if (portfolios.length === 0) {
-    if (manageablePages.length === 0) {
+    if (pagesShowList !== true) {
       return {
         ...base,
-        status: input.discovery.pages.status === "unable_to_verify" ? "unable_to_verify" : "manual_setup_required",
-        title: "A Facebook Page is needed before Meta Business setup",
-        summary: "Meta requires a primary Facebook Page when creating a Business Portfolio. No Page with confirmed MANAGE access was found for this identity. Create or gain admin access to a Page, then return to AdSyntra.",
-        actions: [{ id: "meta-create-page", title: "Create or gain admin access to a Facebook Page", description: "Complete this provider-side Page setup, then return to AdSyntra and refresh discovery. API-based Page creation is restricted to test users or apps explicitly allowlisted by Meta; AdSyntra has not verified that exception.", owner: "you", blocking: true, url: "https://www.facebook.com/pages/create" }],
-        facts: ["Business Portfolio creation requires a primary Facebook Page.", "The current AdSyntra Meta permission set does not include pages_manage_metadata."],
+        status: pagesShowList === false ? "permission_required" : "unable_to_verify",
+        title: "Meta Page access needs to be verified",
+        summary: pagesShowList === false
+          ? "AdSyntra needs pages_show_list permission to discover a primary Facebook Page before it can assess Business Portfolio creation."
+          : "Meta did not provide a confirmed Page inventory. AdSyntra cannot safely decide whether a Page must be created or reused.",
+        actions: [{
+          id: "verify-meta-page-access",
+          title: "Refresh Meta Page permissions and discovery",
+          description: "Check the approved Page-list permission and refresh the connected Facebook identity's Page inventory.",
+          owner: "you",
+          blocking: true,
+        }],
+        facts: input.discovery.warnings,
       };
     }
 
-    const actions: EligibilityAction[] = [
-      { id: "meta-verify-app-access", title: "Verify AdSyntra's Meta API access level", description: "The required Marketing API access level is an AdSyntra app setting and cannot be inferred from user OAuth permissions.", owner: "adsyntra", blocking: true },
-    ];
-    if (adsManagement !== true) {
-      actions.push({ id: "meta-grant-ads-management", title: "Grant Ads Management permission", description: "AdSyntra needs approved ads_management access before it can manage or create an Ad Account.", owner: "you", blocking: true });
+    if (manageablePages.length === 0) {
+      return {
+        ...base,
+        status: input.discovery.pages.status === "unable_to_verify" || input.discovery.pages.status === "partial"
+          ? "unable_to_verify"
+          : "manual_setup_required",
+        title: "A Facebook Page is needed before Meta Business setup",
+        summary: "Meta's Business Portfolio creation flow requires a primary Facebook Page. No Page with confirmed MANAGE access was found for this identity. Create a Page or get admin access to an existing Page, then return to AdSyntra.",
+        actions: [{
+          id: "meta-create-page",
+          title: "Create or gain admin access to a Facebook Page",
+          description: "Complete this provider-side Page setup, then return to AdSyntra and refresh discovery. API-based Page creation is restricted to test users or apps explicitly allowlisted by Meta; AdSyntra has not verified that exception.",
+          owner: "you",
+          blocking: true,
+          url: "https://www.facebook.com/pages/create",
+        }],
+        facts: [
+          "A primary Facebook Page is required for the Business Portfolio creation path.",
+          "The current AdSyntra Meta permission set does not include pages_manage_metadata.",
+        ],
+      };
     }
-    actions.push({ id: "meta-confirm-business-details", title: "Review business details and primary Page", description: "AdSyntra will ask for approval before a separate Business Portfolio creation request.", owner: "you", blocking: true });
+
+    if (adsManagement !== true) {
+      return {
+        ...base,
+        status: adsManagement === false ? "permission_required" : "unable_to_verify",
+        title: "Meta Ads Management permission needs to be confirmed",
+        summary: "A Facebook Page with MANAGE access was found, but AdSyntra cannot confirm ads_management access for the connected identity.",
+        actions: [{
+          id: "grant-meta-ads-management",
+          title: "Confirm Ads Management permission",
+          description: "Grant the approved ads_management permission through the Meta Login for Business flow and refresh discovery.",
+          owner: "you",
+          blocking: true,
+        }],
+        facts: [`Facebook Page available: ${manageablePages[0]?.name ?? "Yes"}`],
+      };
+    }
 
     return {
       ...base,
-      status: adsManagement === false ? "permission_required" : "conditional",
+      status: "conditional",
       title: "Meta Business Portfolio creation may be handled by AdSyntra",
-      summary: "A Facebook Page with MANAGE access and business_management permission are available. Meta documents an API to create a Business Portfolio using that Page. AdSyntra must verify its app-level access and required permissions before asking you to approve creation.",
-      actions,
-      facts: [`Facebook Page available: ${manageablePages[0]?.name ?? "Yes"}`, "Business Portfolio creation is separate from Ad Account creation.", "No Business Portfolio or Ad Account has been created."],
+      summary: "A Facebook Page with MANAGE access, business_management permission and ads_management permission are available. Meta documents an API to create a Business Portfolio using a primary Page. AdSyntra must verify its app-level access before asking you to approve a separate creation request.",
+      actions: [
+        {
+          id: "meta-verify-app-access",
+          title: "Verify AdSyntra's Meta API access level",
+          description: "The required Marketing API access level is an AdSyntra app setting and cannot be inferred from user OAuth permissions.",
+          owner: "adsyntra",
+          blocking: true,
+        },
+        {
+          id: "meta-confirm-business-details",
+          title: "Review business details and primary Page",
+          description: "AdSyntra will ask for approval before a separate Business Portfolio creation request.",
+          owner: "you",
+          blocking: true,
+        },
+      ],
+      facts: [
+        `Facebook Page available: ${manageablePages[0]?.name ?? "Yes"}`,
+        "Business Portfolio creation is separate from Ad Account creation.",
+        "No Business Portfolio or Ad Account has been created.",
+      ],
     };
   }
 
-  const adminPortfolios = portfolios.filter((business) => business.permittedRoles.some((role) => role.toUpperCase() === "ADMIN"));
+  const rolesAvailable = portfolios.some((business) => business.permittedRoles.length > 0);
+  const adminPortfolios = portfolios.filter((business) =>
+    business.permittedRoles.some((role) => role.toUpperCase() === "ADMIN"),
+  );
+  if (!rolesAvailable) {
+    return {
+      ...base,
+      status: "unable_to_verify",
+      title: "Meta Business Portfolio role could not be verified",
+      summary: "Meta returned Business Portfolios but did not return role information for this identity. AdSyntra cannot safely assume that it has permission to create an Ad Account.",
+      actions: [{
+        id: "verify-meta-business-role",
+        title: "Refresh Business Portfolio access",
+        description: "Ask a Business Portfolio admin to confirm your role, then refresh the Meta asset check.",
+        owner: "you",
+        blocking: true,
+        url: "https://business.facebook.com/settings/",
+      }],
+      facts: portfolios.map((business) => business.name),
+    };
+  }
+
   if (adminPortfolios.length === 0) {
     return {
       ...base,
       status: "manual_setup_required",
       title: "Business Portfolio admin access is required",
       summary: "Meta returned existing Business Portfolios, but none reports the ADMIN role for this identity. AdSyntra cannot create a new Ad Account under a Business Portfolio where the connected identity is not an admin.",
-      actions: [{ id: "meta-request-business-admin", title: "Ask a Business Portfolio admin to grant admin access", description: "After the access change is accepted, return to AdSyntra and refresh discovery.", owner: "you", blocking: true, url: "https://business.facebook.com/settings/" }],
+      actions: [{
+        id: "meta-request-business-admin",
+        title: "Ask a Business Portfolio admin to grant admin access",
+        description: "After the access change is accepted, return to AdSyntra and refresh discovery.",
+        owner: "you",
+        blocking: true,
+        url: "https://business.facebook.com/settings/",
+      }],
       facts: portfolios.map((business) => business.name),
-    };
-  }
-
-  const businessOwnedPages = pages.filter((page) => page.source.includes("business_owned"));
-  if (businessOwnedPages.length === 0) {
-    return {
-      ...base,
-      status: "manual_setup_required",
-      title: "Add a Page to the Business Portfolio",
-      summary: "A Business Portfolio admin was found, but AdSyntra could not confirm a Page owned by the Business Portfolio. Complete the Page setup, then refresh discovery.",
-      actions: [{ id: "meta-add-primary-page", title: "Add your business Page to the Business Portfolio", description: "Use Meta Business Settings to add or confirm the business's Page, then refresh discovery.", owner: "you", blocking: true, url: "https://business.facebook.com/settings/pages" }],
-      facts: adminPortfolios.map((business) => business.name),
     };
   }
 
@@ -442,8 +506,14 @@ export function evaluateMetaAccountCreationEligibility(input: {
       ...base,
       status: adsManagement === false ? "permission_required" : "unable_to_verify",
       title: "Meta Ads Management permission is required",
-      summary: "The Business Portfolio and Page are present, but AdSyntra cannot confirm ads_management permission for this identity. Account creation eligibility cannot be assessed until the required permission is granted.",
-      actions: [{ id: "grant-meta-ads-management", title: "Reconnect Meta with Ads Management access", description: "Grant the approved ads_management permission and refresh the eligibility check.", owner: "you", blocking: true }],
+      summary: "The connected identity is an admin of a Business Portfolio, but AdSyntra cannot confirm ads_management permission. Account creation eligibility cannot be assessed until this permission is confirmed.",
+      actions: [{
+        id: "grant-meta-ads-management",
+        title: "Confirm Meta Ads Management access",
+        description: "Grant the approved ads_management permission and refresh the eligibility check.",
+        owner: "you",
+        blocking: true,
+      }],
       facts: adminPortfolios.map((business) => business.name),
     };
   }
@@ -452,15 +522,33 @@ export function evaluateMetaAccountCreationEligibility(input: {
     ...base,
     status: "conditional",
     title: "Meta Ad Account creation prerequisites are mostly present",
-    summary: "The identity is an admin of a Business Portfolio and a business-owned Page was discovered. Meta has no validate-only Ad Account creation request in this flow, so final standing, incomplete assets and API creation limits are enforced by Meta during a separately approved creation request.",
+    summary: "The connected identity is an admin of a Business Portfolio and the required user permission is present. Meta has no validate-only Ad Account creation request in this flow, so final business standing, account limits and any incomplete-asset restrictions are enforced by Meta during a separately approved creation request.",
     actions: [
-      { id: "meta-verify-app-access", title: "Verify AdSyntra's Meta Marketing API access level", description: "This app-level requirement must be confirmed by the AdSyntra operator before provisioning.", owner: "adsyntra", blocking: true },
-      { id: "meta-confirm-account-details", title: "Review Ad Account details", description: "Confirm the account name, currency, time zone and business relationship fields. Meta requires a numeric timezone_id; AdSyntra must map the saved IANA time zone before creation.", owner: "you", blocking: true },
-      { id: "meta-provider-limit-check", title: "Confirm Meta account creation limits and business standing", description: "Meta enforces its API-created Ad Account limit and may reject creation when a business has incomplete Ad Accounts or unpublished Pages.", owner: "provider", blocking: true },
+      {
+        id: "meta-verify-app-access",
+        title: "Verify AdSyntra's Meta Marketing API access level",
+        description: "This app-level requirement must be confirmed by the AdSyntra operator before provisioning.",
+        owner: "adsyntra",
+        blocking: true,
+      },
+      {
+        id: "meta-confirm-account-details",
+        title: "Review Ad Account details",
+        description: "Confirm the account name, currency, time zone and business relationship fields. Meta requires a numeric timezone_id; AdSyntra must map the saved IANA time zone before creation.",
+        owner: "you",
+        blocking: true,
+      },
+      {
+        id: "meta-provider-limit-check",
+        title: "Confirm Meta account creation limits and business standing",
+        description: "Meta enforces its API-created Ad Account limit (currently five) and may reject creation if the Business Portfolio is not eligible.",
+        owner: "provider",
+        blocking: true,
+      },
     ],
     facts: [
       `Business Portfolio admin access: ${adminPortfolios.map((business) => business.name).join(", ")}`,
-      `${businessOwnedPages.length} business-owned Page(s) discovered.`,
+      "A primary Page is checked for creating a new Business Portfolio; it is not treated as a universal prerequisite when an existing Business Portfolio is present.",
       "This is a conditional assessment, not a guarantee that Meta will accept account creation.",
     ],
   };

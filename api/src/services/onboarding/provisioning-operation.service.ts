@@ -182,9 +182,23 @@ export async function listProvisioningOperationsForRun(
   if (!Types.ObjectId.isValid(onboardingRunId)) return [];
   return ProvisioningOperationModel.find({
     clerkUserId,
-    onboardingRunId: new Types.ObjectId(onboardingRunId),
+    $or: [
+      { onboardingRunId: new Types.ObjectId(onboardingRunId) },
+      {
+        status: {
+          $in: [
+            "awaiting_confirmation",
+            "confirmed",
+            "in_progress",
+            "partially_completed",
+            "requires_user_action",
+            "reconciliation_required",
+          ],
+        },
+      },
+    ],
   })
-    .sort({ createdAt: -1 })
+    .sort({ updatedAt: -1 })
     .limit(10)
     .exec();
 }

@@ -79,6 +79,7 @@ interface SetupContext {
 interface Props {
   enabled: boolean;
   runId: string;
+  canStart: boolean;
   onRefresh?: () => Promise<void>;
 }
 
@@ -107,7 +108,7 @@ function isUnresolved(status: ProvisioningStatus): boolean {
   return !["completed", "cancelled"].includes(status);
 }
 
-export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh }: Props) {
+export default function ProvisioningOperationsPanel({ enabled, runId, canStart, onRefresh }: Props) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [context, setContext] = useState<SetupContext | null>(null);
   const [operation, setOperation] = useState<ProvisioningOperation | null>(null);
@@ -434,14 +435,20 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
             <p><strong>Managed Pages discovered:</strong> {context.meta.pages.items.filter((page) => page.tasks.some((task) => task.toUpperCase() === "MANAGE")).length}</p>
             <p><strong>Business Portfolios discovered:</strong> {context.meta.businessPortfolios.items.length}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void preparePreview()}
-            disabled={isBusy || !context}
-            className="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isLoading ? "Preparing review…" : "Review automated Meta setup"}
-          </button>
+          {canStart ? (
+            <button
+              type="button"
+              onClick={() => void preparePreview()}
+              disabled={isBusy || !context}
+              className="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isLoading ? "Preparing review…" : "Review automated Meta setup"}
+            </button>
+          ) : (
+            <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+              AdSyntra has paused new Meta creation requests until app-level access and authorised tests are verified. Your saved profile and discovery results remain available.
+            </p>
+          )}
         </div>
       )}
 
@@ -495,17 +502,17 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
             </p>
           )}
 
-          {operation.status === "awaiting_confirmation" && (
+          {operation.status === "awaiting_confirmation" && canStart && (
             <button type="button" onClick={() => void confirmOperation()} disabled={isLoading} className="mt-4 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
               Approve these details
             </button>
           )}
-          {operation.status === "confirmed" && (
+          {operation.status === "confirmed" && canStart && (
             <button type="button" onClick={() => void executeOperation()} disabled={isLoading} className="mt-4 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
               {isLoading ? "Starting…" : "Start Meta setup"}
             </button>
           )}
-          {operation.status === "partially_completed" && (
+          {operation.status === "partially_completed" && canStart && (
             <button type="button" onClick={() => void executeOperation()} disabled={isLoading} className="mt-4 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
               Continue verified setup steps
             </button>
@@ -515,7 +522,7 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
               Reconcile with Meta (read-only)
             </button>
           )}
-          {operation.status === "requires_user_action" && (
+          {operation.status === "requires_user_action" && canStart && (
             <button type="button" onClick={() => void retryOperation()} disabled={isLoading} className="mt-4 rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
               Retry after resolving the issue
             </button>
@@ -523,10 +530,14 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
           {operation.status === "completed" && operation.kind === "meta_create_business_portfolio" && (
             <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
               <p className="text-xs font-semibold text-emerald-900">Business Portfolio created and verified.</p>
-              <p className="mt-1 text-xs leading-5 text-emerald-800">AdSyntra will refresh Meta discovery and prepare the next Ad Account step using the new Portfolio and its business-owned Page.</p>
-              <button type="button" onClick={() => void continueSetup()} disabled={isLoading} className="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
-                {isLoading ? "Checking Meta…" : "Continue Meta setup"}
-              </button>
+              <p className="mt-1 text-xs leading-5 text-emerald-800">AdSyntra has saved this result. The next step is to reuse this Portfolio and prepare the Ad Account only when Meta app access permits it.</p>
+              {canStart ? (
+                <button type="button" onClick={() => void continueSetup()} disabled={isLoading} className="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                  {isLoading ? "Checking Meta…" : "Continue Meta setup"}
+                </button>
+              ) : (
+                <p className="mt-2 text-xs text-amber-900">Ad Account automation is waiting on AdSyntra's Meta app access verification.</p>
+              )}
             </div>
           )}
           {operation.status === "completed" && operation.kind === "meta_create_ad_account" && (

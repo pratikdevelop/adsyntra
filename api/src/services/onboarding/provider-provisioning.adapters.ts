@@ -92,6 +92,48 @@ function googleCustomerId(value: unknown): string | null {
   return match?.[1] ?? null;
 }
 
+interface GoogleInvitationRow {
+  customerUserAccessInvitation?: {
+    emailAddress?: string;
+    accessRole?: string;
+    status?: string;
+  };
+}
+
+async function findGoogleAdminInvitation(input: {
+  accessToken: string;
+  managerCustomerId: string;
+  customerId: string;
+  email: string;
+}): Promise<"pending" | "accepted" | "other" | "missing"> {
+  const escapedEmail = input.email.replace(/'/g, "\\'");
+  const query = [
+    "SELECT customer_user_access_invitation.email_address,",
+    "customer_user_access_invitation.access_role,",
+    "customer_user_access_invitation.status",
+    "FROM customer_user_access_invitation",
+    `WHERE customer_user_access_invitation.email_address = '${escapedEmail}'`,
+  ].join(" ");
+  const response = await requestGoogleAdsJson<{ results?: GoogleInvitationRow[] }>({
+    url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${input.customerId}/googleAds:search`,
+    accessToken: input.accessToken,
+    loginCustomerId: input.managerCustomerId,
+    method: "POST",
+    body: { query },
+    timeoutMs: 25_000,
+  });
+  const invitation = response.results?.find((row) => {
+    const item = row.customerUserAccessInvitation;
+    return item?.emailAddress?.toLowerCase() === input.email.toLowerCase() &&
+      item.accessRole === "ADMIN";
+  })?.customerUserAccessInvitation;
+  if (!invitation) return "missing";
+  const status = invitation.status?.toUpperCase();
+  if (status === "PENDING") return "pending";
+  if (status === "ACCEPTED") return "accepted";
+  return "other";
+}
+
 interface GoogleClientRow {
   customerClient?: {
     id?: string | number;
@@ -410,6 +452,74 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       );
     }
     return { resourceId: id };
+  },
+
+  async inviteCustomer(context, resourceId) {
+    const { accessToken, managerCustomerId } = await googlePlatformContext();
+    const profile = await BusinessProfileModel.findOne({
+      clerkUserId: context.clerkUserId,
+    }).select("businessEmail").lean().exec();
+    const email = profile?.businessEmail?.trim().toLowerCase();
+    if (!email) {
+      throw new ProviderProvisioningError(
+        "The business profile does not contain a customer email address for the Google Ads Admin invitation.",
+        "GOOGLE_CUSTOMER_EMAIL_MISSING",
+        false,
+      );
+    }
+
+    const currentInvitation = await findGoogleAdminInvitation({
+      accessToken,
+      managerCustomerId,
+      customerId: resourceId,
+      email,
+    });
+    if (currentInvitation === "pending" || currentInvitation === "accepted") return;
+    if (currentInvitation === "other") {
+      throw new ProviderProvisioningError(
+        "Google returned a previous Admin invitation that is no longer pending. Review the user's access in Google Ads before sending another invitation.",
+        "GOOGLE_CUSTOMER_INVITATION_NOT_PENDING",
+        false,
+      );
+    }
+
+    try {
+      await requestGoogleAdsJson({
+        url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${resourceId}/customerUserAccessInvitations:mutate`,
+        accessToken,
+        loginCustomerId: managerCustomerId,
+        method: "POST",
+        body: {
+          operations: [{
+            create: {
+              emailAddress: email,
+              accessRole: "ADMIN",
+            },
+          }],
+        },
+        timeoutMs: 25_000,
+      });
+    } catch {
+      throw new ProviderProvisioningError(
+        "Google could not confirm the Admin invitation request. Review customer access invitations before retrying.",
+        "GOOGLE_CUSTOMER_INVITATION_UNCONFIRMED",
+        false,
+      );
+    }
+
+    const verified = await findGoogleAdminInvitation({
+      accessToken,
+      managerCustomerId,
+      customerId: resourceId,
+      email,
+    });
+    if (verified !== "pending" && verified !== "accepted") {
+      throw new ProviderProvisioningError(
+        "Google did not return a pending or accepted Admin invitation after the request.",
+        "GOOGLE_CUSTOMER_INVITATION_NOT_VERIFIED",
+        false,
+      );
+    }
   },
 
   async verify(context, resourceId) {

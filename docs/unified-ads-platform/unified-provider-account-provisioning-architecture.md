@@ -623,7 +623,7 @@ The create-preview request accepts only `provider`, `kind`, `idempotencyKey` and
 
 The operation response intentionally omits the Clerk user ID, raw idempotency key and request fingerprint. Operation data is scoped to the authenticated user. A confirmation response explicitly returns `executionStarted: false` and `providerAssetsCreated: false`.
 
-**Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. A later provider worker must re-check the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It must persist each returned provider resource ID immediately and rediscover the resource before marking that step complete.
+**Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. The synchronous provider adapter re-checks the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It persists each returned provider resource ID atomically with the completed create step and rediscoveries the resource before marking that step complete.
 
 
 ## 9. Shared execution coordinator and recovery lifecycle
@@ -640,13 +640,13 @@ The authenticated operation lifecycle is implemented as a synchronous, user-trig
 
 ### Failure and replay rules
 
-- The database lease prevents two API requests from concurrently executing one operation.
-- The user/provider/idempotency-key unique index protects request replay. A separate active-operation check prevents a second browser-generated key or a different onboarding run from opening another operation for the same provider/kind while an earlier one is unresolved. Identical setup details reuse the existing operation; conflicting details return a conflict.
+- The database lease prevents two API requests from concurrently executing one operation. A partial unique MongoDB index enforces one unresolved provisioning operation per AdSyntra user across both providers; this matches the single-operation onboarding panel and prevents hidden simultaneous workflows.
+- The user/provider/idempotency-key unique index protects request replay. Matching retries reuse the active operation; a different provider or changed setup is rejected until the current operation is completed or safely cancelled.
 - Each created asset name includes a non-secret customer-specific marker and operation suffix. AdSyntra uses that marker for later-run reuse and provider-side reconciliation. The marker is not a credential or a substitute for a provider resource ID.
 - A known provider rejection can move the operation to `requires_user_action`. After the customer fixes the blocker and acknowledges the retry, only failed/pending steps are re-armed; completed create steps are not repeated.
 - Network timeout, process interruption or another ambiguous create result moves the operation to `reconciliation_required`. The reconciliation endpoint only reads the provider inventory and searches the marker. It never sends another create request.
 - If the provider confirms the resource exists, the operation records its ID and resumes only the remaining invitation/verification steps. If provider inventory has not converged, the operation remains reconcilable; the UI does not offer a blind create retry.
-- If a worker lease expires during execution, the next action is read-only reconciliation. The operation is not automatically reclaimed for create execution.
+- If an execution lease expires during a preflight, invitation or verification step, the non-create step is atomically reset and safely rerun under a new lease. If the interrupted step is a create request, the next action is read-only provider reconciliation. The operation is not automatically reclaimed for another create execution.
 
 ## 10. Provider adapter behavior and current feature gates
 

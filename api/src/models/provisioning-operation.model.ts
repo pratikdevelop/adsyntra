@@ -61,6 +61,7 @@ export interface ProvisioningOperation {
   setupSnapshot: Record<string, unknown>;
   steps: ProvisioningStep[];
   customerConfirmedAt?: Date;
+  cancelledAt?: Date;
   startedAt?: Date;
   completedAt?: Date;
   attemptCount: number;
@@ -162,6 +163,7 @@ const provisioningOperationSchema = new Schema<ProvisioningOperation>(
       default: [],
     },
     customerConfirmedAt: Date,
+    cancelledAt: Date,
     startedAt: Date,
     completedAt: Date,
     attemptCount: { type: Number, required: true, default: 0, min: 0 },

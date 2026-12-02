@@ -569,7 +569,7 @@ export default function ProvisioningOperationsPanel({
           )}
 
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-            <strong>Important:</strong> The preview does not create an asset. After approval, Start setup may create a real provider account only when the relevant Google/Meta access and server-side feature flags are enabled. No campaign, budget or payment method is created. Google sends an Admin invitation to the Google identity email you enter above; that recipient must accept it.
+            <strong>Important:</strong> The preview does not create an asset. After approval, Start setup may create a real provider account only when the relevant Google/Meta access and server-side feature flags are enabled. No campaign, budget or payment method is created. Google sends an Admin invitation to the Google identity email you enter above; that recipient must accept it. Google may also reject API-created client accounts unless the advertiser has spent more than USD 1,000 and is in good policy standing.
           </div>
 
           {meta && kind.startsWith("meta_") && (

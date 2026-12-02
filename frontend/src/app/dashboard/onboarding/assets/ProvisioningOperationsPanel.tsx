@@ -415,6 +415,26 @@ export default function ProvisioningOperationsPanel({
     }
   };
 
+  const cancelOperation = async () => {
+    if (!operation) return;
+    setIsLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      await request<OperationResponse>(
+        `/api/onboarding/provisioning-operations/${encodeURIComponent(operation.id)}/cancel`,
+        "POST",
+        { cancelled: true },
+      );
+      setOperation(null);
+      setNotice("Unused setup preview cancelled. You can now correct the details and prepare another preview.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The operation could not be safely cancelled.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const retryOperation = async () => {
     if (!operation) return;
     setIsLoading(true);
@@ -461,7 +481,7 @@ export default function ProvisioningOperationsPanel({
         <div className="mt-4 space-y-3">
           <label className="block text-xs font-semibold text-slate-700">
             Setup operation
-            <select value={kind} onChange={(event) => { setKind(event.target.value as ProvisioningKind); setOperation(null); setNotice(""); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900">
+            <select value={kind} disabled={isLoading || Boolean(operation && !["completed", "cancelled"].includes(operation.status))} onChange={(event) => { setKind(event.target.value as ProvisioningKind); setOperation(null); setNotice(""); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100">
               <option value="google_create_client_account">Google Ads — create client account under AdSyntra MCC</option>
               <option value="meta_create_business_portfolio">Meta — create customer-owned Business Portfolio</option>
               <option value="meta_create_ad_account">Meta — create Ad Account inside existing Portfolio</option>
@@ -624,6 +644,13 @@ export default function ProvisioningOperationsPanel({
               {operation.status === "requires_user_action" && (
                 <button type="button" onClick={() => void retryOperation()} disabled={isLoading} className="mt-4 rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
                   I’ve resolved the issue — re-arm safely
+                </button>
+              )}
+              {["awaiting_confirmation", "confirmed", "requires_user_action"].includes(operation.status) &&
+                !operation.googleCustomerId && !operation.businessPortfolioId && !operation.adAccountId &&
+                !operation.steps.some((step) => step.providerResourceId || (step.key.startsWith("create_") && step.status === "completed")) && (
+                <button type="button" onClick={() => void cancelOperation()} disabled={isLoading} className="mt-4 ml-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50">
+                  Cancel unused setup preview
                 </button>
               )}
               {operation.status === "completed" && (

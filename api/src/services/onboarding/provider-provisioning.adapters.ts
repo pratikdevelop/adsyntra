@@ -481,6 +481,11 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
 
   async create(context) {
     const { accessToken, managerCustomerId } = await googlePlatformContext();
+    const descriptiveName = googleTaggedName(
+      requiredString(context.setupSnapshot, "customerName"),
+      context.operationId,
+      context.clerkUserId,
+    );
     const response = await requestGoogleAdsJson<{
       resourceName?: string;
       resource_name?: string;
@@ -680,6 +685,11 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
     const profile = await BusinessProfileModel.findOne({ clerkUserId: context.clerkUserId }).lean().exec();
     if (!profile) throw new ProviderProvisioningError("Business profile was not found.", "BUSINESS_PROFILE_MISSING", false);
 
+    const taggedName = metaTaggedName(
+      requiredString(context.setupSnapshot, "businessName"),
+      context.operationId,
+      context.clerkUserId,
+    );
     const response = await metaGraphRequest(accessToken, "me/businesses", "POST", {
       name: taggedName,
       vertical: requiredString(context.setupSnapshot, "vertical").toUpperCase(),
@@ -843,6 +853,11 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
       throw new ProviderProvisioningError("Meta Ad Account automation is disabled.", "META_AD_ACCOUNT_CREATION_DISABLED", false);
     }
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
+    const taggedName = metaTaggedName(
+      requiredString(context.setupSnapshot, "accountName"),
+      context.operationId,
+      context.clerkUserId,
+    );
     const response = await metaGraphRequest(
       accessToken,
       `${requiredString(context.setupSnapshot, "businessPortfolioId")}/adaccount`,
@@ -871,6 +886,11 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
 
   async verify(context, resourceId) {
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
+    const taggedName = metaTaggedName(
+      requiredString(context.setupSnapshot, "accountName"),
+      context.operationId,
+      context.clerkUserId,
+    );
     const id = metaId(resourceId);
     if (!id) throw new ProviderProvisioningError("Meta Ad Account ID is invalid.", "META_AD_ACCOUNT_ID_INVALID", false);
     const response = await metaGraphRequest(

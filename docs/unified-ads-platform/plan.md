@@ -1003,7 +1003,7 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 | **2 — Shared provisioning foundation** | **PENDING** | Begin only after Phase 0 external readiness and Phase 1 verification gates are satisfied. Shared operation model, coordinator, idempotency and preview/confirmation contract remain unimplemented. |
 | **3 — Google hybrid adapter** | **PENDING** | Separate operator-only platform OAuth and encrypted MCC credentials are wired for authorization and read-only MCC validation. Actual `CreateCustomerClient(validateOnly=true)`, provider eligibility and account creation remain pending. |
 | **4 — Meta customer-owned adapter** | **PENDING** | Provisioning flags are present and remain off. Requires external app access verification and the shared provisioning foundation. |
-| **5 — Unified onboarding UI and resume** | **PENDING** | No provisioning UI or operation-progress screens have been added. |
+| **5 — Unified onboarding UI and resume** | **PARTIALLY IMPLEMENTED — Google beginner handoff guide** | The existing eligibility panel now shows server-derived setup progress, links to Google's first-account setup, preserves the onboarding run, and re-runs discovery when the user returns to the tab. Shared operation-level progress, Meta's complete guided handoff, confirmation and provisioning recovery remain pending. |
 | **6 — Security, QA and production release** | **PENDING** | No production account creation is enabled; end-to-end tests and provider verification remain outstanding. |
 
 **Current safety posture:** no new Google Ads customer, Meta Business Portfolio, Meta Ad Account, Page, campaign, ad, payment method or budget was created. The Google and Meta account-provisioning switches remain disabled by default. Platform credentials must be configured only in the deployment secret store and must never be committed to Git or exposed to frontend responses.
@@ -1081,3 +1081,20 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 **Next onboarding development gate:** validate the Google existing-account path and no-account manual-handoff/resume path; then continue the shared provisioning foundation only after the external Phase 0 and Phase 1 exit criteria are met. Do not claim Basic Access or OAuth brand verification is complete while the Google consoles still show Explorer/pending.
 
 
+
+
+## Google beginner setup guide UI — implementation update (2 December 2026)
+
+The existing `ProviderAccountCreationEligibilityPanel` has been extended rather than creating a duplicate onboarding route.
+
+- Google Ads now displays a three-step beginner guide: connect the Google identity, complete account discovery, and make an advertiser account available.
+- Progress is derived from the current server eligibility status. The UI does not mark a manual provider task complete because a user clicked a button; completion requires discovery to return an active advertiser account.
+- When backend eligibility returns the first-account manual action, the UI opens the official Google Ads destination in a new tab and explains that the same Google identity must be used.
+- When the user returns focus to the AdSyntra tab after opening that action, the UI automatically requests Google Ads account discovery and reloads eligibility. A manual “I've finished setup — check Google Ads again” action is also available.
+- Existing onboarding `runId`, business profile, connected-provider state and discovered-provider state remain the source of truth. No new client-only success flag or local-storage progress record was introduced.
+- The existing account-connections page remains the place to review/select the discovered advertiser account. Manager accounts are not silently selected as advertiser accounts.
+- No account provisioning, campaign creation, billing change, ad activation or spend is performed by this UI.
+
+**Scope note:** this completes a beginner Google manual-handoff UI slice. It does not complete the Shared Provisioning Foundation: the shared provisioning operation model/coordinator, explicit confirmation contract, provider adapters, and operation-level retry/reconciliation remain pending. The canonical phase tracker therefore keeps Phase 2 pending and marks the broader unified onboarding UI/resume work partially implemented. The architecture schedules that broader UI work as Phase 5 after the shared foundation and provider adapters.
+
+**Validation:** source and documentation were updated in GitHub. Local frontend lint/typecheck/build and live Google OAuth/discovery handoff were not run in this implementation session. Do not treat this slice as production-verified.

@@ -1272,3 +1272,18 @@ The source now enforces the access-level decision above:
 **Next work:** run the focused onboarding-provider-access tests and typecheck/build when the user is ready for the agreed validation pass; verify the end-to-end beginner manual handoff and returning discovery flow using an authorized test identity. The new feature source must not be labelled production-ready until those checks pass.
 
 
+
+
+## Google Ads first-account setup guide UI — implementation note (2 December 2026)
+
+The existing beginner asset-readiness eligibility panel now provides a guided Google Ads first-account handoff:
+
+1. It shows progress across Google identity connection, account discovery, and advertiser-account availability.
+2. It displays the manual Google-hosted step only when the backend eligibility response returns the corresponding first-account action.
+3. The Google Ads task opens in a separate tab and instructs the user to keep using the same Google identity.
+4. Returning focus to AdSyntra triggers a fresh Google Ads discovery request and eligibility reload. The user can also request that check manually.
+5. Progress is server-derived. The UI does not mark an account as created because the user claims to have completed the external step; an active advertiser account must be rediscovered.
+
+The implementation reuses the existing onboarding run ID, persisted business profile and provider discovery fields. It does not add a duplicate onboarding page, a local-only completion record, any account creation call, or any campaign/billing side effect.
+
+This is a frontend manual-handoff slice only. The cross-provider provisioning operation model, shared coordinator, explicit creation confirmation, provider adapters, persistent operation retries/reconciliation and full Meta guided setup remain outside this change. Phase 2 Shared Provisioning Foundation remains pending; the canonical architecture tracks unified UI/resume separately. Frontend lint/typecheck/build and end-to-end provider validation remain pending.

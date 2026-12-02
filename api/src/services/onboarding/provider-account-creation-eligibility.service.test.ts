@@ -79,6 +79,7 @@ test("Google validate-only sends customer details and never submits a create req
     developerToken: "developer-token",
     managerCustomerId: "1234567890",
     profile,
+    apiAccessLevel: "BASIC",
   }, async (input, init) => {
     requestedUrl = String(input);
     requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -95,12 +96,30 @@ test("Google validate-only sends customer details and never submits a create req
   });
 });
 
+test("Google Explorer access never sends CreateCustomerClient, even in validate-only mode", async () => {
+  let requestCount = 0;
+  const result = await validateGoogleManagerCanCreateClient({
+    accessToken: "access-token",
+    managerCustomerId: "1234567890",
+    profile,
+    apiAccessLevel: "EXPLORER",
+  }, async () => {
+    requestCount += 1;
+    return new Response(JSON.stringify({}), { status: 200 });
+  });
+
+  assert.equal(result.status, "error");
+  assert.equal(result.errorCode, "API_ACCESS_LEVEL_RESTRICTED");
+  assert.equal(requestCount, 0);
+});
+
 test("Google reports first-time no-account setup as a provider-side manual step", () => {
   const result = evaluateGoogleAccountCreationEligibility(googleInput());
   assert.equal(result.status, "manual_setup_required");
   assert.match(result.summary, /first standalone Ads account/i);
   assert.equal(result.noAssetsCreated, true);
   assert.equal(result.actions[0]?.owner, "you");
+  assert.equal(result.actions[0]?.url, "https://ads.google.com/home/");
 });
 
 test("Google prefers reusing an existing advertiser account", () => {
@@ -157,6 +176,28 @@ test("Google Manager Account passes only after validate-only succeeds", () => {
   }));
   assert.equal(result.status, "ready_for_confirmation");
   assert.match(result.summary, /will not be created until you approve/i);
+});
+
+test("Google Manager Account does not trigger account creation while the project is at Explorer access", () => {
+  const result = evaluateGoogleAccountCreationEligibility(googleInput({
+    accounts: [{
+      id: "customers/1234567890",
+      name: "Manager Account",
+      isManager: true,
+      accountStatus: "ENABLED",
+      source: "DIRECT_ACCESS",
+    }],
+    managerValidation: {
+      status: "error",
+      errorCode: "API_ACCESS_LEVEL_RESTRICTED",
+      message: "Explorer access restricts account creation and linking.",
+    },
+  }));
+
+  assert.equal(result.status, "platform_configuration_required");
+  assert.equal(result.noAssetsCreated, true);
+  assert.ok(result.actions.some((action) => action.url === "https://ads.google.com/home/"));
+  assert.ok(result.actions.some((action) => Boolean(action.url?.includes("/api-policy/access-levels"))));
 });
 
 test("Google manager policy denial does not become eligible", () => {

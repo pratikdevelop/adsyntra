@@ -940,7 +940,8 @@ No OAuth token was generated or real MCC validation performed during repository 
   - Reuses an accessible advertiser account when one is found.
   - Treats an empty account inventory as a new-advertiser state, not an OAuth failure.
   - Explains that Google's API creates client accounts under an existing eligible Manager Account; it does not create a first standalone Ads account. The Manager Account must be directly accessible to the connected identity; an indirect hierarchy relationship is not accepted as creation authority.
-  - When a directly accessible Manager Account is available, calls `CreateCustomerClient` with `validateOnly: true`; the old developer-token environment value is optional and no longer blocks API requests.
+  - A directly accessible Manager Account may be checked with `CreateCustomerClient(validateOnly: true)` only when the configured Cloud project access is Basic or Standard. Explorer/Test and unknown access levels must not invoke the method, including validate-only requests.
+  - `GOOGLE_ADS_API_ACCESS_LEVEL` is server-side configuration, defaults safely to the last confirmed Explorer state, and must only be changed after checking Google Ads API Overview. The legacy developer-token environment value is optional/ignored.
   - Separates manager eligibility, Google Cloud project API access, provider policy restrictions and the customer's own account permissions.
 - Meta:
   - Runs Business Portfolio and Page discovery without requiring a selected Ad Account.
@@ -1065,4 +1066,18 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 - [Google Ads API — create an account](https://developers.google.com/google-ads/api/docs/account-management/create-account)
 - [Google OAuth brand-verification policy](https://developers.google.com/identity/verification/authentication-policy-compliance)
 - [Google OAuth app homepage requirements and ownership findings](https://support.google.com/cloud/answer/13807376?hl=en)
+
+## Google Ads Explorer access guard — 2 December 2026
+
+**Implementation status:** SOURCE UPDATED — validation pending.
+
+- Added `api/src/config/google-ads-api-access-level.ts` with a server-only `GOOGLE_ADS_API_ACCESS_LEVEL` setting. It defaults to the last confirmed project state (`EXPLORER`) and fails closed for unsupported/unknown values.
+- `CreateCustomerClient(validateOnly=true)` now has a second guard inside the service and is called by the onboarding eligibility route only when the configured project access level is Basic or Standard.
+- Explorer, Test, and unknown access levels must not invoke the account-creation method in this customer-facing production flow. The route reports `platform_configuration_required` and presents two distinct next steps: the beginner can create/finish the first Ads account directly with Google and return to refresh discovery; AdSyntra must complete OAuth brand verification and obtain Basic/Standard access before considering MCC-based API operations.
+- Added focused tests for access-level parsing, fail-closed defaults, non-invocation under Explorer and eligibility response mapping. The tests have been included in `npm run test:onboarding-provider-access`; execution is still pending.
+- Existing enabled advertiser-account discovery/reuse is unchanged. This guard must not block Google OAuth, `customers:listAccessibleCustomers`, or supported read-only discovery.
+- No Google Ads customer, campaign, ad, payment method, budget or spend was created or changed. Platform provisioning remains disabled.
+
+**Next onboarding development gate:** validate the Google existing-account path and no-account manual-handoff/resume path; then continue the shared provisioning foundation only after the external Phase 0 and Phase 1 exit criteria are met. Do not claim Basic Access or OAuth brand verification is complete while the Google consoles still show Explorer/pending.
+
 

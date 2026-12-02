@@ -1,4 +1,9 @@
 import type { MetaAssetDiscoveryResult } from "../meta-asset-discovery.service.js";
+import {
+  canUseGoogleAdsAccountCreationMethods,
+  googleAdsAccountCreationAccessMessage,
+  type GoogleAdsApiAccessLevel,
+} from "../../config/google-ads-api-access-level.js";
 
 export type ProviderEligibilityStatus =
   | "not_connected"
@@ -76,8 +81,9 @@ export function normalizeGoogleManagerCustomerId(value: unknown): string | null 
 }
 
 /**
- * Google Ads createCustomerClient supports validateOnly. This call checks
- * parameters and manager eligibility without creating a customer account.
+ * Google Ads createCustomerClient supports validateOnly, but the method itself
+ * is Explorer-restricted. This service fails closed unless the Cloud project
+ * is configured with Basic or Standard access.
  */
 export async function validateGoogleManagerCanCreateClient(
   input: {
@@ -85,9 +91,18 @@ export async function validateGoogleManagerCanCreateClient(
     developerToken?: string;
     managerCustomerId: string;
     profile: BusinessProfileSetup;
+    apiAccessLevel: GoogleAdsApiAccessLevel;
   },
   fetcher: typeof fetch = fetch,
 ): Promise<GoogleManagerValidation> {
+  if (!canUseGoogleAdsAccountCreationMethods(input.apiAccessLevel)) {
+    return {
+      status: "error",
+      errorCode: "API_ACCESS_LEVEL_RESTRICTED",
+      message: googleAdsAccountCreationAccessMessage(input.apiAccessLevel),
+    };
+  }
+
   const managerId = normalizeGoogleManagerCustomerId(input.managerCustomerId);
   if (!managerId) {
     return { status: "error", errorCode: "INVALID_MANAGER_ID", message: "The discovered Google Manager Account ID could not be verified." };
@@ -363,6 +378,38 @@ export function evaluateGoogleAccountCreationEligibility(input: {
   }
 
   const code = input.managerValidation.errorCode ?? "";
+  if (code === "API_ACCESS_LEVEL_RESTRICTED") {
+    return {
+      ...base,
+      status: "platform_configuration_required",
+      title: "AdSyntra's Google Ads API access needs an upgrade",
+      summary: "Google restricts Manager Account client creation and account-linking methods at Explorer access. This does not stop you from connecting an existing advertiser account. A first-time advertiser can complete the initial account setup directly with Google, then return to AdSyntra and refresh discovery. Basic or Standard access is required before AdSyntra can call the restricted MCC methods.",
+      actions: [
+        {
+          id: "google-first-account-manual",
+          title: "Create or finish your Google Ads account with Google",
+          description: "Use the same Google identity, complete Google's account setup, then return to this saved AdSyntra onboarding run and refresh Google Ads discovery.",
+          owner: "you",
+          blocking: true,
+          url: "https://ads.google.com/home/",
+        },
+        {
+          id: "google-api-access-upgrade",
+          title: "AdSyntra: complete Google API access requirements",
+          description: "OAuth brand verification is required before applying for Basic access. After Google confirms Basic or Standard access in the Cloud project, update the server-side access-level setting and recheck provider eligibility.",
+          owner: "adsyntra",
+          blocking: false,
+          url: "https://developers.google.com/google-ads/api/docs/api-policy/access-levels",
+        },
+      ],
+      facts: [
+        input.managerValidation.message,
+        "Existing advertiser-account OAuth connection and discovery remain available.",
+        "No Google Ads account, campaign, payment method or ad was created or changed.",
+      ],
+    };
+  }
+
   if (code === "CREATION_DENIED_INELIGIBLE_MCC") {
     return {
       ...base,

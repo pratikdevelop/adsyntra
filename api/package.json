@@ -11,7 +11,7 @@
     "pack:source": "git archive --format=zip --output=source-only.zip HEAD",
     "test:capabilities": "tsx --test src/campaign-capabilities/campaign-capability.registry.test.ts src/campaign-capabilities/campaign-capability.enforcement.test.ts",
     "test:ai-campaign-setup": "tsx --test src/ai-campaign-setup/ai-campaign-setup.validation.test.ts src/ai-campaign-setup/mapping/campaign-capability.resolver.test.ts",
-    "test:onboarding-provider-access": "tsx --test src/config/google-ads-platform.test.ts src/utils/encrypted-secret.utils.test.ts src/config/meta-provisioning-flags.test.ts src/utils/provider-token.utils.test.ts src/services/meta-asset-discovery.service.test.ts src/services/google-ads-access-readiness.service.test.ts src/services/onboarding/provider-account-creation-eligibility.service.test.ts src/services/google-ads-api-request.service.test.ts"
+    "test:onboarding-provider-access": "tsx --test src/config/google-ads-api-access-level.test.ts src/config/google-ads-platform.test.ts src/utils/encrypted-secret.utils.test.ts src/config/meta-provisioning-flags.test.ts src/utils/provider-token.utils.test.ts src/services/meta-asset-discovery.service.test.ts src/services/google-ads-access-readiness.service.test.ts src/services/onboarding/provider-account-creation-eligibility.service.test.ts src/services/google-ads-api-request.service.test.ts"
   },
   "keywords": [],
   "author": "",

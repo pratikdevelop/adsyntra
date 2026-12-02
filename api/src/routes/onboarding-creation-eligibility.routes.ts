@@ -10,6 +10,11 @@ import {
 } from "../utils/connection-storage.utils.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
+  canUseGoogleAdsAccountCreationMethods,
+  getGoogleAdsApiAccessLevel,
+  googleAdsAccountCreationAccessMessage,
+} from "../config/google-ads-api-access-level.js";
+import {
   discoverMetaAssetReadiness,
   isMetaAuthenticationError,
   type MetaAssetDiscoveryResult,
@@ -120,9 +125,10 @@ function emptyEligibility(
 /**
  * GET /api/onboarding/runs/:runId/creation-eligibility
  *
- * Read-only assessment for the beginner onboarding path. Google uses
- * CreateCustomerClient(validateOnly=true) only when a direct manager account
- * is available. Meta discovery is read-only. This route never creates assets.
+ * Read-only assessment for the beginner onboarding path. Google may use
+ * CreateCustomerClient(validateOnly=true) only when the configured Cloud
+ * project access level permits that restricted method. Meta discovery is
+ * read-only. This route never creates assets.
  */
 router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Response) => {
   const userId = getAuthenticatedUserId(req);
@@ -165,29 +171,41 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       const discoveryCompleted = (run.discoveredProviders ?? []).includes("google");
       const manager = snapshots.find(isGoogleManagerCandidate);
       const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
+      const apiAccessLevel = getGoogleAdsApiAccessLevel();
       let managerValidation: GoogleManagerValidation | null = null;
 
       if (googleConnection?.connected && discoveryCompleted && manager) {
-        try {
-          const accessToken = await getProviderAccessToken(userId, "googleAds");
-          managerValidation = await validateGoogleManagerCanCreateClient({
-            accessToken,
-            developerToken,
-            managerCustomerId: manager.id,
-            profile: {
-              businessName: profile.businessName,
-              businessEmail: profile.businessEmail,
-              industry: profile.industry,
-              currency: profile.currency,
-              timezone: profile.timezone,
-            },
-          });
-        } catch (error) {
+        if (!canUseGoogleAdsAccountCreationMethods(apiAccessLevel)) {
+          // Explorer/Test (and unknown) access must never invoke
+          // CreateCustomerClient, even with validateOnly=true.
           managerValidation = {
-            status: "error" as const,
-            errorCode: "CONNECTION_OR_TOKEN_ERROR",
-            message: error instanceof Error ? error.message : "Google Ads connection could not be validated.",
+            status: "error",
+            errorCode: "API_ACCESS_LEVEL_RESTRICTED",
+            message: googleAdsAccountCreationAccessMessage(apiAccessLevel),
           };
+        } else {
+          try {
+            const accessToken = await getProviderAccessToken(userId, "googleAds");
+            managerValidation = await validateGoogleManagerCanCreateClient({
+              accessToken,
+              developerToken,
+              managerCustomerId: manager.id,
+              apiAccessLevel,
+              profile: {
+                businessName: profile.businessName,
+                businessEmail: profile.businessEmail,
+                industry: profile.industry,
+                currency: profile.currency,
+                timezone: profile.timezone,
+              },
+            });
+          } catch (error) {
+            managerValidation = {
+              status: "error" as const,
+              errorCode: "CONNECTION_OR_TOKEN_ERROR",
+              message: error instanceof Error ? error.message : "Google Ads connection could not be validated.",
+            };
+          }
         }
       }
 

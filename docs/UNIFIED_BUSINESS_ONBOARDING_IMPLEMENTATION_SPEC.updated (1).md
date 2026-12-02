@@ -1258,3 +1258,17 @@ This section records the current external status and is the controlling product 
 - [Google OAuth brand-verification policy](https://developers.google.com/identity/verification/authentication-policy-compliance)
 - [Google OAuth app homepage requirements and ownership findings](https://support.google.com/cloud/answer/13807376?hl=en)
 
+### 20.7 Implementation update — Explorer access guard (2 December 2026)
+
+The source now enforces the access-level decision above:
+
+- Added `api/src/config/google-ads-api-access-level.ts` and `GOOGLE_ADS_API_ACCESS_LEVEL=EXPLORER` to `api/.env.example`. Runtime defaults to `EXPLORER` when unset and maps unrecognized values to `UNKNOWN`; only Basic or Standard permits the onboarding service to attempt the restricted MCC validation method.
+- The eligibility route avoids fetching a Google user token or calling `CreateCustomerClient` when access is Test, Explorer, missing, or unknown. The service itself repeats the guard so future callers cannot accidentally send the request.
+- The UI receives `platform_configuration_required` with the Google Ads manual setup link and the official API access-level guidance link. Existing advertiser-account discovery and OAuth connection remain available.
+- Focused access-level and eligibility tests were added to `npm run test:onboarding-provider-access`. They have **not yet been executed** in the current implementation session.
+- The environment setting is an operator assertion, not a provider API query. Change it to `BASIC` or `STANDARD` only after the Google Ads API Overview page confirms that access level for the Cloud project owning the OAuth client. Do not let an end user set this value.
+- This change does not perform provider calls during implementation, enable account provisioning, create accounts, or change campaign/billing functionality.
+
+**Next work:** run the focused onboarding-provider-access tests and typecheck/build when the user is ready for the agreed validation pass; verify the end-to-end beginner manual handoff and returning discovery flow using an authorized test identity. The new feature source must not be labelled production-ready until those checks pass.
+
+

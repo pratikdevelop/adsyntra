@@ -657,18 +657,24 @@ export default function ProvisioningOperationsPanel({
                 <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">
                   {operation.kind === "google_create_client_account" ? (
                     <>
-                      <strong>Google Ads account created and verified under the AdSyntra MCC.</strong>
-                      <p className="mt-1">An Admin invitation was sent to {operation.setupSnapshot.customerAdminEmail}. The recipient must accept that invitation. After acceptance, reconnect or refresh Google Ads in Account Connections so the new account appears in your customer identity.</p>
+                      <strong>{operation.steps.some((step) => step.key.startsWith("create_") && step.message?.toLowerCase().includes("reused"))
+                        ? "Existing AdSyntra Google Ads account reused and verified under the MCC."
+                        : "Google Ads account created and verified under the AdSyntra MCC."}</strong>
+                      <p className="mt-1">An Admin invitation is confirmed for {operation.setupSnapshot.customerAdminEmail}. The recipient must accept that invitation. After acceptance, reconnect or refresh Google Ads in Account Connections so the account appears in your customer identity.</p>
                     </>
                   ) : operation.kind === "meta_create_business_portfolio" ? (
                     <>
-                      <strong>Customer-owned Meta Business Portfolio created and verified.</strong>
+                      <strong>{operation.steps.some((step) => step.key.startsWith("create_") && step.message?.toLowerCase().includes("reused"))
+                        ? "Existing customer-owned Meta Business Portfolio reused and verified."
+                        : "Customer-owned Meta Business Portfolio created and verified."}</strong>
                       <p className="mt-1">Refresh Meta assets, then prepare the separate Ad Account setup using this Portfolio. No Ad Account, campaign, budget or payment method was created by this step.</p>
                     </>
                   ) : (
                     <>
-                      <strong>Meta Ad Account created and verified.</strong>
-                      <p className="mt-1">The new account has been saved in AdSyntra Account Connections. Select it before continuing to campaign setup.</p>
+                      <strong>{operation.steps.some((step) => step.key.startsWith("create_") && step.message?.toLowerCase().includes("reused"))
+                        ? "Existing AdSyntra Meta Ad Account reused and verified."
+                        : "Meta Ad Account created and verified."}</strong>
+                      <p className="mt-1">The account has been saved in AdSyntra Account Connections. Select it before continuing to campaign setup.</p>
                     </>
                   )}
                 </div>

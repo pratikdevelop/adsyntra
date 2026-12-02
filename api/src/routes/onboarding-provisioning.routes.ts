@@ -16,6 +16,12 @@ import {
   ProvisioningIdempotencyConflictError,
   ProvisioningOperationStateError,
 } from "../services/onboarding/provisioning-operation.service.js";
+import {
+  executeProvisioningOperation,
+  reconcileProvisioningOperation,
+  retryProvisioningOperation,
+  ProvisioningExecutionConflictError,
+} from "../services/onboarding/provisioning-coordinator.service.js";
 
 const router = Router();
 
@@ -299,7 +305,12 @@ router.get("/provisioning-operations/:operationId", async (req: Request, res: Re
     return res.status(200).json({
       success: true,
       operation: serializeOperation(operation),
-      providerAssetsCreated: operation.status === "completed",
+      providerAssetsCreated: Boolean(
+        operation.googleCustomerId ||
+        operation.businessPortfolioId ||
+        operation.adAccountId ||
+        operation.steps.some((step) => step.providerResourceId),
+      ),
     });
   } catch (error) {
     console.error("Failed to retrieve provisioning operation:", error);
@@ -344,6 +355,118 @@ router.post("/provisioning-operations/:operationId/confirm", async (req: Request
     }
     console.error("Failed to confirm provisioning operation:", error);
     return sendError(res, 500, "Unable to record customer confirmation right now.");
+  }
+});
+
+/**
+ * POST /api/onboarding/provisioning-operations/:operationId/execute
+ * Starts a confirmed operation. Provider adapters re-check current eligibility
+ * and feature flags immediately before making any create request.
+ */
+router.post("/provisioning-operations/:operationId/execute", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.operationId)) {
+    return sendError(res, 400, "Invalid provisioning operation ID.");
+  }
+
+  try {
+    const record = asRecord(req.body ?? {}, "Request body");
+    assertOnlyKeys(record, [], "Request body");
+    const operation = await executeProvisioningOperation(clerkUserId, req.params.operationId);
+    return res.status(200).json({
+      success: true,
+      operation,
+      providerAssetsCreated: Boolean(
+        operation?.googleCustomerId ||
+        operation?.businessPortfolioId ||
+        operation?.adAccountId ||
+        operation?.steps.some((step) => step.providerResourceId),
+      ),
+      message: operation?.status === "completed"
+        ? "The provider asset was created or safely reused and verified."
+        : "Provisioning did not complete. Review the operation status and provider action details before retrying.",
+    });
+  } catch (error) {
+    if (error instanceof ProvisioningOperationStateError) return sendError(res, 404, error.message);
+    if (error instanceof ProvisioningExecutionConflictError) return sendError(res, 409, error.message);
+    console.error("Failed to execute provisioning operation:", error);
+    return sendError(res, 500, "Unable to execute the provisioning operation right now.");
+  }
+});
+
+/**
+ * POST /api/onboarding/provisioning-operations/:operationId/reconcile
+ * Read-only recovery after an ambiguous create outcome or an expired worker lease.
+ */
+router.post("/provisioning-operations/:operationId/reconcile", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.operationId)) {
+    return sendError(res, 400, "Invalid provisioning operation ID.");
+  }
+
+  try {
+    const record = asRecord(req.body ?? {}, "Request body");
+    assertOnlyKeys(record, [], "Request body");
+    const operation = await reconcileProvisioningOperation(clerkUserId, req.params.operationId);
+    return res.status(200).json({
+      success: true,
+      operation,
+      providerAssetsCreated: Boolean(
+        operation?.googleCustomerId ||
+        operation?.businessPortfolioId ||
+        operation?.adAccountId ||
+        operation?.steps.some((step) => step.providerResourceId),
+      ),
+      message: "Provider reconciliation completed without sending another create request.",
+    });
+  } catch (error) {
+    if (error instanceof ProvisioningOperationStateError) return sendError(res, 404, error.message);
+    if (error instanceof ProvisioningExecutionConflictError) return sendError(res, 409, error.message);
+    console.error("Failed to reconcile provisioning operation:", error);
+    return sendError(res, 500, "Unable to reconcile the provisioning operation right now.");
+  }
+});
+
+/**
+ * POST /api/onboarding/provisioning-operations/:operationId/retry
+ * Re-arms an operation only after a known, non-ambiguous user action is fixed.
+ */
+router.post("/provisioning-operations/:operationId/retry", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.operationId)) {
+    return sendError(res, 400, "Invalid provisioning operation ID.");
+  }
+
+  try {
+    const record = asRecord(req.body ?? {}, "Request body");
+    assertOnlyKeys(record, ["acknowledged"], "Request body");
+    if (record.acknowledged !== true) {
+      return sendError(res, 400, "Set acknowledged to true after resolving the provider action.");
+    }
+    const operation = await retryProvisioningOperation(clerkUserId, req.params.operationId);
+    return res.status(200).json({
+      success: true,
+      operation,
+      executionStarted: false,
+      providerAssetsCreated: Boolean(
+        operation?.googleCustomerId ||
+        operation?.businessPortfolioId ||
+        operation?.adAccountId ||
+        operation?.steps.some((step) => step.providerResourceId),
+      ),
+      message: "The operation is safely re-armed. Start execution separately when ready.",
+    });
+  } catch (error) {
+    if (error instanceof ProvisioningOperationStateError) return sendError(res, 404, error.message);
+    if (error instanceof ProvisioningExecutionConflictError) return sendError(res, 409, error.message);
+    if (error instanceof Error && /Request body|acknowledged|unsupported field/i.test(error.message)) {
+      return sendError(res, 400, error.message);
+    }
+    console.error("Failed to re-arm provisioning operation:", error);
+    return sendError(res, 500, "Unable to retry the provisioning operation right now.");
   }
 });
 

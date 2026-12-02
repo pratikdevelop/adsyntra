@@ -186,14 +186,15 @@ export default function ProvisioningOperationsPanel({
     setIsLoading(true);
     setError("");
     try {
-      const [businessPayload, metaPayload, historyPayload] = await Promise.all([
+      const [businessPayload, historyPayload] = await Promise.all([
         request<{ profile: BusinessProfile | null }>("/api/onboarding/business-profile", "GET"),
-        request<MetaDiscovery>("/api/auth/meta-assets/discovery", "GET"),
         request<{ operations: ProvisioningOperation[] }>(
           `/api/onboarding/runs/${encodeURIComponent(runId)}/provisioning-operations`,
           "GET",
         ),
       ]);
+      const metaPayload = await request<MetaDiscovery>("/api/auth/meta-assets/discovery", "GET")
+        .catch(() => null);
       const nextProfile = businessPayload.profile;
       setProfile(nextProfile);
       setMeta(metaPayload);
@@ -228,25 +229,28 @@ export default function ProvisioningOperationsPanel({
         const profileVertical = nextProfile.industry?.code?.toUpperCase() ?? "";
         setVertical(META_VERTICALS.some(([value]) => value === profileVertical) ? profileVertical : "OTHER");
       }
-      setPrimaryPageId((current) => current || (manageablePages[0]?.id ?? metaPayload.pages.items.find(
-        (page) => page.tasks.some((task) => task.toUpperCase() === "MANAGE"),
-      )?.id ?? ""));
-      const nextAdminBusinesses = metaPayload.businessPortfolios.items.filter((business) =>
-        business.permittedRoles.some((role) => role.toUpperCase() === "ADMIN"),
-      );
-      setBusinessPortfolioId((current) => current || nextAdminBusinesses[0]?.id || "");
-      const nextOwnedPage = metaPayload.pages.items.find((page) =>
-        page.source.some((source) => source.toLowerCase() === "business_owned") &&
-        page.tasks.some((task) => task.toUpperCase() === "MANAGE"),
-      );
-      setEndAdvertiser((current) => current || nextOwnedPage?.id || "");
+      if (metaPayload) {
+        const firstManageablePage = metaPayload.pages.items.find((page) =>
+          page.tasks.some((task) => task.toUpperCase() === "MANAGE"),
+        );
+        setPrimaryPageId((current) => current || firstManageablePage?.id || "");
+        const nextAdminBusinesses = metaPayload.businessPortfolios.items.filter((business) =>
+          business.permittedRoles.some((role) => role.toUpperCase() === "ADMIN"),
+        );
+        setBusinessPortfolioId((current) => current || nextAdminBusinesses[0]?.id || "");
+        const nextOwnedPage = metaPayload.pages.items.find((page) =>
+          page.source.some((source) => source.toLowerCase() === "business_owned") &&
+          page.tasks.some((task) => task.toUpperCase() === "MANAGE"),
+        );
+        setEndAdvertiser((current) => current || nextOwnedPage?.id || "");
+      }
       setSetupLoaded(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load provisioning setup details.");
     } finally {
       setIsLoading(false);
     }
-  }, [enabled, isSignedIn, runId, request, manageablePages]);
+  }, [enabled, isSignedIn, runId, request]);
 
   useEffect(() => {
     if (enabled && isLoaded && isSignedIn) void loadSetup();
@@ -304,9 +308,14 @@ export default function ProvisioningOperationsPanel({
   const existingAccountFound = providerStatuses[selectedProvider]?.status === "existing_account_available";
   const metaPortfolioAlreadyExists = kind === "meta_create_business_portfolio" &&
     (meta?.businessPortfolios.items.length ?? 0) > 0;
-  const canPrepare = setupLoaded && Boolean(profile) && !existingAccountFound && !metaPortfolioAlreadyExists &&
+  const providerStatus = providerStatuses[selectedProvider]?.status;
+  const providerReadinessConfirmed = selectedProvider === "google"
+    ? providerStatus === "ready_for_confirmation"
+    : providerStatus === "conditional";
+  const canPrepare = setupLoaded && Boolean(profile) && providerReadinessConfirmed &&
+    !existingAccountFound && !metaPortfolioAlreadyExists &&
     (kind !== "meta_create_business_portfolio" || Boolean(primaryPageId)) &&
-    (kind !== "meta_create_ad_account" || Boolean(businessPortfolioId && endAdvertiser));
+    (kind !== "meta_create_ad_account" || Boolean(meta && businessPortfolioId && endAdvertiser));
 
   const preparePreview = async () => {
     setIsLoading(true);
@@ -550,6 +559,7 @@ export default function ProvisioningOperationsPanel({
             >
               {isLoading ? "Saving…" : "Prepare setup preview"}
             </button>
+            {!providerReadinessConfirmed && <span className="text-xs text-amber-800">Provider connection, discovery and account-creation eligibility must be confirmed before preparing a preview.</span>}
             {existingAccountFound && <span className="text-xs text-amber-800">An active account is already available; select and reuse it instead.</span>}
             {metaPortfolioAlreadyExists && <span className="text-xs text-amber-800">A Business Portfolio already exists; use it instead of creating another one.</span>}
           </div>

@@ -1168,7 +1168,7 @@ PR #7 carries the complete interactive provisioning workflow across the shared e
 
 ### Shared execution lifecycle
 - Preview creation accepts a strict provider/kind-specific setup snapshot. Browser-supplied step names, provider IDs, provider credentials, unknown fields and non-string setup values are rejected.
-- An operation is tied to the authenticated user and onboarding run. A unique user/provider/idempotency key and canonical request fingerprint protect replay. A second open operation for the same provider + operation kind reuses the same details or returns a conflict if the setup differs.
+- An operation is tied to the authenticated user and onboarding run. A unique user/provider/idempotency key and canonical request fingerprint protect replay. A partial unique database index permits only one unresolved provisioning operation per AdSyntra user across both providers; matching retries reuse it and conflicting provider/setup requests receive a conflict.
 - The customer explicitly confirms the exact preview before the separate Start setup action.
 - Execution is synchronous and user-triggered under a persisted database lease. Each step is recorded. Provider resource IDs are persisted as soon as returned, before verification/invitation continuation.
 - Account names contain a non-reversible customer-specific AdSyntra marker so later onboarding runs can identify assets created by AdSyntra without relying only on a browser idempotency key.

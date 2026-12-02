@@ -169,7 +169,7 @@ export async function executeProvisioningOperation(
         await markProvisioningStepCompleted({
           clerkUserId, operationId, lockToken, stepKey: activeStepKey,
           providerResourceId: preflight.existingResourceId,
-          message: "An existing asset created by this operation was reused; no second asset was created.",
+          message: "An existing AdSyntra-tagged asset for this customer was reused; no second asset was created.",
         });
       }
     }

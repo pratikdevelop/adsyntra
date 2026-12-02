@@ -474,9 +474,14 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     );
     if (existing) return { existingResourceId: existing.id };
     if (matches.length) {
+      const disabledTaggedAccount = matches.some((item) => item.status !== "ENABLED");
       throw new ProviderProvisioningError(
-        "A previous AdSyntra-tagged Google account exists but is not enabled. Resolve its status rather than creating another account.",
-        "GOOGLE_TAGGED_ACCOUNT_NOT_ENABLED",
+        disabledTaggedAccount
+          ? "A previous AdSyntra-tagged Google account is not enabled. Resolve its status rather than creating another account."
+          : "An AdSyntra-managed Google Ads account already exists for this identity under the MCC. Reuse or rename that account instead of creating another one.",
+        disabledTaggedAccount
+          ? "GOOGLE_TAGGED_ACCOUNT_NOT_ENABLED"
+          : "GOOGLE_TAGGED_ACCOUNT_EXISTS",
         false,
       );
     }

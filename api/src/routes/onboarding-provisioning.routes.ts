@@ -1,0 +1,350 @@
+import { Router, type Request, type Response } from "express";
+import { Types } from "mongoose";
+import { getAuth } from "@clerk/express";
+
+import OnboardingRunModel from "../models/onboarding-run.model.js";
+import {
+  PROVISIONING_OPERATION_KINDS,
+  PROVISIONING_PROVIDERS,
+  type ProvisioningOperationKind,
+  type ProvisioningProvider,
+} from "../models/provisioning-operation.model.js";
+import {
+  confirmProvisioningOperation,
+  createOrReuseProvisioningOperation,
+  getProvisioningOperationForUser,
+  ProvisioningIdempotencyConflictError,
+  ProvisioningOperationStateError,
+} from "../services/onboarding/provisioning-operation.service.js";
+
+const router = Router();
+
+type SetupSnapshot = Record<string, string>;
+type RequestRecord = Record<string, unknown>;
+
+function getAuthenticatedUserId(req: Request): string | null {
+  const auth = getAuth(req);
+  return auth.isAuthenticated && auth.userId ? auth.userId : null;
+}
+
+function sendError(res: Response, status: number, message: string) {
+  return res.status(status).json({ success: false, message });
+}
+
+function asRecord(value: unknown, label: string): RequestRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${label} must be an object.`);
+  }
+  return value as RequestRecord;
+}
+
+function assertOnlyKeys(record: RequestRecord, allowed: readonly string[], label: string): void {
+  const unsupported = Object.keys(record).find((key) => !allowed.includes(key));
+  if (unsupported) throw new Error(`${label} contains an unsupported field: ${unsupported}.`);
+}
+
+function boundedString(
+  record: RequestRecord,
+  key: string,
+  maxLength: number,
+): string {
+  const value = record[key];
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${key} is required.`);
+  }
+  const normalized = value.trim();
+  if (normalized.length > maxLength) {
+    throw new Error(`${key} must be ${maxLength} characters or fewer.`);
+  }
+  return normalized;
+}
+
+function validateTimeZone(value: string): void {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format(new Date(0));
+  } catch {
+    throw new Error("timeZone must be a valid IANA time-zone identifier.");
+  }
+}
+
+function parseSetupSnapshot(
+  provider: ProvisioningProvider,
+  kind: ProvisioningOperationKind,
+  value: unknown,
+): SetupSnapshot {
+  const record = asRecord(value, "setupSnapshot");
+  const allowedByKind: Record<ProvisioningOperationKind, readonly string[]> = {
+    google_create_client_account: ["customerName", "currencyCode", "timeZone"],
+    meta_create_business_portfolio: ["businessName", "primaryPageId", "vertical", "timeZone"],
+    meta_create_ad_account: [
+      "businessPortfolioId",
+      "accountName",
+      "currency",
+      "timeZone",
+      "endAdvertiser",
+      "mediaAgency",
+      "partner",
+    ],
+  };
+  assertOnlyKeys(record, allowedByKind[kind], "setupSnapshot");
+
+  const expectedProvider = kind === "google_create_client_account" ? "google" : "meta";
+  if (provider !== expectedProvider) {
+    throw new Error("The provisioning kind does not belong to the selected provider.");
+  }
+
+  const snapshot: SetupSnapshot = {};
+  for (const key of allowedByKind[kind]) {
+    const maxLength = key === "primaryPageId" || key === "businessPortfolioId"
+      ? 32
+      : key === "timeZone"
+        ? 100
+        : key === "vertical"
+          ? 80
+          : key === "endAdvertiser" || key === "mediaAgency" || key === "partner"
+            ? 128
+            : 160;
+    snapshot[key] = boundedString(record, key, maxLength);
+  }
+
+  const timeZone = snapshot.timeZone;
+  if (timeZone) validateTimeZone(timeZone);
+
+  if (kind === "google_create_client_account") {
+    if (!/^[A-Z]{3}$/.test(snapshot.currencyCode ?? "")) {
+      throw new Error("currencyCode must be a three-letter uppercase currency code.");
+    }
+  }
+
+  if (kind === "meta_create_business_portfolio" &&
+      !/^\d{5,32}$/.test(snapshot.primaryPageId ?? "")) {
+    throw new Error("primaryPageId must be a numeric Facebook Page ID.");
+  }
+
+  if (kind === "meta_create_ad_account") {
+    if (!/^\d{5,32}$/.test(snapshot.businessPortfolioId ?? "")) {
+      throw new Error("businessPortfolioId must be a numeric Meta Business Portfolio ID.");
+    }
+    if (!/^[A-Z]{3}$/.test(snapshot.currency ?? "")) {
+      throw new Error("currency must be a three-letter uppercase currency code.");
+    }
+  }
+
+  return snapshot;
+}
+
+function parseCreateRequest(value: unknown): {
+  provider: ProvisioningProvider;
+  kind: ProvisioningOperationKind;
+  idempotencyKey: string;
+  setupSnapshot: SetupSnapshot;
+} {
+  const record = asRecord(value, "Request body");
+  assertOnlyKeys(record, ["provider", "kind", "idempotencyKey", "setupSnapshot"], "Request body");
+
+  if (typeof record.provider !== "string" ||
+      !PROVISIONING_PROVIDERS.includes(record.provider as ProvisioningProvider)) {
+    throw new Error("provider must be either 'google' or 'meta'.");
+  }
+  if (typeof record.kind !== "string" ||
+      !PROVISIONING_OPERATION_KINDS.includes(record.kind as ProvisioningOperationKind)) {
+    throw new Error("kind is not a supported provisioning operation.");
+  }
+
+  const provider = record.provider as ProvisioningProvider;
+  const kind = record.kind as ProvisioningOperationKind;
+  const idempotencyKey = boundedString(record, "idempotencyKey", 128);
+
+  return {
+    provider,
+    kind,
+    idempotencyKey,
+    setupSnapshot: parseSetupSnapshot(provider, kind, record.setupSnapshot),
+  };
+}
+
+const STEP_KEYS: Record<ProvisioningOperationKind, string[]> = {
+  google_create_client_account: [
+    "review_customer_account_details",
+    "create_google_ads_client_account",
+    "rediscover_and_verify_google_ads_account",
+  ],
+  meta_create_business_portfolio: [
+    "review_business_portfolio_details",
+    "create_meta_business_portfolio",
+    "rediscover_and_verify_business_portfolio",
+  ],
+  meta_create_ad_account: [
+    "review_meta_ad_account_details",
+    "create_meta_ad_account",
+    "rediscover_and_verify_meta_ad_account",
+  ],
+};
+
+function serializeOperation(operation: Awaited<ReturnType<typeof getProvisioningOperationForUser>>) {
+  if (!operation) return null;
+  return {
+    id: operation.id,
+    onboardingRunId: String(operation.onboardingRunId),
+    provider: operation.provider,
+    kind: operation.kind,
+    status: operation.status,
+    setupSnapshot: operation.setupSnapshot,
+    steps: operation.steps.map((step) => ({
+      key: step.key,
+      status: step.status,
+      ...(step.providerResourceId ? { providerResourceId: step.providerResourceId } : {}),
+      ...(step.startedAt ? { startedAt: step.startedAt } : {}),
+      ...(step.completedAt ? { completedAt: step.completedAt } : {}),
+      ...(step.message ? { message: step.message } : {}),
+    })),
+    ...(operation.customerConfirmedAt
+      ? { customerConfirmedAt: operation.customerConfirmedAt }
+      : {}),
+    ...(operation.startedAt ? { startedAt: operation.startedAt } : {}),
+    ...(operation.completedAt ? { completedAt: operation.completedAt } : {}),
+    attemptCount: operation.attemptCount,
+    ...(operation.businessPortfolioId
+      ? { businessPortfolioId: operation.businessPortfolioId }
+      : {}),
+    ...(operation.adAccountId ? { adAccountId: operation.adAccountId } : {}),
+    ...(operation.googleCustomerId ? { googleCustomerId: operation.googleCustomerId } : {}),
+    ...(operation.lastError ? { lastError: operation.lastError } : {}),
+    createdAt: operation.createdAt,
+    updatedAt: operation.updatedAt,
+  };
+}
+
+/**
+ * POST /api/onboarding/runs/:runId/provisioning-operations
+ * Persists a safe setup preview only. This endpoint never calls a provider API.
+ */
+router.post("/runs/:runId/provisioning-operations", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) {
+    return sendError(res, 400, "Invalid onboarding run ID.");
+  }
+
+  let input: ReturnType<typeof parseCreateRequest>;
+  try {
+    input = parseCreateRequest(req.body);
+  } catch (error) {
+    return sendError(res, 400, error instanceof Error ? error.message : "Invalid provisioning preview.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).exec();
+
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") {
+      return sendError(res, 409, "Provider asset provisioning is available only in beginner onboarding.");
+    }
+    if (!(run.selectedProviders ?? []).includes(input.provider)) {
+      return sendError(res, 409, "This provider is not selected for the current onboarding run.");
+    }
+    if (!(run.connectedProviders ?? []).includes(input.provider)) {
+      return sendError(res, 409, "Connect this provider before preparing a provisioning preview.");
+    }
+    if (!(run.discoveredProviders ?? []).includes(input.provider)) {
+      return sendError(res, 409, "Complete provider connection and asset discovery before preparing a provisioning preview.");
+    }
+    if (["completed", "blocked", "failed"].includes(run.status)) {
+      return sendError(res, 409, "This onboarding run is already closed.");
+    }
+
+    const result = await createOrReuseProvisioningOperation({
+      clerkUserId,
+      onboardingRunId: run._id,
+      provider: input.provider,
+      kind: input.kind,
+      idempotencyKey: input.idempotencyKey,
+      setupSnapshot: input.setupSnapshot,
+      steps: STEP_KEYS[input.kind].map((key) => ({ key })),
+    });
+
+    return res.status(result.reused ? 200 : 201).json({
+      success: true,
+      reused: result.reused,
+      operation: serializeOperation(result.operation),
+      readOnly: true,
+      providerAssetsCreated: false,
+    });
+  } catch (error) {
+    if (error instanceof ProvisioningIdempotencyConflictError) {
+      return sendError(res, 409, error.message);
+    }
+    console.error("Failed to persist provisioning preview:", error);
+    return sendError(res, 500, "Unable to prepare the provisioning preview right now.");
+  }
+});
+
+/**
+ * GET /api/onboarding/provisioning-operations/:operationId
+ * Returns only the authenticated user's operation.
+ */
+router.get("/provisioning-operations/:operationId", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.operationId)) {
+    return sendError(res, 400, "Invalid provisioning operation ID.");
+  }
+
+  try {
+    const operation = await getProvisioningOperationForUser(clerkUserId, req.params.operationId);
+    if (!operation) return sendError(res, 404, "Provisioning operation not found.");
+    return res.status(200).json({
+      success: true,
+      operation: serializeOperation(operation),
+      providerAssetsCreated: operation.status === "completed",
+    });
+  } catch (error) {
+    console.error("Failed to retrieve provisioning operation:", error);
+    return sendError(res, 500, "Unable to retrieve the provisioning operation right now.");
+  }
+});
+
+/**
+ * POST /api/onboarding/provisioning-operations/:operationId/confirm
+ * Body: { "confirmed": true }
+ * Records explicit customer approval. It does not start provider execution.
+ */
+router.post("/provisioning-operations/:operationId/confirm", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.operationId)) {
+    return sendError(res, 400, "Invalid provisioning operation ID.");
+  }
+
+  try {
+    const record = asRecord(req.body, "Request body");
+    assertOnlyKeys(record, ["confirmed"], "Request body");
+    if (record.confirmed !== true) {
+      return sendError(res, 400, "Set confirmed to true to record explicit customer approval.");
+    }
+
+    const operation = await confirmProvisioningOperation(clerkUserId, req.params.operationId);
+    return res.status(200).json({
+      success: true,
+      operation: serializeOperation(operation),
+      executionStarted: false,
+      providerAssetsCreated: false,
+      message: "Customer confirmation recorded. Provider execution has not started.",
+    });
+  } catch (error) {
+    if (error instanceof ProvisioningOperationStateError) {
+      const status = /not found/i.test(error.message) ? 404 : 409;
+      return sendError(res, status, error.message);
+    }
+    if (error instanceof Error && /Request body|confirmed|unsupported field/i.test(error.message)) {
+      return sendError(res, 400, error.message);
+    }
+    console.error("Failed to confirm provisioning operation:", error);
+    return sendError(res, 500, "Unable to record customer confirmation right now.");
+  }
+});
+
+export default router;

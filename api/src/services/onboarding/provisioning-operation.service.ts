@@ -212,43 +212,67 @@ export async function cancelProvisioningOperation(
     throw new ProvisioningOperationStateError("Invalid provisioning operation ID.");
   }
 
-  const operation = await ProvisioningOperationModel.findOne({
-    _id: operationId,
-    clerkUserId,
-  }).exec();
-  if (!operation) throw new ProvisioningOperationStateError("Provisioning operation was not found.");
+  const cancelled = await ProvisioningOperationModel.findOneAndUpdate(
+    {
+      _id: operationId,
+      clerkUserId,
+      status: { $in: ["awaiting_confirmation", "confirmed", "requires_user_action"] },
+      googleCustomerId: { $exists: false },
+      businessPortfolioId: { $exists: false },
+      adAccountId: { $exists: false },
+      executionLockToken: { $exists: false },
+      executionLeaseExpiresAt: { $exists: false },
+      $and: [
+        {
+          steps: {
+            $not: {
+              $elemMatch: {
+                status: { $in: ["in_progress", "reconciliation_required"] },
+              },
+            },
+          },
+        },
+        {
+          steps: {
+            $not: {
+              $elemMatch: {
+                key: /^create_/,
+                status: "completed",
+              },
+            },
+          },
+        },
+        {
+          steps: {
+            $not: {
+              $elemMatch: { providerResourceId: { $exists: true } },
+            },
+          },
+        },
+      ],
+    },
+    {
+      $set: {
+        status: "cancelled",
+        cancelledAt: new Date(),
+      },
+      $unset: {
+        activeStepKey: 1,
+        lastError: 1,
+      },
+    },
+    { new: true, runValidators: true },
+  ).exec();
 
-  if (!["awaiting_confirmation", "confirmed", "requires_user_action"].includes(operation.status)) {
-    throw new ProvisioningOperationStateError(
-      `Provisioning operation cannot be cancelled from status "${operation.status}".`,
-    );
+  if (cancelled) return cancelled;
+
+  const existing = await getProvisioningOperationForUser(clerkUserId, operationId);
+  if (!existing) {
+    throw new ProvisioningOperationStateError("Provisioning operation was not found.");
   }
-
-  const hasProviderResource = Boolean(
-    operation.googleCustomerId ||
-    operation.businessPortfolioId ||
-    operation.adAccountId ||
-    operation.steps.some((step) => Boolean(step.providerResourceId)),
+  throw new ProvisioningOperationStateError(
+    "This operation has started or may have created a provider asset. Reconcile or complete it instead of cancelling.",
   );
-  const createStepCompleted = operation.steps.some((step) =>
-    step.key.startsWith("create_") && step.status === "completed",
-  );
-  const unsafeStep = operation.steps.some((step) =>
-    step.status === "in_progress" || step.status === "reconciliation_required",
-  );
-  if (hasProviderResource || createStepCompleted || unsafeStep ||
-      operation.executionLockToken || operation.executionLeaseExpiresAt) {
-    throw new ProvisioningOperationStateError(
-      "This operation may already have created a provider asset or have an uncertain provider outcome. Reconcile or complete it instead of cancelling.",
-    );
-  }
-
-  operation.status = "cancelled";
-  operation.cancelledAt = new Date();
-  operation.activeStepKey = undefined;
-  operation.lastError = undefined;
-  await operation.save();
-  return operation;
 }
 
 export async function confirmProvisioningOperation(

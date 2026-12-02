@@ -444,8 +444,6 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       throw new ProviderProvisioningError("Unsupported Google provisioning operation.", "UNSUPPORTED_OPERATION", false);
     }
     const { accessToken, managerCustomerId } = await googlePlatformContext();
-    const businessName = requiredString(context.setupSnapshot, "customerName");
-    const taggedName = googleTaggedName(businessName, context.operationId, context.clerkUserId);
     const matches = await listGoogleManagerClients({
       accessToken,
       managerCustomerId,

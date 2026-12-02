@@ -23,7 +23,7 @@ import {
 } from "../../config/meta.js";
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 import BusinessProfileModel from "../../models/business-profile.model.js";
-import { saveProviderAccounts } from "../../utils/connection-storage.utils.js";
+import { getUserConnection, saveProviderAccounts } from "../../utils/connection-storage.utils.js";
 import {
   discoverMetaAssetReadiness,
   type MetaAssetDiscoveryResult,
@@ -444,6 +444,24 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       throw new ProviderProvisioningError("Unsupported Google provisioning operation.", "UNSUPPORTED_OPERATION", false);
     }
     const { accessToken, managerCustomerId } = await googlePlatformContext();
+    const customerConnection = await getUserConnection(context.clerkUserId);
+    const discoveredAccounts = customerConnection?.providers.googleAds.accounts ?? [];
+    const reusableAdvertiser = discoveredAccounts.find((account) => {
+      if (!account || typeof account !== "object" || Array.isArray(account)) return false;
+      const row = account as Record<string, unknown>;
+      const isManager = row.isManager ?? row.manager;
+      const rawStatus = row.accountStatus ?? row.account_status ?? row.status;
+      const status = typeof rawStatus === "string" ? rawStatus.toUpperCase() : "";
+      return isManager !== true && status === "ENABLED";
+    });
+    if (reusableAdvertiser) {
+      throw new ProviderProvisioningError(
+        "An active Google Ads advertiser account is already accessible to this customer. Reuse it from Account Connections instead of creating another account.",
+        "GOOGLE_ACTIVE_ADVERTISER_EXISTS",
+        false,
+      );
+    }
+
     const matches = await listGoogleManagerClients({
       accessToken,
       managerCustomerId,

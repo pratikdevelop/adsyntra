@@ -225,7 +225,11 @@ export async function listProvisioningOperationsForRun(
     .exec();
 }
 
-/** Records explicit customer approval; repeated approval is safe and idempotent. */
+/**
+ * Cancels an operation only while no provider create side effect can have
+ * started or succeeded. The state transition is atomic with the execution
+ * lease claim so a concurrent execute request cannot race cancellation.
+ */
 export async function cancelProvisioningOperation(
   clerkUserId: string,
   operationId: string,

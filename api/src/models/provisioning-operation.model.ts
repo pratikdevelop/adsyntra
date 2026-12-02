@@ -199,6 +199,25 @@ provisioningOperationSchema.index(
   { name: "provisioning_operation_run_recent" },
 );
 provisioningOperationSchema.index(
+  { clerkUserId: 1, provider: 1, kind: 1 },
+  {
+    unique: true,
+    name: "uniq_active_provisioning_user_provider_kind",
+    partialFilterExpression: {
+      status: {
+        $in: [
+          "awaiting_confirmation",
+          "confirmed",
+          "in_progress",
+          "partially_completed",
+          "requires_user_action",
+          "reconciliation_required",
+        ],
+      },
+    },
+  },
+);
+provisioningOperationSchema.index(
   { status: 1, updatedAt: 1 },
   { name: "provisioning_operation_worker_queue" },
 );

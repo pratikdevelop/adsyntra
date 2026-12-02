@@ -602,7 +602,7 @@ export default function OnboardingAssetReadinessPage() {
 
         {isFirstTimeAdvertiserJourney ? (
           <ProviderAccountCreationEligibilityPanel enabled={selectedProviders.length > 0} runId={runId} />
-        ) : !isBeginnerJourney ? (
+        ) : isBeginnerJourney && !discoveryComplete ? null : (
           <>
             {selectedProviders.includes("google") && (
               <GoogleAdsAccessReadinessPanel enabled={true} />
@@ -611,7 +611,7 @@ export default function OnboardingAssetReadinessPage() {
               <MetaAssetReadinessPanel enabled={true} />
             )}
           </>
-        ) : null}
+        )}
 
         <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">
           <p className="text-sm font-semibold text-blue-900">{isFirstTimeAdvertiserJourney ? "No provider assets were created during this check" : "No provider assets were created or changed"}</p>

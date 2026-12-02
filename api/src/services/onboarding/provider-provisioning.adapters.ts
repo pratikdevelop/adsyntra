@@ -111,7 +111,7 @@ interface GoogleInvitationRow {
   customerUserAccessInvitation?: {
     emailAddress?: string;
     accessRole?: string;
-    status?: string;
+    invitationStatus?: string;
   };
 }
 
@@ -125,7 +125,7 @@ async function findGoogleAdminInvitation(input: {
   const query = [
     "SELECT customer_user_access_invitation.email_address,",
     "customer_user_access_invitation.access_role,",
-    "customer_user_access_invitation.status",
+    "customer_user_access_invitation.invitation_status",
     "FROM customer_user_access_invitation",
     `WHERE customer_user_access_invitation.email_address = '${escapedEmail}'`,
   ].join(" ");
@@ -143,7 +143,7 @@ async function findGoogleAdminInvitation(input: {
       item.accessRole === "ADMIN";
   })?.customerUserAccessInvitation;
   if (!invitation) return "missing";
-  const status = invitation.status?.toUpperCase();
+  const status = invitation.invitationStatus?.toUpperCase();
   if (status === "PENDING") return "pending";
   if (status === "ACCEPTED") return "accepted";
   return "other";
@@ -552,12 +552,12 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
         loginCustomerId: managerCustomerId,
         method: "POST",
         body: {
-          operations: [{
+          operation: {
             create: {
               emailAddress: email,
               accessRole: "ADMIN",
             },
-          }],
+          },
         },
         timeoutMs: 25_000,
       });

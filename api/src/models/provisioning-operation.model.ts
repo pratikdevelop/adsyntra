@@ -199,10 +199,10 @@ provisioningOperationSchema.index(
   { name: "provisioning_operation_run_recent" },
 );
 provisioningOperationSchema.index(
-  { clerkUserId: 1, provider: 1, kind: 1 },
+  { clerkUserId: 1 },
   {
     unique: true,
-    name: "uniq_active_provisioning_user_provider_kind",
+    name: "uniq_active_provisioning_user",
     partialFilterExpression: {
       status: {
         $in: [

@@ -15,6 +15,7 @@ import {
 } from "../google-ads-platform-oauth-credential.service.js";
 import {
   GOOGLE_ADS_API_VERSION,
+  GoogleAdsApiRequestError,
   requestGoogleAdsJson,
 } from "../google-ads-api-request.service.js";
 import {
@@ -489,23 +490,42 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       context.operationId,
       context.clerkUserId,
     );
-    const response = await requestGoogleAdsJson<{
-      resourceName?: string;
-      resource_name?: string;
-    }>({
-      url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${managerCustomerId}:createCustomerClient`,
-      accessToken,
-      loginCustomerId: managerCustomerId,
-      method: "POST",
-      body: {
-        customerClient: {
-          descriptiveName,
-          currencyCode: requiredString(context.setupSnapshot, "currencyCode"),
-          timeZone: requiredString(context.setupSnapshot, "timeZone"),
+    let response: { resourceName?: string; resource_name?: string };
+    try {
+      response = await requestGoogleAdsJson<{
+        resourceName?: string;
+        resource_name?: string;
+      }>({
+        url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${managerCustomerId}:createCustomerClient`,
+        accessToken,
+        loginCustomerId: managerCustomerId,
+        method: "POST",
+        body: {
+          customerClient: {
+            descriptiveName,
+            currencyCode: requiredString(context.setupSnapshot, "currencyCode"),
+            timeZone: requiredString(context.setupSnapshot, "timeZone"),
+          },
         },
-      },
-      timeoutMs: 30_000,
-    });
+        timeoutMs: 30_000,
+      });
+    } catch (error) {
+      if (error instanceof GoogleAdsApiRequestError) {
+        const ambiguous = error.httpStatus === 429 || error.httpStatus >= 500;
+        throw new ProviderProvisioningError(
+          error.message,
+          `GOOGLE_ADS_CREATE_${error.apiCode ?? error.httpStatus}`,
+          ambiguous,
+          ambiguous,
+        );
+      }
+      throw new ProviderProvisioningError(
+        error instanceof Error ? error.message : "Google did not return a definitive create response.",
+        "GOOGLE_CREATE_OUTCOME_UNKNOWN",
+        false,
+        true,
+      );
+    }
 
     const id = googleCustomerId(response.resourceName ?? response.resource_name);
     if (!id) {

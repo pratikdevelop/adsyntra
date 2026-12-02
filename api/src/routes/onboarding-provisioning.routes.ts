@@ -81,7 +81,7 @@ function parseSetupSnapshot(
 ): SetupSnapshot {
   const record = asRecord(value, "setupSnapshot");
   const allowedByKind: Record<ProvisioningOperationKind, readonly string[]> = {
-    google_create_client_account: ["customerName", "currencyCode", "timeZone"],
+    google_create_client_account: ["customerName", "customerAdminEmail", "currencyCode", "timeZone"],
     meta_create_business_portfolio: ["businessName", "primaryPageId", "vertical", "timeZone"],
     meta_create_ad_account: [
       "businessPortfolioId",
@@ -118,6 +118,9 @@ function parseSetupSnapshot(
   if (timeZone) validateTimeZone(timeZone);
 
   if (kind === "google_create_client_account") {
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(snapshot.customerAdminEmail ?? "")) {
+      throw new Error("customerAdminEmail must be a valid email address for the Google Ads Admin invitation.");
+    }
     if (!/^[A-Z]{3}$/.test(snapshot.currencyCode ?? "")) {
       throw new Error("currencyCode must be a three-letter uppercase currency code.");
     }

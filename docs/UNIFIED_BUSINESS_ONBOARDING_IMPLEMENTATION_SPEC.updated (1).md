@@ -2,6 +2,7 @@
 
 **Document type:** Product requirements + technical implementation specification  
 **Prepared:** 30 November 2026  
+**Last updated:** 2 December 2026  
 **Status:** Revised product direction agreed; ready for phased implementation after Phase 0 access checks. This document update does not itself change application code.  
 **Repository baseline inspected:** `Adsyntra(1).zip`  
 **Target repository location:** `AdSyntra/docs/unified-ads-platform/UNIFIED_BUSINESS_ONBOARDING_IMPLEMENTATION_SPEC.md`
@@ -323,7 +324,7 @@ The current Google verification flow is provider-controlled. `AUTO` can verify i
 - A new client account is created under a Manager Account; AdSyntra cannot create a personal Google login or a standalone advertiser identity from nothing.
 - Google's account-creation guide currently states that API client-account creation is available only to advertisers with more than USD 1,000 historical spend and good standing with Google Ads policies. An entirely new advertiser may need to create the initial Ads account manually at Google Ads.
 - Existing manager linking uses a handshake: the manager creates a `PENDING` invitation; the client account must accept it from the client account context to become `ACTIVE`. If AdSyntra does not hold valid authority for both contexts, the customer must accept in Google Ads.
-- Google Ads API access level and permissible-use approval are project/developer-token concerns. Validate the current access level and operation permissions before production launch.
+- Google Ads API access level and permissible-use approval are assigned to the Google Cloud project. Developer tokens were sunset on 9 September 2026; validate the project's actual access level and operation permissions before launch. Under the currently confirmed Explorer access, `CreateCustomerClient` and manager-link services are restricted.
 - Account currency and timezone are creation-time configuration choices; require explicit confirmation.
 
 **OAuth scope:**
@@ -1094,7 +1095,7 @@ Do not put secrets in documentation or frontend environment variables. Confirm t
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REDIRECT_URI`
-- current Google Ads API access configuration used by the active code (`GOOGLE_ADS_DEVELOPER_TOKEN` is referenced by the inspected snapshot; revalidate current Google project access requirements before production deployment)
+- Google Ads API access level and permissible use for the Google Cloud project (developer tokens were sunset on 9 September 2026; do not use a legacy `GOOGLE_ADS_DEVELOPER_TOKEN` value as proof of project access)
 - `business.manage` scope added to the correct Google OAuth consent configuration
 - Business Profile APIs enabled and project approval confirmed
 - correct API versions/endpoints verified against current docs
@@ -1196,3 +1197,64 @@ Use these only as internal planning hypotheses until actual usage data is availa
 Actual coverage depends on account state, provider access, app approvals, eligibility, user roles, verification, payment setup, and provider review. Measure real in-platform completion and manual handoff rates before making any public claim.
 
 **Recommended first build:** complete Phase 0 platform-access verification, then implement the dual-path welcome experience and shared BusinessProfile/onboarding state. Prioritize existing-account connection and discovery alongside the beginner path. Do not start with provider account-creation endpoints before discovery, eligibility, user confirmation, and recoverable state tracking exist.
+
+## 20. Google Ads access status, beginner account fallback, and domain-verification decision — 2 December 2026
+
+This section records the current external status and is the controlling product requirement for the Google Ads beginner path until a later dated decision supersedes it.
+
+### 20.1 Current project status
+
+- The Google Ads API Overview currently shows **Explorer** access for the AdSyntra Google Cloud project.
+- The previous Basic Access application was denied because OAuth brand verification was incomplete. Google's verification feedback specifically identified the homepage `https://adsyntra.vercel.app` as a domain not registered to the applicant.
+- Explorer permits supported calls against test and production accounts within its documented limits (2,880 production operations and 15,000 test-account operations per rolling 24-hour period). It does not permit all API operations.
+- Explorer restricts account-creation/linking methods, including `CustomerService.CreateCustomerClient`, `CustomerClientLinkService`, and `CustomerManagerLinkService`. It also restricts specified user-management, planning, and billing services. A `validateOnly: true` request does not bypass a method-level access restriction.
+- Basic Access requires completed Google OAuth brand verification before application. It has a 15,000-operation daily limit for test and production accounts and removes the Explorer-specific restrictions, subject to Google's separate permissible-use rules and account eligibility.
+- Google Ads API access levels are currently assigned to the Google Cloud project. Developer tokens were sunset on 9 September 2026; legacy developer-token configuration must not be treated as evidence that the project has Basic access or permission to invoke restricted services.
+
+### 20.2 OAuth brand verification and custom-domain decision
+
+- Continue hosting the application on Vercel. There is no requirement to migrate hosting providers to solve the current issue.
+- The shared `vercel.app` domain is not a domain the user can register/verify as their own for Google's homepage-ownership requirement. This is why the current `https://adsyntra.vercel.app` homepage was rejected for brand verification.
+- The user currently has no budget for a custom domain and has not decided on a domain name. Custom-domain purchase and OAuth brand verification are therefore **deferred**, not a reason to stop development or existing-account onboarding work.
+- When budget and domain selection are ready, purchase a domain controlled by AdSyntra, connect it to the existing Vercel project, update OAuth App Domain/Authorized domains plus homepage/privacy/terms URLs, and verify domain ownership in Google Search Console with a Google account that has the required role on the OAuth Cloud project.
+- Do not resubmit the same shared `vercel.app` homepage for verification. Do not claim the brand is verified or Basic Access is granted until the relevant Google consoles show approval.
+- Keep the existing Vercel deployment available for development/testing. Public production OAuth readiness remains a separate verification gate.
+
+### 20.3 Required beginner flow when the customer has no Google Ads account
+
+1. The beginner may select Google Ads during AdSyntra onboarding without first understanding Manager Accounts/MCCs.
+2. AdSyntra requests Google OAuth consent and discovers the advertiser accounts directly accessible to that identity using currently permitted discovery operations.
+3. If an existing advertiser account is found, show it for explicit selection and connect that account to AdSyntra. Do not silently select a Manager Account as the advertiser account.
+4. If no advertiser account is found, show a friendly manual task such as **"Create your Google Ads account with Google, then return here to connect it."** Provide the official destination: [Google Ads signup](https://ads.google.com/home/).
+5. Preserve the user's onboarding run, shared business profile, and progress while the external Google setup is completed. On return, allow reconnect/refresh and rerun account discovery so the newly created advertiser account can be selected.
+6. Do not treat an empty account inventory as OAuth failure. Distinguish `no_account_found`, `manual_setup_required`, `reconnect_required`, and provider/API access errors.
+7. OAuth connection and account discovery are different from creating a new MCC client account or linking a client to a Manager Account. Do not present restricted MCC create/link operations as available under Explorer.
+8. Account onboarding must not create a campaign, activate ads, add a payment method, or spend money.
+
+### 20.4 Rules for MCC-based account creation
+
+- `CustomerService.CreateCustomerClient` creates a client under a Manager Account; it does not create a personal Google login or create the first standalone Google Ads identity from nothing.
+- Google currently documents that API client-account creation is available only to advertisers with more than USD 1,000 in historical spend and good standing with Google Ads policies. A first-time advertiser with no such history should use Google's manual initial account setup.
+- Even when Basic Access is approved, AdSyntra must separately verify direct access to an eligible MCC, project access/permissible use, customer/account eligibility, policy standing, required account settings, and explicit customer confirmation before considering API provisioning.
+- Keep `GOOGLE_ADS_PLATFORM_PROVISIONING_ENABLED=false`; keep Google account-creation and manager-link API actions unavailable until all gates are met.
+- Add a backend access-level guard before any restricted method. Under Explorer, never call `CreateCustomerClient` (including validate-only) or either manager-link service. Return a clear manual-setup/restricted-access result instead.
+- After any future successful provider-side operation, persist the returned IDs immediately, make retries idempotent, reconcile uncertain timeouts, and rediscover the account before showing it as connected.
+
+### 20.5 Acceptance criteria for the updated beginner flow
+
+- [ ] A beginner with an existing eligible advertiser account can OAuth-connect, discover, select, and link that account locally.
+- [ ] A beginner with no advertiser account sees a Google-hosted manual setup task and can return to the same saved AdSyntra onboarding run.
+- [ ] Returning from Google triggers refresh/re-discovery and lets the user select the newly accessible advertiser account.
+- [ ] An empty account list is not misreported as OAuth failure.
+- [ ] Explorer-level restricted create/link methods are not invoked, even in validate-only mode.
+- [ ] MCC creation remains disabled unless the project access level, direct MCC eligibility, historical-spend/policy rules, user confirmation, idempotency, and recovery checks all pass.
+- [ ] The UI distinguishes account connected, manual setup required, brand verification pending, Basic Access pending, and provider provisioning unavailable.
+- [ ] No campaign, ad activation, payment-method change, or spend is triggered during onboarding.
+
+### 20.6 Official references
+
+- [Google Ads API access levels and restricted services](https://developers.google.com/google-ads/api/docs/api-policy/access-levels)
+- [Google Ads API — create an account](https://developers.google.com/google-ads/api/docs/account-management/create-account)
+- [Google OAuth brand-verification policy](https://developers.google.com/identity/verification/authentication-policy-compliance)
+- [Google OAuth app homepage requirements and ownership findings](https://support.google.com/cloud/answer/13807376?hl=en)
+

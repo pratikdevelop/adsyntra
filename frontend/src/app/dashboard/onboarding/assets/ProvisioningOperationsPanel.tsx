@@ -122,6 +122,7 @@ export default function ProvisioningOperationsPanel({
   const [kind, setKind] = useState<ProvisioningKind>("meta_create_business_portfolio");
   const [businessName, setBusinessName] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [customerAdminEmail, setCustomerAdminEmail] = useState("");
   const [accountName, setAccountName] = useState("");
   const [currency, setCurrency] = useState("INR");
   const [timeZone, setTimeZone] = useState("Asia/Kolkata");
@@ -205,6 +206,7 @@ export default function ProvisioningOperationsPanel({
         const saved = latestOperation.setupSnapshot;
         if (latestOperation.kind === "google_create_client_account") {
           setCustomerName(saved.customerName ?? "");
+          setCustomerAdminEmail(saved.customerAdminEmail ?? nextProfile?.businessEmail ?? "");
           setCurrency(saved.currencyCode ?? nextProfile?.currency ?? "INR");
         } else if (latestOperation.kind === "meta_create_business_portfolio") {
           setBusinessName(saved.businessName ?? "");
@@ -223,6 +225,7 @@ export default function ProvisioningOperationsPanel({
       if (nextProfile) {
         setBusinessName((current) => current || nextProfile.businessName);
         setCustomerName((current) => current || nextProfile.businessName);
+        setCustomerAdminEmail((current) => current || nextProfile.businessEmail);
         setAccountName((current) => current || `${nextProfile.businessName} Ads`);
         setCurrency(current => current === "INR" ? nextProfile.currency : current);
         setTimeZone(current => current === "Asia/Kolkata" ? nextProfile.timezone : current);
@@ -268,6 +271,7 @@ export default function ProvisioningOperationsPanel({
     if (kind === "google_create_client_account") {
       return {
         customerName,
+        customerAdminEmail,
         currencyCode: currency.toUpperCase(),
         timeZone,
       };
@@ -292,6 +296,7 @@ export default function ProvisioningOperationsPanel({
   }, [
     kind,
     customerName,
+    customerAdminEmail,
     currency,
     timeZone,
     businessName,
@@ -467,6 +472,9 @@ export default function ProvisioningOperationsPanel({
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-xs font-semibold text-slate-700">New Google Ads account name
                 <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+              </label>
+              <label className="text-xs font-semibold text-slate-700">Customer Google Ads Admin email
+                <input type="email" value={customerAdminEmail} onChange={(event) => setCustomerAdminEmail(event.target.value)} maxLength={320} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Currency
                 <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>

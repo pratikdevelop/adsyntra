@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Types } from "mongoose";
 
 import ProvisioningOperationModel, {
@@ -207,7 +207,7 @@ export async function claimProvisioningOperation(
   leaseMs = 5 * 60 * 1000,
 ): Promise<ProvisioningExecutionClaim | null> {
   if (!Types.ObjectId.isValid(operationId)) return null;
-  const lockToken = crypto.randomUUID();
+  const lockToken = randomUUID();
   const now = new Date();
   const operation = await ProvisioningOperationModel.findOneAndUpdate(
     {

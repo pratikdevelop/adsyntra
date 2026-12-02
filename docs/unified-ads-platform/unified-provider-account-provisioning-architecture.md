@@ -623,7 +623,7 @@ The create-preview request accepts only `provider`, `kind`, `idempotencyKey` and
 
 The operation response intentionally omits the Clerk user ID, raw idempotency key and request fingerprint. Operation data is scoped to the authenticated user. A confirmation response explicitly returns `executionStarted: false` and `providerAssetsCreated: false`.
 
-**Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. The synchronous provider adapter re-checks the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It persists each returned provider resource ID atomically with the completed create step and rediscoveries the resource before marking that step complete.
+**Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. The synchronous provider adapter re-checks the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It persists each returned provider resource ID atomically with the completed create step, then re-discovers the resource before marking that step complete.
 
 
 ## 9. Shared execution coordinator and recovery lifecycle
@@ -647,6 +647,7 @@ The authenticated operation lifecycle is implemented as a synchronous, user-trig
 - Network timeout, process interruption or another ambiguous create result moves the operation to `reconciliation_required`. The reconciliation endpoint only reads the provider inventory and searches the marker. It never sends another create request.
 - If the provider confirms the resource exists, the operation records its ID and resumes only the remaining invitation/verification steps. If provider inventory has not converged, the operation remains reconcilable; the UI does not offer a blind create retry.
 - If an execution lease expires during a preflight, invitation or verification step, the non-create step is atomically reset and safely rerun under a new lease. If the interrupted step is a create request, the next action is read-only provider reconciliation. The operation is not automatically reclaimed for another create execution.
+- Cancellation is atomic against the execution claim and is allowed only before a provider create call can have started or succeeded. An operation with a resource ID, completed create step, active lease or ambiguous create result cannot be discarded.
 
 ## 10. Provider adapter behavior and current feature gates
 
@@ -659,7 +660,7 @@ The authenticated operation lifecycle is implemented as a synchronous, user-trig
 - Existing active customer advertiser accounts discovered from the customer's identity block new-account creation and should be reused instead.
 
 ### Meta
-- Both `META_BUSINESS_CREATION_ENABLED` and `META_AD_ACCOUNT_CREATION_ENABLED` default to false. The adapter still re-reads actual granted user permissions and fresh asset inventory; requested Login for Business scopes are not treated as proof that Meta granted them.
+- Both `META_BUSINESS_CREATION_ENABLED` and `META_AD_ACCOUNT_CREATION_ENABLED` default to false. The adapter still re-reads actual granted user permissions and fresh asset inventory; requested Login for Business scopes are not treated as proof that Meta granted them. Meta's current Business Management documentation requires the appropriate Marketing API access level and `business_management` permission for both the app and the user; some use cases require Advanced Access.
 - Business Portfolio creation requires no existing accessible Business Portfolio, a selected Facebook Page with MANAGE access, `business_management`, `pages_show_list`, `ads_management`, a supported vertical and an explicit customer-approved setup snapshot. The API call uses the customer's user token and creates a customer-owned Business Portfolio.
 - Ad Account creation requires Business Admin access to the selected Portfolio, a Page verified as owned by that Business Portfolio with MANAGE access, no existing active or restricted Ad Account requiring reuse/provider resolution, and available Business account-creation capacity.
 - After creation, the adapter re-discovers and verifies the Business Portfolio or active Ad Account. The Ad Account is added to AdSyntra's saved Meta Account Connections inventory.

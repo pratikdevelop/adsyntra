@@ -254,6 +254,8 @@ interface MetaGraphData {
   data?: Array<Record<string, unknown>>;
   paging?: { next?: string };
   id?: string;
+  name?: string;
+  account_status?: number;
   account_id?: string;
   ad_acct_id?: string;
   success?: boolean;
@@ -696,20 +698,20 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
         false,
       );
     }
-    const managedPage = discovery.pages.items.find((page) =>
-      page.source.includes("business_owned") && page.tasks.includes("MANAGE"),
-    );
-    if (!managedPage) {
-      throw new ProviderProvisioningError(
-        "Meta did not confirm a business-owned Facebook Page with MANAGE access.",
-        "META_BUSINESS_OWNED_PAGE_REQUIRED",
-        false,
-      );
-    }
     const endAdvertiser = requiredString(context.setupSnapshot, "endAdvertiser");
-    if (endAdvertiser !== managedPage.id) {
+    const ownedPages = await listMetaEdge(
+      accessToken,
+      `${businessId}/owned_pages`,
+      "id,name,tasks",
+    );
+    const selectedPage = ownedPages.find((page) =>
+      metaId(page.id) === endAdvertiser &&
+      Array.isArray(page.tasks) &&
+      (page.tasks as unknown[]).some((task) => typeof task === "string" && task.toUpperCase() === "MANAGE"),
+    );
+    if (!selectedPage) {
       throw new ProviderProvisioningError(
-        "The selected end advertiser must be the verified business-owned Page with MANAGE access.",
+        "The selected end advertiser is not a Page owned by this Business Portfolio with MANAGE access.",
         "META_END_ADVERTISER_PAGE_MISMATCH",
         false,
       );
@@ -723,7 +725,7 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
       const id = metaId(tagged.id ?? tagged.account_id);
       if (id) return { existingResourceId: `act_${id}` };
     }
-    const activeExisting = accounts.find((account) => account.account_status === 1);
+    const activeExisting = accounts.find((account) => Number(account.account_status) === 1);
     if (activeExisting) {
       throw new ProviderProvisioningError(
         "An active Meta Ad Account is already accessible. Select and reuse it instead of creating another account.",
@@ -731,9 +733,15 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
         false,
       );
     }
-    if (accounts.length >= 5) {
+
+    const ownedAccounts = await listMetaEdge(
+      accessToken,
+      `${businessId}/owned_ad_accounts`,
+      "id,name,account_status",
+    );
+    if (ownedAccounts.length >= 5) {
       throw new ProviderProvisioningError(
-        "Meta's API-created Ad Account limit has been reached for this user/business setup. Complete the provider-side review rather than retrying creation.",
+        "Meta's current documented API-created Ad Account limit has been reached for this Business Portfolio.",
         "META_AD_ACCOUNT_CREATION_LIMIT",
         false,
       );

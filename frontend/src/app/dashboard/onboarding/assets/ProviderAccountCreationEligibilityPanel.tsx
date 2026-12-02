@@ -224,10 +224,18 @@ export default function ProviderAccountCreationEligibilityPanel({
                       </p>
                     )}
 
-                    {item.actions.filter((action) => action.id !== "meta-confirm-business-details" && action.id !== "meta-confirm-account-details").length > 0 && (
+                    {item.actions.filter((action) =>
+                      action.owner === "you" &&
+                      action.id !== "meta-confirm-business-details" &&
+                      action.id !== "meta-confirm-account-details",
+                    ).length > 0 && (
                       <div className="mt-3 space-y-2">
                         {item.actions
-                          .filter((action) => action.id !== "meta-confirm-business-details" && action.id !== "meta-confirm-account-details")
+                          .filter((action) =>
+                            action.owner === "you" &&
+                            action.id !== "meta-confirm-business-details" &&
+                            action.id !== "meta-confirm-account-details",
+                          )
                           .map((action) => (
                             <div key={action.id} className="rounded-lg bg-white p-3">
                               <p className="text-xs font-semibold text-slate-900">{action.title}</p>

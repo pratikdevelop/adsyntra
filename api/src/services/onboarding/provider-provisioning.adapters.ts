@@ -462,12 +462,15 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       );
     }
 
+    const requestedName = requiredString(context.setupSnapshot, "customerName");
     const matches = await listGoogleManagerClients({
       accessToken,
       managerCustomerId,
       ownerTagPrefix: adSyntraAssetTagPrefix(context.clerkUserId),
     });
-    const existing = matches.find((item) => item.status === "ENABLED");
+    const existing = matches.find((item) =>
+      item.status === "ENABLED" && item.descriptiveName.startsWith(requestedName),
+    );
     if (existing) return { existingResourceId: existing.id };
     if (matches.length) {
       throw new ProviderProvisioningError(
@@ -644,7 +647,9 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
     }
 
     const { discovery } = await freshMetaDiscovery(context.clerkUserId);
+    const requestedName = requiredString(context.setupSnapshot, "businessName");
     const existing = discovery.businessPortfolios.items.find((item) =>
+      item.name.startsWith(requestedName) &&
       item.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
     );
     if (existing) return { existingResourceId: existing.id };
@@ -785,8 +790,10 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
     metaTimezoneId(requiredString(context.setupSnapshot, "timeZone"));
 
     const accounts = await listMetaEdge(accessToken, "me/adaccounts", "id,name,account_status,business");
+    const requestedAccountName = requiredString(context.setupSnapshot, "accountName");
     const tagged = accounts.find((account) =>
       typeof account.name === "string" &&
+      account.name.startsWith(requestedAccountName) &&
       account.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
     );
     if (tagged) {
@@ -883,11 +890,6 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
 
   async verify(context, resourceId) {
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(
-      requiredString(context.setupSnapshot, "accountName"),
-      context.operationId,
-      context.clerkUserId,
-    );
     const id = metaId(resourceId);
     if (!id) throw new ProviderProvisioningError("Meta Ad Account ID is invalid.", "META_AD_ACCOUNT_ID_INVALID", false);
     const response = await metaGraphRequest(
@@ -934,7 +936,6 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
       ...visibleAccount,
       id: `act_${id}`,
       account_id: id,
-      name: taggedName,
       account_status: 1,
     }]);
   },

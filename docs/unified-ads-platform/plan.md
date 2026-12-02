@@ -1186,6 +1186,7 @@ PR #7 carries the complete interactive provisioning workflow across the shared e
 - `GET /runs/:runId/provisioning-operations` — recent history plus active operations for resume.
 - `GET /provisioning-operations/:operationId` — owner-scoped status.
 - `POST /provisioning-operations/:operationId/confirm` — record explicit approval.
+- `POST /provisioning-operations/:operationId/cancel` — discard a preview/known-safe operation only when no create side effect or ambiguous outcome exists.
 - `POST /provisioning-operations/:operationId/execute` — execute a confirmed operation.
 - `POST /provisioning-operations/:operationId/reconcile` — read-only recovery after an ambiguous outcome.
 - `POST /provisioning-operations/:operationId/retry` — safely re-arm a known failure after acknowledgment.

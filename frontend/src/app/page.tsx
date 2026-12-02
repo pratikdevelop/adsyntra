@@ -455,13 +455,13 @@ export default async function Home() {
               </h4>
               <ul className="mt-3 space-y-2 text-sm text-slate-500">
                 <li>
-                  <a href="#" className="hover:text-slate-900">
-                    Privacy
+                  <a href="/privacy-policy" className="hover:text-slate-900">
+                    Privacy Policy
                   </a>
                 </li>
                 <li>
-                  <a href="#" className="hover:text-slate-900">
-                    Terms
+                  <a href="/terms" className="hover:text-slate-900">
+                    Terms of Service
                   </a>
                 </li>
                 <li>

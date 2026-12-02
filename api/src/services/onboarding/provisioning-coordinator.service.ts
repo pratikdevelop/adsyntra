@@ -34,12 +34,14 @@ function contextFromOperation(operation: {
 
 function findStepKey(operation: {
   steps: Array<{ key: string }>;
-}, kind: "preflight" | "create" | "verify"): string {
+}, kind: "preflight" | "create" | "invite" | "verify"): string {
   const matcher = kind === "preflight"
     ? /review_.*details$/
     : kind === "create"
       ? /^create_/
-      : /rediscover_and_verify_/;
+      : kind === "invite"
+        ? /^invite_/
+        : /rediscover_and_verify_/;
   const step = operation.steps.find((item) => matcher.test(item.key));
   if (!step) throw new ProvisioningOperationStateError(`The ${kind} step is missing from the provisioning operation.`);
   return step.key;
@@ -218,6 +220,24 @@ export async function executeProvisioningOperation(
     const resourceId = getProviderResourceId(current);
     if (!resourceId) {
       throw new ProvisioningOperationStateError("The provider resource ID was not saved; reconciliation is required before continuing.");
+    }
+
+    const inviteStep = current.steps.find((step) => /^invite_/.test(step.key));
+    if (inviteStep && inviteStep.status !== "completed") {
+      activeStepKey = inviteStep.key;
+      if (!adapter.inviteCustomer) {
+        throw new ProvisioningOperationStateError("The selected provider adapter does not support the configured customer invitation step.");
+      }
+      await markProvisioningStepStarted({
+        clerkUserId, operationId, lockToken, stepKey: activeStepKey,
+      });
+      await adapter.inviteCustomer(context, resourceId);
+      await markProvisioningStepCompleted({
+        clerkUserId, operationId, lockToken, stepKey: activeStepKey,
+        message: "The customer Admin invitation was created or an existing active invitation was confirmed.",
+      });
+      current = await getProvisioningOperationForUser(clerkUserId, operationId);
+      if (!current) throw new ProvisioningOperationStateError("Provisioning operation disappeared after the customer invitation.");
     }
 
     activeStepKey = findStepKey(current, "verify");

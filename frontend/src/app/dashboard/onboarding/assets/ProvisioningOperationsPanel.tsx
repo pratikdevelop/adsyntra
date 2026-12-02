@@ -186,13 +186,39 @@ export default function ProvisioningOperationsPanel({
     setIsLoading(true);
     setError("");
     try {
-      const [businessPayload, metaPayload] = await Promise.all([
+      const [businessPayload, metaPayload, historyPayload] = await Promise.all([
         request<{ profile: BusinessProfile | null }>("/api/onboarding/business-profile", "GET"),
         request<MetaDiscovery>("/api/auth/meta-assets/discovery", "GET"),
+        request<{ operations: ProvisioningOperation[] }>(
+          `/api/onboarding/runs/${encodeURIComponent(runId)}/provisioning-operations`,
+          "GET",
+        ),
       ]);
       const nextProfile = businessPayload.profile;
       setProfile(nextProfile);
       setMeta(metaPayload);
+      const latestOperation = historyPayload.operations?.[0] ?? null;
+      if (latestOperation) {
+        setOperation(latestOperation);
+        setKind(latestOperation.kind);
+        const saved = latestOperation.setupSnapshot;
+        if (latestOperation.kind === "google_create_client_account") {
+          setCustomerName(saved.customerName ?? "");
+          setCurrency(saved.currencyCode ?? nextProfile?.currency ?? "INR");
+        } else if (latestOperation.kind === "meta_create_business_portfolio") {
+          setBusinessName(saved.businessName ?? "");
+          setPrimaryPageId(saved.primaryPageId ?? "");
+          setVertical(saved.vertical ?? "OTHER");
+        } else {
+          setBusinessPortfolioId(saved.businessPortfolioId ?? "");
+          setAccountName(saved.accountName ?? "");
+          setCurrency(saved.currency ?? nextProfile?.currency ?? "INR");
+          setEndAdvertiser(saved.endAdvertiser ?? "");
+          setMediaAgency(saved.mediaAgency ?? "NONE");
+          setPartner(saved.partner ?? "NONE");
+        }
+        setTimeZone(saved.timeZone ?? nextProfile?.timezone ?? "Asia/Kolkata");
+      }
       if (nextProfile) {
         setBusinessName((current) => current || nextProfile.businessName);
         setCustomerName((current) => current || nextProfile.businessName);

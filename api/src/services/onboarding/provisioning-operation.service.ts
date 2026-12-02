@@ -610,6 +610,60 @@ export async function finishProvisioningOperation(input: {
   return operation;
 }
 
+/**
+ * Resumes an expired operation when the interrupted step was not a provider
+ * create call. Preflight, invitation and verification steps are safe to rerun:
+ * adapters re-check current state before any side effect.
+ */
+export async function resumeSafeProvisioningInterruption(input: {
+  clerkUserId: string;
+  operationId: string;
+  lockToken: string;
+  stepKey?: string;
+}): Promise<ProvisioningOperationDocument> {
+  const filter: Record<string, unknown> = {
+    _id: input.operationId,
+    clerkUserId: input.clerkUserId,
+    status: "reconciliation_required",
+    executionLockToken: input.lockToken,
+  };
+  if (input.stepKey) {
+    filter["steps.key"] = input.stepKey;
+    filter["steps.status"] = { $in: ["in_progress", "reconciliation_required"] };
+  }
+
+  const set: Record<string, unknown> = {
+    status: "partially_completed",
+    activeStepKey: null,
+    lastHeartbeatAt: new Date(),
+  };
+  if (input.stepKey) {
+    set["steps.$.status"] = "pending";
+    set["steps.$.message"] =
+      "The previous request ended before this non-create step was recorded. AdSyntra safely rechecks it before continuing.";
+  }
+
+  const operation = await ProvisioningOperationModel.findOneAndUpdate(
+    filter,
+    {
+      $set: set,
+      $unset: {
+        executionLockToken: 1,
+        executionLeaseExpiresAt: 1,
+        reconciliationRequiredAt: 1,
+      },
+    },
+    { new: true, runValidators: true },
+  ).exec();
+
+  if (!operation) {
+    throw new ProvisioningOperationStateError(
+      "The safe operation-resume lease was lost or the interrupted step changed.",
+    );
+  }
+  return operation;
+}
+
 export async function resolveProvisioningReconciliation(input: {
   clerkUserId: string;
   operationId: string;

@@ -173,6 +173,7 @@ const STEP_KEYS: Record<ProvisioningOperationKind, string[]> = {
   google_create_client_account: [
     "review_customer_account_details",
     "create_google_ads_client_account",
+    "invite_google_ads_customer_admin",
     "rediscover_and_verify_google_ads_account",
   ],
   meta_create_business_portfolio: [

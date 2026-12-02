@@ -13,6 +13,7 @@ import {
   confirmProvisioningOperation,
   createOrReuseProvisioningOperation,
   getProvisioningOperationForUser,
+  listProvisioningOperationsForRun,
   ProvisioningIdempotencyConflictError,
   ProvisioningOperationStateError,
 } from "../services/onboarding/provisioning-operation.service.js";
@@ -243,6 +244,35 @@ function serializeOperation(operation: Awaited<ReturnType<typeof getProvisioning
     updatedAt: operation.updatedAt,
   };
 }
+
+/**
+ * GET /api/onboarding/runs/:runId/provisioning-operations
+ * Returns recent operation history for this user's onboarding run.
+ */
+router.get("/runs/:runId/provisioning-operations", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) {
+    return sendError(res, 400, "Invalid onboarding run ID.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).select("_id").lean().exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+
+    const operations = await listProvisioningOperationsForRun(clerkUserId, req.params.runId);
+    return res.status(200).json({
+      success: true,
+      operations: operations.map((operation) => serializeOperation(operation)),
+    });
+  } catch (error) {
+    console.error("Failed to list provisioning operations:", error);
+    return sendError(res, 500, "Unable to retrieve onboarding provisioning history right now.");
+  }
+});
 
 /**
  * POST /api/onboarding/runs/:runId/provisioning-operations

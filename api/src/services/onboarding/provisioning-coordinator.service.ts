@@ -344,7 +344,7 @@ export async function reconcileProvisioningOperation(
     operation.activeStepKey === createStepKey;
 
   if (!createOutcomeIsAmbiguous) {
-    const resumed = await resumeSafeProvisioningInterruption({
+    await resumeSafeProvisioningInterruption({
       clerkUserId,
       operationId,
       lockToken,

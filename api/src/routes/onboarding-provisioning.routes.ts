@@ -488,7 +488,9 @@ router.post("/provisioning-operations/:operationId/execute", async (req: Request
         : "Provisioning did not complete. Review the operation status and provider action details before retrying.",
     });
   } catch (error) {
-    if (error instanceof ProvisioningOperationStateError) return sendError(res, 404, error.message);
+    if (error instanceof ProvisioningOperationStateError) {
+      return sendError(res, /not found|invalid .* id/i.test(error.message) ? 404 : 409, error.message);
+    }
     if (error instanceof ProvisioningExecutionConflictError) return sendError(res, 409, error.message);
     console.error("Failed to execute provisioning operation:", error);
     return sendError(res, 500, "Unable to execute the provisioning operation right now.");
@@ -522,7 +524,9 @@ router.post("/provisioning-operations/:operationId/reconcile", async (req: Reque
       message: "Provider reconciliation completed without sending another create request.",
     });
   } catch (error) {
-    if (error instanceof ProvisioningOperationStateError) return sendError(res, 404, error.message);
+    if (error instanceof ProvisioningOperationStateError) {
+      return sendError(res, /not found|invalid .* id/i.test(error.message) ? 404 : 409, error.message);
+    }
     if (error instanceof ProvisioningExecutionConflictError) return sendError(res, 409, error.message);
     console.error("Failed to reconcile provisioning operation:", error);
     return sendError(res, 500, "Unable to reconcile the provisioning operation right now.");
@@ -560,7 +564,9 @@ router.post("/provisioning-operations/:operationId/retry", async (req: Request, 
       message: "The operation is safely re-armed. Start execution separately when ready.",
     });
   } catch (error) {
-    if (error instanceof ProvisioningOperationStateError) return sendError(res, 404, error.message);
+    if (error instanceof ProvisioningOperationStateError) {
+      return sendError(res, /not found|invalid .* id/i.test(error.message) ? 404 : 409, error.message);
+    }
     if (error instanceof ProvisioningExecutionConflictError) return sendError(res, 409, error.message);
     if (error instanceof Error && /Request body|acknowledged|unsupported field/i.test(error.message)) {
       return sendError(res, 400, error.message);

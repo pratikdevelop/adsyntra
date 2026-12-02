@@ -245,9 +245,10 @@ export default function ProviderAccountCreationEligibilityPanel({
                       </div>
                     )}
 
-                    {item.status === "conditional" && (
+                    {(item.status === "conditional" || item.status === "platform_configuration_required") && (
                       <ProvisioningOperationsPanel
                         enabled={true}
+                        canStart={item.status === "conditional"}
                         runId={runId}
                         onRefresh={load}
                       />

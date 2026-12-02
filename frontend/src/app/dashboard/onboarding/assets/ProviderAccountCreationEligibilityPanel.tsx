@@ -8,7 +8,6 @@ import ProvisioningOperationsPanel from "./ProvisioningOperationsPanel";
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 const GOOGLE_ADS_SIGNUP_URL = "https://ads.google.com/home/";
 const GOOGLE_ADS_SIGNUP_HELP_URL = "https://support.google.com/google-ads/answer/6366720?hl=en";
-const ACCOUNT_CONNECTIONS_HREF = "/dashboard/onboarding/accounts";
 
 type Provider = "google" | "meta";
 type ActionOwner = "you" | "adsyntra" | "provider";
@@ -79,6 +78,7 @@ export default function ProviderAccountCreationEligibilityPanel({
   const [result, setResult] = useState<EligibilityResponse | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const accountConnectionsHref = `/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`;
 
   const load = useCallback(async () => {
     if (!enabled || !isSignedIn || !runId) return;
@@ -194,7 +194,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                         Google's official signup guide
                       </a>
                       <Link
-                        href={ACCOUNT_CONNECTIONS_HREF}
+                        href={accountConnectionsHref}
                         className="text-xs font-semibold text-blue-700 underline underline-offset-2"
                       >
                         Return to account connections

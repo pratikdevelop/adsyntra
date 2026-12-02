@@ -10,8 +10,8 @@ import ProvisioningOperationModel, {
 } from "../../models/provisioning-operation.model.js";
 
 export class ProvisioningIdempotencyConflictError extends Error {
-  constructor() {
-    super("This idempotency key was already used with a different provisioning request.");
+  constructor(message = "This idempotency key was already used with a different provisioning request.") {
+    super(message);
     this.name = "ProvisioningIdempotencyConflictError";
   }
 }
@@ -117,8 +117,6 @@ export async function createOrReuseProvisioningOperation(
   // be resolved before another asset can be prepared.
   const activeOperation = await ProvisioningOperationModel.findOne({
     clerkUserId,
-    provider: input.provider,
-    kind: input.kind,
     status: {
       $in: [
         "awaiting_confirmation",
@@ -132,8 +130,18 @@ export async function createOrReuseProvisioningOperation(
   }).sort({ updatedAt: -1 }).exec();
 
   if (activeOperation) {
+    if (
+      activeOperation.provider !== input.provider ||
+      activeOperation.kind !== input.kind
+    ) {
+      throw new ProvisioningIdempotencyConflictError(
+        "Another account setup is still active. Complete or safely cancel it before starting a different provider setup.",
+      );
+    }
     if (canonicalize(activeOperation.setupSnapshot) !== canonicalize(input.setupSnapshot)) {
-      throw new ProvisioningIdempotencyConflictError();
+      throw new ProvisioningIdempotencyConflictError(
+        "An account setup is already active with different details. Complete or safely cancel it before preparing changed details.",
+      );
     }
     return { operation: activeOperation, reused: true };
   }
@@ -162,8 +170,6 @@ export async function createOrReuseProvisioningOperation(
 
       const activeWinner = await ProvisioningOperationModel.findOne({
         clerkUserId,
-        provider: input.provider,
-        kind: input.kind,
         status: {
           $in: [
             "awaiting_confirmation",
@@ -176,8 +182,14 @@ export async function createOrReuseProvisioningOperation(
         },
       }).sort({ updatedAt: -1 }).exec();
       if (activeWinner) {
-        if (canonicalize(activeWinner.setupSnapshot) !== canonicalize(input.setupSnapshot)) {
-          throw new ProvisioningIdempotencyConflictError();
+        if (
+          activeWinner.provider !== input.provider ||
+          activeWinner.kind !== input.kind ||
+          canonicalize(activeWinner.setupSnapshot) !== canonicalize(input.setupSnapshot)
+        ) {
+          throw new ProvisioningIdempotencyConflictError(
+            "Another account setup is already active. Complete or safely cancel it before preparing a different setup.",
+          );
         }
         return { operation: activeWinner, reused: true };
       }

@@ -194,7 +194,18 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
     );
 
     if (adminBusinesses.length > 0) {
-      const portfolio = adminBusinesses[0];
+      const normalizedBusinessName = profile.businessName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const matchingPortfolios = adminBusinesses.filter((business) =>
+        business.name.toLowerCase().includes(normalizedBusinessName),
+      );
+      const portfolio = matchingPortfolios.length === 1
+        ? matchingPortfolios[0]
+        : adminBusinesses.length === 1
+          ? adminBusinesses[0]
+          : null;
+      if (!portfolio) {
+        throw new Error("More than one Meta Business Portfolio has Admin access and none can be matched unambiguously to your saved business name. Update the AdSyntra business profile or resolve the Portfolio ownership before continuing; AdSyntra will not guess which business should own the Ad Account.");
+      }
       const businessOwnedPage = manageablePages.find((page) =>
         page.source.some((sourceName) => sourceName.toLowerCase() === "business_owned"),
       );

@@ -37,6 +37,7 @@ function canonicalize(value: unknown): string {
 }
 
 export function fingerprintProvisioningRequest(input: {
+  onboardingRunId: string;
   provider: ProvisioningProvider;
   kind: ProvisioningOperationKind;
   setupSnapshot: Record<string, unknown>;
@@ -94,6 +95,7 @@ export async function createOrReuseProvisioningOperation(
   }
 
   const requestFingerprint = fingerprintProvisioningRequest({
+    onboardingRunId: String(input.onboardingRunId),
     provider: input.provider,
     kind: input.kind,
     setupSnapshot: input.setupSnapshot,

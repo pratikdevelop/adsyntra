@@ -127,12 +127,34 @@ function parseSetupSnapshot(
     throw new Error("primaryPageId must be a numeric Facebook Page ID.");
   }
 
+  if (kind === "meta_create_business_portfolio") {
+    const verticals = new Set([
+      "ADVERTISING", "AUTOMOTIVE", "CONSUMER_PACKAGED_GOODS", "ECOMMERCE",
+      "EDUCATION", "ENERGY_AND_UTILITIES", "ENTERTAINMENT_AND_MEDIA",
+      "FINANCIAL_SERVICES", "GAMING", "GOVERNMENT_AND_POLITICS", "MARKETING",
+      "ORGANIZATIONS_AND_ASSOCIATIONS", "PROFESSIONAL_SERVICES", "RETAIL",
+      "TECHNOLOGY", "TELECOM", "TRAVEL", "OTHER",
+    ]);
+    if (!verticals.has(snapshot.vertical ?? "")) {
+      throw new Error("vertical must be a supported Meta Business Portfolio vertical.");
+    }
+  }
+
   if (kind === "meta_create_ad_account") {
-    if (!/^\d{5,32}$/.test(snapshot.businessPortfolioId ?? "")) {
+    if (!/^\\d{5,32}$/.test(snapshot.businessPortfolioId ?? "")) {
       throw new Error("businessPortfolioId must be a numeric Meta Business Portfolio ID.");
     }
     if (!/^[A-Z]{3}$/.test(snapshot.currency ?? "")) {
       throw new Error("currency must be a three-letter uppercase currency code.");
+    }
+    if (!/^\\d{5,32}$/.test(snapshot.endAdvertiser ?? "")) {
+      throw new Error("endAdvertiser must be the numeric ID of the business-owned Facebook Page.");
+    }
+    for (const field of ["mediaAgency", "partner"] as const) {
+      const value = snapshot[field] ?? "";
+      if (!["NONE", "UNFOUND"].includes(value) && !/^\\d{5,32}$/.test(value)) {
+        throw new Error(`${field} must be NONE, UNFOUND, or a numeric Meta Page/App ID.`);
+      }
     }
   }
 

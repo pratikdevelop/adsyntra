@@ -189,25 +189,323 @@ export async function confirmProvisioningOperation(
   );
 }
 
+export interface ProvisioningExecutionClaim {
+  operation: ProvisioningOperationDocument;
+  lockToken: string;
+}
+
 /**
- * Atomically claims a confirmed operation for a future provider worker.
- * This transition alone performs no provider API request.
+ * Claims an approved operation for one synchronous execution attempt. A
+ * lease prevents parallel requests from executing the same provider step.
+ * Expired in-progress operations are deliberately NOT claimable here: they
+ * must pass through provider reconciliation first because a create request
+ * may have succeeded immediately before the process stopped.
  */
-export async function claimConfirmedProvisioningOperation(
+export async function claimProvisioningOperation(
   clerkUserId: string,
   operationId: string,
-): Promise<ProvisioningOperationDocument | null> {
+  leaseMs = 5 * 60 * 1000,
+): Promise<ProvisioningExecutionClaim | null> {
   if (!Types.ObjectId.isValid(operationId)) return null;
-  return ProvisioningOperationModel.findOneAndUpdate(
+  const lockToken = crypto.randomUUID();
+  const now = new Date();
+  const operation = await ProvisioningOperationModel.findOneAndUpdate(
     {
       _id: operationId,
       clerkUserId,
-      status: "confirmed",
+      status: { $in: ["confirmed", "partially_completed"] },
+      $or: [
+        { executionLeaseExpiresAt: { $exists: false } },
+        { executionLeaseExpiresAt: null },
+        { executionLeaseExpiresAt: { $lte: now } },
+      ],
     },
     {
-      $set: { status: "in_progress", startedAt: new Date() },
+      $set: {
+        status: "in_progress",
+        executionLockToken: lockToken,
+        executionLeaseExpiresAt: new Date(now.getTime() + leaseMs),
+        startedAt: now,
+        lastHeartbeatAt: now,
+      },
       $inc: { attemptCount: 1 },
     },
     { new: true, runValidators: true },
+  ).select("+executionLockToken").exec();
+
+  return operation ? { operation, lockToken } : null;
+}
+
+/**
+ * Claims an expired in-progress operation for read-only reconciliation. This
+ * never permits another create request to be sent.
+ */
+export async function claimProvisioningReconciliation(
+  clerkUserId: string,
+  operationId: string,
+  leaseMs = 2 * 60 * 1000,
+): Promise<ProvisioningExecutionClaim | null> {
+  if (!Types.ObjectId.isValid(operationId)) return null;
+  const lockToken = crypto.randomUUID();
+  const now = new Date();
+  const operation = await ProvisioningOperationModel.findOneAndUpdate(
+    {
+      _id: operationId,
+      clerkUserId,
+      $or: [
+        { status: "reconciliation_required" },
+        {
+          status: "in_progress",
+          executionLeaseExpiresAt: { $lte: now },
+        },
+      ],
+      $and: [
+        { $or: [{ executionLeaseExpiresAt: { $exists: false } }, { executionLeaseExpiresAt: null }, { executionLeaseExpiresAt: { $lte: now } }] },
+      ],
+    },
+    {
+      $set: {
+        status: "reconciliation_required",
+        executionLockToken: lockToken,
+        executionLeaseExpiresAt: new Date(now.getTime() + leaseMs),
+        reconciliationRequiredAt: now,
+        lastHeartbeatAt: now,
+      },
+      $inc: { attemptCount: 1 },
+    },
+    { new: true, runValidators: true },
+  ).select("+executionLockToken").exec();
+
+  return operation ? { operation, lockToken } : null;
+}
+
+export async function markProvisioningStepStarted(input: {
+  clerkUserId: string;
+  operationId: string;
+  lockToken: string;
+  stepKey: string;
+  externalReference?: string;
+}): Promise<void> {
+  const now = new Date();
+  const result = await ProvisioningOperationModel.updateOne(
+    {
+      _id: input.operationId,
+      clerkUserId: input.clerkUserId,
+      status: "in_progress",
+      executionLockToken: input.lockToken,
+      "steps.key": input.stepKey,
+    },
+    {
+      $set: {
+        activeStepKey: input.stepKey,
+        lastHeartbeatAt: now,
+        "steps.$.status": "in_progress",
+        "steps.$.startedAt": now,
+        ...(input.externalReference ? { "steps.$.externalReference": input.externalReference } : {}),
+      },
+      $inc: { "steps.$.attemptCount": 1 },
+    },
   ).exec();
+
+  if (result.matchedCount !== 1) {
+    throw new ProvisioningOperationStateError("The operation execution lease was lost or the requested step does not exist.");
+  }
+}
+
+export async function markProvisioningStepCompleted(input: {
+  clerkUserId: string;
+  operationId: string;
+  lockToken: string;
+  stepKey: string;
+  providerResourceId?: string;
+  message?: string;
+}): Promise<void> {
+  const now = new Date();
+  const set: Record<string, unknown> = {
+    activeStepKey: null,
+    lastHeartbeatAt: now,
+    "steps.$.status": "completed",
+    "steps.$.completedAt": now,
+  };
+  if (input.providerResourceId) set["steps.$.providerResourceId"] = input.providerResourceId;
+  if (input.message) set["steps.$.message"] = input.message;
+
+  const result = await ProvisioningOperationModel.updateOne(
+    {
+      _id: input.operationId,
+      clerkUserId: input.clerkUserId,
+      status: "in_progress",
+      executionLockToken: input.lockToken,
+      "steps.key": input.stepKey,
+    },
+    { $set: set },
+  ).exec();
+
+  if (result.matchedCount !== 1) {
+    throw new ProvisioningOperationStateError("The operation execution lease was lost while completing a step.");
+  }
+
+  if (input.providerResourceId) {
+    const operation = await ProvisioningOperationModel.findOne({
+      _id: input.operationId,
+      clerkUserId: input.clerkUserId,
+      executionLockToken: input.lockToken,
+    }).select("+executionLockToken").exec();
+    if (!operation) throw new ProvisioningOperationStateError("The operation execution lease was lost.");
+    const resourceField = operation.provider === "google"
+      ? "googleCustomerId"
+      : operation.kind === "meta_create_business_portfolio"
+        ? "businessPortfolioId"
+        : "adAccountId";
+    await ProvisioningOperationModel.updateOne(
+      { _id: input.operationId, clerkUserId: input.clerkUserId, executionLockToken: input.lockToken },
+      { $set: { [resourceField]: input.providerResourceId } },
+    ).exec();
+  }
+}
+
+export async function recordProvisioningStepFailure(input: {
+  clerkUserId: string;
+  operationId: string;
+  lockToken: string;
+  stepKey: string;
+  code: string;
+  message: string;
+  retryable: boolean;
+  outcomeAmbiguous: boolean;
+}): Promise<ProvisioningOperationStatus> {
+  const now = new Date();
+  const operationStatus: ProvisioningOperationStatus = input.outcomeAmbiguous
+    ? "reconciliation_required"
+    : "requires_user_action";
+  const stepStatus = input.outcomeAmbiguous ? "reconciliation_required" : "failed";
+
+  const result = await ProvisioningOperationModel.findOneAndUpdate(
+    {
+      _id: input.operationId,
+      clerkUserId: input.clerkUserId,
+      status: "in_progress",
+      executionLockToken: input.lockToken,
+      "steps.key": input.stepKey,
+    },
+    {
+      $set: {
+        status: operationStatus,
+        activeStepKey: null,
+        ...(input.outcomeAmbiguous ? { reconciliationRequiredAt: now } : {}),
+        "steps.$.status": stepStatus,
+        "steps.$.lastErrorCode": input.code.slice(0, 100),
+        "steps.$.message": input.message.slice(0, 500),
+        lastError: {
+          code: input.code.slice(0, 100),
+          message: input.message.slice(0, 500),
+          retryable: input.retryable,
+          occurredAt: now,
+        },
+      },
+      $unset: {
+        executionLockToken: 1,
+        executionLeaseExpiresAt: 1,
+      },
+    },
+    { new: true, runValidators: true },
+  ).exec();
+
+  if (!result) throw new ProvisioningOperationStateError("The operation execution lease was lost while recording a failure.");
+  return operationStatus;
+}
+
+export async function finishProvisioningOperation(input: {
+  clerkUserId: string;
+  operationId: string;
+  lockToken: string;
+  status: "completed" | "partially_completed" | "requires_user_action";
+  message?: string;
+}): Promise<ProvisioningOperationDocument> {
+  const now = new Date();
+  const set: Record<string, unknown> = {
+    status: input.status,
+    activeStepKey: null,
+    lastHeartbeatAt: now,
+  };
+  if (input.status === "completed") set.completedAt = now;
+  if (input.message) {
+    set["lastError.message"] = input.message.slice(0, 500);
+  }
+
+  const operation = await ProvisioningOperationModel.findOneAndUpdate(
+    {
+      _id: input.operationId,
+      clerkUserId: input.clerkUserId,
+      status: "in_progress",
+      executionLockToken: input.lockToken,
+    },
+    {
+      $set: set,
+      $unset: {
+        executionLockToken: 1,
+        executionLeaseExpiresAt: 1,
+      },
+    },
+    { new: true, runValidators: true },
+  ).exec();
+
+  if (!operation) throw new ProvisioningOperationStateError("The operation execution lease was lost before completion.");
+  return operation;
+}
+
+export async function resolveProvisioningReconciliation(input: {
+  clerkUserId: string;
+  operationId: string;
+  lockToken: string;
+  stepKey: string;
+  resolution: "found" | "not_found" | "unknown";
+  providerResourceId?: string;
+  message: string;
+}): Promise<ProvisioningOperationDocument> {
+  const operation = await ProvisioningOperationModel.findOne({
+    _id: input.operationId,
+    clerkUserId: input.clerkUserId,
+    status: "reconciliation_required",
+    executionLockToken: input.lockToken,
+    "steps.key": input.stepKey,
+  }).select("+executionLockToken").exec();
+
+  if (!operation) throw new ProvisioningOperationStateError("The operation reconciliation lease was lost.");
+
+  const step = operation.steps.find((item) => item.key === input.stepKey);
+  if (!step) throw new ProvisioningOperationStateError("The provisioning step was not found.");
+
+  if (input.resolution === "found") {
+    if (!input.providerResourceId) {
+      throw new ProvisioningOperationStateError("A verified provider resource ID is required to resolve a found resource.");
+    }
+    step.status = "completed";
+    step.providerResourceId = input.providerResourceId;
+    step.completedAt = new Date();
+    step.message = input.message.slice(0, 500);
+    if (operation.provider === "google") operation.googleCustomerId = input.providerResourceId;
+    else if (operation.kind === "meta_create_business_portfolio") operation.businessPortfolioId = input.providerResourceId;
+    else operation.adAccountId = input.providerResourceId;
+    operation.status = "partially_completed";
+  } else if (input.resolution === "not_found") {
+    // The adapter may report not_found only after a provider read that can
+    // reliably prove the tagged resource is absent. The next execution attempt
+    // can then safely repeat the idempotently tagged create request.
+    step.status = "pending";
+    step.message = input.message.slice(0, 500);
+    step.lastErrorCode = undefined;
+    operation.status = "partially_completed";
+  } else {
+    operation.status = "requires_user_action";
+    step.message = input.message.slice(0, 500);
+  }
+
+  operation.activeStepKey = undefined;
+  operation.executionLockToken = undefined;
+  operation.executionLeaseExpiresAt = undefined;
+  operation.reconciliationRequiredAt = undefined;
+  operation.lastHeartbeatAt = new Date();
+  await operation.save();
+  return operation;
 }

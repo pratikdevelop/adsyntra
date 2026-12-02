@@ -539,7 +539,11 @@ export async function resolveProvisioningReconciliation(input: {
     step.lastErrorCode = undefined;
     operation.status = "partially_completed";
   } else {
-    operation.status = "requires_user_action";
+    // Keep the operation in the reconciliation queue. A transiently stale
+    // provider inventory must not make the operation unrecoverable or permit
+    // a retry of a create request whose outcome is still unknown.
+    operation.status = "reconciliation_required";
+    step.status = "reconciliation_required";
     step.message = input.message.slice(0, 500);
   }
 

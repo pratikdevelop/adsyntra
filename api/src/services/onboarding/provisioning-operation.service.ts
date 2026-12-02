@@ -349,7 +349,7 @@ export async function claimProvisioningReconciliation(
   leaseMs = 2 * 60 * 1000,
 ): Promise<ProvisioningExecutionClaim | null> {
   if (!Types.ObjectId.isValid(operationId)) return null;
-  const lockToken = crypto.randomUUID();
+  const lockToken = randomUUID();
   const now = new Date();
   const operation = await ProvisioningOperationModel.findOneAndUpdate(
     {

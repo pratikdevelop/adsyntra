@@ -21,6 +21,7 @@ import {
 } from "../../config/meta.js";
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 import BusinessProfileModel from "../../models/business-profile.model.js";
+import { saveProviderAccounts } from "../../utils/connection-storage.utils.js";
 import {
   discoverMetaAssetReadiness,
   type MetaAssetDiscoveryResult,
@@ -799,6 +800,33 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
         false,
       );
     }
+
+    // Keep AdSyntra's Account Connections inventory in sync so the newly
+    // created customer-owned account can be selected for subsequent campaigns.
+    const visibleAccounts = await listMetaEdge(
+      accessToken,
+      "me/adaccounts",
+      "id,name,account_status,currency,timezone_name,timezone_id,business",
+    );
+    const visibleAccount = visibleAccounts.find((account) =>
+      metaId(account.id ?? account.account_id) === id &&
+      account.name === taggedName &&
+      Number(account.account_status) === 1,
+    );
+    if (!visibleAccount) {
+      throw new ProviderProvisioningError(
+        "Meta verified the Ad Account directly, but it is not yet visible in this identity's Ad Account inventory. Refresh discovery before marking onboarding complete.",
+        "META_AD_ACCOUNT_DISCOVERY_PENDING",
+        true,
+      );
+    }
+    await saveProviderAccounts(context.clerkUserId, "metaAds", [{
+      ...visibleAccount,
+      id: `act_${id}`,
+      account_id: id,
+      name: taggedName,
+      account_status: 1,
+    }]);
   },
 
   async reconcile(context) {

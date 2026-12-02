@@ -147,6 +147,20 @@ export async function getProvisioningOperationForUser(
   }).exec();
 }
 
+export async function listProvisioningOperationsForRun(
+  clerkUserId: string,
+  onboardingRunId: string,
+): Promise<ProvisioningOperationDocument[]> {
+  if (!Types.ObjectId.isValid(onboardingRunId)) return [];
+  return ProvisioningOperationModel.find({
+    clerkUserId,
+    onboardingRunId: new Types.ObjectId(onboardingRunId),
+  })
+    .sort({ createdAt: -1 })
+    .limit(10)
+    .exec();
+}
+
 /** Records explicit customer approval; repeated approval is safe and idempotent. */
 export async function confirmProvisioningOperation(
   clerkUserId: string,

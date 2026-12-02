@@ -186,6 +186,9 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
     setupSnapshot: Record<string, string>;
   } => {
     const { profile, meta } = source;
+    if (!["Asia/Kolkata", "Asia/Calcutta"].includes(profile.timezone)) {
+      throw new Error("AdSyntra's current Meta integration only has a verified timezone mapping for Asia/Kolkata. No setup preview was created; the Meta timezone mapping must be completed before this business can continue.");
+    }
     const manageablePages = meta.pages.items.filter((page) =>
       page.tasks.some((task) => task.toUpperCase() === "MANAGE"),
     );

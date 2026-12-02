@@ -18,7 +18,7 @@ import {
   createProviderOAuthState,
   consumeProviderOAuthState,
 } from "../services/oauth/provider-oauth-state.service.js";
-import { listAccessibleGoogleAdsCustomers } from "../services/google-ads-api-request.service.js";
+import { validateGoogleAdsPlatformManager } from "../services/google-ads-platform-readiness.service.js";
 
 const router = express.Router();
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
@@ -164,7 +164,7 @@ router.get("/callback", async (req: Request, res: Response) => {
   }
 });
 
-// Read-only API check: confirms direct access to the configured MCC and creates nothing.
+// Read-only API check: confirms direct access to an enabled Manager Account and creates nothing.
 router.post("/validate", async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId) return res.status(401).json({ success: false, message: "Unauthorized." });
@@ -175,14 +175,25 @@ router.post("/validate", async (req, res) => {
   try {
     const managerCustomerId = getGoogleAdsPlatformManagerCustomerId();
     const accessToken = await getGoogleAdsPlatformAccessToken();
-    const result = await listAccessibleGoogleAdsCustomers(accessToken);
-    const expected = "customers/" + managerCustomerId;
+    const validation = await validateGoogleAdsPlatformManager({
+      accessToken,
+      managerCustomerId,
+    });
 
-    if (!result.resourceNames.includes(expected)) {
-      return res.status(403).json({
+    if (validation.status !== "validated") {
+      const httpStatus = validation.status === "manager_access_missing"
+        ? 403
+        : validation.status === "unable_to_verify"
+          ? 502
+          : 409;
+
+      return res.status(httpStatus).json({
         success: false,
-        status: "manager_access_missing",
-        message: "The authorized Google identity does not have direct access to the configured MCC. Check the Google account and MCC user permissions.",
+        status: validation.status,
+        managerCustomerId,
+        message: validation.message,
+        ...(validation.managerStatus ? { managerStatus: validation.managerStatus } : {}),
+        readOnly: true,
       });
     }
 
@@ -191,7 +202,8 @@ router.post("/validate", async (req, res) => {
       success: true,
       status: "validated",
       managerCustomerId,
-      message: "The platform Google identity can directly access the configured MCC. This read-only check did not create or modify an advertising asset.",
+      managerStatus: validation.managerStatus,
+      message: validation.message,
       readOnly: true,
     });
   } catch (error) {

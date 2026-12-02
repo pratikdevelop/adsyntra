@@ -417,6 +417,7 @@ Google sunset developer tokens on 9 September 2026. The developer-token header i
 - Added `google_ads_platform_oauth_credentials`, a separate singleton MongoDB record. The platform refresh token is AES-256-GCM encrypted with the existing `TOKEN_ENCRYPTION_KEY`; it is not stored in customer `provider_connections`, `.env`, frontend state or API responses.
 - Added a platform OAuth section in Provider Settings visible only to Clerk user IDs in `GOOGLE_ADS_PLATFORM_OPERATOR_CLERK_USER_IDS`. The existing customer Google reconnect flow is unchanged.
 - Added Meta Business Portfolio and Ad Account provisioning switches. Both default to disabled.
+- The read-only Google MCC validator checks that the configured customer is directly accessible and verifies `customer.manager=true` and `customer.status=ENABLED` through a customer query; merely entering an accessible advertiser account ID cannot satisfy the platform MCC check.
 - Expanded `api/.env.example` to include the Meta settings already required by `getMetaOAuthConfig()` and separate platform-only Google settings. No secrets or real IDs were added to the repository.
 - Added focused configuration tests; execution remains pending because no runnable local dependency environment is attached to this session.
 
@@ -429,7 +430,7 @@ Google sunset developer tokens on 9 September 2026. The developer-token header i
 **Google:**
 - Create/identify AdSyntra's actual Google Ads MCC.
 - Confirm the Google Cloud project API access level, direct Manager Account access and platform OAuth identity.
-- Run a real read-only account check and `CreateCustomerClient(validateOnly=true)`.
+- Run the real read-only MCC check and confirm the configured ID resolves to a directly accessible, enabled Manager Account; only then consider the separately gated `CreateCustomerClient(validateOnly=true)` check when the project access level permits it.
 - Decide whether the platform MCC is enabled for the first customer cohort.
 
 **Meta:**

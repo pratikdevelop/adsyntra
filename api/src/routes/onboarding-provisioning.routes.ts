@@ -441,9 +441,16 @@ router.post("/provisioning-operations/:operationId/confirm", async (req: Request
     return res.status(200).json({
       success: true,
       operation: serializeOperation(operation),
-      executionStarted: false,
-      providerAssetsCreated: false,
-      message: "Customer confirmation recorded. Provider execution has not started.",
+      executionStarted: ["in_progress", "partially_completed", "completed"].includes(operation.status),
+      providerAssetsCreated: Boolean(
+        operation.googleCustomerId ||
+        operation.businessPortfolioId ||
+        operation.adAccountId ||
+        operation.steps.some((step) => step.providerResourceId),
+      ),
+      message: operation.status === "awaiting_confirmation"
+        ? "Customer confirmation recorded. Provider execution has not started."
+        : "This operation was already confirmed; its current execution status is shown above.",
     });
   } catch (error) {
     if (error instanceof ProvisioningOperationStateError) {

@@ -10,6 +10,7 @@ import {
   markProvisioningStepStarted,
   recordProvisioningStepFailure,
   resolveProvisioningReconciliation,
+  resumeSafeProvisioningInterruption,
   ProvisioningOperationStateError,
 } from "./provisioning-operation.service.js";
 import {
@@ -332,9 +333,28 @@ export async function reconcileProvisioningOperation(
   }
 
   const { operation, lockToken } = claim;
+  const createStepKey = findStepKey(operation, "create");
+  const interruptedStep = operation.steps.find((step) =>
+    step.status === "in_progress" || step.status === "reconciliation_required",
+  );
+  const createStep = operation.steps.find((step) => step.key === createStepKey);
+  const createOutcomeIsAmbiguous =
+    createStep?.status === "in_progress" ||
+    createStep?.status === "reconciliation_required" ||
+    operation.activeStepKey === createStepKey;
+
+  if (!createOutcomeIsAmbiguous) {
+    const resumed = await resumeSafeProvisioningInterruption({
+      clerkUserId,
+      operationId,
+      lockToken,
+      ...(interruptedStep ? { stepKey: interruptedStep.key } : {}),
+    });
+    return await executeProvisioningOperation(clerkUserId, operationId);
+  }
+
   const adapter = getProvisioningAdapter(operation.provider, operation.kind);
   const context = contextFromOperation(operation);
-  const createStepKey = findStepKey(operation, "create");
 
   try {
     const result = await adapter.reconcile(context);

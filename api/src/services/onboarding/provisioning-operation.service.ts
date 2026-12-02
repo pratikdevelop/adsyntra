@@ -423,6 +423,24 @@ export async function markProvisioningStepCompleted(input: {
   providerResourceId?: string;
   message?: string;
 }): Promise<void> {
+  let resourceField: "googleCustomerId" | "businessPortfolioId" | "adAccountId" | undefined;
+  if (input.providerResourceId) {
+    const operation = await ProvisioningOperationModel.findOne({
+      _id: input.operationId,
+      clerkUserId: input.clerkUserId,
+      status: "in_progress",
+      executionLockToken: input.lockToken,
+    }).select("+executionLockToken").exec();
+    if (!operation) {
+      throw new ProvisioningOperationStateError("The operation execution lease was lost before its provider resource ID could be saved.");
+    }
+    resourceField = operation.provider === "google"
+      ? "googleCustomerId"
+      : operation.kind === "meta_create_business_portfolio"
+        ? "businessPortfolioId"
+        : "adAccountId";
+  }
+
   const now = new Date();
   const set: Record<string, unknown> = {
     activeStepKey: null,
@@ -430,7 +448,10 @@ export async function markProvisioningStepCompleted(input: {
     "steps.$.status": "completed",
     "steps.$.completedAt": now,
   };
-  if (input.providerResourceId) set["steps.$.providerResourceId"] = input.providerResourceId;
+  if (input.providerResourceId) {
+    set["steps.$.providerResourceId"] = input.providerResourceId;
+    if (resourceField) set[resourceField] = input.providerResourceId;
+  }
   if (input.message) set["steps.$.message"] = input.message;
 
   const result = await ProvisioningOperationModel.updateOne(
@@ -446,24 +467,6 @@ export async function markProvisioningStepCompleted(input: {
 
   if (result.matchedCount !== 1) {
     throw new ProvisioningOperationStateError("The operation execution lease was lost while completing a step.");
-  }
-
-  if (input.providerResourceId) {
-    const operation = await ProvisioningOperationModel.findOne({
-      _id: input.operationId,
-      clerkUserId: input.clerkUserId,
-      executionLockToken: input.lockToken,
-    }).select("+executionLockToken").exec();
-    if (!operation) throw new ProvisioningOperationStateError("The operation execution lease was lost.");
-    const resourceField = operation.provider === "google"
-      ? "googleCustomerId"
-      : operation.kind === "meta_create_business_portfolio"
-        ? "businessPortfolioId"
-        : "adAccountId";
-    await ProvisioningOperationModel.updateOne(
-      { _id: input.operationId, clerkUserId: input.clerkUserId, executionLockToken: input.lockToken },
-      { $set: { [resourceField]: input.providerResourceId } },
-    ).exec();
   }
 }
 

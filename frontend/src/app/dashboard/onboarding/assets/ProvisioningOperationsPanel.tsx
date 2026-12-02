@@ -457,6 +457,9 @@ export default function ProvisioningOperationsPanel({
 
   if (!enabled || !isLoaded || !isSignedIn) return null;
 
+  const setupLocked = isLoading ||
+    Boolean(operation && !["completed", "cancelled"].includes(operation.status));
+
   return (
     <section className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -491,16 +494,16 @@ export default function ProvisioningOperationsPanel({
           {kind === "google_create_client_account" && (
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-xs font-semibold text-slate-700">New Google Ads account name
-                <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Customer Google Ads Admin email
-                <input type="email" value={customerAdminEmail} onChange={(event) => setCustomerAdminEmail(event.target.value)} maxLength={320} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} type="email" value={customerAdminEmail} onChange={(event) => setCustomerAdminEmail(event.target.value)} maxLength={320} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Currency
-                <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">IANA time zone
-                <input value={timeZone} onChange={(event) => setTimeZone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={timeZone} onChange={(event) => setTimeZone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
             </div>
           )}
@@ -508,21 +511,21 @@ export default function ProvisioningOperationsPanel({
           {kind === "meta_create_business_portfolio" && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-semibold text-slate-700">Business Portfolio name
-                <input value={businessName} onChange={(event) => setBusinessName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={businessName} onChange={(event) => setBusinessName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Primary Facebook Page
-                <select value={primaryPageId} onChange={(event) => setPrimaryPageId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                <select disabled={setupLocked} value={primaryPageId} onChange={(event) => setPrimaryPageId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
                   <option value="">Select a Page with MANAGE access</option>
                   {manageablePages.map((page) => <option key={page.id} value={page.id}>{page.name} · {page.id}</option>)}
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-700">Business vertical
-                <select value={vertical} onChange={(event) => setVertical(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                <select disabled={setupLocked} value={vertical} onChange={(event) => setVertical(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
                   {META_VERTICALS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-700">Business time zone
-                <input value={timeZone} onChange={(event) => setTimeZone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={timeZone} onChange={(event) => setTimeZone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
             </div>
           )}
@@ -530,34 +533,34 @@ export default function ProvisioningOperationsPanel({
           {kind === "meta_create_ad_account" && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-semibold text-slate-700">Business Portfolio
-                <select value={businessPortfolioId} onChange={(event) => setBusinessPortfolioId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                <select disabled={setupLocked} value={businessPortfolioId} onChange={(event) => setBusinessPortfolioId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
                   <option value="">Select a Business Portfolio with ADMIN access</option>
                   {adminBusinesses.map((business) => <option key={business.id} value={business.id}>{business.name} · {business.id}</option>)}
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-700">Ad Account name
-                <input value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Currency
-                <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Business-owned Page with MANAGE access
-                <select value={endAdvertiser} onChange={(event) => setEndAdvertiser(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                <select disabled={setupLocked} value={endAdvertiser} onChange={(event) => setEndAdvertiser(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
                   <option value="">Select a business-owned Page</option>
                   {businessOwnedManageablePages.map((page) => <option key={page.id} value={page.id}>{page.name} · {page.id}</option>)}
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-700">Time zone
-                <input value={timeZone} onChange={(event) => setTimeZone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
+                <input disabled={setupLocked} value={timeZone} onChange={(event) => setTimeZone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"/>
               </label>
               <label className="text-xs font-semibold text-slate-700">Media agency
-                <select value={mediaAgency} onChange={(event) => setMediaAgency(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                <select disabled={setupLocked} value={mediaAgency} onChange={(event) => setMediaAgency(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
                   <option value="NONE">NONE — no media agency</option>
                   <option value="UNFOUND">UNFOUND — agency not represented on Meta</option>
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-700">Partner
-                <select value={partner} onChange={(event) => setPartner(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                <select disabled={setupLocked} value={partner} onChange={(event) => setPartner(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
                   <option value="NONE">NONE — no partner</option>
                   <option value="UNFOUND">UNFOUND — partner not represented on Meta</option>
                 </select>
@@ -566,7 +569,7 @@ export default function ProvisioningOperationsPanel({
           )}
 
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-            <strong>Important:</strong> The preview does not create an asset. After approval, Start setup may create a real provider account only when the relevant Google/Meta access and server-side feature flags are enabled. No campaign, budget or payment method is created. Google customers receive an Admin invitation to the business email and must accept it.
+            <strong>Important:</strong> The preview does not create an asset. After approval, Start setup may create a real provider account only when the relevant Google/Meta access and server-side feature flags are enabled. No campaign, budget or payment method is created. Google sends an Admin invitation to the Google identity email you enter above; that recipient must accept it.
           </div>
 
           {meta && kind.startsWith("meta_") && (
@@ -604,6 +607,14 @@ export default function ProvisioningOperationsPanel({
                   {statusLabel(operation.status)}
                 </span>
               </div>
+              <dl className="mt-3 grid gap-2 border-y border-slate-100 py-3 sm:grid-cols-2">
+                {Object.entries(operation.setupSnapshot).map(([key, value]) => (
+                  <div key={key} className="min-w-0">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{key.replaceAll(/([A-Z])/g, " $1").replaceAll("_", " ")}</dt>
+                    <dd className="mt-0.5 break-words text-xs text-slate-800">{value}</dd>
+                  </div>
+                ))}
+              </dl>
               <ol className="mt-3 space-y-2">
                 {operation.steps.map((step) => (
                   <li key={step.key} className="flex flex-wrap items-start justify-between gap-2 border-t border-slate-100 pt-2">

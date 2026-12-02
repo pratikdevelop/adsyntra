@@ -296,9 +296,11 @@ export default function OnboardingAssetReadinessPage() {
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
   const isBeginnerJourney = snapshot?.run.mode === "beginner";
   const discoveryComplete = useMemo(
-    () => selectedProviders.length > 0 && selectedProviders.every(
-      (provider) => snapshot?.run.discoveredProviders?.includes(provider) === true,
-    ),
+    () => selectedProviders.length > 0 && selectedProviders.every((provider) => {
+      const connection = snapshot?.providers[provider];
+      return connection?.connected === true &&
+        snapshot?.run.discoveredProviders?.includes(provider) === true;
+    }),
     [selectedProviders, snapshot],
   );
   const hasExistingAdvertisingAccount =

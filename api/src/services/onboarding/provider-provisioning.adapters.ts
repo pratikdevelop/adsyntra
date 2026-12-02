@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   getGoogleAdsApiAccessLevel,
   canUseGoogleAdsAccountCreationMethods,
@@ -71,18 +73,30 @@ function requiredString(snapshot: Record<string, unknown>, key: string): string 
   return value.trim();
 }
 
-function operationMarker(operationId: string): string {
-  return operationId.replace(/[^a-zA-Z0-9]/g, "").slice(-10).toUpperCase();
+function ownerMarker(clerkUserId: string): string {
+  return createHash("sha256")
+    .update(clerkUserId)
+    .digest("hex")
+    .slice(0, 8)
+    .toUpperCase();
 }
 
-function googleTaggedName(baseName: string, operationId: string): string {
-  const marker = `[AdSyntra-${operationMarker(operationId)}]`;
+function operationMarker(operationId: string): string {
+  return operationId.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase();
+}
+
+function adSyntraAssetTagPrefix(clerkUserId: string): string {
+  return `[AdSyntra-${ownerMarker(clerkUserId)}-`;
+}
+
+function googleTaggedName(baseName: string, operationId: string, clerkUserId: string): string {
+  const marker = `${adSyntraAssetTagPrefix(clerkUserId)}${operationMarker(operationId)}]`;
   const maxBaseLength = 255 - marker.length - 1;
   return `${baseName.slice(0, maxBaseLength).trim()} ${marker}`;
 }
 
-function metaTaggedName(baseName: string, operationId: string): string {
-  const marker = `[AdSyntra-${operationMarker(operationId)}]`;
+function metaTaggedName(baseName: string, operationId: string, clerkUserId: string): string {
+  const marker = `${adSyntraAssetTagPrefix(clerkUserId)}${operationMarker(operationId)}]`;
   const maxBaseLength = 255 - marker.length - 1;
   return `${baseName.slice(0, maxBaseLength).trim()} ${marker}`;
 }
@@ -149,32 +163,60 @@ interface GoogleClientRow {
 async function listGoogleManagerClients(input: {
   accessToken: string;
   managerCustomerId: string;
-  descriptiveName: string;
+  descriptiveName?: string;
+  ownerTagPrefix?: string;
 }): Promise<Array<{ id: string; descriptiveName: string; status: string | null }>> {
+  const filters = ["customer_client.level = 1"];
+  if (input.descriptiveName) {
+    filters.push(`customer_client.descriptive_name = '${input.descriptiveName.replace(/'/g, "\\'")}'`);
+  } else if (input.ownerTagPrefix) {
+    filters.push(`customer_client.descriptive_name LIKE '%${input.ownerTagPrefix.replace(/'/g, "\\'")}%' `);
+  } else {
+    throw new Error("A Google Ads client name or AdSyntra owner marker is required for discovery.");
+  }
+
   const query = [
     "SELECT customer_client.id, customer_client.descriptive_name,",
     "customer_client.currency_code, customer_client.time_zone,",
     "customer_client.status, customer_client.level",
     "FROM customer_client",
-    "WHERE customer_client.level = 1",
-    `AND customer_client.descriptive_name = '${input.descriptiveName.replace(/'/g, "\\'")}'`,
+    `WHERE ${filters.join(" AND ")}`,
   ].join(" ");
+  const results: GoogleClientRow[] = [];
+  let pageToken: string | undefined;
 
-  const response = await requestGoogleAdsJson<{ results?: GoogleClientRow[] }>({
-    url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${input.managerCustomerId}/googleAds:search`,
-    accessToken: input.accessToken,
-    loginCustomerId: input.managerCustomerId,
-    method: "POST",
-    body: { query },
-    timeoutMs: 25_000,
-  });
+  for (let page = 0; page < 10; page += 1) {
+    const response = await requestGoogleAdsJson<{
+      results?: GoogleClientRow[];
+      nextPageToken?: string;
+    }>({
+      url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${input.managerCustomerId}/googleAds:search`,
+      accessToken: input.accessToken,
+      loginCustomerId: input.managerCustomerId,
+      method: "POST",
+      body: { query, ...(pageToken ? { pageToken } : {}) },
+      timeoutMs: 25_000,
+    });
+    if (Array.isArray(response.results)) results.push(...response.results);
+    if (!response.nextPageToken) break;
+    pageToken = response.nextPageToken;
+    if (page === 9) {
+      throw new ProviderProvisioningError(
+        "Google MCC client discovery reached its pagination safety limit.",
+        "GOOGLE_CLIENT_DISCOVERY_PAGE_LIMIT",
+        false,
+      );
+    }
+  }
 
-  return (response.results ?? []).flatMap((row) => {
+  return results.flatMap((row) => {
     const client = row.customerClient;
     const id = googleCustomerId(client?.id);
-    return id && client?.descriptiveName === input.descriptiveName
-      ? [{ id, descriptiveName: client.descriptiveName, status: client.status ?? null }]
-      : [];
+    const name = client?.descriptiveName;
+    if (!id || typeof name !== "string") return [];
+    if (input.descriptiveName && name !== input.descriptiveName) return [];
+    if (input.ownerTagPrefix && !name.includes(input.ownerTagPrefix)) return [];
+    return [{ id, descriptiveName: name, status: client?.status ?? null }];
   });
 }
 
@@ -403,11 +445,11 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     }
     const { accessToken, managerCustomerId } = await googlePlatformContext();
     const businessName = requiredString(context.setupSnapshot, "customerName");
-    const taggedName = googleTaggedName(businessName, context.operationId);
+    const taggedName = googleTaggedName(businessName, context.operationId, context.clerkUserId);
     const matches = await listGoogleManagerClients({
       accessToken,
       managerCustomerId,
-      descriptiveName: taggedName,
+      ownerTagPrefix: adSyntraAssetTagPrefix(context.clerkUserId),
     });
     const existing = matches.find((item) => item.status === "ENABLED");
     if (existing) return { existingResourceId: existing.id };
@@ -426,6 +468,7 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     const descriptiveName = googleTaggedName(
       requiredString(context.setupSnapshot, "customerName"),
       context.operationId,
+      context.clerkUserId,
     );
     const response = await requestGoogleAdsJson<{
       resourceName?: string;
@@ -530,6 +573,7 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     const descriptiveName = googleTaggedName(
       requiredString(context.setupSnapshot, "customerName"),
       context.operationId,
+      context.clerkUserId,
     );
     const matches = await listGoogleManagerClients({
       accessToken,
@@ -552,6 +596,7 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     const descriptiveName = googleTaggedName(
       requiredString(context.setupSnapshot, "customerName"),
       context.operationId,
+      context.clerkUserId,
     );
     const matches = await listGoogleManagerClients({
       accessToken,
@@ -587,8 +632,10 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
     }
 
     const { discovery } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId);
-    const existing = discovery.businessPortfolios.items.find((item) => item.name === taggedName);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId, context.clerkUserId);
+    const existing = discovery.businessPortfolios.items.find((item) =>
+      item.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
+    );
     if (existing) return { existingResourceId: existing.id };
     if (discovery.businessPortfolios.items.length > 0) {
       throw new ProviderProvisioningError(
@@ -624,7 +671,7 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
     const profile = await BusinessProfileModel.findOne({ clerkUserId: context.clerkUserId }).lean().exec();
     if (!profile) throw new ProviderProvisioningError("Business profile was not found.", "BUSINESS_PROFILE_MISSING", false);
 
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId, context.clerkUserId);
     const response = await metaGraphRequest(accessToken, "me/businesses", "POST", {
       name: taggedName,
       vertical: requiredString(context.setupSnapshot, "vertical").toUpperCase(),
@@ -646,7 +693,7 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
 
   async verify(context, resourceId) {
     const { discovery } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId, context.clerkUserId);
     const business = discovery.businessPortfolios.items.find((item) =>
       item.id === resourceId && item.name === taggedName,
     );
@@ -661,7 +708,7 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
 
   async reconcile(context) {
     const { discovery } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId, context.clerkUserId);
     const business = discovery.businessPortfolios.items.find((item) => item.name === taggedName);
     if (business) {
       return {
@@ -719,9 +766,12 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
     }
     metaTimezoneId(requiredString(context.setupSnapshot, "timeZone"));
 
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId, context.clerkUserId);
     const accounts = await listMetaEdge(accessToken, "me/adaccounts", "id,name,account_status,business");
-    const tagged = accounts.find((account) => account.name === taggedName);
+    const tagged = accounts.find((account) =>
+      typeof account.name === "string" &&
+      account.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
+    );
     if (tagged) {
       const id = metaId(tagged.id ?? tagged.account_id);
       if (id) return { existingResourceId: `act_${id}` };
@@ -755,7 +805,7 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
       throw new ProviderProvisioningError("Meta Ad Account automation is disabled.", "META_AD_ACCOUNT_CREATION_DISABLED", false);
     }
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId, context.clerkUserId);
     const response = await metaGraphRequest(
       accessToken,
       `${requiredString(context.setupSnapshot, "businessPortfolioId")}/adaccount`,
@@ -784,7 +834,7 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
 
   async verify(context, resourceId) {
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId, context.clerkUserId);
     const id = metaId(resourceId);
     if (!id) throw new ProviderProvisioningError("Meta Ad Account ID is invalid.", "META_AD_ACCOUNT_ID_INVALID", false);
     const response = await metaGraphRequest(
@@ -831,7 +881,7 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
 
   async reconcile(context) {
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
-    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId);
+    const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId, context.clerkUserId);
     const accounts = await listMetaEdge(accessToken, "me/adaccounts", "id,name,account_status,business");
     const tagged = accounts.find((account) => account.name === taggedName);
     const id = metaId(tagged?.id ?? tagged?.account_id);

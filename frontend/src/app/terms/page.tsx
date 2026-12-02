@@ -210,8 +210,8 @@ export default function TermsOfServicePage() {
           current application does not provide an automated self-service
           account deletion control. For an account or data deletion request,
           contact{" "}
-          <a href="mailto:pratik.profilics@gmail.com">
-            pratik.profilics@gmail.com
+          <a href="mailto:adsyntra971@gmail.com">
+            adsyntra971@gmail.com
           </a>
           .
         </p>
@@ -281,8 +281,8 @@ export default function TermsOfServicePage() {
           <strong>AdSyntra</strong>
           <br />
           Email:{" "}
-          <a href="mailto:pratik.profilics@gmail.com">
-            pratik.profilics@gmail.com
+          <a href="mailto:adsyntra971@gmail.com">
+            adsyntra971@gmail.com
           </a>
         </p>
       </LegalSection>

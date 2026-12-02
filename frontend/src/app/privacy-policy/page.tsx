@@ -28,8 +28,8 @@ export default function PrivacyPolicyPage() {
         <p>
           For privacy questions or requests concerning your information, contact
           us at{" "}
-          <a href="mailto:pratik.profilics@gmail.com">
-            pratik.profilics@gmail.com
+          <a href="mailto:adsyntra971@gmail.com">
+            adsyntra971@gmail.com
           </a>
           . Please do not email passwords, access tokens, refresh tokens or other
           credentials.
@@ -267,8 +267,8 @@ export default function PrivacyPolicyPage() {
           <li>
             You can request access to, correction of or deletion of your
             AdSyntra information by emailing{" "}
-            <a href="mailto:pratik.profilics@gmail.com">
-              pratik.profilics@gmail.com
+            <a href="mailto:adsyntra971@gmail.com">
+              adsyntra971@gmail.com
             </a>
             . Include the email address associated with your AdSyntra account
             and describe the request. Do not include passwords or tokens.
@@ -327,8 +327,8 @@ export default function PrivacyPolicyPage() {
           <strong>AdSyntra</strong>
           <br />
           Email:{" "}
-          <a href="mailto:pratik.profilics@gmail.com">
-            pratik.profilics@gmail.com
+          <a href="mailto:adsyntra971@gmail.com">
+            adsyntra971@gmail.com
           </a>
         </p>
       </LegalSection>

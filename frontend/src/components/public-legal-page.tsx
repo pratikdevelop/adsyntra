@@ -97,7 +97,7 @@ export function PublicLegalPage({
             <Link href="/" className="transition hover:text-slate-900">Home</Link>
             <Link href="/privacy-policy" className="transition hover:text-slate-900">Privacy Policy</Link>
             <Link href="/terms" className="transition hover:text-slate-900">Terms of Service</Link>
-            <a href="mailto:pratik.profilics@gmail.com" className="transition hover:text-slate-900">Contact</a>
+            <a href="mailto:adsyntra971@gmail.com" className="transition hover:text-slate-900">Contact</a>
           </nav>
         </footer>
       </main>

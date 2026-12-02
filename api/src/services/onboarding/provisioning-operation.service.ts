@@ -132,7 +132,7 @@ export async function createOrReuseProvisioningOperation(
   }).sort({ updatedAt: -1 }).exec();
 
   if (activeOperation) {
-    if (activeOperation.requestFingerprint !== requestFingerprint) {
+    if (canonicalize(activeOperation.setupSnapshot) !== canonicalize(input.setupSnapshot)) {
       throw new ProvisioningIdempotencyConflictError();
     }
     return { operation: activeOperation, reused: true };

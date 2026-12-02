@@ -159,6 +159,28 @@ export async function createOrReuseProvisioningOperation(
           reused: true,
         };
       }
+
+      const activeWinner = await ProvisioningOperationModel.findOne({
+        clerkUserId,
+        provider: input.provider,
+        kind: input.kind,
+        status: {
+          $in: [
+            "awaiting_confirmation",
+            "confirmed",
+            "in_progress",
+            "partially_completed",
+            "requires_user_action",
+            "reconciliation_required",
+          ],
+        },
+      }).sort({ updatedAt: -1 }).exec();
+      if (activeWinner) {
+        if (canonicalize(activeWinner.setupSnapshot) !== canonicalize(input.setupSnapshot)) {
+          throw new ProvisioningIdempotencyConflictError();
+        }
+        return { operation: activeWinner, reused: true };
+      }
     }
     throw error;
   }

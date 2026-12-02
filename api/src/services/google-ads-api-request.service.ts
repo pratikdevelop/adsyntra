@@ -1,3 +1,5 @@
+export const GOOGLE_ADS_API_VERSION = "v26";
+
 export class GoogleAdsApiRequestError extends Error {
   readonly httpStatus: number;
   readonly apiCode: number | string | undefined;
@@ -92,7 +94,7 @@ export async function listAccessibleGoogleAdsCustomers(
   fetcher: typeof fetch = fetch,
 ): Promise<{ resourceNames: string[] }> {
   const payload = await requestGoogleAdsJson<{ resourceNames?: unknown }>({
-    url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",
+    url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
     accessToken,
     developerToken,
     method: "GET",

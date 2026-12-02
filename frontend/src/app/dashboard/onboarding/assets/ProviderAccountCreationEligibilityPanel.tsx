@@ -77,6 +77,7 @@ export default function ProviderAccountCreationEligibilityPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [lastChecked, setLastChecked] = useState("");
   const [googleManualSetupLaunched, setGoogleManualSetupLaunched] = useState(false);
+  const [metaManualSetupLaunched, setMetaManualSetupLaunched] = useState(false);
 
   const load = useCallback(async () => {
     if (!enabled || !isSignedIn || !runId) return;
@@ -155,6 +156,51 @@ export default function ProviderAccountCreationEligibilityPanel({
     window.addEventListener("focus", refreshWhenUserReturns);
     return () => window.removeEventListener("focus", refreshWhenUserReturns);
   }, [googleManualSetupLaunched, refreshGoogleDiscovery]);
+
+  const refreshMetaEligibility = useCallback(async () => {
+    if (!runId) return;
+    setMetaManualSetupLaunched(false);
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+
+      const response = await fetch(
+        API_BASE_URL + "/api/auth/meta/accounts?onboardingRunId=" + encodeURIComponent(runId),
+        {
+          method: "GET",
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) {
+        throw new Error(payload.message || "Meta Ad Account discovery failed (HTTP " + response.status + ").");
+      }
+
+      // Refresh the Ad Account inventory first, then re-read Pages,
+      // Business Portfolios and eligibility from Meta.
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Meta setup could not be refreshed.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [getToken, load, runId]);
+
+  useEffect(() => {
+    if (!metaManualSetupLaunched) return;
+
+    const refreshWhenUserReturns = () => {
+      if (document.visibilityState !== "visible") return;
+      void refreshMetaEligibility();
+    };
+
+    window.addEventListener("focus", refreshWhenUserReturns);
+    return () => window.removeEventListener("focus", refreshWhenUserReturns);
+  }, [metaManualSetupLaunched, refreshMetaEligibility]);
 
   const runAction = async (action: EligibilityAction) => {
     if (
@@ -250,6 +296,82 @@ export default function ProviderAccountCreationEligibilityPanel({
                         : "After discovery, AdSyntra will tell you whether to reuse an existing account or complete a provider-side step.",
                 },
               ];
+              const metaActionIds = item.actions.map((action) => action.id);
+              const metaConnected = provider === "meta" && item.status !== "not_connected";
+              const metaDiscoveryComplete = metaConnected && item.status !== "unable_to_verify";
+              const metaAccountAvailable = provider === "meta" && item.status === "existing_account_available";
+              const metaBusinessCreationPending = provider === "meta" && metaActionIds.includes("meta-confirm-business-details");
+              const metaAdAccountCreationPending = provider === "meta" && metaActionIds.includes("meta-confirm-account-details");
+              const metaPageBlockerIds = [
+                "grant-meta-business-management",
+                "grant-meta-ads-management",
+                "verify-meta-page-access",
+                "meta-create-page",
+                "meta-add-primary-page",
+                "meta-request-business-admin",
+                "verify-meta-business-role",
+                "retry-meta-permissions",
+              ];
+              const metaPageAndPermissionReady = metaAccountAvailable || (
+                metaDiscoveryComplete &&
+                metaActionIds.some((id) => id === "meta-confirm-business-details" || id === "meta-confirm-account-details") &&
+                !item.actions.some((action) => metaPageBlockerIds.includes(action.id))
+              );
+              const metaBusinessPortfolioReady = metaAccountAvailable || metaAdAccountCreationPending;
+              const metaPageAction = item.actions.find((action) =>
+                ["meta-create-page", "meta-add-primary-page"].includes(action.id),
+              );
+              const metaPagePermissionAction = item.actions.find((action) =>
+                metaPageBlockerIds.includes(action.id),
+              );
+              const metaSteps = [
+                {
+                  title: "Connect your Facebook identity",
+                  complete: metaConnected,
+                  detail: metaConnected
+                    ? "Your Facebook identity is connected to AdSyntra."
+                    : "Connect the Facebook identity that owns or manages your business assets.",
+                },
+                {
+                  title: "Discover your existing Meta assets",
+                  complete: metaDiscoveryComplete,
+                  detail: metaDiscoveryComplete
+                    ? "AdSyntra has checked the Business Portfolios, Pages, permissions and accessible Ad Accounts for this identity."
+                    : "AdSyntra needs a successful read-only discovery before it can recommend the next setup step.",
+                },
+                {
+                  title: "Confirm a manageable Facebook Page and permissions",
+                  complete: metaPageAndPermissionReady,
+                  detail: metaPageAction
+                    ? metaPageAction.description
+                    : metaPagePermissionAction
+                      ? metaPagePermissionAction.description
+                      : metaPageAndPermissionReady
+                        ? "The Page and permission prerequisites reported by Meta are available for the selected setup path."
+                        : "AdSyntra will verify Page management access and the required Meta permissions before any new business asset is prepared.",
+                },
+                {
+                  title: "Reuse or prepare a Business Portfolio",
+                  complete: metaBusinessPortfolioReady,
+                  detail: metaBusinessCreationPending
+                    ? "No suitable Business Portfolio was found. The Page and permission checks passed, but AdSyntra's Business Portfolio creation flow is not enabled yet."
+                    : metaBusinessPortfolioReady
+                      ? "A suitable Business Portfolio is available for the existing Ad Account setup; AdSyntra will reuse it."
+                      : "AdSyntra will reuse an eligible Business Portfolio where available. A new Portfolio is a separate step and will not be created without verified app access and your approval.",
+                },
+                {
+                  title: "Reuse or finish setting up a Meta Ad Account",
+                  complete: metaAccountAvailable,
+                  detail: metaAccountAvailable
+                    ? "An active Meta Ad Account was found. Review and select it under Account Connections."
+                    : metaAdAccountCreationPending
+                      ? "The Business Portfolio and Page prerequisites were found. AdSyntra's Ad Account creation flow is not enabled yet; it will require a separate review and your approval."
+                      : metaBusinessCreationPending
+                        ? "Complete the Business Portfolio step first. AdSyntra will then reassess Ad Account setup."
+                        : item.summary,
+                },
+              ];
+              const metaProgressCount = metaSteps.filter((step) => step.complete).length;
               return (
                 <article key={provider} className="rounded-xl border border-slate-200 p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -262,6 +384,130 @@ export default function ProviderAccountCreationEligibilityPanel({
                     </span>
                   </div>
                   <p className="mt-3 text-sm leading-6 text-slate-700">{item.summary}</p>
+
+                  {provider === "meta" && (
+                    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Beginner setup guide</p>
+                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Meta Ads setup progress</h4>
+                        </div>
+                        <span className="text-xs font-semibold text-blue-800">
+                          {metaProgressCount} of 5 steps confirmed
+                        </span>
+                      </div>
+                      <div
+                        className="mt-3 h-2 overflow-hidden rounded-full bg-blue-100"
+                        role="progressbar"
+                        aria-label="Meta Ads setup progress"
+                        aria-valuemin={0}
+                        aria-valuemax={5}
+                        aria-valuenow={metaProgressCount}
+                      >
+                        <div
+                          className="h-full rounded-full bg-blue-600 transition-all"
+                          style={{ width: String((metaProgressCount / 5) * 100) + "%" }}
+                        />
+                      </div>
+                      <ol className="mt-4 space-y-3">
+                        {metaSteps.map((step, index) => (
+                          <li key={step.title} className="flex items-start gap-3">
+                            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${step.complete ? "bg-emerald-100 text-emerald-800" : "bg-white text-slate-500 ring-1 ring-slate-200"}`}>
+                              {step.complete ? "✓" : index + 1}
+                            </span>
+                            <div>
+                              <p className="text-xs font-semibold text-slate-900">{step.title}</p>
+                              <p className="mt-0.5 text-xs leading-5 text-slate-600">{step.detail}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      {(metaBusinessCreationPending || metaAdAccountCreationPending) && (
+                        <div className="mt-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                          {metaBusinessCreationPending && (
+                            <p>
+                              <strong>Business Portfolio:</strong> this is a planned AdSyntra-managed step, not a completed creation. Meta app access must be verified and the shared provisioning workflow must be enabled before AdSyntra can show a creation preview.
+                            </p>
+                          )}
+                          {metaAdAccountCreationPending && (
+                            <p>
+                              <strong>Ad Account:</strong> this is separate from Business Portfolio setup. AdSyntra will ask you to review the account details and explicitly approve creation once Meta access and the provisioning workflow are ready.
+                            </p>
+                          )}
+                          <p>No Business Portfolio or Ad Account has been created by this eligibility check.</p>
+                        </div>
+                      )}
+                      {metaBusinessCreationPending && (
+                        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">Business Portfolio · Manual setup</p>
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            AdSyntra's Business Portfolio automation is not enabled yet. To finish setup now, use Meta Business Suite. If you already own a suitable Business Portfolio, select and reuse it instead of creating a duplicate.
+                          </p>
+                          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
+                            <li>Open Meta Business Suite on a desktop browser and sign in with the same Facebook identity connected to AdSyntra.</li>
+                            <li>Select <strong>Create new account</strong>, then choose <strong>Create a business portfolio</strong>.</li>
+                            <li>Enter your business/portfolio name, your name and business email, then complete Meta's email confirmation if requested.</li>
+                            <li>Add or connect the Facebook Page you manage and confirm that your identity has the required business and Page admin access.</li>
+                          </ol>
+                          <div className="mt-3 flex flex-wrap items-center gap-4">
+                            <a
+                              href="https://business.facebook.com/"
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => setMetaManualSetupLaunched(true)}
+                              className="text-xs font-semibold text-blue-700 underline underline-offset-2"
+                            >
+                              Open Meta Business Suite
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void refreshMetaEligibility()}
+                              disabled={isLoading}
+                              className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                            >
+                              {isLoading ? "Checking…" : "I've created or selected a Portfolio — recheck"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {metaAdAccountCreationPending && (
+                        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">Meta Ad Account · Manual setup</p>
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            AdSyntra's Ad Account automation is not enabled yet. You can create the Ad Account in the Business Portfolio that owns your Page. This is a separate step from creating the Business Portfolio.
+                          </p>
+                          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
+                            <li>Open the correct Business Portfolio in Meta Business Suite.</li>
+                            <li>Go to <strong>Settings → Accounts → Ad accounts</strong>, choose <strong>Add</strong>, then select the option to create a new Ad Account.</li>
+                            <li>Enter the account details. Review the currency and time zone carefully before confirming.</li>
+                            <li>Make sure the Facebook Page is connected to the Business Portfolio and your Facebook identity has the required Ad Account permissions.</li>
+                          </ol>
+                          <div className="mt-3 flex flex-wrap items-center gap-4">
+                            <a
+                              href="https://business.facebook.com/settings/ad-accounts"
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => setMetaManualSetupLaunched(true)}
+                              className="text-xs font-semibold text-blue-700 underline underline-offset-2"
+                            >
+                              Open Meta Ad Account settings
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void refreshMetaEligibility()}
+                              disabled={isLoading}
+                              className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                            >
+                              {isLoading ? "Checking…" : "I've created the Ad Account — rediscover"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                        When a Page or Business Settings link opens, keep this onboarding run open. Returning to AdSyntra refreshes Meta Ad Account inventory and Meta eligibility; you can also use the recheck action below. Only provider discovery can confirm that an asset is available.
+                      </p>
+                    </div>
+                  )}
 
                   {provider === "google" && (
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
@@ -338,6 +584,9 @@ export default function ProviderAccountCreationEligibilityPanel({
                                   if (provider === "google" && googleFirstAccountAction?.id === action.id) {
                                     setGoogleManualSetupLaunched(true);
                                   }
+                                  if (provider === "meta") {
+                                    setMetaManualSetupLaunched(true);
+                                  }
                                 }}
                                 className="inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2"
                               >
@@ -345,7 +594,15 @@ export default function ProviderAccountCreationEligibilityPanel({
                                   ? "Open Google Ads setup in a new tab"
                                   : action.id === "google-api-access-upgrade"
                                     ? "Review Google Ads API access requirements"
-                                    : "Open provider page"}
+                                    : action.id === "meta-create-page"
+                                      ? "Create a Facebook Page"
+                                      : ["meta-add-primary-page", "meta-request-business-admin", "verify-meta-business-role"].includes(action.id)
+                                        ? "Open Meta Business Settings"
+                                        : action.id === "meta-review-account-billing"
+                                          ? "Open Meta billing"
+                                          : action.id === "meta-review-account-status"
+                                            ? "Review Meta Ad Account status"
+                                            : "Open provider page"}
                               </a>
                               {provider === "google" && googleFirstAccountAction?.id === action.id && (
                                 <button
@@ -355,6 +612,16 @@ export default function ProviderAccountCreationEligibilityPanel({
                                   className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
                                 >
                                   {isLoading ? "Checking…" : "I’ve finished setup — check Google Ads again"}
+                                </button>
+                              )}
+                              {provider === "meta" && action.url && (
+                                <button
+                                  type="button"
+                                  onClick={() => void refreshMetaEligibility()}
+                                  disabled={isLoading}
+                                  className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                                >
+                                  {isLoading ? "Checking…" : "I’ve finished this step — recheck Meta"}
                                 </button>
                               )}
                             </div>

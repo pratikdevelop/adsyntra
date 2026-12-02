@@ -109,9 +109,11 @@ function parseSetupSnapshot(
         ? 100
         : key === "vertical"
           ? 80
-          : key === "endAdvertiser" || key === "mediaAgency" || key === "partner"
-            ? 128
-            : 160;
+          : key === "customerAdminEmail"
+            ? 320
+            : key === "endAdvertiser" || key === "mediaAgency" || key === "partner"
+              ? 128
+              : 160;
     snapshot[key] = boundedString(record, key, maxLength);
   }
 

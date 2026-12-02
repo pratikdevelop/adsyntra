@@ -518,14 +518,11 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
 
   async inviteCustomer(context, resourceId) {
     const { accessToken, managerCustomerId } = await googlePlatformContext();
-    const profile = await BusinessProfileModel.findOne({
-      clerkUserId: context.clerkUserId,
-    }).select("businessEmail").lean().exec();
-    const email = profile?.businessEmail?.trim().toLowerCase();
-    if (!email) {
+    const email = requiredString(context.setupSnapshot, "customerAdminEmail").toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
       throw new ProviderProvisioningError(
-        "The business profile does not contain a customer email address for the Google Ads Admin invitation.",
-        "GOOGLE_CUSTOMER_EMAIL_MISSING",
+        "The customer Admin invitation email is invalid. Update the setup preview with the Google identity that should manage this account.",
+        "GOOGLE_CUSTOMER_EMAIL_INVALID",
         false,
       );
     }

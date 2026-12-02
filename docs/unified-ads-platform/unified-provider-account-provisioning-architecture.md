@@ -607,3 +607,19 @@ All provider behavior should be rechecked against the live docs during implement
 4. Do not rewrite working discovery, OAuth or onboarding components merely to match a new folder naming preference.
 5. Add any newly discovered provider limitation to this document and the roadmap before changing code behavior.
 6. Accumulate all changes for this feature, execute the agreed checks, then create **one single logical Git commit** when the feature's agreed implementation scope is complete. Do not commit each file/phase separately unless the product owner explicitly changes this instruction.
+
+## 8. Phase 2 API contract — preview and customer confirmation
+
+The first shared provisioning API slice is mounted under the authenticated `/api/onboarding` router.
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/runs/:runId/provisioning-operations` | Persist a provider setup preview for an owned, active beginner onboarding run after the provider is selected, connected and marked discovered. |
+| GET | `/provisioning-operations/:operationId` | Retrieve operation status for the authenticated owning user only. |
+| POST | `/provisioning-operations/:operationId/confirm` | Require `{ "confirmed": true }` and persist explicit customer approval. |
+
+The create-preview request accepts only `provider`, `kind`, `idempotencyKey` and a provider-operation-specific `setupSnapshot`. The backend rejects unknown keys and non-string snapshot values, applies basic format validation to currencies, numeric Meta asset IDs and IANA time zones, and defines workflow step keys on the server. The request fingerprint includes the onboarding run ID, provider, operation kind and canonical setup snapshot.
+
+The operation response intentionally omits the Clerk user ID, raw idempotency key and request fingerprint. Operation data is scoped to the authenticated user. A confirmation response explicitly returns `executionStarted: false` and `providerAssetsCreated: false`.
+
+**Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. A later provider worker must re-check the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It must persist each returned provider resource ID immediately and rediscover the resource before marking that step complete.

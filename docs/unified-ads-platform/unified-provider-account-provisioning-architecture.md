@@ -617,6 +617,7 @@ The first shared provisioning API slice is mounted under the authenticated `/api
 | POST | `/runs/:runId/provisioning-operations` | Persist a provider setup preview for an owned, active beginner onboarding run after the provider is selected, connected and marked discovered. |
 | GET | `/provisioning-operations/:operationId` | Retrieve operation status for the authenticated owning user only. |
 | POST | `/provisioning-operations/:operationId/confirm` | Require `{ "confirmed": true }` and persist explicit customer approval. |
+| POST | `/provisioning-operations/:operationId/cancel` | Cancel only a preview or known-safe operation for which no provider create has started or succeeded.
 
 The create-preview request accepts only `provider`, `kind`, `idempotencyKey` and a provider-operation-specific `setupSnapshot`. The backend rejects unknown keys and non-string snapshot values, applies basic format validation to currencies, numeric Meta asset IDs and IANA time zones, and defines workflow step keys on the server. The request fingerprint includes the onboarding run ID, provider, operation kind and canonical setup snapshot.
 
@@ -652,8 +653,9 @@ The authenticated operation lifecycle is implemented as a synchronous, user-trig
 ### Google Ads
 - The adapter uses the separately encrypted platform MCC OAuth credential, not a customer's Google token, to create a client account under the AdSyntra MCC.
 - The operation requires the MCC provisioning setting, complete platform OAuth configuration, recent validation of direct access to an enabled Manager Account, and Google Ads API Basic or Standard access. The project currently reports Explorer; its server-side access gate therefore prevents the create call.
-- The customer name is suffixed with an AdSyntra customer/operation marker. Preflight searches the MCC hierarchy for that customer's existing tagged client and reuses it rather than creating a duplicate.
-- After account creation, AdSyntra sends a customer-selected Admin access invitation and verifies the account under the MCC. The invitee must accept the invitation. The user then reconnects/refreshes Google Ads so the advertiser appears in their Account Connections inventory.
+- The customer name is suffixed with a non-secret, customer-specific AdSyntra marker and operation suffix. Preflight searches the MCC hierarchy for that customer's existing tagged client and reuses it rather than creating a duplicate.
+- Google documents that API-created client accounts are available only to advertisers with more than USD 1,000 spend and good policy standing. Google may reject account creation for MCC or customer policy eligibility even when the API project access tier is sufficient.
+- The customer selects the exact Google identity email for the Admin access invitation. AdSyntra verifies the invitation status under the MCC. The invitee must accept the invitation; Google may require separate multi-party approval by a second administrator, and accepted invitation status can take up to 24 hours to update. The user then reconnects/refreshes Google Ads so the advertiser appears in their Account Connections inventory.
 - Existing active customer advertiser accounts discovered from the customer's identity block new-account creation and should be reused instead.
 
 ### Meta

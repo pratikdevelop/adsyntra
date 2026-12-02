@@ -628,8 +628,12 @@ export async function resumeSafeProvisioningInterruption(input: {
     executionLockToken: input.lockToken,
   };
   if (input.stepKey) {
-    filter["steps.key"] = input.stepKey;
-    filter["steps.status"] = { $in: ["in_progress", "reconciliation_required"] };
+    filter.steps = {
+      $elemMatch: {
+        key: input.stepKey,
+        status: { $in: ["in_progress", "reconciliation_required"] },
+      },
+    };
   }
 
   const set: Record<string, unknown> = {

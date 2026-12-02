@@ -271,7 +271,15 @@ export default function ProvisioningOperationsPanel({ enabled, runId, onRefresh 
 
   const continueSetup = async () => {
     const refreshed = await loadSetup();
-    if (refreshed) await preparePreview(refreshed);
+    if (!refreshed) return;
+    const adminPortfolioIsVisible = refreshed.meta.businessPortfolios.items.some((business) =>
+      business.permittedRoles.some((role) => role.toUpperCase() === "ADMIN"),
+    );
+    if (!adminPortfolioIsVisible) {
+      setError("Meta has verified the earlier setup step, but the new Business Portfolio is not yet visible with Admin access in discovery. Refresh Meta assets and reconcile this step; AdSyntra will not send another Portfolio creation request.");
+      return;
+    }
+    await preparePreview(refreshed);
   };
 
   const confirmOperation = async () => {

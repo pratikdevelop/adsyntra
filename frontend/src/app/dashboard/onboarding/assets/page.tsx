@@ -299,7 +299,7 @@ export default function OnboardingAssetReadinessPage() {
     hasGoogleAdsAdvertiserAccount(snapshot?.providers.google.accounts ?? []) ||
     (snapshot?.providers.meta.accounts.length ?? 0) > 0;
   const isFirstTimeAdvertiserJourney =
-    isFirstTimeAdvertiserJourney && !hasExistingAdvertisingAccount;
+    isBeginnerJourney && !hasExistingAdvertisingAccount;
   const discoveryComplete = useMemo(
     () => selectedProviders.length > 0 && selectedProviders.every(
       (provider) => snapshot?.run.discoveredProviders?.includes(provider) === true,

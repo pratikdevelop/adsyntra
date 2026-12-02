@@ -295,17 +295,19 @@ export default function OnboardingAssetReadinessPage() {
 
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
   const isBeginnerJourney = snapshot?.run.mode === "beginner";
-  const hasExistingAdvertisingAccount =
-    hasGoogleAdsAdvertiserAccount(snapshot?.providers.google.accounts ?? []) ||
-    (snapshot?.providers.meta.accounts.length ?? 0) > 0;
-  const isFirstTimeAdvertiserJourney =
-    isBeginnerJourney && !hasExistingAdvertisingAccount;
   const discoveryComplete = useMemo(
     () => selectedProviders.length > 0 && selectedProviders.every(
       (provider) => snapshot?.run.discoveredProviders?.includes(provider) === true,
     ),
     [selectedProviders, snapshot],
   );
+  const hasExistingAdvertisingAccount =
+    hasGoogleAdsAdvertiserAccount(snapshot?.providers.google.accounts ?? []) ||
+    (snapshot?.providers.meta.accounts.length ?? 0) > 0;
+  // Never infer "first-time advertiser" from an empty or partially loaded
+  // inventory. Every selected provider must complete discovery first.
+  const isFirstTimeAdvertiserJourney =
+    isBeginnerJourney && discoveryComplete && !hasExistingAdvertisingAccount;
 
   const readyProviders = useMemo(
     () => selectedProviders.filter((provider) => {
@@ -420,11 +422,13 @@ export default function OnboardingAssetReadinessPage() {
 
         <header className="mb-8">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Phase 3 · Business asset discovery and eligibility</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{isFirstTimeAdvertiserJourney ? "Set up your advertising accounts" : "Review your advertising assets"}</h1>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{isFirstTimeAdvertiserJourney ? "Set up your advertising accounts" : isBeginnerJourney && !discoveryComplete ? "Check your advertising accounts" : "Review your advertising assets"}</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
             {isFirstTimeAdvertiserJourney
-              ? "AdSyntra checks what can be discovered and created for your business. You do not need to own an advertising account already; any unavoidable provider setup steps will be explained and your progress will be preserved."
-              : "AdSyntra checks the advertising accounts already accessible to your connected providers. Review the results below before linking assets or preparing campaigns."}
+              ? "AdSyntra has completed discovery for every selected provider and can now determine whether an existing account should be reused or first-time setup is needed."
+              : isBeginnerJourney && !discoveryComplete
+                ? "Before deciding whether you need a new advertising account, AdSyntra must finish discovery for every provider selected in this onboarding run. An unconnected or unchecked provider is not treated as an account with zero assets."
+                : "AdSyntra checks the advertising accounts already accessible to your connected providers. Review the results below before linking assets or preparing campaigns."}
           </p>
         </header>
 
@@ -436,6 +440,16 @@ export default function OnboardingAssetReadinessPage() {
         {notice && (
           <div role="status" className="mb-6 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
             {notice}
+          </div>
+        )}
+
+        {isBeginnerJourney && selectedProviders.length > 0 && !discoveryComplete && (
+          <div role="status" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm leading-6 text-amber-900">
+            <p className="font-semibold">Account setup is paused until discovery is complete.</p>
+            <p className="mt-1">Connect every selected provider and run its discovery check first. AdSyntra will not show account-creation options or assume that an unchecked provider has no existing account.</p>
+            <Link href={providerSettingsHref} className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">
+              Manage provider connections
+            </Link>
           </div>
         )}
 
@@ -588,7 +602,7 @@ export default function OnboardingAssetReadinessPage() {
 
         {isFirstTimeAdvertiserJourney ? (
           <ProviderAccountCreationEligibilityPanel enabled={selectedProviders.length > 0} runId={runId} />
-        ) : (
+        ) : !isBeginnerJourney ? (
           <>
             {selectedProviders.includes("google") && (
               <GoogleAdsAccessReadinessPanel enabled={true} />
@@ -597,7 +611,7 @@ export default function OnboardingAssetReadinessPage() {
               <MetaAssetReadinessPanel enabled={true} />
             )}
           </>
-        )}
+        ) : null}
 
         <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">
           <p className="text-sm font-semibold text-blue-900">{isFirstTimeAdvertiserJourney ? "No provider assets were created during this check" : "No provider assets were created or changed"}</p>

@@ -10,7 +10,6 @@ import {
 import {
   getGoogleAdsPlatformAccessToken,
   getGoogleAdsPlatformOAuthStatus,
-  markGoogleAdsPlatformOAuthValidated,
 } from "../google-ads-platform-oauth-credential.service.js";
 import {
   GOOGLE_ADS_API_VERSION,
@@ -20,10 +19,7 @@ import {
   getMetaProvisioningFeatureFlags,
   getMetaOAuthConfig,
 } from "../../config/meta.js";
-import {
-  getProviderAccessToken,
-  type AdProvider,
-} from "../../utils/provider-token.utils.js";
+import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 import BusinessProfileModel from "../../models/business-profile.model.js";
 import {
   discoverMetaAssetReadiness,
@@ -477,7 +473,7 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
       );
     }
 
-    const { accessToken, discovery } = await freshMetaDiscovery(context.clerkUserId);
+    const { discovery } = await freshMetaDiscovery(context.clerkUserId);
     const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId);
     const existing = discovery.businessPortfolios.items.find((item) => item.name === taggedName);
     if (existing) return { existingResourceId: existing.id };
@@ -504,7 +500,6 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
       throw new ProviderProvisioningError("The selected Meta business vertical is not supported.", "META_VERTICAL_INVALID", false);
     }
     metaTimezoneId(requiredString(context.setupSnapshot, "timeZone"));
-    await accessToken;
     return {};
   },
 

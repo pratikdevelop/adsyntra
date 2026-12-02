@@ -774,11 +774,39 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
       const id = metaId(tagged.id ?? tagged.account_id);
       if (id) return { existingResourceId: `act_${id}` };
     }
-    const activeExisting = accounts.find((account) => Number(account.account_status) === 1);
-    if (activeExisting) {
+    if (accounts.length > 0) {
+      const existingStatuses = accounts.map((account) =>
+        typeof account.account_status === "number"
+          ? account.account_status
+          : typeof account.account_status === "string" && /^\\d+$/.test(account.account_status)
+            ? Number(account.account_status)
+            : null,
+      );
+      if (existingStatuses.some((status) => status === 1)) {
+        throw new ProviderProvisioningError(
+          "An active Meta Ad Account is already accessible. Select and reuse it instead of creating another account.",
+          "META_ACTIVE_AD_ACCOUNT_EXISTS",
+          false,
+        );
+      }
+      if (existingStatuses.some((status) => status === null)) {
+        throw new ProviderProvisioningError(
+          "Meta returned an existing Ad Account but its status could not be verified. Resolve the account inventory before creating another account.",
+          "META_EXISTING_AD_ACCOUNT_STATUS_UNKNOWN",
+          false,
+        );
+      }
+      const billingStatuses = existingStatuses.filter((status) => [3, 8, 9].includes(status ?? -1));
+      if (billingStatuses.length > 0) {
+        throw new ProviderProvisioningError(
+          "An existing Meta Ad Account needs a billing or settlement action. Resolve it instead of creating another account.",
+          "META_EXISTING_AD_ACCOUNT_BILLING_ACTION",
+          false,
+        );
+      }
       throw new ProviderProvisioningError(
-        "An active Meta Ad Account is already accessible. Select and reuse it instead of creating another account.",
-        "META_ACTIVE_AD_ACCOUNT_EXISTS",
+        "An existing Meta Ad Account is disabled, restricted or closed. Resolve its provider status rather than creating another account.",
+        "META_EXISTING_AD_ACCOUNT_RESTRICTED",
         false,
       );
     }

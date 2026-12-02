@@ -19,6 +19,8 @@ export const PROVISIONING_OPERATION_STATUSES = [
   "completed",
   "blocked",
   "failed",
+  "reconciliation_required",
+  "cancelled",
 ] as const;
 export type ProvisioningOperationStatus =
   (typeof PROVISIONING_OPERATION_STATUSES)[number];
@@ -29,6 +31,7 @@ export const PROVISIONING_STEP_STATUSES = [
   "completed",
   "failed",
   "skipped",
+  "reconciliation_required",
 ] as const;
 export type ProvisioningStepStatus =
   (typeof PROVISIONING_STEP_STATUSES)[number];
@@ -40,6 +43,10 @@ export interface ProvisioningStep {
   startedAt?: Date;
   completedAt?: Date;
   message?: string;
+  attemptCount?: number;
+  requestStartedAt?: Date;
+  externalReference?: string;
+  lastErrorCode?: string;
 }
 
 export interface ProvisioningOperation {
@@ -54,12 +61,18 @@ export interface ProvisioningOperation {
   setupSnapshot: Record<string, unknown>;
   steps: ProvisioningStep[];
   customerConfirmedAt?: Date;
+  cancelledAt?: Date;
   startedAt?: Date;
   completedAt?: Date;
   attemptCount: number;
   businessPortfolioId?: string;
   adAccountId?: string;
   googleCustomerId?: string;
+  executionLockToken?: string;
+  executionLeaseExpiresAt?: Date;
+  activeStepKey?: string;
+  reconciliationRequiredAt?: Date;
+  lastHeartbeatAt?: Date;
   lastError?: {
     code: string;
     message: string;
@@ -86,6 +99,10 @@ const provisioningStepSchema = new Schema<ProvisioningStep>(
     startedAt: Date,
     completedAt: Date,
     message: { type: String, trim: true, maxlength: 500 },
+    attemptCount: { type: Number, min: 0, default: 0 },
+    requestStartedAt: Date,
+    externalReference: { type: String, trim: true, maxlength: 128 },
+    lastErrorCode: { type: String, trim: true, maxlength: 100 },
   },
   { _id: false, id: false, strict: "throw" },
 );
@@ -146,12 +163,18 @@ const provisioningOperationSchema = new Schema<ProvisioningOperation>(
       default: [],
     },
     customerConfirmedAt: Date,
+    cancelledAt: Date,
     startedAt: Date,
     completedAt: Date,
     attemptCount: { type: Number, required: true, default: 0, min: 0 },
     businessPortfolioId: { type: String, trim: true, maxlength: 128 },
     adAccountId: { type: String, trim: true, maxlength: 128 },
     googleCustomerId: { type: String, trim: true, maxlength: 64 },
+    executionLockToken: { type: String, select: false },
+    executionLeaseExpiresAt: Date,
+    activeStepKey: { type: String, trim: true, maxlength: 80 },
+    reconciliationRequiredAt: Date,
+    lastHeartbeatAt: Date,
     lastError: {
       code: { type: String, trim: true, maxlength: 100 },
       message: { type: String, trim: true, maxlength: 500 },
@@ -174,6 +197,25 @@ provisioningOperationSchema.index(
 provisioningOperationSchema.index(
   { clerkUserId: 1, onboardingRunId: 1, createdAt: -1 },
   { name: "provisioning_operation_run_recent" },
+);
+provisioningOperationSchema.index(
+  { clerkUserId: 1 },
+  {
+    unique: true,
+    name: "uniq_active_provisioning_user",
+    partialFilterExpression: {
+      status: {
+        $in: [
+          "awaiting_confirmation",
+          "confirmed",
+          "in_progress",
+          "partially_completed",
+          "requires_user_action",
+          "reconciliation_required",
+        ],
+      },
+    },
+  },
 );
 provisioningOperationSchema.index(
   { status: 1, updatedAt: 1 },

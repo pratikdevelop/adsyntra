@@ -607,3 +607,64 @@ All provider behavior should be rechecked against the live docs during implement
 4. Do not rewrite working discovery, OAuth or onboarding components merely to match a new folder naming preference.
 5. Add any newly discovered provider limitation to this document and the roadmap before changing code behavior.
 6. Accumulate all changes for this feature, execute the agreed checks, then create **one single logical Git commit** when the feature's agreed implementation scope is complete. Do not commit each file/phase separately unless the product owner explicitly changes this instruction.
+
+## 8. Phase 2 API contract — preview and customer confirmation
+
+The first shared provisioning API slice is mounted under the authenticated `/api/onboarding` router.
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/runs/:runId/provisioning-operations` | Persist a provider setup preview for an owned, active beginner onboarding run after the provider is selected, connected and marked discovered. |
+| GET | `/provisioning-operations/:operationId` | Retrieve operation status for the authenticated owning user only. |
+| POST | `/provisioning-operations/:operationId/confirm` | Require `{ "confirmed": true }` and persist explicit customer approval. |
+| POST | `/provisioning-operations/:operationId/cancel` | Cancel only a preview or known-safe operation for which no provider create has started or succeeded.
+
+The create-preview request accepts only `provider`, `kind`, `idempotencyKey` and a provider-operation-specific `setupSnapshot`. The backend rejects unknown keys and non-string snapshot values, applies basic format validation to currencies, numeric Meta asset IDs and IANA time zones, and defines workflow step keys on the server. The request fingerprint includes the onboarding run ID, provider, operation kind and canonical setup snapshot.
+
+The operation response intentionally omits the Clerk user ID, raw idempotency key and request fingerprint. Operation data is scoped to the authenticated user. A confirmation response explicitly returns `executionStarted: false` and `providerAssetsCreated: false`.
+
+**Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. The synchronous provider adapter re-checks the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It persists each returned provider resource ID atomically with the completed create step, then re-discovers the resource before marking that step complete.
+
+
+## 9. Shared execution coordinator and recovery lifecycle
+
+The authenticated operation lifecycle is implemented as a synchronous, user-triggered workflow. It does not depend on a detached background job for the MVP setup flow.
+
+1. **Prepare preview:** validate the authenticated Clerk identity, owned beginner onboarding run, selected provider, completed OAuth connection/discovery and strict provider-specific setup fields. Persist the operation and server-defined step list.
+2. **Confirm:** record `customerConfirmedAt` and move the operation from `awaiting_confirmation` to `confirmed`. This action does not call a provider.
+3. **Execute:** atomically claim the confirmed operation with a random execution lock token and lease. Re-check current provider readiness in the adapter before any side effect.
+4. **Preflight:** rediscover current permissions, identity access, asset inventory, provider roles, existing accounts, Business/Page prerequisites, feature flags, and provider eligibility. Reuse an exact AdSyntra-tagged asset from the same customer where one is found. Do not create a second account when an existing active or restricted account needs reuse/provider resolution.
+5. **Create:** send one provider create request. Immediately persist the returned resource ID and the completed create step before continuing.
+6. **Provider-specific continuation:** Google sends an Admin invitation to the explicitly selected customer Google identity and verifies the invitation; Meta verifies the Business Portfolio or Ad Account through fresh asset discovery. A verified Meta Ad Account is also saved into AdSyntra's Account Connections inventory.
+7. **Complete:** mark the operation complete only after provider-side asset verification succeeds.
+
+### Failure and replay rules
+
+- The database lease prevents two API requests from concurrently executing one operation. A partial unique MongoDB index enforces one unresolved provisioning operation per AdSyntra user across both providers; this matches the single-operation onboarding panel and prevents hidden simultaneous workflows.
+- The user/provider/idempotency-key unique index protects request replay. Matching retries reuse the active operation; a different provider or changed setup is rejected until the current operation is completed or safely cancelled.
+- Each created asset name includes a non-secret customer-specific marker and operation suffix. AdSyntra uses that marker for later-run reuse and provider-side reconciliation. The marker is not a credential or a substitute for a provider resource ID.
+- A known provider rejection can move the operation to `requires_user_action`. After the customer fixes the blocker and acknowledges the retry, only failed/pending steps are re-armed; completed create steps are not repeated.
+- Network timeout, process interruption or another ambiguous create result moves the operation to `reconciliation_required`. The reconciliation endpoint only reads the provider inventory and searches the marker. It never sends another create request.
+- If the provider confirms the resource exists, the operation records its ID and resumes only the remaining invitation/verification steps. If provider inventory has not converged, the operation remains reconcilable; the UI does not offer a blind create retry.
+- If an execution lease expires during a preflight, invitation or verification step, the non-create step is atomically reset and safely rerun under a new lease. If the interrupted step is a create request, the next action is read-only provider reconciliation. The operation is not automatically reclaimed for another create execution.
+- Cancellation is atomic against the execution claim and is allowed only before a provider create call can have started or succeeded. An operation with a resource ID, completed create step, active lease or ambiguous create result cannot be discarded.
+
+## 10. Provider adapter behavior and current feature gates
+
+### Google Ads
+- The adapter uses the separately encrypted platform MCC OAuth credential, not a customer's Google token, to create a client account under the AdSyntra MCC.
+- The operation requires the MCC provisioning setting, complete platform OAuth configuration, recent validation of direct access to an enabled Manager Account, and Google Ads API Basic or Standard access. The project currently reports Explorer; its server-side access gate therefore prevents the create call.
+- The customer name is suffixed with a non-secret, customer-specific AdSyntra marker and operation suffix. Preflight searches the MCC hierarchy for that customer's existing tagged client and reuses it rather than creating a duplicate.
+- Google documents that API-created client accounts are available only to advertisers with more than USD 1,000 spend and good policy standing. Google may reject account creation for MCC or customer policy eligibility even when the API project access tier is sufficient.
+- The customer selects the exact Google identity email for the Admin access invitation. AdSyntra verifies the invitation status under the MCC. The invitee must accept the invitation; Google may require separate multi-party approval by a second administrator, and accepted invitation status can take up to 24 hours to update. The user then reconnects/refreshes Google Ads so the advertiser appears in their Account Connections inventory.
+- Existing active customer advertiser accounts discovered from the customer's identity block new-account creation and should be reused instead.
+
+### Meta
+- Both `META_BUSINESS_CREATION_ENABLED` and `META_AD_ACCOUNT_CREATION_ENABLED` default to false. The adapter still re-reads actual granted user permissions and fresh asset inventory; requested Login for Business scopes are not treated as proof that Meta granted them. Meta's current Business Management documentation requires the appropriate Marketing API access level and `business_management` permission for both the app and the user; some use cases require Advanced Access.
+- Business Portfolio creation requires no existing accessible Business Portfolio, a selected Facebook Page with MANAGE access, `business_management`, `pages_show_list`, `ads_management`, a supported vertical and an explicit customer-approved setup snapshot. The API call uses the customer's user token and creates a customer-owned Business Portfolio.
+- Ad Account creation requires Business Admin access to the selected Portfolio, a Page verified as owned by that Business Portfolio with MANAGE access, no existing active or restricted Ad Account requiring reuse/provider resolution, and available Business account-creation capacity.
+- After creation, the adapter re-discovers and verifies the Business Portfolio or active Ad Account. The Ad Account is added to AdSyntra's saved Meta Account Connections inventory.
+- Meta's Graph API expects a numeric timezone ID. The current adapter has an explicit allowlist mapping only `Asia/Kolkata` and `Asia/Calcutta` to ID 71. Any other timezone is blocked before a create request; no offset-based guessing is allowed.
+- Creating a Business Portfolio and creating an Ad Account remain separate operations and separate approvals. Neither operation adds a payment method or starts advertising.
+
+**External readiness remains separate from source implementation:** Meta Development Mode / unavailable verification documentation and Google Explorer access continue to block external-customer/live account creation. Do not enable either provider flag based solely on the presence of this adapter code.

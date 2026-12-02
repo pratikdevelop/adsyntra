@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
+import ProvisioningOperationsPanel from "./ProvisioningOperationsPanel";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 const GOOGLE_ADS_SIGNUP_URL = "https://ads.google.com/home/";
@@ -707,7 +708,7 @@ export default function ProviderAccountCreationEligibilityPanel({
             })}
           </div>
 
-
+          <ProvisioningOperationsPanel enabled={enabled} runId={runId} providerStatuses={result.providers} />
         </>
       )}
     </section>

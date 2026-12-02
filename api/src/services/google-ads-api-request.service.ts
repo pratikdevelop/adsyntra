@@ -39,6 +39,8 @@ export async function requestGoogleAdsJson<T>(
     url: string;
     accessToken: string;
     developerToken?: string;
+    /** Manager account context for operations performed under an MCC. */
+    loginCustomerId?: string;
     method?: "GET" | "POST";
     body?: unknown;
     timeoutMs?: number;
@@ -56,6 +58,7 @@ export async function requestGoogleAdsJson<T>(
     headers: {
       Authorization: "Bearer " + accessToken,
       ...(developerToken ? { "developer-token": developerToken } : {}),
+      ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
       "Content-Type": "application/json",
       Accept: "application/json",
     },

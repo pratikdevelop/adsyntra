@@ -1003,7 +1003,7 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 | **2 — Shared provisioning foundation** | **PENDING** | Begin only after Phase 0 external readiness and Phase 1 verification gates are satisfied. Shared operation model, coordinator, idempotency and preview/confirmation contract remain unimplemented. |
 | **3 — Google hybrid adapter** | **PENDING** | Separate operator-only platform OAuth and encrypted MCC credentials are wired for authorization and read-only MCC validation. Actual `CreateCustomerClient(validateOnly=true)`, provider eligibility and account creation remain pending. |
 | **4 — Meta customer-owned adapter** | **PENDING** | Provisioning flags are present and remain off. Requires external app access verification and the shared provisioning foundation. |
-| **5 — Unified onboarding UI and resume** | **PARTIALLY IMPLEMENTED — Google + Meta beginner setup guides** | The existing eligibility panel shows server-derived provider progress. Google links first-time advertisers to Google's setup and rediscovers on return. Meta guides Page/permission setup and offers manual Business Portfolio / Ad Account fallbacks with official Meta links; returning to AdSyntra refreshes both Ad Account inventory and eligibility. Automated Meta provisioning, operation-level progress, creation confirmation and recovery remain pending. |
+| **5 — Unified onboarding UI and resume** | **PARTIALLY IMPLEMENTED — Google + Meta beginner setup guides** | The existing eligibility panel shows server-derived provider progress. Google now has an OAuth reconnect handoff, a step-by-step first-account guide, the official Google Ads signup link and Google's official account-creation help page; it instructs users to choose “Create an account without a campaign” where offered and rediscover before selecting. Meta guides Page/permission setup and offers manual Business Portfolio / Ad Account fallbacks with official Meta links; returning to AdSyntra refreshes both Ad Account inventory and eligibility. Automated provisioning, operation-level progress, creation confirmation and recovery remain pending. |
 | **6 — Security, QA and production release** | **PENDING** | No production account creation is enabled; end-to-end tests and provider verification remain outstanding. |
 
 **Current safety posture:** no new Google Ads customer, Meta Business Portfolio, Meta Ad Account, Page, campaign, ad, payment method or budget was created. The Google and Meta account-provisioning switches remain disabled by default. Platform credentials must be configured only in the deployment secret store and must never be committed to Git or exposed to frontend responses.
@@ -1112,3 +1112,19 @@ The existing `ProviderAccountCreationEligibilityPanel` has been extended to give
 - The existing onboarding run ID and business profile are retained. No duplicate onboarding page, client-only completion record, account creation API call, campaign publication, billing change or spend action was added.
 
 **Validation:** source and roadmap documentation were updated in GitHub. Frontend lint/typecheck/build and end-to-end Meta provider validation were not run; the user's consolidated QA remains deferred to the final product-readiness gate.
+
+
+## Google Ads beginner setup guide — detailed signup handoff (2 December 2026)
+
+The existing beginner eligibility panel now contains a provider-specific Google Ads first-account guide, in addition to the existing Meta guide.
+
+- The guide displays a reconnect path to Account Connections when the identity is not connected or discovery is incomplete. If the user saw an OAuth authentication error, reconnect with the same Google identity before attempting first-time account signup.
+- The guide tells the user to complete account discovery first and reuse any existing active advertiser account. It explicitly warns against creating a duplicate while Google discovery is incomplete or authentication has failed.
+- When a new standalone account is actually required, the guide links to [Google Ads signup](https://ads.google.com/home/) and Google's [official account creation instructions](https://support.google.com/google-ads/answer/6366720?hl=en).
+- The steps explain business name/website entry, selecting Google's “Create an account without a campaign” option when offered, reviewing billing country/currency/time zone, and returning to AdSyntra to rediscover and select the new advertiser account.
+- Opening the Google Ads signup tab arms the existing return-to-tab discovery handler. A manual “I've completed setup — check Google Ads again” action is also available.
+- The UI does not create Google Ads accounts, enter billing or payment details, create campaigns, publish ads or spend money. Existing Explorer restrictions and the Google API account-provisioning guard remain unchanged.
+
+**Provider documentation basis:** Google's signup guide states that users can create an account without a campaign and skip the campaign recommendations during signup. Account and billing prompts remain subject to Google's current signup flow and the user's own choices.
+
+**Validation:** source and documentation were updated in GitHub. Frontend lint/typecheck/build and end-to-end Google OAuth/signup/discovery validation were not run; the consolidated QA remains deferred to the final product-readiness gate.

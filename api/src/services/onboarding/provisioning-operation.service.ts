@@ -110,6 +110,34 @@ export async function createOrReuseProvisioningOperation(
     };
   }
 
+  // Prevent a user from creating multiple simultaneous operations for the
+  // same provider asset by clicking repeatedly, using a new browser-generated
+  // key, or starting another onboarding run. Matching details reuse the
+  // existing preview; conflicting details require the current operation to
+  // be resolved before another asset can be prepared.
+  const activeOperation = await ProvisioningOperationModel.findOne({
+    clerkUserId,
+    provider: input.provider,
+    kind: input.kind,
+    status: {
+      $in: [
+        "awaiting_confirmation",
+        "confirmed",
+        "in_progress",
+        "partially_completed",
+        "requires_user_action",
+        "reconciliation_required",
+      ],
+    },
+  }).sort({ updatedAt: -1 }).exec();
+
+  if (activeOperation) {
+    if (activeOperation.requestFingerprint !== requestFingerprint) {
+      throw new ProvisioningIdempotencyConflictError();
+    }
+    return { operation: activeOperation, reused: true };
+  }
+
   try {
     const operation = await ProvisioningOperationModel.create({
       ...filter,

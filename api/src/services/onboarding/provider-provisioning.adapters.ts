@@ -545,8 +545,15 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       );
     }
 
+    let invitationMutation: {
+      result?: {
+        resourceName?: string;
+        multiPartyAuthReview?: string;
+        multi_party_auth_review?: string;
+      };
+    };
     try {
-      await requestGoogleAdsJson({
+      invitationMutation = await requestGoogleAdsJson({
         url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${resourceId}/customerUserAccessInvitations:mutate`,
         accessToken,
         loginCustomerId: managerCustomerId,
@@ -561,10 +568,22 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
         },
         timeoutMs: 25_000,
       });
-    } catch {
+    } catch (error) {
       throw new ProviderProvisioningError(
-        "Google could not confirm the Admin invitation request. Review customer access invitations before retrying.",
+        error instanceof Error
+          ? `Google could not confirm the Admin invitation request: ${error.message}. Review customer access invitations before retrying.`
+          : "Google could not confirm the Admin invitation request. Review customer access invitations before retrying.",
         "GOOGLE_CUSTOMER_INVITATION_UNCONFIRMED",
+        false,
+      );
+    }
+
+    const multiPartyReview = invitationMutation.result?.multiPartyAuthReview ??
+      invitationMutation.result?.multi_party_auth_review;
+    if (multiPartyReview) {
+      throw new ProviderProvisioningError(
+        "Google requires a second administrator to approve this customer Admin invitation. Resolve the multi-party approval in Google Ads, then retry the invitation step; no duplicate invitation will be sent while the review is pending.",
+        "GOOGLE_CUSTOMER_INVITATION_MULTIPARTY_REVIEW",
         false,
       );
     }

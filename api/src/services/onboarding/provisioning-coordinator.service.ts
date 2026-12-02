@@ -398,33 +398,49 @@ export async function retryProvisioningOperation(
   if (!Types.ObjectId.isValid(operationId)) {
     throw new ProvisioningOperationStateError("Invalid provisioning operation ID.");
   }
-  const operation = await ProvisioningOperationModel.findOne({
-    _id: operationId,
-    clerkUserId,
-    status: "requires_user_action",
-  }).exec();
+
+  const operation = await ProvisioningOperationModel.findOneAndUpdate(
+    {
+      _id: operationId,
+      clerkUserId,
+      status: "requires_user_action",
+      executionLockToken: { $exists: false },
+      executionLeaseExpiresAt: { $exists: false },
+      steps: {
+        $not: {
+          $elemMatch: {
+            status: { $in: ["reconciliation_required", "in_progress"] },
+          },
+        },
+      },
+    },
+    {
+      $set: {
+        status: "confirmed",
+        activeStepKey: null,
+        "steps.$[failed].status": "pending",
+        "steps.$[failed].message":
+          "The previous provider blocker was acknowledged as resolved; this step will be checked again before execution.",
+      },
+      $unset: {
+        lastError: 1,
+        "steps.$[failed].lastErrorCode": 1,
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+      arrayFilters: [{ "failed.status": "failed" }],
+    },
+  ).exec();
+
   if (!operation) {
     const existing = await getProvisioningOperationForUser(clerkUserId, operationId);
     if (!existing) throw new ProvisioningOperationStateError("Provisioning operation was not found.");
-    throw new ProvisioningExecutionConflictError("Only an operation waiting for a user action can be safely retried.");
+    throw new ProvisioningExecutionConflictError(
+      "Only a known failure without an active lease or ambiguous provider outcome can be safely retried.",
+    );
   }
-  if (operation.steps.some((step) =>
-    step.status === "reconciliation_required" || step.status === "in_progress",
-  )) {
-    throw new ProvisioningExecutionConflictError("Reconcile the uncertain provider operation before retrying.");
-  }
-  for (const step of operation.steps) {
-    if (step.status === "failed") {
-      step.status = "pending";
-      step.message = "The previous preflight/action blocker was cleared; the step will be checked again.";
-      step.lastErrorCode = undefined;
-    }
-  }
-  operation.status = "confirmed";
-  operation.lastError = undefined;
-  operation.activeStepKey = undefined;
-  operation.executionLockToken = undefined;
-  operation.executionLeaseExpiresAt = undefined;
-  await operation.save();
+
   return serializeSafeOperation(operation);
 }

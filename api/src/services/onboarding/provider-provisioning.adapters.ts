@@ -594,9 +594,14 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     const matches = await listGoogleManagerClients({
       accessToken,
       managerCustomerId,
-      descriptiveName,
+      ownerTagPrefix: adSyntraAssetTagPrefix(context.clerkUserId),
     });
-    const match = matches.find((item) => item.id === resourceId && item.status === "ENABLED");
+    const baseName = requiredString(context.setupSnapshot, "customerName");
+    const match = matches.find((item) =>
+      item.id === resourceId &&
+      item.status === "ENABLED" &&
+      item.descriptiveName.startsWith(baseName.slice(0, Math.max(1, 255 - adSyntraAssetTagPrefix(context.clerkUserId).length - 10))),
+    );
     if (!match) {
       throw new ProviderProvisioningError(
         "Google has not yet confirmed the new advertiser account as an enabled level-one client of the AdSyntra MCC.",
@@ -617,9 +622,13 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
     const matches = await listGoogleManagerClients({
       accessToken,
       managerCustomerId,
-      descriptiveName,
+      ownerTagPrefix: adSyntraAssetTagPrefix(context.clerkUserId),
     });
-    const match = matches.find((item) => item.status === "ENABLED");
+    const baseName = requiredString(context.setupSnapshot, "customerName");
+    const match = matches.find((item) =>
+      item.status === "ENABLED" &&
+      item.descriptiveName.startsWith(baseName.slice(0, Math.max(1, 255 - adSyntraAssetTagPrefix(context.clerkUserId).length - 10))),
+    );
     if (match) {
       return {
         resolution: "found",
@@ -711,7 +720,9 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
     const { discovery } = await freshMetaDiscovery(context.clerkUserId);
     const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId, context.clerkUserId);
     const business = discovery.businessPortfolios.items.find((item) =>
-      item.id === resourceId && item.name === taggedName,
+      item.id === resourceId &&
+      item.name.startsWith(requiredString(context.setupSnapshot, "businessName")) &&
+      item.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
     );
     if (!business) {
       throw new ProviderProvisioningError(
@@ -725,7 +736,10 @@ export const metaBusinessProvisioningAdapter: ProvisioningAdapter = {
   async reconcile(context) {
     const { discovery } = await freshMetaDiscovery(context.clerkUserId);
     const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "businessName"), context.operationId, context.clerkUserId);
-    const business = discovery.businessPortfolios.items.find((item) => item.name === taggedName);
+    const business = discovery.businessPortfolios.items.find((item) =>
+      item.name.startsWith(requiredString(context.setupSnapshot, "businessName")) &&
+      item.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
+    );
     if (business) {
       return {
         resolution: "found",
@@ -887,7 +901,12 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
       "GET",
       { fields: "id,name,account_status,business,currency,timezone_id" },
     );
-    if (response.name !== taggedName || Number(response.account_status) !== 1) {
+    if (
+      typeof response.name !== "string" ||
+      !response.name.startsWith(requiredString(context.setupSnapshot, "accountName")) ||
+      !response.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)) ||
+      Number(response.account_status) !== 1
+    ) {
       throw new ProviderProvisioningError(
         "Meta returned the Ad Account, but its name or active status did not match the requested setup.",
         "META_AD_ACCOUNT_NOT_READY",
@@ -927,7 +946,11 @@ export const metaAdAccountProvisioningAdapter: ProvisioningAdapter = {
     const { accessToken } = await freshMetaDiscovery(context.clerkUserId);
     const taggedName = metaTaggedName(requiredString(context.setupSnapshot, "accountName"), context.operationId, context.clerkUserId);
     const accounts = await listMetaEdge(accessToken, "me/adaccounts", "id,name,account_status,business");
-    const tagged = accounts.find((account) => account.name === taggedName);
+    const tagged = accounts.find((account) =>
+      typeof account.name === "string" &&
+      account.name.startsWith(requiredString(context.setupSnapshot, "accountName")) &&
+      account.name.includes(adSyntraAssetTagPrefix(context.clerkUserId)),
+    );
     const id = metaId(tagged?.id ?? tagged?.account_id);
     if (tagged && id) {
       return {

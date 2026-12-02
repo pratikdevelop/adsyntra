@@ -10,6 +10,7 @@ import {
   type ProvisioningProvider,
 } from "../models/provisioning-operation.model.js";
 import {
+  cancelProvisioningOperation,
   confirmProvisioningOperation,
   createOrReuseProvisioningOperation,
   getProvisioningOperationForUser,
@@ -234,6 +235,7 @@ function serializeOperation(operation: Awaited<ReturnType<typeof getProvisioning
     ...(operation.customerConfirmedAt
       ? { customerConfirmedAt: operation.customerConfirmedAt }
       : {}),
+    ...(operation.cancelledAt ? { cancelledAt: operation.cancelledAt } : {}),
     ...(operation.startedAt ? { startedAt: operation.startedAt } : {}),
     ...(operation.completedAt ? { completedAt: operation.completedAt } : {}),
     attemptCount: operation.attemptCount,
@@ -371,6 +373,46 @@ router.get("/provisioning-operations/:operationId", async (req: Request, res: Re
   } catch (error) {
     console.error("Failed to retrieve provisioning operation:", error);
     return sendError(res, 500, "Unable to retrieve the provisioning operation right now.");
+  }
+});
+
+/**
+ * POST /api/onboarding/provisioning-operations/:operationId/cancel
+ * Body: { "cancelled": true }
+ * Cancels a preview/known safe operation only when no provider create may
+ * already have succeeded. Ambiguous or partially-created operations cannot
+ * be discarded.
+ */
+router.post("/provisioning-operations/:operationId/cancel", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.operationId)) {
+    return sendError(res, 400, "Invalid provisioning operation ID.");
+  }
+
+  try {
+    const record = asRecord(req.body, "Request body");
+    assertOnlyKeys(record, ["cancelled"], "Request body");
+    if (record.cancelled !== true) {
+      return sendError(res, 400, "Set cancelled to true to discard this unused setup operation.");
+    }
+    const operation = await cancelProvisioningOperation(clerkUserId, req.params.operationId);
+    return res.status(200).json({
+      success: true,
+      operation: serializeOperation(operation),
+      providerAssetsCreated: false,
+      message: "The unused provisioning operation was cancelled. You can prepare a corrected setup preview.",
+    });
+  } catch (error) {
+    if (error instanceof ProvisioningOperationStateError) {
+      const status = /not found/i.test(error.message) ? 404 : 409;
+      return sendError(res, status, error.message);
+    }
+    if (error instanceof Error && /Request body|cancelled|unsupported field/i.test(error.message)) {
+      return sendError(res, 400, error.message);
+    }
+    console.error("Failed to cancel provisioning operation:", error);
+    return sendError(res, 500, "Unable to cancel the provisioning operation right now.");
   }
 });
 

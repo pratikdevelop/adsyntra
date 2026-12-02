@@ -7,6 +7,7 @@ import {
 } from "../../config/google-ads-api-access-level.js";
 import {
   getGoogleAdsPlatformManagerCustomerId,
+  getGoogleAdsPlatformOperatorUserIds,
   getGoogleAdsPlatformReadiness,
 } from "../../config/google-ads-platform.js";
 import {
@@ -248,9 +249,19 @@ async function googlePlatformContext(): Promise<{
   const validatedAt = savedStatus.lastValidatedAt
     ? new Date(savedStatus.lastValidatedAt).getTime()
     : 0;
-  const validationIsFresh = savedStatus.validatedManagerCustomerId === managerCustomerId &&
+  const currentOperators = getGoogleAdsPlatformOperatorUserIds();
+  const authorizedOperatorIsStillAllowed =
+    Boolean(savedStatus.authorizedByClerkUserId) &&
+    currentOperators.includes(savedStatus.authorizedByClerkUserId ?? "");
+  const now = Date.now();
+  const validationIsFresh =
+    savedStatus.connected &&
+    authorizedOperatorIsStillAllowed &&
+    savedStatus.validatedManagerCustomerId === managerCustomerId &&
     Number.isFinite(validatedAt) &&
-    Date.now() - validatedAt < 24 * 60 * 60 * 1000;
+    validatedAt > 0 &&
+    validatedAt <= now &&
+    now - validatedAt < 24 * 60 * 60 * 1000;
 
   const accessToken = await getGoogleAdsPlatformAccessToken();
   if (!validationIsFresh) {

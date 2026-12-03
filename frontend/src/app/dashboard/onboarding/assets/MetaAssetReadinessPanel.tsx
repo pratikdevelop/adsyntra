@@ -372,8 +372,10 @@ export default function MetaAssetReadinessPanel({
                   <p className="mt-1 text-[11px] leading-5 text-slate-600">Tasks: {result.selectedAdAccount.userAccess.tasks?.join(", ") || "Not returned"}</p>
                   <p className="mt-1 text-[11px] leading-5 text-slate-600">{result.selectedAdAccount.userAccess.message}</p>
                 </div>
-                {result.selectedAdAccount.business && (
-                  <p className="mt-1 text-xs text-slate-500">Business: {result.selectedAdAccount.business.name || result.selectedAdAccount.business.id}</p>
+                {result.selectedAdAccount.business ? (
+                  <p className="mt-1 text-xs text-slate-500">Business Portfolio: {result.selectedAdAccount.business.name || result.selectedAdAccount.business.id}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-amber-700">Meta did not return an owning Business Portfolio for this selected Ad Account. The ad account can still be active, but Business-owned Pixels and other portfolio assets may not be discoverable until the correct business relationship/access is available.</p>
                 )}
                 {result.selectedAdAccount.linkedInstagramAccounts.length > 0 && (
                   <p className="mt-2 text-xs text-slate-600">

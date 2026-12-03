@@ -673,9 +673,9 @@ export default function OnboardingAssetReadinessPage() {
                               <div className="mt-4 rounded-xl border border-slate-200 p-4">
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                   <div>
-                                    <p className="text-sm font-semibold text-slate-900">Step 2 complete · Advertising accounts discovered</p>
+                                    <p className="text-sm font-semibold text-slate-900">{isBeginnerJourney ? "Step 3 · Select your advertising account" : "Step 2 · Select your advertising account"}</p>
                                     <p className="mt-1 text-xs leading-5 text-slate-600">
-                                      Select one account for this workspace. Once saved, AdSyntra will unlock the next selected platform.
+                                      AdSyntra found {connection.accounts.length} account{connection.accounts.length === 1 ? "" : "s"} you can access. Choose the account you want to manage. Once saved, the next platform will unlock.
                                     </p>
                                   </div>
                                   <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-semibold text-emerald-800">

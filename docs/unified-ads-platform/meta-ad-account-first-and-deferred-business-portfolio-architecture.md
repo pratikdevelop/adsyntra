@@ -41,9 +41,9 @@ For the selected Business Portfolio, show a clear relationship result:
 | Status | Meaning | Recommended action |
 |---|---|---|
 | `owned_by_selected_business` | The selected Ad Account's live `business{id,name}` points to this Portfolio. | Continue. |
-| `agency_access` | Meta's Ad Account `/agencies` edge returns this Portfolio. It has access, but is not necessarily the owner. | Continue with the existing partner access; do not claim ownership. |
-| `not_connected` | A live Ad Account read returned no owning Business and a successful `/agencies` read did not return the chosen Portfolio. | Offer a one-time ownership claim only when the user is a Business Admin. Also offer switching to another Ad Account already owned by the chosen Portfolio. |
-| `owned_by_another_business` | The Ad Account's live `business{id,name}` points to a different Portfolio and the chosen Portfolio is not returned through `/agencies`. | Do not claim/move the account. Show the current owner and offer to switch to an Ad Account already owned by the chosen Portfolio. Partner access can be requested by the owner/admin in Meta. |
+| `agency_access` | The selected account appears in this Business's `/owned_ad_accounts` inventory with `access_type=AGENCY`. It has access, but is not necessarily the owner. | Continue with the existing partner access; do not claim ownership. |
+| `not_connected` | A live Ad Account read returned no owning Business, and a successful read of the chosen Business's `/owned_ad_accounts` inventory did not return this Ad Account. | Offer a one-time ownership claim only when the user is a Business Admin. Also offer switching to another Ad Account already owned by the chosen Portfolio. |
+| `owned_by_another_business` | The Ad Account's live `business{id,name}` points to a different Portfolio and the chosen Business's `/owned_ad_accounts` inventory does not show this account as `AGENCY`. | Do not claim/move the account. Show the current owner and offer to switch to an Ad Account already owned by the chosen Portfolio. Partner access can be requested by the owner/admin in Meta. |
 | `unable_to_verify` | A required read failed, permission is missing, or the API response was ambiguous. | Do not offer a claim. Ask the user to refresh, reconnect or verify in Meta. |
 | `not_selected` | No Ad Account is selected. | Ask the user to select an Ad Account first. |
 
@@ -72,7 +72,7 @@ Offer the claim only when all of the following are true:
 1. A Meta Ad Account is selected.
 2. A live GET of `/act_<AD_ACCOUNT_ID>?fields=id,name,business{id,name}` succeeded.
 3. The Ad Account response did not return an owning Business.
-4. A successful GET of `/act_<AD_ACCOUNT_ID>/agencies` did not return the target Business.
+4. A successful GET of `/<BUSINESS_ID>/owned_ad_accounts` did not return the selected Ad Account with `access_type=AGENCY` or `OWNER`.
 5. The target Business was returned through `/me/businesses` and its `permitted_roles` includes `ADMIN`.
 6. The account ID is normalized to `act_<numeric_id>`.
 
@@ -95,7 +95,7 @@ The server must:
 1. Authenticate the AdSyntra user and load the currently selected Meta Ad Account from the database. Do not trust an Ad Account ID supplied by the browser.
 2. Re-fetch `/me/businesses` and verify that the requested target Business is returned with `ADMIN` in `permitted_roles`.
 3. Re-read the selected Ad Account's `business{id,name}` and verify it has no owner.
-4. Re-read `/act_<AD_ACCOUNT_ID>/agencies` and verify the target Business does not already have agency access.
+4. Re-read `/<BUSINESS_ID>/owned_ad_accounts` and verify that the selected Ad Account is not already listed with `access_type=AGENCY` or `OWNER`.
 5. Only then POST to `/{BUSINESS_ID}/owned_ad_accounts` with `adaccount_id=act_<AD_ACCOUNT_ID>`.
 6. Treat `access_status=CONFIRMED` as a provisional response until a follow-up Ad Account read verifies `business.id === targetBusinessId`.
 7. Treat `access_status=PENDING` as pending, never as connected.
@@ -124,7 +124,7 @@ Use the configured Graph API version and the connected Meta token, with the toke
 |---|---|---|
 | Business Portfolios visible to identity | GET `/me/businesses?fields=id,name,verification_status,permitted_roles` | Requested/granted `business_management` must be checked. |
 | Account's owning Business | GET `/act_<id>?fields=id,name,business{id,name}` | Authoritative owner relationship returned by the Ad Account. |
-| Businesses with access to Ad Account | GET `/act_<id>/agencies?fields=id,name` | Distinguishes agency access from ownership. |
+| Business Ad Account access inventory | GET `/<business-id>/owned_ad_accounts?fields=id,account_id,name,account_status,access_type` | Returns accounts the Business can access; `access_type` distinguishes `OWNER` and `AGENCY`. |
 | User-accessible Pages | GET `/me/accounts` | Read Page identity/tasks and linked Instagram fields where permitted. |
 | Business-owned Pages | GET `/<business-id>/owned_pages` | Business-owned asset inventory. |
 | Business client/shared Pages | GET `/<business-id>/client_pages` | Shared Page access. |
@@ -175,4 +175,4 @@ For Meta:
 - Business Owned Ad Accounts edge: https://developers.facebook.com/docs/graph-api/reference/business/owned_ad_accounts/
 - Business Asset Management overview: https://developers.facebook.com/docs/business-management-apis/business-asset-management/overview
 
-**Release gate:** The claim endpoint and the account `/agencies` relationship read have not been tested with this Meta app, its granted permissions or a real test Business. Run unit tests, API tests, frontend lint/build, and a controlled Meta test-account walkthrough before merging.
+**Release gate:** The claim endpoint and the Business `/<business-id>/owned_ad_accounts` inventory have not been tested with this Meta app, its granted permissions or a real test Business. Run unit tests, API tests, frontend lint/build, and a controlled Meta test-account walkthrough before merging.

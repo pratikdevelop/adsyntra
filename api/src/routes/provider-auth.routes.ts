@@ -422,6 +422,46 @@ async function discoverGoogleAdsAccounts(
 }
 
 
+/**
+ * An explicit provider response saying that no account/customer exists is a
+ * beginner setup outcome, not a generic discovery failure. Never infer this
+ * from 401/403 responses: those mean access could not be verified.
+ */
+function isExplicitGoogleNoAccountError(error: unknown): error is GoogleAdsApiRequestError {
+  if (!(error instanceof GoogleAdsApiRequestError)) return false;
+  if (error.httpStatus === 401 || error.httpStatus === 403) return false;
+
+  return [
+    /\\bno\\s+(?:(?:directly|accessible)\\s+)*(?:(?:google\\s+ads|advertiser)\\s+)*(?:accounts?|customers?)\\s+(?:(?:were|was|are|is)\\s+)?found\\b/i,
+    /\\b(?:google\\s+ads\\s+)?(?:account|customer)(?:\\s+account)?\\s+(?:(?:was|is)\\s+)?not\\s+found\\b/i,
+    /\\bCUSTOMER_NOT_FOUND\\b/i,
+  ].some((pattern) => pattern.test(error.message));
+}
+
+async function discoverGoogleAdsAccountsWithEmptyFallback(
+  accessToken: string,
+  developerToken: string | undefined,
+): ReturnType<typeof discoverGoogleAdsAccounts> {
+  try {
+    return await discoverGoogleAdsAccounts(accessToken, developerToken);
+  } catch (error) {
+    if (!isExplicitGoogleNoAccountError(error)) throw error;
+
+    console.info("Google Ads explicitly reported no accessible account; using the beginner account-creation path.", {
+      httpStatus: error.httpStatus,
+      apiStatus: error.apiStatus,
+      requestId: error.requestId,
+    });
+
+    return {
+      accessibleCustomerResourceNames: [],
+      accounts: [],
+      managerAccountsExpanded: 0,
+      warnings: [],
+    };
+  }
+}
+
 // ------------------------------------------------------------------
 // PERSISTENT OAUTH STATE
 // ------------------------------------------------------------------
@@ -746,7 +786,7 @@ router.get("/google/accounts", async (req, res) => {
     // refresh token and retry discovery exactly once.
     let discovery: Awaited<ReturnType<typeof discoverGoogleAdsAccounts>>;
     try {
-      discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken, developerToken);
     } catch (error) {
       if (!(error instanceof GoogleAdsApiRequestError) || error.httpStatus !== 401) {
         throw error;
@@ -758,7 +798,7 @@ router.get("/google/accounts", async (req, res) => {
       accessToken = await getProviderAccessToken(userId, "googleAds", {
         forceRefresh: true,
       });
-      discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken, developerToken);
     }
 
     // Save accounts belonging to the currently authorized Google identity.

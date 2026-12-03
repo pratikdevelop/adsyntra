@@ -83,6 +83,17 @@ interface MetaAssetGroup<T> {
   message: string;
 }
 
+export type MetaPageAdAccountAssociation =
+  | "promoted_under_selected_account"
+  | "not_listed_under_selected_account"
+  | "permission_missing"
+  | "unable_to_verify"
+  | "not_checked";
+
+export type MetaPixelAdAccountAssociation =
+  | "not_verified_read_only"
+  | "not_checked";
+
 export interface MetaAssetDiscoveryResult {
   success: true;
   apiVersion: string;
@@ -126,7 +137,7 @@ export interface MetaAssetDiscoveryResult {
     source: string[];
     tasks: string[];
     canAdvertise: boolean | null;
-    adAccountAssociation: "not_checked";
+    adAccountAssociation: MetaPageAdAccountAssociation;
   }>;
   instagramAccounts: MetaAssetGroup<{
     /** Canonical Instagram User ID (ig_user_id for Business Asset nodes). */
@@ -143,7 +154,7 @@ export interface MetaAssetDiscoveryResult {
     name: string;
     businessId: string;
     businessName: string;
-    selectedAdAccountAssociation: "not_checked";
+    selectedAdAccountAssociation: MetaPixelAdAccountAssociation;
   }>;
   warnings: string[];
   readOnly: true;
@@ -282,6 +293,24 @@ export function metaPageCanAdvertise(tasks: unknown): boolean | null {
   const normalized = tasks.filter((task): task is string => typeof task === "string").map((task) => task.toUpperCase());
   if (normalized.includes("ADVERTISE") || normalized.includes("MANAGE")) return true;
   return false;
+}
+
+/**
+ * Meta documents AdAccount.promote_pages as the Pages previously promoted
+ * under that ad account. A match is evidence of a recorded relationship;
+ * absence is not proof that a Page is unusable for every campaign objective.
+ */
+export function classifyMetaPageAdAccountAssociation(
+  pageId: string,
+  selectedAccountPromotedPageIds: ReadonlySet<string> | null,
+  checkStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked",
+): MetaPageAdAccountAssociation {
+  if (checkStatus === "not_checked") return "not_checked";
+  if (checkStatus === "permission_missing") return "permission_missing";
+  if (checkStatus === "unable_to_verify" || !selectedAccountPromotedPageIds) return "unable_to_verify";
+  return selectedAccountPromotedPageIds.has(pageId)
+    ? "promoted_under_selected_account"
+    : "not_listed_under_selected_account";
 }
 
 
@@ -598,6 +627,36 @@ export async function discoverMetaAssetReadiness(
     }
   }
 
+  let selectedAccountPromotedPageIds: Set<string> | null = null;
+  let selectedAccountPageCheckStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked" =
+    selectedAdAccount ? "unable_to_verify" : "not_checked";
+  if (selectedAdAccount) {
+    const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (!selectedAccountNodeId) {
+      selectedAccountPageCheckStatus = "unable_to_verify";
+    } else if (!hasAdsRead && !hasAdsManagement) {
+      selectedAccountPageCheckStatus = "permission_missing";
+    } else {
+      try {
+        const promotedPages = await graphList<MetaPage>(
+          graphApiVersion,
+          `${selectedAccountNodeId}/promote_pages`,
+          accessToken,
+          "id,name",
+        );
+        selectedAccountPromotedPageIds = new Set(
+          promotedPages.map((page) => asString(page.id)).filter((id): id is string => Boolean(id)),
+        );
+        selectedAccountPageCheckStatus = "success";
+      } catch (error) {
+        selectedAccountPageCheckStatus = readinessForGraphError(error) === "permission_missing"
+          ? "permission_missing"
+          : "unable_to_verify";
+        warnings.push(`Pages previously promoted under the selected Ad Account could not be loaded: ${errorMessage(error)}`);
+      }
+    }
+  }
+
   const businessPortfolios: MetaAssetDiscoveryResult["businessPortfolios"] = {
     status: "unable_to_verify",
     items: [],
@@ -888,14 +947,18 @@ export async function discoverMetaAssetReadiness(
       source: Array.from(item.source),
       tasks,
       canAdvertise: tasks.length ? metaPageCanAdvertise(tasks) : null,
-      adAccountAssociation: "not_checked" as const,
+      adAccountAssociation: classifyMetaPageAdAccountAssociation(
+        item.id,
+        selectedAccountPromotedPageIds,
+        selectedAccountPageCheckStatus,
+      ),
     };
   });
 
   pages.items = pageItems;
   pages.status = buildGroupStatus(pageItems.length, pageSourceStates);
   pages.message = pageItems.length
-    ? `${pageItems.length} Facebook Page${pageItems.length === 1 ? "" : "s"} discovered. Page access tasks are reported where Meta returned them; Page-to-ad-account compatibility is not inferred.`
+    ? `${pageItems.length} Facebook Page${pageItems.length === 1 ? "" : "s"} discovered. The selected Ad Account's promote_pages relationship is checked where Meta permits it; a Page not listed there is not automatically considered incompatible with every campaign objective.`
     : pages.status === "permission_missing"
       ? "Grant pages_show_list and/or business_management in Meta Login for Business to discover accessible Pages."
       : pages.status === "unable_to_verify"
@@ -922,12 +985,12 @@ export async function discoverMetaAssetReadiness(
 
   const pixelItems = Array.from(pixelMap.values()).map((item) => ({
     ...item,
-    selectedAdAccountAssociation: "not_checked" as const,
+    selectedAdAccountAssociation: selectedAdAccount ? "not_verified_read_only" as const : "not_checked" as const,
   }));
   pixels.items = pixelItems;
   pixels.status = buildGroupStatus(pixelItems.length, pixelSourceStates);
   pixels.message = pixelItems.length
-    ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. Their relationship to the selected ad account is not yet verified.`
+    ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. Their sharing with the selected Ad Account is not verified by this read-only check; Meta's documented shared_accounts operation changes access rather than reading it.`
     : pixels.status === "permission_missing"
       ? "Grant ads_read and business_management in Meta Login for Business to discover Pixels / Datasets."
       : pixels.status === "unable_to_verify"

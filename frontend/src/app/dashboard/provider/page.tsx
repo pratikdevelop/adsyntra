@@ -1166,7 +1166,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Workspace resources</p>
             <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Additional resources & Meta account connections</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-              Google Business Profile remains optional. Meta details below are tied to the selected Ad Account; Business Portfolio-only assets are not listed again here.
+              Google Business Profile remains optional. Meta Business Portfolios and their assets are shown here, with an explicit check for the selected Ad Account and safe switch/claim actions when needed.
             </p>
           </div>
 
@@ -1193,7 +1193,14 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
               </div>
             </details>
 
-            <MetaAssetReadinessPanel enabled={meta.connected} showSetupGuides />
+            <MetaAssetReadinessPanel
+              enabled={meta.connected}
+              showSetupGuides
+              availableAdAccounts={meta.accounts}
+              onSelectAdAccount={async (accountId) => {
+                await selectAccount("metaAds", accountId);
+              }}
+            />
           </div>
         </section>
 

@@ -69,9 +69,13 @@ function statusStyle(status: string): string {
 export default function ProviderAccountCreationEligibilityPanel({
   enabled,
   runId,
+  activeProvider,
+  onProviderProgressUpdated,
 }: {
   enabled: boolean;
   runId: string;
+  activeProvider: Provider;
+  onProviderProgressUpdated?: () => Promise<void> | void;
 }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [result, setResult] = useState<EligibilityResponse | null>(null);
@@ -136,15 +140,15 @@ export default function ProviderAccountCreationEligibilityPanel({
         throw new Error(payload.message || "Google Ads discovery failed (HTTP " + response.status + ").");
       }
 
-      // Re-read eligibility after discovery. The provider response, not a
-      // client-side checkbox, determines whether the account setup is complete.
+      // Re-read provider eligibility and the onboarding inventory.
       await load();
+      await onProviderProgressUpdated?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Google Ads discovery failed.");
     } finally {
       setIsLoading(false);
     }
-  }, [getToken, load, runId]);
+  }, [getToken, load, onProviderProgressUpdated, runId]);
 
   useEffect(() => {
     if (!googleManualSetupLaunched) return;
@@ -182,15 +186,16 @@ export default function ProviderAccountCreationEligibilityPanel({
         throw new Error(payload.message || "Meta Ad Account discovery failed (HTTP " + response.status + ").");
       }
 
-      // Refresh the Ad Account inventory first, then re-read Pages,
-      // Business Portfolios and eligibility from Meta.
+      // Refresh Meta inventory and provider eligibility before the flow
+      // can move to the next selected platform.
       await load();
+      await onProviderProgressUpdated?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Meta setup could not be refreshed.");
     } finally {
       setIsLoading(false);
     }
-  }, [getToken, load, runId]);
+  }, [getToken, load, onProviderProgressUpdated, runId]);
 
   useEffect(() => {
     if (!metaManualSetupLaunched) return;
@@ -220,15 +225,16 @@ export default function ProviderAccountCreationEligibilityPanel({
   if (!enabled || !isLoaded || !isSignedIn) return null;
 
   const providerSettingsHref = "#discovered-advertising-accounts";
+  const activeProviderTitle = activeProvider === "google" ? "Google Ads" : "Meta Ads";
 
   return (
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Beginner setup · Account creation eligibility</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">What can AdSyntra set up for you?</h2>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Platform setup · Current step</p>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">Complete your {activeProviderTitle} setup</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
-            AdSyntra checks your connected identity, existing assets, permissions and provider rules. An empty account list is normal for a new advertiser; it does not mean onboarding has failed.
+            Your {activeProviderTitle} connection is active. Follow the checks below, complete any required setup with the provider, and return here so AdSyntra can verify the account before unlocking the next platform.
           </p>
         </div>
         <button
@@ -237,7 +243,7 @@ export default function ProviderAccountCreationEligibilityPanel({
           disabled={isLoading}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isLoading ? "Checking…" : "Recheck eligibility"}
+          {isLoading ? "Checking…" : `Recheck ${activeProviderTitle} setup`}
         </button>
       </div>
 
@@ -254,7 +260,7 @@ export default function ProviderAccountCreationEligibilityPanel({
       {result && (
         <>
           <div className="mt-5 grid gap-4">
-            {(["google", "meta"] as const).map((provider) => {
+            {([activeProvider] as const).map((provider) => {
               const item = result.providers[provider];
               if (!item) return null;
               const googleFirstAccountAction = provider === "google"

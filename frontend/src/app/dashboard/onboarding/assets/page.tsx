@@ -116,6 +116,20 @@ function getAccountName(account: unknown): string {
   return id ? `Account ${id}` : "Advertising account";
 }
 
+/**
+ * Google Manager Accounts administer advertiser accounts but are not
+ * advertiser accounts themselves. Treat an unclassified Google account as
+ * existing so the beginner flow never encourages a possible duplicate.
+ */
+function hasGoogleAdsAdvertiserAccount(accounts: unknown[]): boolean {
+  return accounts.some((account) => {
+    if (!account || typeof account !== "object") return true;
+
+    const record = account as Record<string, unknown>;
+    return record.isManager !== true && record.manager !== true;
+  });
+}
+
 const META_AD_ACCOUNT_STATUS_LABELS: Record<number, string> = {
   1: "Active",
   2: "Disabled",
@@ -282,11 +296,20 @@ export default function OnboardingAssetReadinessPage() {
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
   const isBeginnerJourney = snapshot?.run.mode === "beginner";
   const discoveryComplete = useMemo(
-    () => selectedProviders.length > 0 && selectedProviders.every(
-      (provider) => snapshot?.run.discoveredProviders?.includes(provider) === true,
-    ),
+    () => selectedProviders.length > 0 && selectedProviders.every((provider) => {
+      const connection = snapshot?.providers[provider];
+      return connection?.connected === true &&
+        snapshot?.run.discoveredProviders?.includes(provider) === true;
+    }),
     [selectedProviders, snapshot],
   );
+  const hasExistingAdvertisingAccount =
+    hasGoogleAdsAdvertiserAccount(snapshot?.providers.google.accounts ?? []) ||
+    (snapshot?.providers.meta.accounts.length ?? 0) > 0;
+  // Never infer "first-time advertiser" from an empty or partially loaded
+  // inventory. Every selected provider must complete discovery first.
+  const isFirstTimeAdvertiserJourney =
+    isBeginnerJourney && discoveryComplete && !hasExistingAdvertisingAccount;
 
   const readyProviders = useMemo(
     () => selectedProviders.filter((provider) => {
@@ -337,7 +360,7 @@ export default function OnboardingAssetReadinessPage() {
       const nextSnapshot = await readInventory();
       applyInventory(nextSnapshot);
 
-      if (provider === "google" && data.status === "no_accounts" && isBeginnerJourney) {
+      if (provider === "google" && data.status === "no_accounts" && isFirstTimeAdvertiserJourney) {
         setNotice("Your Google identity is connected. No existing Google Ads account was found, which is normal for a new advertiser. AdSyntra will now check the account-creation path and any provider setup step.");
       } else if (provider === "google" && data.status === "no_accounts") {
         setNotice(data.message || "Google authorization is active, but no Google Ads accounts were found for this login.");
@@ -401,11 +424,13 @@ export default function OnboardingAssetReadinessPage() {
 
         <header className="mb-8">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Phase 3 · Business asset discovery and eligibility</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{isBeginnerJourney ? "Set up your advertising accounts" : "Review your advertising assets"}</h1>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{isFirstTimeAdvertiserJourney ? "Set up your advertising accounts" : isBeginnerJourney && !discoveryComplete ? "Check your advertising accounts" : "Review your advertising assets"}</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-            {isBeginnerJourney
-              ? "AdSyntra checks what can be discovered and created for your business. You do not need to own an advertising account already; any unavoidable provider setup steps will be explained and your progress will be preserved."
-              : "AdSyntra checks the advertising accounts already accessible to your connected providers. Review the results below before linking assets or preparing campaigns."}
+            {isFirstTimeAdvertiserJourney
+              ? "AdSyntra has completed discovery for every selected provider and can now determine whether an existing account should be reused or first-time setup is needed."
+              : isBeginnerJourney && !discoveryComplete
+                ? "Before deciding whether you need a new advertising account, AdSyntra must finish discovery for every provider selected in this onboarding run. An unconnected or unchecked provider is not treated as an account with zero assets."
+                : "AdSyntra checks the advertising accounts already accessible to your connected providers. Review the results below before linking assets or preparing campaigns."}
           </p>
         </header>
 
@@ -417,6 +442,16 @@ export default function OnboardingAssetReadinessPage() {
         {notice && (
           <div role="status" className="mb-6 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
             {notice}
+          </div>
+        )}
+
+        {isBeginnerJourney && selectedProviders.length > 0 && !discoveryComplete && (
+          <div role="status" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm leading-6 text-amber-900">
+            <p className="font-semibold">Account setup is paused until discovery is complete.</p>
+            <p className="mt-1">Connect every selected provider and run its discovery check first. AdSyntra will not show account-creation options or assume that an unchecked provider has no existing account.</p>
+            <Link href={providerSettingsHref} className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">
+              Manage provider connections
+            </Link>
           </div>
         )}
 
@@ -432,9 +467,9 @@ export default function OnboardingAssetReadinessPage() {
             <p className="mt-1 text-xs text-slate-500">A zero-account result still counts as a completed check</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{isBeginnerJourney ? "Existing accounts selected" : "Selected ad accounts"}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{isFirstTimeAdvertiserJourney ? "Existing accounts selected" : "Selected ad accounts"}</p>
             <p className="mt-2 text-3xl font-bold">{readyProviders.length} / {selectedProviders.length}</p>
-            <p className="mt-1 text-xs text-slate-500">{isBeginnerJourney ? "Not required when AdSyntra is checking first-time account setup" : "One selected account per chosen provider; selection does not mean provider-active"}</p>
+            <p className="mt-1 text-xs text-slate-500">{isFirstTimeAdvertiserJourney ? "Not required when AdSyntra is checking first-time account setup" : "One selected account per chosen provider; selection does not mean provider-active"}</p>
           </div>
         </section>
 
@@ -442,7 +477,7 @@ export default function OnboardingAssetReadinessPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold">Discovered advertising accounts</h2>
-              <p className="mt-1 text-sm text-slate-500">{isBeginnerJourney ? "Existing accounts are reused where available. If none exist yet, AdSyntra checks whether the provider lets us create them." : "These are the accounts returned by the provider integrations currently connected to AdSyntra."}</p>
+              <p className="mt-1 text-sm text-slate-500">{isFirstTimeAdvertiserJourney ? "Existing accounts are reused where available. If none exist yet, AdSyntra checks whether the provider lets us create them." : "These are the accounts returned by the provider integrations currently connected to AdSyntra."}</p>
             </div>
             <button
               type="button"
@@ -473,25 +508,25 @@ export default function OnboardingAssetReadinessPage() {
                         <h3 className="font-bold text-slate-900">{details.title}</h3>
                         <p className="mt-1 text-xs leading-5 text-slate-500">{details.subtitle}</p>
                       </div>
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${!connection.connected ? "bg-slate-100 text-slate-600" : connection.accounts.length > 0 ? "bg-emerald-100 text-emerald-700" : isBeginnerJourney ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}`}>
+                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${!connection.connected ? "bg-slate-100 text-slate-600" : connection.accounts.length > 0 ? "bg-emerald-100 text-emerald-700" : isFirstTimeAdvertiserJourney ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}`}>
                         {!connection.connected
                           ? "Not connected"
                           : connection.accounts.length > 0
                             ? `${connection.accounts.length} account${connection.accounts.length === 1 ? "" : "s"} found`
                             : discovered
-                              ? isBeginnerJourney ? "Not created yet · Checked" : "Checked · No account found"
+                              ? isFirstTimeAdvertiserJourney ? "Not created yet · Checked" : "Checked · No account found"
                               : "Connected · Not checked"}
                       </span>
                     </div>
 
                     {!connection.connected ? (
                       <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                        Connect {details.title} to continue. {isBeginnerJourney ? "An existing advertising account is not required for the beginner setup path." : "Then choose an accessible advertising account."}
+                        Connect {details.title} to continue. {isFirstTimeAdvertiserJourney ? "An existing advertising account is not required for the beginner setup path." : "Then choose an accessible advertising account."}
                       </p>
                     ) : connection.accounts.length === 0 ? (
-                      <p className={`mt-4 rounded-lg p-3 text-sm leading-6 ${isBeginnerJourney ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-800"}`}>
+                      <p className={`mt-4 rounded-lg p-3 text-sm leading-6 ${isFirstTimeAdvertiserJourney ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-800"}`}>
                         {discovered
-                          ? isBeginnerJourney
+                          ? isFirstTimeAdvertiserJourney
                             ? `No existing ${details.shortName} advertising account was found. That is expected for a first-time advertiser; the eligibility section below checks what AdSyntra can set up and whether the provider requires a first-time step.`
                             : `AdSyntra checked this ${details.shortName} connection but did not receive an advertising account. Review provider access, then run discovery again.`
                           : `The ${details.shortName} identity is connected. Run account discovery to check which advertising accounts it can access.`}
@@ -533,7 +568,7 @@ export default function OnboardingAssetReadinessPage() {
                       </button>
                     )}
 
-                    {!isBeginnerJourney && connection.connected && connection.accounts.length > 0 && !hasSelectedAccount && (
+                    {!isFirstTimeAdvertiserJourney && connection.connected && connection.accounts.length > 0 && !hasSelectedAccount && (
                       <p className="mt-3 text-xs text-amber-700">Choose the account AdSyntra should use from Account Connections.</p>
                     )}
                   </section>
@@ -544,7 +579,7 @@ export default function OnboardingAssetReadinessPage() {
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <p className="max-w-2xl text-xs leading-5 text-slate-500">
-              {isBeginnerJourney ? "You can manage connected provider identities here. Choosing an existing ad account is optional until the provider eligibility check confirms that an account should be reused." : "Account selection is managed in Account Connections. You can return there at any time to connect another provider or select a different account."}
+              {isFirstTimeAdvertiserJourney ? "You can manage connected provider identities here. Choosing an existing ad account is optional until the provider eligibility check confirms that an account should be reused." : "Account selection is managed in Account Connections. You can return there at any time to connect another provider or select a different account."}
             </p>
             <Link href={providerSettingsHref} className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
               Manage account connections
@@ -567,9 +602,9 @@ export default function OnboardingAssetReadinessPage() {
           </div>
         </section>
 
-        {isBeginnerJourney ? (
+        {isFirstTimeAdvertiserJourney ? (
           <ProviderAccountCreationEligibilityPanel enabled={selectedProviders.length > 0} runId={runId} />
-        ) : (
+        ) : isBeginnerJourney && !discoveryComplete ? null : (
           <>
             {selectedProviders.includes("google") && (
               <GoogleAdsAccessReadinessPanel enabled={true} />
@@ -581,13 +616,13 @@ export default function OnboardingAssetReadinessPage() {
         )}
 
         <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">
-          <p className="text-sm font-semibold text-blue-900">{isBeginnerJourney ? "No provider assets were created during this check" : "No provider assets were created or changed"}</p>
+          <p className="text-sm font-semibold text-blue-900">{isFirstTimeAdvertiserJourney ? "No provider assets were created during this check" : "No provider assets were created or changed"}</p>
           <p className="mt-1 text-sm leading-6 text-blue-800">
-            {isBeginnerJourney
+            {isFirstTimeAdvertiserJourney
               ? "The beginner path does not require an existing ad account to continue through eligibility. AdSyntra will ask for your explicit approval before any future Business Portfolio or Ad Account creation request; campaigns will never be published automatically."
               : "This screen only reads account data already returned by Google Ads and Meta Ads. A connected identity, a discovered account and an eligible asset are different states. AdSyntra will ask before any asset is created or linked."}
           </p>
-          {!isBeginnerJourney && !accountSelectionComplete && selectedProviders.length > 0 && (
+          {!isFirstTimeAdvertiserJourney && !accountSelectionComplete && selectedProviders.length > 0 && (
             <p className="mt-2 text-xs font-medium text-blue-900">
               Complete each selected provider connection and choose one active ad account before continuing with account-level management checks.
             </p>

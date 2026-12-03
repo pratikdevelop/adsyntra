@@ -307,12 +307,13 @@ export default function MetaAssetReadinessPanel({
         const items = displayResult.pages.items.filter(
           (item) => item.adAccountAssociation === "promoted_under_selected_account",
         );
-        const permissionMissing = displayResult.pages.items.some(
-          (item) => item.adAccountAssociation === "permission_missing",
-        );
-        const lookupFailed = displayResult.warnings.some((warning) =>
+        const pageLookupWarning = displayResult.warnings.find((warning) =>
           warning.includes("Pages previously promoted under the selected Ad Account could not be loaded"),
         );
+        const lookupFailed = Boolean(pageLookupWarning);
+        const permissionMissing = displayResult.pages.items.some(
+          (item) => item.adAccountAssociation === "permission_missing",
+        ) || Boolean(pageLookupWarning && /permission/i.test(pageLookupWarning));
         const status: ReadinessStatus = !displayResult.selectedAdAccount
           ? "not_selected"
           : items.length > 0
@@ -363,6 +364,7 @@ export default function MetaAssetReadinessPanel({
     : null;
 
   const providerSettingsWarnings = (displayResult?.warnings ?? []).filter((warning) =>
+    !/Pixel|Dataset/i.test(warning) &&
     /Meta permissions could not be verified|selected Meta ad account|selected Ad Account|selected ad account|selected account's linked Instagram/i.test(warning),
   );
 
@@ -515,21 +517,23 @@ export default function MetaAssetReadinessPanel({
                   </div>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">{item.id}</p>
                   <p className="mt-1 text-[11px] text-slate-600">
-                    Access: {item.source.join(", ")}. Tasks: {item.tasks.length ? item.tasks.join(", ") : "Not returned"}.
+                    Access: {showSetupGuides ? "Previously promoted under the selected Ad Account" : item.source.join(", ")}. Tasks: {item.tasks.length ? item.tasks.join(", ") : "Not returned"}.
                   </p>
                   {item.canAdvertise === false && <p className="mt-1 text-[11px] text-amber-700">The returned Page tasks do not include ADVERTISE or MANAGE.</p>}
-                  <p className="mt-1 text-[11px] text-slate-600">
-                    Selected Ad Account relationship: {item.adAccountAssociation === "promoted_under_selected_account"
-                      ? "Previously promoted under this account"
-                      : item.adAccountAssociation === "not_listed_under_selected_account"
-                        ? "Not listed in this account's promoted Pages"
-                        : item.adAccountAssociation === "permission_missing"
-                          ? "Could not check — permission missing"
-                          : item.adAccountAssociation === "unable_to_verify"
-                            ? "Could not verify"
-                            : "Not checked"}
-                  </p>
-                  {item.adAccountAssociation === "not_listed_under_selected_account" && (
+                  {!showSetupGuides && (
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      Selected Ad Account relationship: {item.adAccountAssociation === "promoted_under_selected_account"
+                        ? "Previously promoted under this account"
+                        : item.adAccountAssociation === "not_listed_under_selected_account"
+                          ? "Not listed in this account's promoted Pages"
+                          : item.adAccountAssociation === "permission_missing"
+                            ? "Could not check — permission missing"
+                            : item.adAccountAssociation === "unable_to_verify"
+                              ? "Could not verify"
+                              : "Not checked"}
+                    </p>
+                  )}
+                  {!showSetupGuides && item.adAccountAssociation === "not_listed_under_selected_account" && (
                     <p className="mt-1 text-[11px] text-amber-700">Meta did not return this Page from the selected account's promote_pages list. This means no prior promoted relationship was found; it does not prove the Page is incompatible with every campaign objective.</p>
                   )}
                 </>
@@ -573,7 +577,7 @@ export default function MetaAssetReadinessPanel({
                 <>
                   <p className="text-xs font-semibold text-slate-900">{item.username ? `@${item.username}` : item.name || `Instagram ${item.id}`}</p>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">{item.id}</p>
-                  <p className="mt-1 text-[11px] text-slate-600">Access: {item.source.join(", ")}</p>
+                  <p className="mt-1 text-[11px] text-slate-600">Access: {showSetupGuides ? "Directly connected to the selected Ad Account" : item.source.join(", ")}</p>
                 </>
               )}
               accordion={showSetupGuides}
@@ -617,7 +621,9 @@ export default function MetaAssetReadinessPanel({
                   </div>
                   <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-blue-900">
                     <p className="font-semibold">Why AdSyntra may not show it yet</p>
-                    <p className="mt-1">AdSyntra checks Instagram accounts returned through accessible Facebook Pages, the selected ad account and discovered Business Portfolios. A Professional account that is not linked to an accessible Page, added to a visible Business Portfolio or connected to the selected ad account may not appear.</p>
+                    <p className="mt-1">{showSetupGuides
+                      ? "Provider Settings lists only Instagram identities returned directly by the selected Ad Account. A profile visible elsewhere in Meta Business settings is not repeated here unless Meta also returns it through this Ad Account. The campaign Identity selector is the final availability check."
+                      : "AdSyntra checks Instagram accounts returned through accessible Facebook Pages, the selected ad account and discovered Business Portfolios. A Professional account that is not linked to an accessible Page, added to a visible Business Portfolio or connected to the selected ad account may not appear."}</p>
                   </div>
                   <p>After linking or adding the account, return to AdSyntra and select <strong>Refresh Meta checks</strong>. Discovery is read-only; it does not add or claim the Instagram asset for you.</p>
                   <a href="https://www.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="inline-flex font-semibold text-blue-700 underline underline-offset-2">Open the official Meta Instagram Business setup guide</a>

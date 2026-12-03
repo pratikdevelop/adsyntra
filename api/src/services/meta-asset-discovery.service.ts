@@ -694,6 +694,13 @@ export async function claimMetaAdAccountForBusiness(
       "already_owned_by_target",
     );
   }
+  if (selectedAccountAccess) {
+    throw new MetaBusinessClaimError(
+      "Meta lists this Ad Account in the Business Portfolio inventory but did not return a recognized OWNER or AGENCY access type. AdSyntra will not attempt an ownership claim until the relationship can be verified.",
+      409,
+      "business_access_type_unverified",
+    );
+  }
 
   let claimResponse: MetaGraphEnvelope<never>;
   try {
@@ -981,6 +988,7 @@ export async function discoverMetaAssetReadiness(
 
   const businessAccountInventory = new Map<string, {
     checkSucceeded: boolean;
+    accountFound: boolean;
     accessType: string | null;
   }>();
   const selectedAccountNodeIdForBusinessCheck = selectedAdAccount
@@ -1007,10 +1015,11 @@ export async function discoverMetaAssetReadiness(
         );
         businessAccountInventory.set(businessId, {
           checkSucceeded: true,
+          accountFound: Boolean(matchingAccount),
           accessType: asString(matchingAccount?.access_type)?.toUpperCase() ?? null,
         });
       } catch (error) {
-        businessAccountInventory.set(businessId, { checkSucceeded: false, accessType: null });
+        businessAccountInventory.set(businessId, { checkSucceeded: false, accountFound: false, accessType: null });
         warnings.push(`Ad Account inventory for Business Portfolio ${businessId} could not be loaded: ${errorMessage(error)}`);
       }
     }
@@ -1487,26 +1496,26 @@ export async function discoverMetaAssetReadiness(
     let relationship: MetaBusinessAdAccountRelationship = "not_selected";
 
     if (selectedAdAccount) {
-      if (accessType === "AGENCY") {
-        relationship = "agency_access";
-      } else if (selectedAccountBusinessLookupSucceeded && selectedAccountBusiness) {
+      if (selectedAccountBusinessLookupSucceeded && selectedAccountBusiness) {
         if (isOwner) {
-          relationship = "owned_by_selected_business";
-        } else if (accessType === "OWNER") {
-          // The Ad Account and Business-side reads disagree. Do not guess which
-          // relationship is current or offer a claim/switch action from stale data.
+          relationship = accessType === "AGENCY" ? "unable_to_verify" : "owned_by_selected_business";
+        } else if (accessType === "AGENCY") {
+          relationship = "agency_access";
+        } else if (!businessAccountCheck?.checkSucceeded) {
           relationship = "unable_to_verify";
-        } else if (businessAccountCheck?.checkSucceeded) {
-          relationship = "owned_by_another_business";
+        } else if (businessAccountCheck.accountFound) {
+          relationship = "unable_to_verify";
         } else {
-          relationship = "unable_to_verify";
+          relationship = "owned_by_another_business";
         }
       } else if (selectedAccountBusinessLookupSucceeded && !selectedAccountBusiness) {
-        relationship = businessAccountCheck?.checkSucceeded && !accessType
+        relationship = businessAccountCheck?.checkSucceeded && !businessAccountCheck.accountFound
           ? "not_connected"
           : "unable_to_verify";
       } else if (accessType === "OWNER") {
         relationship = "owned_by_selected_business";
+      } else if (accessType === "AGENCY") {
+        relationship = "agency_access";
       } else {
         relationship = "unable_to_verify";
       }
@@ -1517,7 +1526,7 @@ export async function discoverMetaAssetReadiness(
       selectedAccountBusinessLookupSucceeded &&
       !selectedAccountBusiness &&
       businessAccountCheck?.checkSucceeded &&
-      !accessType &&
+      !businessAccountCheck.accountFound &&
       isBusinessAdmin,
     );
 

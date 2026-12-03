@@ -988,7 +988,11 @@ export async function discoverMetaAssetReadiness(
     : null;
 
   if (selectedAccountNodeIdForBusinessCheck) {
-    for (const portfolio of businessPortfolios.items) {
+    const portfoliosToCheck = businessPortfolios.items.slice(0, MAX_BUSINESSES_TO_EXPAND);
+    if (businessPortfolios.items.length > portfoliosToCheck.length) {
+      warnings.push(`Business Ad Account relationship checks are limited to the first ${MAX_BUSINESSES_TO_EXPAND} accessible Portfolios in this refresh.`);
+    }
+    for (const portfolio of portfoliosToCheck) {
       const businessId = asString(portfolio.id);
       if (!businessId) continue;
       try {

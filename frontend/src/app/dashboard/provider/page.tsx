@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import MetaAssetReadinessPanel from "../onboarding/assets/MetaAssetReadinessPanel";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
@@ -935,6 +936,15 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
           </div>
         </div>
 
+        <nav className="mt-6 flex flex-wrap gap-2" aria-label="Provider settings sections">
+          <Link href="#account-connections" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700">
+            Account connections
+          </Link>
+          <Link href="#business-assets" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100">
+            Manage business assets
+          </Link>
+        </nav>
+
         {/* Notifications */}
         {error && (
           <div className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -986,7 +996,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
         {/* Provider Cards */}
         <div className="mt-10">
-          <div className="flex items-end justify-between">
+          <div id="account-connections" className="flex items-end justify-between scroll-mt-24">
             <div>
               <h2 className="text-lg font-bold tracking-tight">Advertising Platforms</h2>
               <p className="mt-1 text-sm text-slate-500">Connect your accounts, select an active account, and manage campaigns.</p>
@@ -997,7 +1007,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             {/* Google Ads */}
-            <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md">
+            <section id="google-ads-accounts" className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md scroll-mt-24">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-white text-xl font-bold text-blue-600 shadow-sm">G</div>
@@ -1053,7 +1063,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             </section>
 
             {/* Meta Ads */}
-            <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md">
+            <section id="meta-ads-accounts" className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md scroll-mt-24">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-xl font-bold text-white shadow-sm">M</div>
@@ -1098,6 +1108,147 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             </p>
           </div>
         </div>
+        <section id="business-assets" className="mt-10 scroll-mt-24">
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-start sm:justify-between sm:p-7">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Provider settings · Business assets</p>
+              <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-950">Manage additional business assets</h2>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+                Check assets already accessible to your connected Meta identity, then follow the provider-hosted steps to add anything that is missing. You can return here and refresh the inventory at any time; you do not need to repeat onboarding.
+              </p>
+            </div>
+            <Link href="#account-connections" className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700">
+              Back to account connections
+            </Link>
+          </div>
+
+          {meta.connected ? (
+            <MetaAssetReadinessPanel enabled={meta.connected} />
+          ) : (
+            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <p className="text-sm font-semibold text-amber-900">Connect Meta Ads to check your business assets</p>
+              <p className="mt-1 text-xs leading-5 text-amber-800">
+                The live inventory check needs the Meta identity that you connected to AdSyntra. Connect Meta Ads first, then come back here to discover Business Portfolios, Pages, Instagram identities and Pixels/Datasets.
+              </p>
+              <Link href="#meta-ads-accounts" className="mt-3 inline-flex rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800">
+                Go to Meta Ads connection
+              </Link>
+            </div>
+          )}
+
+          <div className="mt-6">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Step-by-step setup guides</h3>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                Prefer an existing customer-owned asset when one is suitable. Create a new one only when needed, using the official Google or Meta experience.
+              </p>
+            </div>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <article className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-slate-900">1. Meta Business Portfolio</h4>
+                  <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">Optional until needed</span>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  First check whether your connected identity can already access a suitable Business Portfolio. Reuse it when possible; otherwise create a portfolio owned by your business in Meta Business Suite.
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                  <li>Open Meta Business Settings and review existing portfolios.</li>
+                  <li>If none is suitable, create your business portfolio and complete Meta's requested business details.</li>
+                  <li>Make sure your identity has Business Admin access, then add or assign the relevant Page and ad account.</li>
+                </ol>
+                <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                  Open Meta Business Settings
+                </a>
+              </article>
+
+              <article className="rounded-xl border border-slate-200 bg-white p-4">
+                <h4 className="text-sm font-bold text-slate-900">2. Facebook Page</h4>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  Use a Page you already manage when it fits the business. If you need a new Page, create it in Facebook, then add it to the right Business Portfolio and grant the connected identity the required Page tasks.
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                  <li>Open Pages and choose Create new Page, then enter the business name and category.</li>
+                  <li>In Business Settings, assign the Page to the customer-owned Business Portfolio.</li>
+                  <li>Confirm that the connected identity has the required MANAGE or ADVERTISE task for the intended workflow.</li>
+                </ol>
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                  <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Create a Facebook Page</a>
+                  <a href="https://business.facebook.com/business/learn/video/create-facebook-page" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Meta Page setup guide</a>
+                </div>
+              </article>
+
+              <article className="rounded-xl border border-slate-200 bg-white p-4">
+                <h4 className="text-sm font-bold text-slate-900">3. Instagram Business account</h4>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  Convert an existing Instagram profile to a Professional account and choose Business, or create a new profile first. Connect it to the relevant Facebook Page when your workflow requires that relationship, then make sure the business can access it.
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                  <li>In Instagram, open Settings and activity → Account type and tools.</li>
+                  <li>Choose Switch to professional account, select a category and choose Business.</li>
+                  <li>Complete the Page/business connection where needed, then return and refresh Meta discovery.</li>
+                </ol>
+                <a href="https://en-gb.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                  Meta Instagram Business setup guide
+                </a>
+              </article>
+
+              <article className="rounded-xl border border-slate-200 bg-white p-4">
+                <h4 className="text-sm font-bold text-slate-900">4. Meta Pixel / Dataset</h4>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  Create or reuse a web data source in Events Manager. A Pixel/Dataset must be shared with the business and the ad account that will use it; creating it alone does not prove that the selected ad account can access it.
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                  <li>In Events Manager, choose Connect data → Web → Meta Pixel.</li>
+                  <li>Choose manual installation, a supported partner integration or a tag manager.</li>
+                  <li>Configure and test events, then grant the correct business and ad-account access.</li>
+                  <li>Return here and refresh discovery to confirm that the asset is visible.</li>
+                </ol>
+                <a href="https://eventsmanager.facebook.com/business/tools/meta-pixel" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                  Open Meta Pixel setup guide
+                </a>
+              </article>
+
+              <article className="rounded-xl border border-slate-200 bg-white p-4">
+                <h4 className="text-sm font-bold text-slate-900">5. Additional advertising accounts</h4>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  You can manage more than one discovered advertiser account. The connected Google or Meta identity must first be granted access to the account by its provider-side administrator.
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                  <li>For Google Ads, refresh account discovery and select another account from the Google Ads card.</li>
+                  <li>For Meta Ads, reconnect or refresh the Meta account inventory after the account is shared with your identity.</li>
+                  <li>Select the account you want AdSyntra to manage in Account Connections.</li>
+                </ol>
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                  <Link href="#google-ads-accounts" className="text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Google Ads accounts</Link>
+                  <Link href="#meta-ads-accounts" className="text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Meta Ads accounts</Link>
+                </div>
+              </article>
+
+              <article className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-slate-900">6. Google Business Profile</h4>
+                  <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">Optional · deferred</span>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  Google Business Profile is separate from Google Ads and is only needed for eligible local-business workflows. You can add or claim the profile with Google, but AdSyntra's Business Profile integration is deferred and this setup does not change your advertising-account readiness.
+                </p>
+                <a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                  Add or claim a Google Business Profile
+                </a>
+              </article>
+            </div>
+          </div>
+
+          <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4">
+            <p className="text-sm font-semibold text-blue-900">What AdSyntra does after you finish provider setup</p>
+            <p className="mt-1 text-xs leading-5 text-blue-800">
+              AdSyntra can re-read the assets exposed to your connected identity when you refresh Meta checks. This inventory is read-only: AdSyntra does not create, claim, move, assign or delete assets here. Page-to-ad-account and Pixel-to-ad-account compatibility still need a dedicated relationship check before a campaign relies on them.
+            </p>
+          </div>
+        </section>
+
         {onboardingRunId && (
          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-5">
            <div>

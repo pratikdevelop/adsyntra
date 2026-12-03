@@ -26,12 +26,23 @@ interface MetaPermission {
   purpose: string;
 }
 
+type MetaBusinessAdAccountRelationship =
+  | "not_selected"
+  | "owned_by_selected_business"
+  | "agency_access"
+  | "not_connected"
+  | "owned_by_another_business"
+  | "unable_to_verify";
+
 interface MetaBusinessPortfolio {
   id: string;
   name: string;
   verificationStatus: string | null;
   permittedRoles: string[];
   discoverySource: string;
+  selectedAdAccountRelationship: MetaBusinessAdAccountRelationship;
+  canClaimSelectedAdAccount: boolean;
+  selectedAdAccountOwner: { id: string; name: string | null } | null;
 }
 
 interface MetaPage {
@@ -232,15 +243,24 @@ function PermissionName({ permission }: { permission: MetaPermission }) {
 export default function MetaAssetReadinessPanel({
   enabled,
   showSetupGuides = false,
+  availableAdAccounts = [],
+  onSelectAdAccount,
 }: {
   enabled: boolean;
   showSetupGuides?: boolean;
+  availableAdAccounts?: unknown[];
+  onSelectAdAccount?: (accountId: string) => Promise<void>;
 }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [result, setResult] = useState<MetaDiscoveryResponse | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [lastChecked, setLastChecked] = useState("");
+  const [selectedBusinessPortfolioId, setSelectedBusinessPortfolioId] = useState("");
+  const [showClaimConfirmation, setShowClaimConfirmation] = useState(false);
+  const [isClaiming, setIsClaiming] = useState(false);
+  const [claimAttemptedBusinessId, setClaimAttemptedBusinessId] = useState("");
+  const [claimFeedback, setClaimFeedback] = useState<{ status: string; message: string } | null>(null);
 
   const load = useCallback(async () => {
     if (!enabled || !isSignedIn) return;
@@ -276,6 +296,98 @@ export default function MetaAssetReadinessPanel({
     if (enabled && isLoaded && isSignedIn) void load();
   }, [enabled, isLoaded, isSignedIn, load]);
 
+  useEffect(() => {
+    const portfolios = result?.businessPortfolios.items ?? [];
+    if (!portfolios.length) {
+      setSelectedBusinessPortfolioId("");
+      return;
+    }
+    setSelectedBusinessPortfolioId((current) => {
+      if (portfolios.some((item) => item.id === current)) return current;
+      return result?.selectedAdAccount?.business?.id ?? portfolios[0]?.id ?? "";
+    });
+  }, [result]);
+
+  const selectedBusinessPortfolio = displayResult?.businessPortfolios.items.find(
+    (item) => item.id === selectedBusinessPortfolioId,
+  ) ?? null;
+
+  const getAvailableAccount = (account: unknown): { id: string; name: string; businessId: string | null } | null => {
+    if (!account || typeof account !== "object") return null;
+    const record = account as Record<string, unknown>;
+    const rawId = record.id ?? record.accountId ?? record.account_id;
+    if (typeof rawId !== "string" && typeof rawId !== "number") return null;
+    const idValue = String(rawId).trim();
+    if (!idValue) return null;
+    const id = /^act_/i.test(idValue) ? `act_${idValue.slice(4)}` : /^\\d+$/.test(idValue) ? `act_${idValue}` : idValue;
+    const business = record.business && typeof record.business === "object"
+      ? record.business as Record<string, unknown>
+      : null;
+    return {
+      id,
+      name: typeof record.name === "string" && record.name.trim() ? record.name : id,
+      businessId: typeof business?.id === "string" ? business.id : null,
+    };
+  };
+
+  const accountsForSelectedBusiness = selectedBusinessPortfolio
+    ? availableAdAccounts
+        .map(getAvailableAccount)
+        .filter((item): item is { id: string; name: string; businessId: string | null } =>
+          Boolean(item && item.businessId === selectedBusinessPortfolio.id),
+        )
+    : [];
+
+  const submitAdAccountClaim = async () => {
+    if (!selectedBusinessPortfolio || !result?.selectedAdAccount || !selectedBusinessPortfolio.canClaimSelectedAdAccount) return;
+    setIsClaiming(true);
+    setClaimAttemptedBusinessId(selectedBusinessPortfolio.id);
+    setClaimFeedback(null);
+    setError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before submitting the claim.");
+      const response = await fetch(`${API_BASE_URL}/api/auth/meta-assets/claim-ad-account`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          businessId: selectedBusinessPortfolio.id,
+          confirmOwnershipClaim: true,
+        }),
+      });
+      const payload = await response.json().catch(() => ({})) as {
+        success?: boolean;
+        status?: string;
+        message?: string;
+      };
+      if (!response.ok || payload.success !== true) {
+        throw new Error(payload.message || `Meta claim request failed (HTTP ${response.status}).`);
+      }
+      const status = payload.status || "PENDING";
+      setClaimFeedback({
+        status,
+        message: payload.message || "Meta received the ownership request. Refresh the relationship status before continuing.",
+      });
+      setShowClaimConfirmation(false);
+      await load();
+    } catch (cause) {
+      // Once a claim POST has been attempted, do not invite an immediate retry:
+      // an interrupted response can still mean Meta received the one-time request.
+      setClaimFeedback({
+        status: "CHECK_REQUIRED",
+        message: cause instanceof Error
+          ? `${cause.message} Do not submit the claim again yet. Refresh discovery and check Meta Business notifications first.`
+          : "The claim result is uncertain. Do not submit it again yet; check Meta Business notifications first.",
+      });
+      setShowClaimConfirmation(false);
+    } finally {
+      setIsClaiming(false);
+    }
+  };
+
   const fallbackAssetGroup = <T,>(assetName: string): MetaAssetGroup<T> => ({
     status: error ? "unable_to_verify" : "not_checked",
     items: [],
@@ -302,72 +414,6 @@ export default function MetaAssetReadinessPanel({
     readOnly: true,
   } : null);
 
-  const selectedAdAccountPagesGroup: MetaAssetGroup<MetaPage> | null = displayResult
-    ? (() => {
-        const items = displayResult.pages.items.filter(
-          (item) => item.adAccountAssociation === "promoted_under_selected_account",
-        );
-        const pageLookupWarning = displayResult.warnings.find((warning) =>
-          warning.includes("Pages previously promoted under the selected Ad Account could not be loaded"),
-        );
-        const lookupFailed = Boolean(pageLookupWarning);
-        const permissionMissing = displayResult.pages.items.some(
-          (item) => item.adAccountAssociation === "permission_missing",
-        ) || Boolean(pageLookupWarning && /permission/i.test(pageLookupWarning));
-        const status: ReadinessStatus = !displayResult.selectedAdAccount
-          ? "not_selected"
-          : items.length > 0
-            ? "ready"
-            : permissionMissing
-              ? "permission_missing"
-              : lookupFailed
-                ? "unable_to_verify"
-                : "no_assets";
-        const message = !displayResult.selectedAdAccount
-          ? "Select a Meta Ad Account to check its previously promoted Pages."
-          : items.length > 0
-            ? `${items.length} Page${items.length === 1 ? "" : "s"} returned by the selected Ad Account's previously promoted Pages relationship.`
-            : permissionMissing
-              ? "Meta did not provide enough Page permission to verify the selected Ad Account relationship."
-              : lookupFailed
-                ? "Meta could not verify the selected Ad Account's previously promoted Pages. Review the discovery warnings and retry."
-                : "Meta did not return any Pages previously promoted under this Ad Account. This does not prove a Page cannot be selected in a new campaign; the campaign Page selector remains the final check.";
-        return { ...displayResult.pages, status, items, message };
-      })()
-    : null;
-
-  const selectedAdAccountInstagramGroup: MetaAssetGroup<MetaInstagramAccount> | null = displayResult
-    ? (() => {
-        const items = displayResult.instagramAccounts.items.filter(
-          (item) => item.source.includes("selected_ad_account_connection"),
-        );
-        const lookupFailed = displayResult.warnings.some((warning) =>
-          warning.includes("Instagram identities linked to the selected ad account could not be loaded") ||
-          warning.includes("selected account's linked Instagram identities were not checked"),
-        );
-        const status: ReadinessStatus = !displayResult.selectedAdAccount
-          ? "not_selected"
-          : items.length > 0
-            ? "ready"
-            : lookupFailed
-              ? "unable_to_verify"
-              : "no_assets";
-        const message = !displayResult.selectedAdAccount
-          ? "Select a Meta Ad Account to check its connected Instagram identities."
-          : items.length > 0
-            ? `${items.length} Instagram identit${items.length === 1 ? "y" : "ies"} returned directly by the selected Ad Account.`
-            : lookupFailed
-              ? "Meta could not verify Instagram identities connected directly to the selected Ad Account. Review the discovery warnings and retry."
-              : "Meta did not return an Instagram identity directly connected to this Ad Account. Instagram profiles visible elsewhere in a Business Portfolio are not listed here.";
-        return { ...displayResult.instagramAccounts, status, items, message };
-      })()
-    : null;
-
-  const providerSettingsWarnings = (displayResult?.warnings ?? []).filter((warning) =>
-    !/Pixel|Dataset/i.test(warning) &&
-    /Meta permissions could not be verified|selected Meta ad account|selected Ad Account|selected ad account|selected account's linked Instagram/i.test(warning),
-  );
-
   if (!isLoaded || (!enabled && !showSetupGuides)) return null;
 
   return (
@@ -375,10 +421,10 @@ export default function MetaAssetReadinessPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta Ads</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">{showSetupGuides ? "Selected Ad Account connections" : "Business assets and permissions"}</h2>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">{showSetupGuides ? "Business Portfolios & connected assets" : "Business assets and permissions"}</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
             {showSetupGuides
-              ? "Meta connections below are scoped to the selected Ad Account: its owning Business Portfolio, Pages previously promoted under it, and Instagram identities returned directly by it. Portfolio-wide asset inventories are not repeated here."
+              ? "View your Business Portfolios and their available Pages, Instagram identities and Pixels/Datasets. AdSyntra checks whether the selected Ad Account belongs to or has access through each Portfolio."
               : "When Meta Ads is connected, AdSyntra checks the permissions and assets visible to that identity. This is read-only; AdSyntra does not claim, create or link assets."}
           </p>
         </div>
@@ -468,8 +514,162 @@ export default function MetaAssetReadinessPanel({
           </div>
           )}
 
+          {showSetupGuides && displayResult.businessPortfolios.items.length > 0 && (
+            <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">Business Portfolio connection check</h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    Choose the Business Portfolio you want to work with. AdSyntra checks whether the selected Ad Account is owned by it, has agency access, or is not connected.
+                  </p>
+                </div>
+                <StatusPill status={selectedBusinessPortfolio?.selectedAdAccountRelationship === "owned_by_selected_business" || selectedBusinessPortfolio?.selectedAdAccountRelationship === "agency_access" ? "ready" : selectedBusinessPortfolio?.selectedAdAccountRelationship === "unable_to_verify" ? "unable_to_verify" : "action_required"} />
+              </div>
+              <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="meta-business-portfolio-select">Business Portfolio</label>
+              <select
+                id="meta-business-portfolio-select"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
+                value={selectedBusinessPortfolioId}
+                onChange={(event) => {
+                  setSelectedBusinessPortfolioId(event.target.value);
+                  setClaimFeedback(null);
+                }}
+              >
+                {displayResult.businessPortfolios.items.map((portfolio) => (
+                  <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>
+                ))}
+              </select>
+
+              {selectedBusinessPortfolio && (
+                <div className="mt-3 rounded-lg border border-white bg-white p-3">
+                  <p className="text-sm font-semibold text-slate-900">{selectedBusinessPortfolio.name}</p>
+                  <p className="mt-1 font-mono text-[10px] text-slate-500">{selectedBusinessPortfolio.id}</p>
+                  <p className="mt-2 text-xs font-semibold text-slate-800">
+                    {selectedBusinessPortfolio.selectedAdAccountRelationship === "owned_by_selected_business"
+                      ? "Ad Account is owned by this Business Portfolio"
+                      : selectedBusinessPortfolio.selectedAdAccountRelationship === "agency_access"
+                        ? "This Business Portfolio already has agency access to the Ad Account"
+                        : selectedBusinessPortfolio.selectedAdAccountRelationship === "not_connected"
+                          ? "This Ad Account is not connected to this Business Portfolio"
+                          : selectedBusinessPortfolio.selectedAdAccountRelationship === "owned_by_another_business"
+                            ? "This Ad Account is owned by another Business Portfolio"
+                            : selectedBusinessPortfolio.selectedAdAccountRelationship === "not_selected"
+                              ? "Select a Meta Ad Account to check this relationship"
+                              : "AdSyntra could not verify this relationship"}
+                  </p>
+
+                  {selectedBusinessPortfolio.selectedAdAccountOwner && selectedBusinessPortfolio.selectedAdAccountRelationship === "owned_by_another_business" && (
+                    <p className="mt-1 text-xs leading-5 text-amber-800">
+                      Current owner: {selectedBusinessPortfolio.selectedAdAccountOwner.name || selectedBusinessPortfolio.selectedAdAccountOwner.id}. An already-owned Ad Account cannot be claimed into another Portfolio through this flow.
+                    </p>
+                  )}
+
+                  {selectedBusinessPortfolio.selectedAdAccountRelationship === "not_connected" && (
+                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                      <p>The selected Ad Account has no owning Business Portfolio. You can request a one-time ownership claim for this Portfolio, provided you are its Business Admin.</p>
+                      {selectedBusinessPortfolio.canClaimSelectedAdAccount ? (
+                        <button
+                          type="button"
+                          disabled={claimAttemptedBusinessId === selectedBusinessPortfolio.id || isClaiming}
+                          onClick={() => setShowClaimConfirmation(true)}
+                          className="mt-3 rounded-lg bg-amber-700 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {claimAttemptedBusinessId === selectedBusinessPortfolio.id ? "Claim submitted / check status" : "Continue with this Ad Account"}
+                        </button>
+                      ) : (
+                        <p className="mt-2 text-xs">Claim is unavailable because the required Business Admin role or relationship checks could not be verified. Switch to an account already associated with this Portfolio, or ask its Business Admin.</p>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedBusinessPortfolio.selectedAdAccountRelationship === "owned_by_another_business" && (
+                    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-xs leading-5 text-slate-700">Choose an Ad Account already owned by {selectedBusinessPortfolio.name}. AdSyntra will switch the selected Ad Account without changing ownership.</p>
+                      {accountsForSelectedBusiness.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {accountsForSelectedBusiness.map((account) => (
+                            <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                              <div>
+                                <p className="text-xs font-semibold text-slate-900">{account.name}</p>
+                                <p className="font-mono text-[10px] text-slate-500">{account.id}</p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!onSelectAdAccount || account.id === displayResult.selectedAdAccount?.id}
+                                onClick={async () => {
+                                  await onSelectAdAccount?.(account.id);
+                                  await load();
+                                }}
+                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                {account.id === displayResult.selectedAdAccount?.id ? "Current account" : "Switch Ad Account"}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs leading-5 text-slate-600">No other discovered Ad Account is currently listed under this Portfolio. Use Refresh Meta accounts above to update the account list, or ask the Portfolio admin to grant access.</p>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedBusinessPortfolio.selectedAdAccountRelationship === "not_connected" && accountsForSelectedBusiness.length > 0 && (
+                    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="text-xs font-semibold text-slate-800">Or switch to an Ad Account already in this Portfolio</p>
+                      <div className="mt-2 space-y-2">
+                        {accountsForSelectedBusiness.map((account) => (
+                          <div key={account.id} className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs text-slate-700">{account.name} <span className="font-mono text-[10px] text-slate-400">{account.id}</span></span>
+                            <button
+                              type="button"
+                              disabled={!onSelectAdAccount || account.id === displayResult.selectedAdAccount?.id}
+                              onClick={async () => {
+                                await onSelectAdAccount?.(account.id);
+                                await load();
+                              }}
+                              className="text-xs font-semibold text-blue-700 underline underline-offset-2 disabled:text-slate-400"
+                            >
+                              Switch
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedBusinessPortfolio.selectedAdAccountRelationship === "unable_to_verify" && (
+                    <p className="mt-2 text-xs leading-5 text-amber-800">Do not claim or switch based on an unknown result. Refresh Meta checks and verify the relationship in Meta Business Settings first.</p>
+                  )}
+                </div>
+              )}
+              {claimFeedback && (
+                <div className={`mt-3 rounded-lg border p-3 text-xs leading-5 ${claimFeedback.status === "CONFIRMED" || claimFeedback.status === "ALREADY_ACCESSIBLE" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                  <p className="font-semibold">{claimFeedback.status === "CONFIRMED" ? "Ownership confirmed" : claimFeedback.status === "PENDING" ? "Claim pending" : claimFeedback.status === "ALREADY_ACCESSIBLE" ? "Already accessible" : "Check Meta claim status"}</p>
+                  <p className="mt-1">{claimFeedback.message}</p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {showClaimConfirmation && selectedBusinessPortfolio && displayResult.selectedAdAccount && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+              <section role="dialog" aria-modal="true" aria-labelledby="meta-claim-confirm-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
+                <h3 id="meta-claim-confirm-title" className="text-base font-bold text-slate-950">Confirm Ad Account ownership claim</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-700">
+                  You are asking Meta to claim <strong>{displayResult.selectedAdAccount.name}</strong> ({displayResult.selectedAdAccount.id}) for <strong>{selectedBusinessPortfolio.name}</strong>.
+                </p>
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                  This is a one-time ownership operation, not a temporary connection. Once claimed, the Ad Account can only be managed in this Business Portfolio. Meta may submit the request as Pending and require approval from an Ad Account Admin. Do not continue unless you intend this ownership change.
+                </div>
+                <div className="mt-4 flex flex-wrap justify-end gap-2">
+                  <button type="button" disabled={isClaiming} onClick={() => setShowClaimConfirmation(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Cancel</button>
+                  <button type="button" disabled={isClaiming} onClick={() => void submitAdAccountClaim()} className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{isClaiming ? "Submitting…" : "I understand — confirm claim"}</button>
+                </div>
+              </section>
+            </div>
+          )}
+
           <div className={showSetupGuides ? "mt-4 flex flex-col gap-3" : "mt-4 grid gap-3 lg:grid-cols-2"}>
-            {!showSetupGuides && (
             <AssetGroup
               title="Meta Business Portfolios"
               group={displayResult.businessPortfolios}
@@ -504,11 +704,10 @@ export default function MetaAssetReadinessPanel({
                 </div>
               ) : undefined}
             />
-            )}
 
             <AssetGroup
-              title={showSetupGuides ? "Facebook Pages previously promoted under this Ad Account" : "Facebook Pages"}
-              group={showSetupGuides ? selectedAdAccountPagesGroup ?? displayResult.pages : displayResult.pages}
+              title="Facebook Pages"
+              group={displayResult.pages}
               renderItem={(item) => (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -519,23 +718,21 @@ export default function MetaAssetReadinessPanel({
                   </div>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">{item.id}</p>
                   <p className="mt-1 text-[11px] text-slate-600">
-                    Access: {showSetupGuides ? "Previously promoted under the selected Ad Account" : item.source.join(", ")}. Tasks: {item.tasks.length ? item.tasks.join(", ") : "Not returned"}.
+                    Access: {item.source.join(", ")}. Tasks: {item.tasks.length ? item.tasks.join(", ") : "Not returned"}.
                   </p>
                   {item.canAdvertise === false && <p className="mt-1 text-[11px] text-amber-700">The returned Page tasks do not include ADVERTISE or MANAGE.</p>}
-                  {!showSetupGuides && (
-                    <p className="mt-1 text-[11px] text-slate-600">
-                      Selected Ad Account relationship: {item.adAccountAssociation === "promoted_under_selected_account"
-                        ? "Previously promoted under this account"
-                        : item.adAccountAssociation === "not_listed_under_selected_account"
-                          ? "Not listed in this account's promoted Pages"
-                          : item.adAccountAssociation === "permission_missing"
-                            ? "Could not check — permission missing"
-                            : item.adAccountAssociation === "unable_to_verify"
-                              ? "Could not verify"
-                              : "Not checked"}
-                    </p>
-                  )}
-                  {!showSetupGuides && item.adAccountAssociation === "not_listed_under_selected_account" && (
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    Selected Ad Account relationship: {item.adAccountAssociation === "promoted_under_selected_account"
+                      ? "Previously promoted under this account"
+                      : item.adAccountAssociation === "not_listed_under_selected_account"
+                        ? "Not listed in this account's promoted Pages"
+                        : item.adAccountAssociation === "permission_missing"
+                          ? "Could not check — permission missing"
+                          : item.adAccountAssociation === "unable_to_verify"
+                            ? "Could not verify"
+                            : "Not checked"}
+                  </p>
+                  {item.adAccountAssociation === "not_listed_under_selected_account" && (
                     <p className="mt-1 text-[11px] text-amber-700">Meta did not return this Page from the selected account's promote_pages list. This means no prior promoted relationship was found; it does not prove the Page is incompatible with every campaign objective.</p>
                   )}
                 </>
@@ -573,13 +770,13 @@ export default function MetaAssetReadinessPanel({
             />
 
             <AssetGroup
-              title={showSetupGuides ? "Instagram identities connected to this Ad Account" : "Instagram identities"}
-              group={showSetupGuides ? selectedAdAccountInstagramGroup ?? displayResult.instagramAccounts : displayResult.instagramAccounts}
+              title="Instagram identities"
+              group={displayResult.instagramAccounts}
               renderItem={(item) => (
                 <>
                   <p className="text-xs font-semibold text-slate-900">{item.username ? `@${item.username}` : item.name || `Instagram ${item.id}`}</p>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">{item.id}</p>
-                  <p className="mt-1 text-[11px] text-slate-600">Access: {showSetupGuides ? "Directly connected to the selected Ad Account" : item.source.join(", ")}</p>
+                  <p className="mt-1 text-[11px] text-slate-600">Access: {item.source.join(", ")}</p>
                 </>
               )}
               accordion={showSetupGuides}
@@ -623,9 +820,7 @@ export default function MetaAssetReadinessPanel({
                   </div>
                   <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-blue-900">
                     <p className="font-semibold">Why AdSyntra may not show it yet</p>
-                    <p className="mt-1">{showSetupGuides
-                      ? "Provider Settings lists only Instagram identities returned directly by the selected Ad Account. A profile visible elsewhere in Meta Business settings is not repeated here unless Meta also returns it through this Ad Account. The campaign Identity selector is the final availability check."
-                      : "AdSyntra checks Instagram accounts returned through accessible Facebook Pages, the selected ad account and discovered Business Portfolios. A Professional account that is not linked to an accessible Page, added to a visible Business Portfolio or connected to the selected ad account may not appear."}</p>
+                    <p className="mt-1">AdSyntra checks Instagram accounts returned through accessible Facebook Pages, the selected ad account and discovered Business Portfolios. A Professional account that is not linked to an accessible Page, added to a visible Business Portfolio or connected to the selected ad account may not appear.</p>
                   </div>
                   <p>After linking or adding the account, return to AdSyntra and select <strong>Refresh Meta checks</strong>. Discovery is read-only; it does not add or claim the Instagram asset for you.</p>
                   <a href="https://www.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="inline-flex font-semibold text-blue-700 underline underline-offset-2">Open the official Meta Instagram Business setup guide</a>
@@ -634,7 +829,6 @@ export default function MetaAssetReadinessPanel({
               ) : undefined}
             />
 
-            {!showSetupGuides && (
             <AssetGroup
               title="Meta Pixels / Datasets"
               group={displayResult.pixels}
@@ -703,14 +897,13 @@ export default function MetaAssetReadinessPanel({
                 </div>
               ) : undefined}
             />
-            )}
           </div>
 
-          {(showSetupGuides ? providerSettingsWarnings : displayResult.warnings).length > 0 && (
+          {displayResult.warnings.length > 0 && (
             <details className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <summary className="cursor-pointer text-xs font-semibold text-amber-900">Discovery warnings ({(showSetupGuides ? providerSettingsWarnings : displayResult.warnings).length})</summary>
+              <summary className="cursor-pointer text-xs font-semibold text-amber-900">Discovery warnings ({displayResult.warnings.length})</summary>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-5 text-amber-900">
-                {(showSetupGuides ? providerSettingsWarnings : displayResult.warnings).map((warning, index) => <li key={index}>{warning}</li>)}
+                {displayResult.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
               </ul>
             </details>
           )}
@@ -720,9 +913,7 @@ export default function MetaAssetReadinessPanel({
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          {showSetupGuides
-            ? "AdSyntra only reads the selected Ad Account's Business Portfolio, previously promoted Pages and directly connected Instagram identities. It does not create, claim, assign, share or modify provider assets. Pixel selection remains in Campaign Creation, where the selected Ad Account's Pixel inventory is used."
-            : "AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. For Pages, the result shows whether Meta lists the Page among those previously promoted under the selected Ad Account; the guide above explains how to check current Page availability in a draft ad. For Pixels / Datasets, AdSyntra checks the selected Ad Account's own Pixel inventory read-only, matching the lookup used by Campaign Creation."}
+          "AdSyntra displays the accessible Business Portfolios and their discovered Pages, Instagram identities and Pixels/Datasets. The selected Ad Account relationship is shown separately; ownership claims require a separate explicit confirmation and are never submitted automatically."
         </p>
       </div>
     </section>

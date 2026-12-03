@@ -231,10 +231,10 @@ export default function ProviderAccountCreationEligibilityPanel({
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Platform setup · Current step</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">Complete your {activeProviderTitle} setup</h2>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Step 2 · Provider setup guide</p>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">Complete your {activeProviderTitle} account setup</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
-            Your {activeProviderTitle} connection is active. Follow the checks below, complete any required setup with the provider, and return here so AdSyntra can verify the account before unlocking the next platform.
+            Your {activeProviderTitle} identity is connected and the first account check is complete. Follow the provider-specific instructions below. When you finish, return to Step 3 to verify account access; the next platform stays locked until this account is selected.
           </p>
         </div>
         <button
@@ -523,8 +523,8 @@ export default function ProviderAccountCreationEligibilityPanel({
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Platform setup guide</p>
-                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Google Ads setup checklist</h4>
+                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Step 2 · Google Ads account setup</p>
+                          <h4 className="mt-1 text-sm font-bold text-slate-950">Create or finish your Google Ads account</h4>
                         </div>
                         <span className="text-xs font-semibold text-blue-800">
                           {googleProgressCount} of 3 steps confirmed
@@ -560,7 +560,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                         <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
                           <p className="text-xs font-bold uppercase tracking-wide text-slate-700">First-time Google Ads account setup</p>
                           <p className="mt-2 text-xs leading-5 text-slate-600">
-                            Follow this only after Google discovery completes and confirms that you do not already have an advertiser account you can reuse. Keep using the same Google identity that you connected to AdSyntra.
+                            AdSyntra has completed the first account check and did not find an advertiser account for this Google identity. Use the same Google identity to create or finish your Google Ads account. Do not create a duplicate if Google shows that an account already exists.
                           </p>
                           {(item.status === "discovery_required" || item.status === "unable_to_verify" || item.status === "not_connected") && (
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
@@ -602,7 +602,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                               disabled={isLoading}
                               className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
                             >
-                              {isLoading ? "Checking…" : "I've completed setup — check Google Ads again"}
+                              {isLoading ? "Checking…" : "Step 3 · Check Google Ads accounts"}
                             </button>
                           </div>
                         </div>
@@ -677,7 +677,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                                   disabled={isLoading}
                                   className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
                                 >
-                                  {isLoading ? "Checking…" : "I’ve finished setup — check Google Ads again"}
+                                  {isLoading ? "Checking…" : "Step 3 · Check Google Ads accounts"}
                                 </button>
                               )}
                               {provider === "meta" && action.url && (

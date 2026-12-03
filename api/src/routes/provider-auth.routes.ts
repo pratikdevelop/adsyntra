@@ -432,9 +432,9 @@ function isExplicitGoogleNoAccountError(error: unknown): error is GoogleAdsApiRe
   if (error.httpStatus === 401 || error.httpStatus === 403) return false;
 
   return [
-    /\\bno\\s+(?:(?:directly|accessible)\\s+)*(?:(?:google\\s+ads|advertiser)\\s+)*(?:accounts?|customers?)\\s+(?:(?:were|was|are|is)\\s+)?found\\b/i,
-    /\\b(?:google\\s+ads\\s+)?(?:account|customer)(?:\\s+account)?\\s+(?:(?:was|is)\\s+)?not\\s+found\\b/i,
-    /\\bCUSTOMER_NOT_FOUND\\b/i,
+    /\bno\s+(?:(?:directly|accessible)\s+)*(?:(?:google\s+ads|advertiser)\s+)*(?:accounts?|customers?)\s+(?:(?:were|was|are|is)\s+)?found\b/i,
+    /\b(?:google\s+ads\s+)?(?:account|customer)(?:\s+account)?\s+(?:(?:was|is)\s+)?not\s+found\b/i,
+    /\bCUSTOMER_NOT_FOUND\b/i,
   ].some((pattern) => pattern.test(error.message));
 }
 

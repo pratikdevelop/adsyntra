@@ -808,7 +808,7 @@ export async function discoverMetaAssetReadiness(
   instagramAccounts.message = instagramItems.length
     ? `${instagramItems.length} Instagram identity asset${instagramItems.length === 1 ? "" : "s"} discovered from accessible Facebook Pages, selected ad accounts or Business Portfolios.`
     : instagramAccounts.status === "permission_missing"
-      ? "Grant business_management and ads_management in Meta Login for Business to discover Business Portfolio Instagram assets."
+      ? "Meta could not expose Instagram identities through the available sources. Check that the connected identity has access to the Instagram account and its linked Facebook Page or Business Portfolio, and that the required Instagram, Pages and Business permissions are granted."
       : instagramAccounts.status === "unable_to_verify"
         ? "Meta could not verify Instagram asset access. Review the warning details and retry."
         : "No Instagram professional/business accounts were returned through the connected Facebook Pages, selected ad account or discovered Business Portfolios. Make sure the Instagram account is linked to an accessible Facebook Page or added to the correct Business Portfolio, then refresh discovery.";

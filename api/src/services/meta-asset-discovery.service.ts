@@ -62,9 +62,14 @@ interface MetaPage {
 }
 
 interface MetaInstagramAccount {
+  /** Instagram User ID on IGUser edges, or Instagram Business Asset ID on business asset edges. */
   id?: string;
   username?: string;
   name?: string;
+  /** Actual Instagram profile ID returned by InstagramBusinessAsset nodes. */
+  ig_user_id?: string;
+  /** Actual Instagram username returned by InstagramBusinessAsset nodes. */
+  ig_username?: string;
 }
 
 interface MetaPixel {
@@ -123,7 +128,10 @@ export interface MetaAssetDiscoveryResult {
     adAccountAssociation: "not_checked";
   }>;
   instagramAccounts: MetaAssetGroup<{
+    /** Canonical Instagram User ID (ig_user_id for Business Asset nodes). */
     id: string;
+    /** Business Manager asset ID, kept separately from the Instagram User ID. */
+    businessAssetId: string | null;
     username: string | null;
     name: string | null;
     source: string[];
@@ -286,6 +294,30 @@ export function extractPageLinkedInstagramAccounts(page: MetaPage): MetaInstagra
     seen.add(id);
     return true;
   });
+}
+
+/**
+ * Normalize both Graph API Instagram node shapes to the real Instagram User ID.
+ * Page/ad-account edges return IGUser {id, username}; Business Portfolio
+ * owned/client Instagram asset edges return InstagramBusinessAsset
+ * {id, ig_user_id, ig_username}, where id is a different business asset ID.
+ */
+export function normalizeMetaInstagramIdentity(account: MetaInstagramAccount): {
+  id: string;
+  businessAssetId: string | null;
+  username: string | null;
+  name: string | null;
+} | null {
+  const graphId = asString(account.id);
+  const instagramUserId = asString(account.ig_user_id) ?? graphId;
+  if (!instagramUserId) return null;
+
+  return {
+    id: instagramUserId,
+    businessAssetId: graphId && graphId !== instagramUserId ? graphId : null,
+    username: asString(account.ig_username) ?? asString(account.username),
+    name: asString(account.name),
+  };
 }
 
 export function classifyMetaUserTasks(value: unknown): {
@@ -583,7 +615,12 @@ export async function discoverMetaAssetReadiness(
   }
 
   const instagramMap = new Map<string, {
-    id: string; username: string | null; name: string | null; source: Set<string>; businessId: string | null;
+    id: string;
+    businessAssetId: string | null;
+    username: string | null;
+    name: string | null;
+    source: Set<string>;
+    businessId: string | null;
   }>();
   const instagramSourceStates: MetaReadiness[] = [];
 
@@ -636,19 +673,18 @@ export async function discoverMetaAssetReadiness(
         pageMap.set(id, existing);
 
         for (const linkedAccount of extractPageLinkedInstagramAccounts(item)) {
-          const instagramId = asString(linkedAccount.id);
-          if (!instagramId) continue;
-          const instagramExisting = instagramMap.get(instagramId) ?? {
-            id: instagramId,
-            username: asString(linkedAccount.username),
-            name: asString(linkedAccount.name),
+          const normalized = normalizeMetaInstagramIdentity(linkedAccount);
+          if (!normalized) continue;
+          const instagramExisting = instagramMap.get(normalized.id) ?? {
+            ...normalized,
             source: new Set<string>(),
             businessId: null,
           };
           instagramExisting.source.add("facebook_page_connection");
-          if (!instagramExisting.username) instagramExisting.username = asString(linkedAccount.username);
-          if (!instagramExisting.name) instagramExisting.name = asString(linkedAccount.name);
-          instagramMap.set(instagramId, instagramExisting);
+          if (!instagramExisting.username) instagramExisting.username = normalized.username;
+          if (!instagramExisting.name) instagramExisting.name = normalized.name;
+          if (!instagramExisting.businessAssetId) instagramExisting.businessAssetId = normalized.businessAssetId;
+          instagramMap.set(normalized.id, instagramExisting);
         }
       }
 
@@ -683,10 +719,10 @@ export async function discoverMetaAssetReadiness(
         graphList<MetaPage>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_pages`, accessToken, "id,name,category,tasks"),
         graphList<MetaPage>(graphApiVersion, `${encodeURIComponent(businessId)}/client_pages`, accessToken, "id,name,category,tasks"),
         hasAdsManagement
-          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_instagram_assets`, accessToken, "id,username,name")
+          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_instagram_assets`, accessToken, "id,ig_user_id,ig_username")
           : Promise.reject(new MetaGraphRequestError("Grant ads_management to discover Business Portfolio Instagram assets." , 200)),
         hasAdsManagement
-          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/client_instagram_assets`, accessToken, "id,username,name")
+          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/client_instagram_assets`, accessToken, "id,ig_user_id,ig_username")
           : Promise.reject(new MetaGraphRequestError("Grant ads_management to discover client Instagram assets.", 200)),
         hasAdsRead
           ? graphList<MetaPixel>(graphApiVersion, `${encodeURIComponent(businessId)}/adspixels`, accessToken, "id,name")
@@ -727,19 +763,19 @@ export async function discoverMetaAssetReadiness(
         }
         instagramSourceStates.push(result.value.length ? "ready" : "no_assets");
         for (const item of result.value) {
-          const id = asString(item.id);
-          if (!id) continue;
-          const existing = instagramMap.get(id) ?? {
-            id,
-            username: asString(item.username),
-            name: asString(item.name),
+          const normalized = normalizeMetaInstagramIdentity(item);
+          if (!normalized) continue;
+          const existing = instagramMap.get(normalized.id) ?? {
+            ...normalized,
             source: new Set<string>(),
             businessId,
           };
           existing.source.add(source);
-          if (!existing.username) existing.username = asString(item.username);
-          if (!existing.name) existing.name = asString(item.name);
-          instagramMap.set(id, existing);
+          if (!existing.username) existing.username = normalized.username;
+          if (!existing.name) existing.name = normalized.name;
+          if (!existing.businessAssetId) existing.businessAssetId = normalized.businessAssetId;
+          if (!existing.businessId) existing.businessId = businessId;
+          instagramMap.set(normalized.id, existing);
         }
       };
 
@@ -798,6 +834,7 @@ export async function discoverMetaAssetReadiness(
 
   const instagramItems = Array.from(instagramMap.values()).map((item) => ({
     id: item.id,
+    businessAssetId: item.businessAssetId,
     username: item.username,
     name: item.name,
     source: Array.from(item.source),
@@ -881,6 +918,7 @@ export async function discoverMetaAssetReadiness(
                 if (!existing) {
                   instagramMap.set(account.id, {
                     id: account.id,
+                    businessAssetId: null,
                     username: account.username,
                     name: null,
                     source: new Set(["selected_ad_account_connection"]),
@@ -892,6 +930,7 @@ export async function discoverMetaAssetReadiness(
               }
               const refreshed = Array.from(instagramMap.values()).map((item) => ({
                 id: item.id,
+                businessAssetId: item.businessAssetId,
                 username: item.username,
                 name: item.name,
                 source: Array.from(item.source),

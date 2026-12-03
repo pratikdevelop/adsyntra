@@ -395,8 +395,8 @@ export default function MetaAssetReadinessPanel({
               )}
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
-                <details className="text-xs">
-                  <summary className="cursor-pointer font-semibold text-blue-700">How to add a Business Portfolio or fix access</summary>
+                <div className="text-xs">
+                  <p className="font-semibold text-slate-800">Setup guidance</p>
                   <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
                     <li>Open Meta Business Settings and check whether you already have a suitable portfolio. Reuse it instead of creating a duplicate.</li>
                     <li>If none is available, create a portfolio for your own business in Meta Business Suite and complete the details Meta requests.</li>
@@ -404,7 +404,7 @@ export default function MetaAssetReadinessPanel({
                     <li>Return here and refresh Meta checks to verify that the portfolio is visible.</li>
                   </ol>
                   <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Business Settings</a>
-                </details>
+                </div>
               ) : undefined}
             />
 
@@ -428,8 +428,8 @@ export default function MetaAssetReadinessPanel({
               )}
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
-                <details className="text-xs">
-                  <summary className="cursor-pointer font-semibold text-blue-700">How to create a Page or grant Page access</summary>
+                <div className="text-xs">
+                  <p className="font-semibold text-slate-800">Setup guidance</p>
                   <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
                     <li>Use an existing Page when possible. Otherwise create a Page with your business name and category.</li>
                     <li>In Meta Business Settings, add the Page to the correct customer-owned Business Portfolio.</li>
@@ -440,7 +440,7 @@ export default function MetaAssetReadinessPanel({
                     <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Create a Facebook Page</a>
                     <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Business Settings</a>
                   </div>
-                </details>
+                </div>
               ) : undefined}
             />
 
@@ -496,8 +496,8 @@ export default function MetaAssetReadinessPanel({
               )}
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
-                <details className="text-xs">
-                  <summary className="cursor-pointer font-semibold text-blue-700">How to create or share a Pixel / Dataset</summary>
+                <div className="text-xs">
+                  <p className="font-semibold text-slate-800">Setup guidance</p>
                   <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
                     <li>In Events Manager, choose Connect data → Web → Meta Pixel, or select an existing Dataset/Pixel.</li>
                     <li>Install it using manual setup, a supported partner integration or your tag manager, then configure and test events.</li>
@@ -505,7 +505,7 @@ export default function MetaAssetReadinessPanel({
                     <li>Return and refresh Meta checks. A visible Pixel does not by itself prove that the selected ad account can use it.</li>
                   </ol>
                   <a href="https://eventsmanager.facebook.com/business/tools/meta-pixel" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Events Manager</a>
-                </details>
+                </div>
               ) : undefined}
             />
           </div>
@@ -520,7 +520,6 @@ export default function MetaAssetReadinessPanel({
           )}
         </>
       )}
-    )}
 
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>

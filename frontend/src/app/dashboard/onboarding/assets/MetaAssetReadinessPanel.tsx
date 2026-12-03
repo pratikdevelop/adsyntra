@@ -345,7 +345,7 @@ export default function MetaAssetReadinessPanel({
     if (typeof rawId !== "string" && typeof rawId !== "number") return null;
     const idValue = String(rawId).trim();
     if (!idValue) return null;
-    const id = /^act_/i.test(idValue) ? `act_${idValue.slice(4)}` : /^\\d+$/.test(idValue) ? `act_${idValue}` : idValue;
+    const id = /^act_/i.test(idValue) ? `act_${idValue.slice(4)}` : /^\d+$/.test(idValue) ? `act_${idValue}` : idValue;
     const business = record.business && typeof record.business === "object"
       ? record.business as Record<string, unknown>
       : null;

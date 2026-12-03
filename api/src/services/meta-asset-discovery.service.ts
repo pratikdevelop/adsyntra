@@ -38,6 +38,7 @@ interface MetaGraphEnvelope<T> {
   user_tasks?: string[];
   business?: { id?: string; name?: string };
   connected_instagram_accounts?: MetaInstagramAccount[];
+  access_status?: string;
 }
 
 interface MetaPermissionRow {
@@ -51,6 +52,14 @@ interface MetaBusiness {
   verification_status?: string;
   permitted_roles?: string[];
 }
+
+export type MetaBusinessAdAccountRelationship =
+  | "not_selected"
+  | "owned_by_selected_business"
+  | "agency_access"
+  | "not_connected"
+  | "owned_by_another_business"
+  | "unable_to_verify";
 
 interface MetaPage {
   id?: string;
@@ -132,6 +141,9 @@ export interface MetaAssetDiscoveryResult {
     verificationStatus: string | null;
     permittedRoles: string[];
     discoverySource: string;
+    selectedAdAccountRelationship: MetaBusinessAdAccountRelationship;
+    canClaimSelectedAdAccount: boolean;
+    selectedAdAccountOwner: { id: string; name: string | null } | null;
   }>;
   pages: MetaAssetGroup<{
     id: string;
@@ -612,6 +624,9 @@ export async function discoverMetaAssetReadiness(
   const hasAdsManagement = isGranted(permissionStates, "ads_management", permissionLookupSucceeded);
 
   let selectedAccountBusiness: { id: string; name: string | null } | null = null;
+  let selectedAccountBusinessLookupSucceeded = false;
+  let selectedAccountAgencyLookupSucceeded = false;
+  const selectedAccountAgencyBusinessIds = new Set<string>();
   if (selectedAdAccount) {
     const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
     if (selectedAccountNodeId) {
@@ -622,6 +637,7 @@ export async function discoverMetaAssetReadiness(
           accessToken,
           { fields: "id,business{id,name}" },
         );
+        selectedAccountBusinessLookupSucceeded = true;
         if (accountBusinessNode.business?.id) {
           selectedAccountBusiness = {
             id: String(accountBusinessNode.business.id),
@@ -641,6 +657,25 @@ export async function discoverMetaAssetReadiness(
       const cachedBusiness = selectedAdAccount.providerData.business as Record<string, unknown>;
       const id = asString(cachedBusiness.id);
       if (id) selectedAccountBusiness = { id, name: asString(cachedBusiness.name) };
+    }
+
+    const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (selectedAccountNodeId) {
+      try {
+        const agencyBusinesses = await graphList<MetaBusiness>(
+          graphApiVersion,
+          `${selectedAccountNodeId}/agencies`,
+          accessToken,
+          "id,name",
+        );
+        for (const agency of agencyBusinesses) {
+          const id = asString(agency.id);
+          if (id) selectedAccountAgencyBusinessIds.add(id);
+        }
+        selectedAccountAgencyLookupSucceeded = true;
+      } catch (error) {
+        warnings.push(`Business access relationships for the selected Meta Ad Account could not be loaded: ${errorMessage(error)}`);
+      }
     }
   }
 
@@ -714,6 +749,9 @@ export async function discoverMetaAssetReadiness(
         verificationStatus: asString(item.verification_status),
         permittedRoles: asStringArray(item.permitted_roles),
         discoverySource: "connected_meta_identity",
+        selectedAdAccountRelationship: "not_selected" as MetaBusinessAdAccountRelationship,
+        canClaimSelectedAdAccount: false,
+        selectedAdAccountOwner: selectedAccountBusiness,
       }));
       businessPortfolios.status = businessState;
       businessPortfolios.message = businesses.length
@@ -746,6 +784,9 @@ export async function discoverMetaAssetReadiness(
         verificationStatus: null,
         permittedRoles: [],
         discoverySource: "selected_ad_account_owner",
+        selectedAdAccountRelationship: "not_selected",
+        canClaimSelectedAdAccount: false,
+        selectedAdAccountOwner: selectedAccountBusiness,
       });
       businesses.push({
         id: selectedAccountBusiness.id,
@@ -1224,6 +1265,43 @@ export async function discoverMetaAssetReadiness(
       }
     }
   }
+
+  businessPortfolios.items = businessPortfolios.items.map((portfolio) => {
+    const isOwner = selectedAccountBusiness?.id === portfolio.id;
+    const hasAgencyAccess = selectedAccountAgencyBusinessIds.has(portfolio.id);
+    const isBusinessAdmin = portfolio.permittedRoles.some((role) => role.toUpperCase() === "ADMIN");
+    let relationship: MetaBusinessAdAccountRelationship = "not_selected";
+
+    if (selectedAdAccount) {
+      if (selectedAccountBusinessLookupSucceeded && isOwner) {
+        relationship = "owned_by_selected_business";
+      } else if (selectedAccountAgencyLookupSucceeded && hasAgencyAccess) {
+        relationship = "agency_access";
+      } else if (!selectedAccountBusinessLookupSucceeded || !selectedAccountAgencyLookupSucceeded) {
+        relationship = "unable_to_verify";
+      } else if (selectedAccountBusiness) {
+        relationship = "owned_by_another_business";
+      } else {
+        relationship = "not_connected";
+      }
+    }
+
+    const canClaimSelectedAdAccount = Boolean(
+      selectedAdAccount &&
+      selectedAccountBusinessLookupSucceeded &&
+      !selectedAccountBusiness &&
+      selectedAccountAgencyLookupSucceeded &&
+      !hasAgencyAccess &&
+      isBusinessAdmin,
+    );
+
+    return {
+      ...portfolio,
+      selectedAdAccountRelationship: relationship,
+      canClaimSelectedAdAccount,
+      selectedAdAccountOwner: selectedAccountBusiness,
+    };
+  });
 
   return {
     success: true,

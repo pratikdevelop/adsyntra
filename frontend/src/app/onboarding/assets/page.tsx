@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import MetaAssetReadinessPanel from "@/app/onboarding/assets/MetaAssetReadinessPanel";
-import GoogleAdsAccessReadinessPanel from "@/app/onboarding/assets/GoogleAdsAccessReadinessPanel";
-import ProviderAccountCreationEligibilityPanel from "@/app/onboarding/assets/ProviderAccountCreationEligibilityPanel";
+import MetaAssetReadinessPanel from "@/app/dashboard/onboarding/assets/MetaAssetReadinessPanel";
+import GoogleAdsAccessReadinessPanel from "@/app/dashboard/onboarding/assets/GoogleAdsAccessReadinessPanel";
+import ProviderAccountCreationEligibilityPanel from "@/app/dashboard/onboarding/assets/ProviderAccountCreationEligibilityPanel";
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 

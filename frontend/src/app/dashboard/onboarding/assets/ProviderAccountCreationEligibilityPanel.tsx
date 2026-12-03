@@ -92,6 +92,7 @@ export default function ProviderAccountCreationEligibilityPanel({
   const [lastChecked, setLastChecked] = useState("");
   const [googleManualSetupLaunched, setGoogleManualSetupLaunched] = useState(false);
   const [metaManualSetupLaunched, setMetaManualSetupLaunched] = useState(false);
+  const isExistingAccountJourney = onboardingMode === "existing_accounts";
 
   const load = useCallback(async () => {
     if (!enabled || !isSignedIn || !runId) return;
@@ -249,7 +250,6 @@ export default function ProviderAccountCreationEligibilityPanel({
 
   const providerSettingsHref = "#discovered-advertising-accounts";
   const activeProviderTitle = activeProvider === "google" ? "Google Ads" : "Meta Ads";
-  const isExistingAccountJourney = onboardingMode === "existing_accounts";
 
   return (
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">

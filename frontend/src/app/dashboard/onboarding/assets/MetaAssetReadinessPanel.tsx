@@ -462,18 +462,32 @@ export default function MetaAssetReadinessPanel({
               )}
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
-                <div className="text-xs">
-                  <p className="font-semibold text-slate-800">Setup guidance</p>
-                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
-                    <li>Use an existing Page when possible. Otherwise create a Page with your business name and category.</li>
-                    <li>In Meta Business Settings, add the Page to the correct customer-owned Business Portfolio.</li>
-                    <li>Assign the connected identity the Page tasks required by your campaign workflow, such as MANAGE or ADVERTISE.</li>
-                    <li>Refresh Meta checks here. Page-to-ad-account compatibility is verified separately before campaign use.</li>
-                  </ol>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                    <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Create a Facebook Page</a>
-                    <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Business Settings</a>
+                <div className="text-xs space-y-3">
+                  <div>
+                    <p className="font-semibold text-slate-800">Setup guidance</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
+                      <li>Use an existing Page when possible. Otherwise create a Page with your business name and category.</li>
+                      <li>In Meta Business Settings, add the Page to the correct customer-owned Business Portfolio.</li>
+                      <li>Assign the connected identity the Page tasks required by your campaign workflow, such as MANAGE or ADVERTISE.</li>
+                      <li>Refresh Meta checks here to update the discovered Page inventory.</li>
+                    </ol>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                      <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Create a Facebook Page</a>
+                      <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Business Settings</a>
+                    </div>
                   </div>
+                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
+                    <p className="font-semibold text-blue-900">How to manually verify this Page can be selected for the chosen Ad Account</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-blue-900">
+                      <li>Open <strong>Ads Manager</strong> and choose the same Ad Account selected in AdSyntra.</li>
+                      <li>Start a campaign as a <strong>draft only</strong>. Continue to the <strong>Ad</strong> level and find the <strong>Identity</strong> section.</li>
+                      <li>Open the <strong>Facebook Page</strong> selector and look for this Page.</li>
+                      <li>If the Page appears and can be selected, Meta currently exposes it for that ad setup. Do not publish the draft just to test access.</li>
+                      <li>If it is missing, check that the connected Facebook identity has Page access with the required advertising task, and that the correct Business Portfolio and Ad Account are selected.</li>
+                    </ol>
+                    <a href="https://adsmanager.facebook.com/" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Ads Manager</a>
+                  </div>
+                  <p className="text-[11px] leading-5 text-slate-500">AdSyntra's <strong>Previously promoted</strong> result is a separate read-only signal from Meta's promote_pages edge. A Page not listed there can still be available in a new campaign flow.</p>
                 </div>
               ) : undefined}
             />
@@ -556,15 +570,35 @@ export default function MetaAssetReadinessPanel({
               )}
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
-                <div className="text-xs">
-                  <p className="font-semibold text-slate-800">Setup guidance</p>
-                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
-                    <li>In Events Manager, choose Connect data → Web → Meta Pixel, or select an existing Dataset/Pixel.</li>
-                    <li>Install it using manual setup, a supported partner integration or your tag manager, then configure and test events.</li>
-                    <li>Share the data source with the correct Business Portfolio and grant the ad account the access it needs.</li>
-                    <li>Return and refresh Meta checks. A visible Pixel does not by itself prove that the selected ad account can use it.</li>
-                  </ol>
-                  <a href="https://eventsmanager.facebook.com/business/tools/meta-pixel" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Events Manager</a>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <p className="font-semibold text-slate-800">How to verify the Pixel / Dataset is connected to the selected Ad Account</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
+                      <li>Open <strong>Meta Business Settings</strong> for the Business Portfolio that owns this Pixel / Dataset.</li>
+                      <li>Go to <strong>Data Sources → Datasets</strong> (some accounts label this <strong>Datasets & Pixels</strong>), then select the correct Pixel / Dataset.</li>
+                      <li>Open its <strong>Connected assets</strong> tab.</li>
+                      <li>Check whether the exact Ad Account selected in AdSyntra is listed. Match the account ID, not only the display name.</li>
+                      <li>If it is listed, the Business Settings relationship is present. For an end-to-end check, open Ads Manager, create a draft ad set with a website conversion location, and check whether this Dataset appears in the Dataset / Pixel selector. Do not publish the draft.</li>
+                    </ol>
+                    <a href="https://business.facebook.com/settings/datasets" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Business Settings → Datasets</a>
+                  </div>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                    <p className="font-semibold">If the Ad Account is not listed</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5">
+                      <li>Only if you own the Dataset or have the required business admin control, choose <strong>Connect assets</strong> (or <strong>Add assets</strong>).</li>
+                      <li>Select <strong>Ad accounts</strong>, choose the exact Ad Account, and confirm with <strong>Add</strong>.</li>
+                      <li>If another Business Portfolio owns the Dataset, ask that Portfolio's admin to grant the appropriate access or share the Dataset. Do not try to claim an asset owned by another business.</li>
+                      <li>Return to AdSyntra and refresh Meta checks.</li>
+                    </ol>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-slate-800">What AdSyntra can verify automatically</p>
+                    <p className="mt-1 leading-5 text-slate-600">AdSyntra can discover the Dataset under an accessible Business Portfolio, but it does not currently have a documented read-only API result for this Pixel-to-Ad-Account sharing check. The manual steps above are the source of confirmation until a safe read-only check is available.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    <a href="https://eventsmanager.facebook.com/business/tools/meta-pixel" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Open Meta Events Manager</a>
+                    <a href="https://developers.facebook.com/docs/business-management-apis/business-asset-management/overview/" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Meta Business Asset Management documentation</a>
+                  </div>
                 </div>
               ) : undefined}
             />
@@ -584,7 +618,7 @@ export default function MetaAssetReadinessPanel({
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. Page relationships are compared against Meta's previously promoted Pages for the selected Ad Account. A Pixel's sharing with that Ad Account remains unverified because Meta's documented shared_accounts operation changes access rather than providing a documented read-only check.
+          AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. For Pages, the result shows whether Meta lists the Page among those previously promoted under the selected Ad Account; the guide above explains how to check current Page availability in a draft ad. For Pixels / Datasets, use the Connected assets steps above to manually confirm the selected Ad Account. AdSyntra does not automatically mark that manual check as verified.
         </p>
       </div>
     </section>

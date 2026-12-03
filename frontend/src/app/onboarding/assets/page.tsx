@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MetaAssetReadinessPanel from "@/app/dashboard/onboarding/assets/MetaAssetReadinessPanel";
 import GoogleAdsAccessReadinessPanel from "@/app/dashboard/onboarding/assets/GoogleAdsAccessReadinessPanel";
 import ProviderAccountCreationEligibilityPanel from "@/app/dashboard/onboarding/assets/ProviderAccountCreationEligibilityPanel";
@@ -195,11 +195,12 @@ export default function OnboardingAssetReadinessPage() {
   const [savingAccount, setSavingAccount] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const autoDiscoveryAttempted = useRef(new Set<string>());
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("onboardingRunId") ?? "";
     if (!id) {
-      setError("Your onboarding session is missing. Please return to the welcome screen and start again.");
+      setError("Your onboarding session is missing. Please return to Get Started and begin again.");
       setIsLoading(false);
       router.replace("/onboarding");
       return;
@@ -214,14 +215,14 @@ export default function OnboardingAssetReadinessPage() {
     if (!token) throw new Error("Unable to get your authentication token.");
 
     const [runResponse, connectionsResponse] = await Promise.all([
-      fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}`, {
+      fetch(API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId), {
         method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: "Bearer " + token },
         cache: "no-store",
       }),
-      fetch(`${API_BASE_URL}/api/connections/me`, {
+      fetch(API_BASE_URL + "/api/connections/me", {
         method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: "Bearer " + token },
         cache: "no-store",
       }),
     ]);
@@ -254,7 +255,7 @@ export default function OnboardingAssetReadinessPage() {
   useEffect(() => {
     if (!isLoaded || !runId) return;
     if (!isSignedIn) {
-      setError("Please sign in to review your advertising assets.");
+      setError("Please sign in to continue your advertising setup.");
       setIsLoading(false);
       return;
     }
@@ -269,7 +270,7 @@ export default function OnboardingAssetReadinessPage() {
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "Unable to load asset readiness.");
+          setError(cause instanceof Error ? cause.message : "Unable to load your provider setup.");
         }
       })
       .finally(() => {
@@ -288,17 +289,20 @@ export default function OnboardingAssetReadinessPage() {
     try {
       setConnectingProvider(provider);
       setError("");
+      setNotice("");
       const token = await getToken();
       if (!token) throw new Error("Unable to get your authentication token.");
-      const authUrl = new URL(`${API_BASE_URL}/api/auth/${provider}`);
-      if (runId) authUrl.searchParams.set("onboardingRunId", runId);
+
+      const authUrl = new URL(API_BASE_URL + "/api/auth/" + provider);
+      authUrl.searchParams.set("onboardingRunId", runId);
+
       const response = await fetch(authUrl.toString(), {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: "Bearer " + token },
         cache: "no-store",
       });
       const payload = await response.json().catch(() => ({})) as { authUrl?: string; message?: string };
       if (!response.ok || !payload.authUrl) {
-        throw new Error(payload.message || `Unable to start ${PROVIDER_DETAILS[provider].title} connection.`);
+        throw new Error(payload.message || "Unable to start " + PROVIDER_DETAILS[provider].title + " connection.");
       }
       window.location.assign(payload.authUrl);
     } catch (cause) {
@@ -308,54 +312,36 @@ export default function OnboardingAssetReadinessPage() {
   };
 
   const selectProviderAccount = async (provider: OnboardingProvider, accountId: string) => {
-    const key = `${provider}:${accountId}`;
+    const key = provider + ":" + accountId;
     try {
       setSavingAccount(key);
       setError("");
+      setNotice("");
       const token = await getToken();
       if (!token) throw new Error("Unable to get your authentication token.");
-      const response = await fetch(`${API_BASE_URL}/api/connections/${provider}Ads/select-account`, {
+
+      const response = await fetch(API_BASE_URL + "/api/connections/" + provider + "Ads/select-account", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ accountId }),
       });
       const payload = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(payload.message || "Unable to select this advertising account.");
-      const next = await readInventory();
-      applyInventory(next);
-      setNotice(`${PROVIDER_DETAILS[provider].title} account selected.`);
+
+      const nextSnapshot = await readInventory();
+      applyInventory(nextSnapshot);
+      setNotice(PROVIDER_DETAILS[provider].title + " account selected and saved. Your next platform step is now available.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to select the advertising account.");
     } finally {
       setSavingAccount(null);
     }
   };
-  const discoveryComplete = useMemo(
-    () => selectedProviders.length > 0 && selectedProviders.every((provider) =>
-      snapshot?.providers[provider]?.connected === true &&
-      snapshot?.run.discoveredProviders?.includes(provider) === true,
-    ),
-    [selectedProviders, snapshot],
-  );
 
-  const readyProviders = useMemo(
-    () => selectedProviders.filter((provider) => {
-      const connection = snapshot?.providers[provider];
-      return Boolean(
-        connection?.connected &&
-        connection.accounts.length > 0 &&
-        connection.selectedAccountId,
-      );
-    }),
-    [selectedProviders, snapshot],
-  );
-
-  const accountSelectionComplete = selectedProviders.length > 0 && readyProviders.length === selectedProviders.length;
-
-  const refreshDiscovery = async (provider: OnboardingProvider) => {
+  const refreshDiscovery = useCallback(async (provider: OnboardingProvider) => {
     if (!runId) return;
     setRefreshingProvider(provider);
     setError("");
@@ -369,10 +355,10 @@ export default function OnboardingAssetReadinessPage() {
         ? "/api/auth/google/accounts"
         : "/api/auth/meta/accounts";
       const response = await fetch(
-        `${API_BASE_URL}${endpoint}?onboardingRunId=${encodeURIComponent(runId)}`,
+        API_BASE_URL + endpoint + "?onboardingRunId=" + encodeURIComponent(runId),
         {
           method: "GET",
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: "Bearer " + token },
           cache: "no-store",
         },
       );
@@ -384,29 +370,76 @@ export default function OnboardingAssetReadinessPage() {
       };
 
       if (!response.ok) {
-        throw new Error(data.message || `${PROVIDER_DETAILS[provider].title} discovery failed (HTTP ${response.status}).`);
+        throw new Error(data.message || PROVIDER_DETAILS[provider].title + " discovery failed (HTTP " + response.status + ").");
       }
 
       const nextSnapshot = await readInventory();
       applyInventory(nextSnapshot);
+      const count = data.accountCount ?? data.accounts?.length ?? nextSnapshot.providers[provider].accounts.length;
 
       if (provider === "google" && data.status === "no_accounts" && isBeginnerJourney) {
-        setNotice("Your Google identity is connected. No existing Google Ads account was found, which is normal for a new advertiser. Continue with the Google-hosted account setup guidance below, then check discovery again.");
-      } else if (provider === "google" && data.status === "no_accounts") {
-        setNotice(data.message || "Google authorization is active, but no Google Ads accounts were found for this login.");
+        setNotice("Google is connected and its account inventory has been checked. No advertiser account is available yet. Follow the Google Ads setup guide below, then return here to verify the new account.");
+      } else if (data.status === "no_accounts") {
+        setNotice(PROVIDER_DETAILS[provider].title + " is connected, but no advertising account was returned. Review the provider setup and access guidance below before continuing.");
       } else {
-        const count = data.accountCount ?? data.accounts?.length ?? nextSnapshot.providers[provider].accounts.length;
         setNotice(
           data.message ||
-          `${PROVIDER_DETAILS[provider].title} discovery finished. ${count} advertising account${count === 1 ? "" : "s"} found.`,
+          PROVIDER_DETAILS[provider].title + " discovery is complete. " + count + " advertising account" + (count === 1 ? "" : "s") + " found. Select the account AdSyntra should use to unlock the next step.",
         );
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `${PROVIDER_DETAILS[provider].title} discovery failed.`);
+      setError(cause instanceof Error ? cause.message : PROVIDER_DETAILS[provider].title + " discovery failed.");
     } finally {
       setRefreshingProvider(null);
     }
-  };
+  }, [applyInventory, getToken, isBeginnerJourney, readInventory, runId]);
+
+  const refreshInventorySnapshot = useCallback(async () => {
+    const nextSnapshot = await readInventory();
+    applyInventory(nextSnapshot);
+  }, [applyInventory, readInventory]);
+
+  const isProviderComplete = useCallback((provider: OnboardingProvider) => {
+    const connection = snapshot?.providers[provider];
+    const discovered = snapshot?.run.discoveredProviders?.includes(provider) === true;
+    return Boolean(
+      connection?.connected &&
+      discovered &&
+      connection.accounts.length > 0 &&
+      connection.selectedAccountId,
+    );
+  }, [snapshot]);
+
+  const completedProviders = useMemo(
+    () => selectedProviders.filter((provider) => isProviderComplete(provider)),
+    [isProviderComplete, selectedProviders],
+  );
+
+  const activeProvider = useMemo(
+    () => selectedProviders.find((provider) => !isProviderComplete(provider)) ?? null,
+    [isProviderComplete, selectedProviders],
+  );
+
+  const activeProviderIndex = activeProvider
+    ? selectedProviders.indexOf(activeProvider)
+    : selectedProviders.length;
+
+  const canFinishSetup = selectedProviders.length > 0 && activeProvider === null;
+
+  // After the OAuth provider redirects back, automatically run discovery for
+  // the current step. A failed attempt is not looped; the user can retry below.
+  const activeConnection = activeProvider ? snapshot?.providers[activeProvider] : undefined;
+  const activeDiscoveryComplete = activeProvider
+    ? snapshot?.run.discoveredProviders?.includes(activeProvider) === true
+    : false;
+
+  useEffect(() => {
+    if (!runId || !activeProvider || activeConnection?.connected !== true || activeDiscoveryComplete) return;
+    const attemptKey = runId + ":" + activeProvider;
+    if (autoDiscoveryAttempted.current.has(attemptKey)) return;
+    autoDiscoveryAttempted.current.add(attemptKey);
+    void refreshDiscovery(activeProvider);
+  }, [activeConnection?.connected, activeDiscoveryComplete, activeProvider, refreshDiscovery, runId]);
 
   const refreshAll = async () => {
     try {
@@ -414,20 +447,22 @@ export default function OnboardingAssetReadinessPage() {
       setError("");
       const nextSnapshot = await readInventory();
       applyInventory(nextSnapshot);
-      setNotice("Asset inventory refreshed from your saved provider connections.");
+      setNotice("Your saved provider connections and account selections have been refreshed.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to refresh asset inventory.");
+      setError(cause instanceof Error ? cause.message : "Unable to refresh your setup progress.");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const canFinishSetup = discoveryComplete && (isBeginnerJourney || accountSelectionComplete);
-
   if (!isLoaded || isLoading) {
     return (
       <main className="flex min-h-[70vh] items-center justify-center px-6">
-        <p className="text-sm text-slate-500">Loading your discovered advertising assets…</p>
+        <div className="text-center">
+          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
+          <p className="text-sm font-medium text-slate-700">Preparing your provider setup…</p>
+          <p className="mt-1 text-xs text-slate-500">Loading your saved connections and onboarding progress.</p>
+        </div>
       </main>
     );
   }
@@ -435,7 +470,7 @@ export default function OnboardingAssetReadinessPage() {
   if (!isSignedIn) {
     return (
       <main className="flex min-h-[70vh] items-center justify-center px-6">
-        <p role="alert" className="text-sm text-slate-600">Please sign in to review your advertising assets.</p>
+        <p role="alert" className="text-sm text-slate-600">Please sign in to continue your advertising setup.</p>
       </main>
     );
   }
@@ -445,253 +480,333 @@ export default function OnboardingAssetReadinessPage() {
       <div className="mx-auto max-w-5xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
           <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
-            ← Back to onboarding
+            ← Back to Get Started
           </Link>
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Guided setup · Asset readiness</span>
+          <button
+            type="button"
+            onClick={() => void refreshAll()}
+            disabled={isLoading || refreshingProvider !== null}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+          >
+            Refresh setup status
+          </button>
         </div>
 
         <header className="mb-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Phase 3 · Business asset discovery and eligibility</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{isBeginnerJourney ? "Set up your advertising accounts" : "Review your advertising assets"}</h1>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Phase 3 · Provider connections and account setup</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">
+            {isBeginnerJourney ? "Let’s connect your advertising platforms" : "Connect your advertising accounts"}
+          </h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
             {isBeginnerJourney
-              ? "AdSyntra checks what can be discovered and created for your business. You do not need to own an advertising account already; any unavoidable provider setup steps will be explained and your progress will be preserved."
-              : "AdSyntra checks the advertising accounts already accessible to your connected providers. Review the results below before linking assets or preparing campaigns."}
+              ? "We’ll guide you through one platform at a time. Connect the first platform, follow its setup guide, and let AdSyntra verify the account. Once it is ready, the next platform will unlock. Your progress is saved as you go."
+              : "Connect and verify one selected platform at a time. Choose an advertising account for each platform; the next step unlocks after the current account is connected, discovered and selected."}
           </p>
         </header>
 
         {error && (
-          <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-800">
             {error}
           </div>
         )}
         {notice && (
-          <div role="status" className="mb-6 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          <div role="status" className="mb-5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm leading-6 text-blue-800">
             {notice}
           </div>
         )}
 
-        <section className="mb-6 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Selected providers</p>
-            <p className="mt-2 text-3xl font-bold">{selectedProviders.length}</p>
-            <p className="mt-1 text-xs text-slate-500">For this onboarding run</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Discovery status</p>
-            <p className="mt-2 text-lg font-bold">{discoveryComplete ? "Checked" : "In progress"}</p>
-            <p className="mt-1 text-xs text-slate-500">A zero-account result still counts as a completed check</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{isBeginnerJourney ? "Existing accounts selected" : "Selected ad accounts"}</p>
-            <p className="mt-2 text-3xl font-bold">{readyProviders.length} / {selectedProviders.length}</p>
-            <p className="mt-1 text-xs text-slate-500">{isBeginnerJourney ? "Not required when AdSyntra is checking first-time account setup" : "One selected account per chosen provider; selection does not mean provider-active"}</p>
-          </div>
-        </section>
+        {selectedProviders.length === 0 ? (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">
+            No advertising platform is selected for this setup. Go back to Business Details and choose Google Ads, Meta Ads, or both.
+          </section>
+        ) : (
+          <>
+            <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Your setup progress</p>
+                  <p className="mt-1 text-lg font-bold text-slate-950">
+                    {completedProviders.length} of {selectedProviders.length} platforms ready
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    A platform is complete when its connection is active, discovery succeeds, and an advertising account is selected.
+                  </p>
+                </div>
+                <span className={"rounded-full px-3 py-1.5 text-xs font-semibold " + (canFinishSetup ? "bg-emerald-100 text-emerald-800" : "bg-blue-50 text-blue-800")}>
+                  {canFinishSetup ? "All provider steps complete" : "Step " + (activeProviderIndex + 1) + " of " + selectedProviders.length}
+                </span>
+              </div>
+              <div className="mt-4 flex gap-2" aria-label="Provider setup progress">
+                {selectedProviders.map((provider) => (
+                  <div
+                    key={provider}
+                    title={PROVIDER_DETAILS[provider].title}
+                    className={"h-2 flex-1 rounded-full " + (isProviderComplete(provider) ? "bg-emerald-500" : provider === activeProvider ? "bg-blue-600" : "bg-slate-200")}
+                  />
+                ))}
+              </div>
+            </section>
 
-        <section id="discovered-advertising-accounts" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold">Discovered advertising accounts</h2>
-              <p className="mt-1 text-sm text-slate-500">{isBeginnerJourney ? "Existing accounts are reused where available. If none exist yet, AdSyntra checks whether the provider lets us create them." : "These are the accounts returned by the provider integrations currently connected to AdSyntra."}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void refreshAll()}
-              disabled={isLoading || Boolean(refreshingProvider)}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              Refresh inventory
-            </button>
-          </div>
-
-          {selectedProviders.length === 0 ? (
-            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-              No advertising provider was selected for this onboarding run. Return to your business setup and choose Google Ads, Meta Ads, or both.
-            </div>
-          ) : (
-            <div className="mt-5 space-y-5">
-              {selectedProviders.map((provider) => {
+            <div className="space-y-4">
+              {selectedProviders.map((provider, index) => {
                 const details = PROVIDER_DETAILS[provider];
                 const connection = snapshot?.providers[provider] ?? EMPTY_CONNECTION;
                 const discovered = snapshot?.run.discoveredProviders?.includes(provider) === true;
-                const hasSelectedAccount = Boolean(connection.selectedAccountId);
+                const complete = isProviderComplete(provider);
+                const current = provider === activeProvider;
+                const selectedAccount = connection.accounts.find(
+                  (account) => getAccountId(account) === connection.selectedAccountId,
+                );
 
                 return (
-                  <section key={provider} className="rounded-xl border border-slate-200 p-4 sm:p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-bold text-slate-900">{details.title}</h3>
-                        <p className="mt-1 text-xs leading-5 text-slate-500">{details.subtitle}</p>
+                  <article
+                    key={provider}
+                    className={"overflow-hidden rounded-2xl border bg-white shadow-sm " + (current ? "border-blue-200 ring-1 ring-blue-100" : complete ? "border-emerald-200" : "border-slate-200")}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className={"flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold " + (complete ? "bg-emerald-100 text-emerald-800" : current ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-500")}>
+                          {complete ? "✓" : index + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Platform {index + 1} of {selectedProviders.length}</p>
+                          <h2 className="mt-0.5 text-base font-bold text-slate-950">{details.title}</h2>
+                        </div>
                       </div>
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${!connection.connected ? "bg-slate-100 text-slate-600" : connection.accounts.length > 0 ? "bg-emerald-100 text-emerald-700" : isBeginnerJourney ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}`}>
-                        {!connection.connected
-                          ? "Not connected"
-                          : connection.accounts.length > 0
-                            ? `${connection.accounts.length} account${connection.accounts.length === 1 ? "" : "s"} found`
-                            : discovered
-                              ? isBeginnerJourney ? "Not created yet · Checked" : "Checked · No account found"
-                              : "Connected · Not checked"}
+                      <span className={"rounded-full px-3 py-1 text-[11px] font-semibold " + (complete ? "bg-emerald-100 text-emerald-800" : current ? "bg-blue-50 text-blue-800" : "bg-slate-100 text-slate-500")}>
+                        {complete ? "Complete" : current ? connection.connected ? discovered ? "Setup in progress" : "Connection active · Checking" : "Current step" : "Next step"}
                       </span>
                     </div>
 
-                    {!connection.connected ? (
-                      <div className="mt-4 rounded-lg bg-slate-50 p-3">
-                        <p className="text-sm text-slate-600">
-                          Connect {details.title} here. {isBeginnerJourney ? "An existing advertising account is not required for the beginner setup path." : "Then choose an accessible advertising account."}
+                    {complete ? (
+                      <div className="border-t border-emerald-100 bg-emerald-50/50 px-5 py-4 sm:px-6">
+                        <p className="text-sm font-semibold text-emerald-900">{details.title} is connected and ready.</p>
+                        <p className="mt-1 text-xs leading-5 text-emerald-800">
+                          Selected account: {getAccountName(selectedAccount)}. AdSyntra has verified discovery and saved this account for your workspace.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => void startProviderConnection(provider)}
-                          disabled={connectingProvider !== null}
-                          className="mt-3 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                        >
-                          {connectingProvider === provider ? "Redirecting…" : `Connect ${details.title}`}
-                        </button>
+                        {!isBeginnerJourney && provider === "google" && (
+                          <div className="mt-4">
+                            <GoogleAdsAccessReadinessPanel enabled={true} />
+                          </div>
+                        )}
+                        {!isBeginnerJourney && provider === "meta" && (
+                          <div className="mt-4">
+                            <MetaAssetReadinessPanel enabled={true} />
+                          </div>
+                        )}
                       </div>
-                    ) : connection.accounts.length === 0 ? (
-                      <p className={`mt-4 rounded-lg p-3 text-sm leading-6 ${isBeginnerJourney ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-800"}`}>
-                        {discovered
-                          ? isBeginnerJourney
-                            ? `No existing ${details.shortName} advertising account was found. That is expected for a first-time advertiser; the eligibility section below checks what AdSyntra can set up and whether the provider requires a first-time step.`
-                            : `AdSyntra checked this ${details.shortName} connection but did not receive an advertising account. Review provider access, then run discovery again.`
-                          : `The ${details.shortName} identity is connected. Run account discovery to check which advertising accounts it can access.`}
-                      </p>
-                    ) : (
-                      <div className="mt-4 space-y-2">
-                        {connection.accounts.map((account, index) => {
-                          const id = getAccountId(account);
-                          const name = getAccountName(account);
-                          const accountDetails = getAccountDetails(account, provider);
-                          const selected = id !== null && id === connection.selectedAccountId;
+                    ) : current ? (
+                      <div className="border-t border-slate-100 px-5 py-5 sm:px-6">
+                        <p className="text-sm leading-6 text-slate-600">
+                          {isBeginnerJourney
+                            ? "Complete " + details.title + " first. AdSyntra will then show the right setup guide for this platform before moving to the next one."
+                            : "Connect " + details.title + ", check the accounts available to this identity, and select the account you want to manage."}
+                        </p>
 
-                          return (
-                            <div key={id ?? `${provider}-account-${index}`} className={`rounded-lg border p-3 ${selected ? "border-blue-300 bg-blue-50/60" : "border-slate-200 bg-white"}`}>
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <p className="break-words text-sm font-semibold text-slate-900">{name}</p>
-                                  {id && <p className="mt-1 break-all text-xs text-slate-500">{id}</p>}
-                                  {accountDetails.length > 0 && <p className="mt-2 text-xs leading-5 text-slate-500">{accountDetails.join(" · ")}</p>}
-                                </div>
-                                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${selected ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600"}`}>
-                                  {selected ? "Selected account" : "Not selected"}
-                                </span>
-                              </div>
-                              {id && !selected && (
+                        {!connection.connected ? (
+                          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                            <p className="text-sm font-semibold text-slate-900">Step 1 · Connect {details.title}</p>
+                            <p className="mt-1 text-xs leading-5 text-slate-600">
+                              Sign in with the Google or Facebook identity that owns or manages the advertising account. AdSyntra will request only the access needed to read your assets and manage ads through the permissions you grant.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => void startProviderConnection(provider)}
+                              disabled={connectingProvider !== null}
+                              className="mt-4 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {connectingProvider === provider ? "Opening secure connection…" : "Connect " + details.title}
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                              <p className="text-sm font-semibold text-emerald-900">Step 1 complete · {details.title} identity connected</p>
+                              <p className="mt-1 text-xs leading-5 text-emerald-800">
+                                Your provider authorization is saved. AdSyntra is checking which advertising accounts this identity can access. The setup guide appears below after discovery is confirmed.
+                              </p>
+                            </div>
+
+                            {!discovered ? (
+                              <div className="mt-4 rounded-xl border border-slate-200 p-4">
+                                <p className="text-sm font-semibold text-slate-900">Step 2 · Check accessible advertising accounts</p>
+                                <p className="mt-1 text-xs leading-5 text-slate-600">
+                                  AdSyntra normally starts this check automatically after you return from the provider. You can run it again here if the check did not complete.
+                                </p>
                                 <button
                                   type="button"
-                                  onClick={() => void selectProviderAccount(provider, id)}
-                                  disabled={savingAccount !== null}
-                                  className="mt-3 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                                  onClick={() => void refreshDiscovery(provider)}
+                                  disabled={refreshingProvider !== null}
+                                  className="mt-3 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
                                 >
-                                  {savingAccount === `${provider}:${id}` ? "Saving…" : "Use this account"}
+                                  {refreshingProvider === provider ? "Checking accounts…" : "Check " + details.shortName + " accounts"}
                                 </button>
-                              )}
+                              </div>
+                            ) : connection.accounts.length === 0 ? (
+                              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                                <p className="text-sm font-semibold text-amber-950">No advertising account is available yet</p>
+                                <p className="mt-1 text-xs leading-5 text-amber-900">
+                                  The connection is valid and discovery completed, but this identity did not return an advertising account. Review the {details.title} setup guide below. When you finish the provider-side steps, return here and recheck discovery.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => void refreshDiscovery(provider)}
+                                  disabled={refreshingProvider !== null}
+                                  className="mt-3 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                                >
+                                  {refreshingProvider === provider ? "Checking accounts…" : "Recheck " + details.shortName + " accounts"}
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="mt-4 rounded-xl border border-slate-200 p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <p className="text-sm font-semibold text-slate-900">Step 2 complete · Advertising accounts discovered</p>
+                                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                                      Select one account for this workspace. Once saved, AdSyntra will unlock the next selected platform.
+                                    </p>
+                                  </div>
+                                  <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-semibold text-emerald-800">
+                                    {connection.accounts.length} found
+                                  </span>
+                                </div>
+                                <div className="mt-3 space-y-2">
+                                  {connection.accounts.map((account, accountIndex) => {
+                                    const id = getAccountId(account);
+                                    const name = getAccountName(account);
+                                    const detailsText = getAccountDetails(account, provider);
+                                    const selected = id !== null && id === connection.selectedAccountId;
+                                    return (
+                                      <div
+                                        key={id ?? provider + "-account-" + accountIndex}
+                                        className={"rounded-lg border p-3 " + (selected ? "border-blue-300 bg-blue-50/60" : "border-slate-200 bg-white")}
+                                      >
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <p className="break-words text-sm font-semibold text-slate-900">{name}</p>
+                                            {id && <p className="mt-1 break-all text-xs text-slate-500">{id}</p>}
+                                            {detailsText.length > 0 && (
+                                              <p className="mt-1.5 text-xs leading-5 text-slate-500">{detailsText.join(" · ")}</p>
+                                            )}
+                                          </div>
+                                          <span className={"rounded-full px-2.5 py-1 text-[10px] font-semibold " + (selected ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600")}>
+                                            {selected ? "Selected" : "Available"}
+                                          </span>
+                                        </div>
+                                        {id && !selected && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void selectProviderAccount(provider, id)}
+                                            disabled={savingAccount !== null}
+                                            className="mt-3 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                                          >
+                                            {savingAccount === provider + ":" + id ? "Saving selection…" : "Use this account"}
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                {!connection.selectedAccountId && (
+                                  <p className="mt-3 text-xs font-medium text-amber-800">
+                                    Choose an account above to complete this platform and continue to the next one.
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void refreshDiscovery(provider)}
+                                disabled={refreshingProvider !== null}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+                              >
+                                {refreshingProvider === provider ? "Refreshing…" : "Refresh " + details.shortName + " discovery"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void startProviderConnection(provider)}
+                                disabled={connectingProvider !== null}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                {connectingProvider === provider ? "Redirecting…" : "Reconnect " + details.shortName}
+                              </button>
                             </div>
-                          );
-                        })}
+
+                            {isBeginnerJourney && discovered && (
+                              <ProviderAccountCreationEligibilityPanel
+                                key={provider}
+                                enabled={true}
+                                runId={runId}
+                                activeProvider={provider}
+                                onProviderProgressUpdated={refreshInventorySnapshot}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
+                        <p className="text-sm font-semibold text-slate-700">
+                          This step unlocks after {PROVIDER_DETAILS[selectedProviders[index - 1]]?.title ?? "the previous platform"} is ready.
+                        </p>
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          Complete the current platform connection, account discovery and account selection. Then this {details.title} step will open automatically.
+                        </p>
                       </div>
                     )}
-
-                    {connection.connected && (
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void refreshDiscovery(provider)}
-                          disabled={refreshingProvider === provider}
-                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {refreshingProvider === provider ? "Checking…" : `Refresh ${details.shortName} discovery`}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void startProviderConnection(provider)}
-                          disabled={connectingProvider !== null}
-                          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          {connectingProvider === provider ? "Redirecting…" : `Reconnect / switch ${details.shortName}`}
-                        </button>
-                      </div>
-                    )}
-
-                    {!isBeginnerJourney && connection.connected && connection.accounts.length > 0 && !hasSelectedAccount && (
-                      <p className="mt-3 text-xs text-amber-700">Choose the account AdSyntra should use from Account Connections.</p>
-                    )}
-                  </section>
+                  </article>
                 );
               })}
             </div>
-          )}
-
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
-            <p className="max-w-2xl text-xs leading-5 text-slate-500">
-              Connect providers, refresh discovery, and select existing accounts directly on this page. You do not need to visit a separate Provider Settings screen.
-            </p>
-            <span className="text-xs font-semibold text-blue-700">All provider connections are managed in Phase 3</span>
-          </div>
-        </section>
-
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-          <h2 className="text-lg font-bold">Optional business assets</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Google Business Profile is intentionally deferred. AdSyntra's Google Cloud project still needs Business Profile API approval; you do not need to create a Business Profile just to use AdSyntra.
-          </p>
-          <div className="mt-5">
-            <AssetStatusCard
-              title="Google Business Profile"
-              provider="Google"
-              statusLabel="Deferred · API approval required"
-              description="Optional for local-business workflows. Revisit this integration when the project is approved and a customer authorizes access to an existing profile."
-            />
-          </div>
-        </section>
-
-        {isBeginnerJourney ? (
-          <ProviderAccountCreationEligibilityPanel enabled={selectedProviders.length > 0} runId={runId} />
-        ) : (
-          <>
-            {selectedProviders.includes("google") && (
-              <GoogleAdsAccessReadinessPanel enabled={true} />
-            )}
-            {selectedProviders.includes("meta") && (
-              <MetaAssetReadinessPanel enabled={true} />
-            )}
           </>
         )}
 
         {canFinishSetup && (
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-            <div>
-              <p className="text-sm font-semibold text-emerald-900">Onboarding checks are complete</p>
-              <p className="mt-1 text-xs leading-5 text-emerald-800">
-                {isBeginnerJourney
-                  ? "Your selected providers have completed discovery. Any first-time provider signup can be continued later from this workspace."
-                  : "Your selected providers are connected, discovered and have an account selected."}
-              </p>
+          <section className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">Setup complete</p>
+                <h2 className="mt-1 text-lg font-bold text-emerald-950">Your advertising workspace is ready</h2>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-emerald-900">
+                  {completedProviders.map((provider) => PROVIDER_DETAILS[provider].title).join(" and ")} {completedProviders.length === 1 ? "is" : "are"} connected, verified and selected. You can now continue to your AdSyntra dashboard.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => router.push("/dashboard")}
+                className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+              >
+                Continue to Dashboard
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => router.push("/dashboard")}
-              className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
-            >
-              Finish setup · Go to Dashboard
-            </button>
-          </div>
+          </section>
         )}
 
-        <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">
-          <p className="text-sm font-semibold text-blue-900">{isBeginnerJourney ? "No provider assets were created during this check" : "No provider assets were created or changed"}</p>
-          <p className="mt-1 text-sm leading-6 text-blue-800">
-            {isBeginnerJourney
-              ? "The beginner path does not require an existing ad account to continue through eligibility. AdSyntra will ask for your explicit approval before any future Business Portfolio or Ad Account creation request; campaigns will never be published automatically."
-              : "This screen only reads account data already returned by Google Ads and Meta Ads. A connected identity, a discovered account and an eligible asset are different states. AdSyntra will ask before any asset is created or linked."}
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-sm font-semibold text-slate-900">Your accounts and billing stay under your control</p>
+          <p className="mt-1 text-xs leading-5 text-slate-600">
+            AdSyntra verifies provider access and saves the advertising account you select. Any required account creation, identity checks or payment details are completed with Google or Meta. AdSyntra does not publish a campaign or start advertising during onboarding.
           </p>
-          {!isBeginnerJourney && !accountSelectionComplete && selectedProviders.length > 0 && (
-            <p className="mt-2 text-xs font-medium text-blue-900">
-              Complete each selected provider connection and choose one active ad account before continuing with account-level management checks.
+        </section>
+
+        {canFinishSetup && (
+          <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="text-sm font-bold text-slate-900">Optional business assets</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Google Business Profile is optional and is not required to complete advertising account setup. We can revisit it later when the required API access is available.
             </p>
-          )}
-        </div>
+            <div className="mt-4">
+              <AssetStatusCard
+                title="Google Business Profile"
+                provider="Google"
+                statusLabel="Optional · Deferred"
+                description="Used for selected local-business workflows. It does not block your advertising workspace."
+              />
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );

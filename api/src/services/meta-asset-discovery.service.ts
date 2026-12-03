@@ -117,6 +117,7 @@ export interface MetaAssetDiscoveryResult {
     name: string;
     verificationStatus: string | null;
     permittedRoles: string[];
+    discoverySource: string;
   }>;
   pages: MetaAssetGroup<{
     id: string;
@@ -564,6 +565,33 @@ export async function discoverMetaAssetReadiness(
   const hasAdsRead = isGranted(permissionStates, "ads_read", permissionLookupSucceeded);
   const hasAdsManagement = isGranted(permissionStates, "ads_management", permissionLookupSucceeded);
 
+  let selectedAccountBusiness: { id: string; name: string | null } | null = null;
+  if (selectedAdAccount) {
+    const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (selectedAccountNodeId) {
+      try {
+        const accountBusinessNode = await graphGet<never>(
+          graphApiVersion,
+          selectedAccountNodeId,
+          accessToken,
+          { fields: "id,business{id,name}" },
+        );
+        if (accountBusinessNode.business?.id) {
+          selectedAccountBusiness = {
+            id: String(accountBusinessNode.business.id),
+            name: asString(accountBusinessNode.business.name),
+          };
+        }
+      } catch (error) {
+        warnings.push(`The selected Meta ad account's Business Portfolio relationship could not be read: ${errorMessage(error)}`);
+      }
+    } else if (selectedAdAccount.providerData?.business && typeof selectedAdAccount.providerData.business === "object") {
+      const cachedBusiness = selectedAdAccount.providerData.business as Record<string, unknown>;
+      const id = asString(cachedBusiness.id);
+      if (id) selectedAccountBusiness = { id, name: asString(cachedBusiness.name) };
+    }
+  }
+
   const businessPortfolios: MetaAssetDiscoveryResult["businessPortfolios"] = {
     status: "unable_to_verify",
     items: [],
@@ -601,6 +629,7 @@ export async function discoverMetaAssetReadiness(
         name: asString(item.name) ?? `Business Portfolio ${item.id}`,
         verificationStatus: asString(item.verification_status),
         permittedRoles: asStringArray(item.permitted_roles),
+        discoverySource: "connected_meta_identity",
       }));
       businessPortfolios.status = businessState;
       businessPortfolios.message = businesses.length
@@ -611,6 +640,39 @@ export async function discoverMetaAssetReadiness(
       businessPortfolios.status = businessState;
       businessPortfolios.message = errorMessage(error);
       warnings.push(`Business Portfolio discovery failed: ${errorMessage(error)}`);
+    }
+  }
+
+  // A person can have an accessible Ad Account owned by a Business Portfolio
+  // even when /me/businesses did not return that portfolio in this response.
+  // Use the Ad Account's business edge as an additional read-only discovery
+  // source and enumerate that Business Portfolio's assets as well.
+  if (selectedAccountBusiness) {
+    const existingBusiness = businessPortfolios.items.find(
+      (item) => item.id === selectedAccountBusiness!.id,
+    );
+    if (existingBusiness) {
+      existingBusiness.discoverySource = "connected_meta_identity_and_selected_ad_account";
+    } else {
+      businessPortfolios.items.push({
+        id: selectedAccountBusiness.id,
+        name: selectedAccountBusiness.name ?? `Business Portfolio ${selectedAccountBusiness.id}`,
+        verificationStatus: null,
+        permittedRoles: [],
+        discoverySource: "selected_ad_account_owner",
+      });
+      businesses.push({
+        id: selectedAccountBusiness.id,
+        name: selectedAccountBusiness.name ?? undefined,
+      });
+    }
+
+    if (businessState === "no_assets") {
+      businessState = "partial";
+      businessPortfolios.status = "partial";
+      businessPortfolios.message = "A Business Portfolio was identified from the selected Ad Account, although it was not returned by the connected identity's Business Portfolio list.";
+    } else if (businessState === "ready") {
+      businessPortfolios.message = `${businessPortfolios.items.length} Business Portfolio${businessPortfolios.items.length === 1 ? "" : "s"} discovered, including the selected Ad Account's owner where returned.`;
     }
   }
 

@@ -1218,7 +1218,7 @@ export async function discoverMetaAssetReadiness(
           message: `The selected ad account could not be re-validated with Meta: ${errorMessage(error)}`,
           linkedInstagramAccounts: [],
           userAccess: classifyMetaUserTasks(undefined),
-          business: null,
+          business: selectedAccountBusiness,
         };
         warnings.push(`Selected Meta ad account validation failed: ${errorMessage(error)}`);
       }

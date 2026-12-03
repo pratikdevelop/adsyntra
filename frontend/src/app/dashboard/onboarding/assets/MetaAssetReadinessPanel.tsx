@@ -392,7 +392,7 @@ export default function MetaAssetReadinessPanel({
                 ) : (
                   <p className="mt-1 text-xs text-amber-700">Meta did not return an owning Business Portfolio relationship for this selected Ad Account. AdSyntra will not infer a Portfolio from Pages or Instagram identities that happen to be visible elsewhere.</p>
                 )}
-                {result.selectedAdAccount.linkedInstagramAccounts.length > 0 && (
+                {!showSetupGuides && result.selectedAdAccount.linkedInstagramAccounts.length > 0 && (
                   <p className="mt-2 text-xs text-slate-600">
                     Linked Instagram identities: {result.selectedAdAccount.linkedInstagramAccounts.map((item) => item.username ? `@${item.username}` : item.id).join(", ")}
                   </p>
@@ -422,11 +422,7 @@ export default function MetaAssetReadinessPanel({
                     <p className="mt-1 text-[11px] leading-5 text-slate-500">
                       Pages Meta lists as previously promoted under this Ad Account.
                     </p>
-                    {displayResult.pages.status === "permission_missing" ? (
-                      <p className="mt-3 text-xs text-amber-700">Meta did not grant the permission needed to check the Ad Account's promoted Pages.</p>
-                    ) : displayResult.pages.status === "unable_to_verify" || displayResult.pages.status === "partial" ? (
-                      <p className="mt-3 text-xs text-amber-700">The Ad Account's Page relationship could not be fully verified. Refresh the check or review the Meta permissions.</p>
-                    ) : selectedAccountPages.length > 0 ? (
+                    {selectedAccountPages.length > 0 ? (
                       <div className="mt-3 space-y-2">
                         {selectedAccountPages.map((page) => (
                           <div key={page.id} className="rounded-md bg-slate-50 px-3 py-2">
@@ -435,6 +431,10 @@ export default function MetaAssetReadinessPanel({
                           </div>
                         ))}
                       </div>
+                    ) : displayResult.pages.status === "permission_missing" ? (
+                      <p className="mt-3 text-xs text-amber-700">Meta did not grant the permission needed to check the Ad Account's promoted Pages.</p>
+                    ) : displayResult.pages.status === "unable_to_verify" || displayResult.pages.status === "partial" ? (
+                      <p className="mt-3 text-xs text-amber-700">The Ad Account's Page relationship could not be fully verified. Refresh the check or review the Meta permissions.</p>
                     ) : (
                       <p className="mt-3 text-xs leading-5 text-slate-600">
                         Meta did not return any Pages previously promoted under this Ad Account. This is not proof that a Page can never be selected in a new campaign.

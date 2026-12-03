@@ -283,6 +283,12 @@ export default function OnboardingAssetReadinessPage() {
   }, [applyInventory, isLoaded, isSignedIn, readInventory, runId]);
 
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
+  // Keep the journey predictable even when channel recommendations or
+  // checkbox interactions saved providers in a different order.
+  const providerSequence = useMemo(
+    () => (["google", "meta"] as const).filter((provider) => selectedProviders.includes(provider)),
+    [selectedProviders],
+  );
   const isBeginnerJourney = snapshot?.run.mode === "beginner";
 
   const startProviderConnection = async (provider: OnboardingProvider) => {
@@ -414,20 +420,20 @@ export default function OnboardingAssetReadinessPage() {
   }, [snapshot]);
 
   const completedProviders = useMemo(
-    () => selectedProviders.filter((provider) => isProviderComplete(provider)),
-    [isProviderComplete, selectedProviders],
+    () => providerSequence.filter((provider) => isProviderComplete(provider)),
+    [isProviderComplete, providerSequence],
   );
 
   const activeProvider = useMemo(
-    () => selectedProviders.find((provider) => !isProviderComplete(provider)) ?? null,
-    [isProviderComplete, selectedProviders],
+    () => providerSequence.find((provider) => !isProviderComplete(provider)) ?? null,
+    [isProviderComplete, providerSequence],
   );
 
   const activeProviderIndex = activeProvider
-    ? selectedProviders.indexOf(activeProvider)
-    : selectedProviders.length;
+    ? providerSequence.indexOf(activeProvider)
+    : providerSequence.length;
 
-  const canFinishSetup = selectedProviders.length > 0 && activeProvider === null;
+  const canFinishSetup = providerSequence.length > 0 && activeProvider === null;
 
   // After the OAuth provider redirects back, automatically run discovery for
   // the current step. A failed attempt is not looped; the user can retry below.
@@ -518,7 +524,7 @@ export default function OnboardingAssetReadinessPage() {
           </div>
         )}
 
-        {selectedProviders.length === 0 ? (
+        {providerSequence.length === 0 ? (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">
             No advertising platform is selected for this setup. Go back to Business Details and choose Google Ads, Meta Ads, or both.
           </section>
@@ -529,18 +535,18 @@ export default function OnboardingAssetReadinessPage() {
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Your setup progress</p>
                   <p className="mt-1 text-lg font-bold text-slate-950">
-                    {completedProviders.length} of {selectedProviders.length} platforms ready
+                    {completedProviders.length} of {providerSequence.length} platforms ready
                   </p>
                   <p className="mt-1 text-xs leading-5 text-slate-500">
                     A platform is complete when its connection is active, discovery succeeds, and an advertising account is selected.
                   </p>
                 </div>
                 <span className={"rounded-full px-3 py-1.5 text-xs font-semibold " + (canFinishSetup ? "bg-emerald-100 text-emerald-800" : "bg-blue-50 text-blue-800")}>
-                  {canFinishSetup ? "All provider steps complete" : "Step " + (activeProviderIndex + 1) + " of " + selectedProviders.length}
+                  {canFinishSetup ? "All provider steps complete" : "Step " + (activeProviderIndex + 1) + " of " + providerSequence.length}
                 </span>
               </div>
               <div className="mt-4 flex gap-2" aria-label="Provider setup progress">
-                {selectedProviders.map((provider) => (
+                {providerSequence.map((provider) => (
                   <div
                     key={provider}
                     title={PROVIDER_DETAILS[provider].title}
@@ -551,7 +557,7 @@ export default function OnboardingAssetReadinessPage() {
             </section>
 
             <div className="space-y-4">
-              {selectedProviders.map((provider, index) => {
+              {providerSequence.map((provider, index) => {
                 const details = PROVIDER_DETAILS[provider];
                 const connection = snapshot?.providers[provider] ?? EMPTY_CONNECTION;
                 const discovered = snapshot?.run.discoveredProviders?.includes(provider) === true;
@@ -572,7 +578,7 @@ export default function OnboardingAssetReadinessPage() {
                           {complete ? "✓" : index + 1}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Platform {index + 1} of {selectedProviders.length}</p>
+                          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Platform {index + 1} of {providerSequence.length}</p>
                           <h2 className="mt-0.5 text-base font-bold text-slate-950">{details.title}</h2>
                         </div>
                       </div>

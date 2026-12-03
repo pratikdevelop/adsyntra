@@ -385,8 +385,8 @@ export default function OnboardingAssetReadinessPage() {
       applyInventory(nextSnapshot);
       const count = data.accountCount ?? data.accounts?.length ?? nextSnapshot.providers[provider].accounts.length;
 
-      if (provider === "google" && data.status === "no_accounts" && isBeginnerJourney) {
-        setNotice("Google is connected and its account inventory has been checked. No advertiser account is available yet. Follow the Google Ads setup guide below, then return here to verify the new account.");
+      if (provider === "google" && data.status === "no_accounts") {
+        setNotice("Google Ads discovery completed, but no advertiser account is accessible to this identity yet. Follow the Google Ads first-time setup guide below, then return here to discover and select the account.");
       } else if (data.status === "no_accounts") {
         setNotice(PROVIDER_DETAILS[provider].title + " is connected, but no advertising account was returned. Review the provider setup and access guidance below before continuing.");
       } else {
@@ -781,6 +781,8 @@ export default function OnboardingAssetReadinessPage() {
                                 enabled={true}
                                 runId={runId}
                                 activeProvider={provider}
+                                onboardingMode={snapshot.run.mode === "beginner" ? "beginner" : "existing_accounts"}
+                                accountCount={connection.accounts.length}
                                 discoveryCompleted={discovered}
                                 onProviderProgressUpdated={refreshInventorySnapshot}
                                 onReconnectProvider={provider === "google" ? () => void startProviderConnection("google") : undefined}

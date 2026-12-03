@@ -300,7 +300,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
       });
 
       setNotice("Your business profile and onboarding choices have been saved.");
-      router.push(`/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`);
+      router.push(`/dashboard/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {
       setError(
         cause instanceof Error

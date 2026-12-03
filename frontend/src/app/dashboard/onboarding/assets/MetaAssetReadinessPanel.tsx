@@ -41,7 +41,12 @@ interface MetaPage {
   source: string[];
   tasks: string[];
   canAdvertise: boolean | null;
-  adAccountAssociation: "not_checked";
+  adAccountAssociation:
+    | "promoted_under_selected_account"
+    | "not_listed_under_selected_account"
+    | "permission_missing"
+    | "unable_to_verify"
+    | "not_checked";
 }
 
 interface MetaInstagramAccount {
@@ -60,7 +65,7 @@ interface MetaPixel {
   name: string;
   businessId: string;
   businessName: string;
-  selectedAdAccountAssociation: "not_checked";
+  selectedAdAccountAssociation: "not_verified_read_only" | "not_checked";
 }
 
 interface MetaAssetGroup<T> {
@@ -439,6 +444,20 @@ export default function MetaAssetReadinessPanel({
                     Access: {item.source.join(", ")}. Tasks: {item.tasks.length ? item.tasks.join(", ") : "Not returned"}.
                   </p>
                   {item.canAdvertise === false && <p className="mt-1 text-[11px] text-amber-700">The returned Page tasks do not include ADVERTISE or MANAGE.</p>}
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    Selected Ad Account relationship: {item.adAccountAssociation === "promoted_under_selected_account"
+                      ? "Previously promoted under this account"
+                      : item.adAccountAssociation === "not_listed_under_selected_account"
+                        ? "Not listed in this account's promoted Pages"
+                        : item.adAccountAssociation === "permission_missing"
+                          ? "Could not check — permission missing"
+                          : item.adAccountAssociation === "unable_to_verify"
+                            ? "Could not verify"
+                            : "Not checked"}
+                  </p>
+                  {item.adAccountAssociation === "not_listed_under_selected_account" && (
+                    <p className="mt-1 text-[11px] text-amber-700">Meta did not return this Page from the selected account's promote_pages list. This means no prior promoted relationship was found; it does not prove the Page is incompatible with every campaign objective.</p>
+                  )}
                 </>
               )}
               accordion={showSetupGuides}
@@ -527,7 +546,12 @@ export default function MetaAssetReadinessPanel({
                   <p className="text-xs font-semibold text-slate-900">{item.name}</p>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">{item.id}</p>
                   <p className="mt-1 text-[11px] text-slate-600">Available through: {item.businessName}</p>
-                  <p className="mt-1 text-[11px] text-amber-700">Selected ad-account access has not been verified yet.</p>
+                  <p className="mt-1 text-[11px] text-amber-700">
+                    Selected Ad Account sharing: {item.selectedAdAccountAssociation === "not_verified_read_only"
+                      ? "Not verified by read-only discovery"
+                      : "Not checked"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-600">Meta documents shared_accounts as an operation to grant or revoke Pixel access. AdSyntra does not call that access-changing operation just to check status.</p>
                 </>
               )}
               accordion={showSetupGuides}
@@ -560,7 +584,7 @@ export default function MetaAssetReadinessPanel({
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          When connected, AdSyntra reads Meta permission and asset data only. Page-to-ad-account compatibility and Pixel-to-selected-account sharing still require a dedicated relationship check before any campaign is created.
+          AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. Page relationships are compared against Meta's previously promoted Pages for the selected Ad Account. A Pixel's sharing with that Ad Account remains unverified because Meta's documented shared_accounts operation changes access rather than providing a documented read-only check.
         </p>
       </div>
     </section>

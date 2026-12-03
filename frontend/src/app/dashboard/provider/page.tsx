@@ -174,6 +174,7 @@ export default function ProviderPage() {
   const [googlePlatformStatus, setGooglePlatformStatus] = useState<GooglePlatformOAuthStatus | null>(null);
   const [isConnectingMeta, setIsConnectingMeta] = useState(false);
   const [isRefreshingGoogle, setIsRefreshingGoogle] = useState(false);
+  const [isRefreshingMeta, setIsRefreshingMeta] = useState(false);
   const [savingProvider, setSavingProvider] = useState<ProviderName | null>(
     null,
   );
@@ -244,6 +245,47 @@ export default function ProviderPage() {
     setGoogle(normalizeProvider(data.providers?.googleAds));
     setMeta(normalizeProvider(data.providers?.metaAds));
   }, [getToken]);
+
+  const refreshMetaAccounts = useCallback(async () => {
+    try {
+      setIsRefreshingMeta(true);
+      setError("");
+      setNotice("");
+
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before refreshing Meta Ads accounts.");
+
+      const response = await fetch(`${API_BASE_URL}/api/auth/meta/accounts`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({})) as {
+        message?: string;
+        accounts?: unknown[];
+      };
+
+      if (!response.ok) {
+        throw new Error(asMessage(data.message, `Meta Ads account discovery failed (HTTP ${response.status}).`));
+      }
+
+      await loadSavedConnections();
+      const count = Array.isArray(data.accounts) ? data.accounts.length : 0;
+      setNotice(
+        count > 0
+          ? `Meta Ads account discovery refreshed. ${count} accessible account${count === 1 ? "" : "s"} found. Existing selection was preserved when still available.`
+          : "Meta authorization is active, but no advertising accounts were returned for this identity or its selected Business access.",
+      );
+    } catch (refreshError) {
+      setError(
+        refreshError instanceof Error
+          ? refreshError.message
+          : "Unable to refresh Meta Ads accounts.",
+      );
+    } finally {
+      setIsRefreshingMeta(false);
+    }
+  }, [getToken, loadSavedConnections]);
 
   const refreshGoogleAccounts = useCallback(async (automatic = false) => {
     let discoveryErrorKind: "oauth" | "provider" = "provider";
@@ -848,6 +890,16 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-60"
             >
               {isRefreshingGoogle ? "Refreshing…" : "Refresh accounts"}
+            </button>
+          )}
+          {provider === "metaAds" && (
+            <button
+              type="button"
+              onClick={() => void refreshMetaAccounts()}
+              disabled={isRefreshingMeta}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-60"
+            >
+              {isRefreshingMeta ? "Refreshing…" : "Refresh Meta accounts"}
             </button>
           )}
         </div>

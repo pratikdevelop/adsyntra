@@ -70,12 +70,14 @@ export default function ProviderAccountCreationEligibilityPanel({
   enabled,
   runId,
   activeProvider,
+  discoveryCompleted,
   onProviderProgressUpdated,
   onReconnectProvider,
 }: {
   enabled: boolean;
   runId: string;
   activeProvider: Provider;
+  discoveryCompleted: boolean;
   onProviderProgressUpdated?: () => Promise<void> | void;
   onReconnectProvider?: () => void;
 }) {
@@ -310,7 +312,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                   )
                 : undefined;
               const googleConnected = provider === "google" && item.status !== "not_connected";
-              const googleDiscoveryComplete = googleConnected && !["discovery_required", "unable_to_verify"].includes(item.status);
+              const googleDiscoveryComplete = googleConnected && discoveryCompleted;
               const googleAccountFound = provider === "google" && item.status === "existing_account_available";
               const googleProgressCount = Number(googleConnected) +
                 Number(googleDiscoveryComplete) +
@@ -328,7 +330,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                   complete: googleDiscoveryComplete,
                   detail: googleDiscoveryComplete
                     ? "AdSyntra has completed account discovery for this onboarding run."
-                    : "Run discovery to verify the saved OAuth token and find accounts this Google identity can access. If you see an authentication error, reconnect Google first.",
+                    : "AdSyntra has not confirmed account discovery for this onboarding run. Reconnect the same Google identity if authentication failed, then retry discovery.",
                 },
                 {
                   title: "Make an advertiser account available",
@@ -601,7 +603,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                           <p className="text-xs font-bold uppercase tracking-wide text-slate-700">{!googleDiscoveryComplete ? "Google Ads access verification" : googleFirstAccountAction ? "First-time Google Ads account setup" : "Google Ads account status review"}</p>
                           {!googleDiscoveryComplete ? (
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                              <strong>Do not create an account yet.</strong> Google returned an authentication or verification failure, not a successful empty-account result. An existing advertiser account may already be available to this identity. Reconnect the same Google identity, then retry discovery before deciding whether first-time signup is required.
+                              <strong>Do not create an account yet.</strong> Account discovery has not completed for this onboarding run. This does not prove that the identity has no advertiser account. Reconnect the same Google identity if needed, then retry discovery before deciding whether first-time signup is required.
                               {onReconnectProvider && (
                                 <button
                                   type="button"

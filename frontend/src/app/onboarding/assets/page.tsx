@@ -660,7 +660,7 @@ export default function OnboardingAssetReadinessPage() {
                                 </p>
                                 <p className="mt-1 text-xs leading-5 text-amber-900">
                                   {provider === "google"
-                                    ? "Your Google identity is connected, and AdSyntra has confirmed that no Google Ads advertiser account is available yet. Follow the Google Ads setup checklist below using this same Google identity. Meta will stay locked until Google discovery succeeds and you select the account."
+                                    ? "Your Google identity is connected, and AdSyntra has confirmed that no Google Ads advertiser account is available yet. Follow the Google Ads setup checklist below using this same Google identity. The next selected platform stays locked until Google discovery succeeds and you select an account."
                                     : "Your Meta identity is connected, but no advertising account is available yet. Follow the Meta setup checklist below to make the required business assets and Ad Account available. AdSyntra will verify the result before moving to the next platform."}
                                 </p>
                                 <p className="mt-2 text-xs font-medium text-amber-950">
@@ -763,7 +763,7 @@ export default function OnboardingAssetReadinessPage() {
                     ) : (
                       <div className="border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
                         <p className="text-sm font-semibold text-slate-700">
-                          This step unlocks after {PROVIDER_DETAILS[selectedProviders[index - 1]]?.title ?? "the previous platform"} is ready.
+                          This step unlocks after {PROVIDER_DETAILS[providerSequence[index - 1]]?.title ?? "the previous platform"} is ready.
                         </p>
                         <p className="mt-1 text-xs leading-5 text-slate-500">
                           Complete the current platform connection, account discovery and account selection. Then this {details.title} step will open automatically.

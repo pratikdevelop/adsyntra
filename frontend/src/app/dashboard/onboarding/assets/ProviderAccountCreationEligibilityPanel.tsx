@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
-import ProvisioningOperationsPanel from "./ProvisioningOperationsPanel";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 const GOOGLE_ADS_SIGNUP_URL = "https://ads.google.com/home/";
@@ -220,7 +219,7 @@ export default function ProviderAccountCreationEligibilityPanel({
 
   if (!enabled || !isLoaded || !isSignedIn) return null;
 
-  const providerSettingsHref = `/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`;
+  const providerSettingsHref = "#discovered-advertising-accounts";
 
   return (
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
@@ -561,7 +560,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                               <strong>Reconnect / verify first:</strong> AdSyntra has not confirmed Google account discovery yet. Open Account Connections and reconnect Google if the last discovery showed an OAuth authentication error. Then return here and run Google discovery. Do not create a second Google Ads account until this check succeeds.
                               <Link href={providerSettingsHref} className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">
-                                Open account connections / reconnect Google
+                                Review discovered accounts / reconnect Google
                               </Link>
                             </div>
                           )}
@@ -608,7 +607,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                             Reuse this account instead of creating another one. Open Account Connections to review and select the advertiser account.
                           </p>
                           <Link href={providerSettingsHref} className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">
-                            Review Google account connections
+                            Review discovered accounts
                           </Link>
                         </div>
                       )}
@@ -688,7 +687,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                             </div>
                           ) : action.id === "connect-google" || action.id === "connect-meta" || action.id === "select-google-existing" || action.id === "select-meta-existing" ? (
                             <Link href={providerSettingsHref} className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">
-                              Open account connections
+                              Review discovered accounts
                             </Link>
                           ) : action.id === "discover-google" ? (
                             <button type="button" onClick={() => void runAction(action)} disabled={isLoading} className="mt-2 text-xs font-semibold text-blue-700 underline underline-offset-2 disabled:opacity-50">
@@ -708,7 +707,6 @@ export default function ProviderAccountCreationEligibilityPanel({
             })}
           </div>
 
-          <ProvisioningOperationsPanel enabled={enabled} runId={runId} providerStatuses={result.providers} />
         </>
       )}
     </section>

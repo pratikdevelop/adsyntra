@@ -859,6 +859,11 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             const record = account && typeof account === "object" ? account as Record<string, unknown> : {};
             const isManager = record.isManager === true || record.manager === true;
             const currency = typeof (record.currency ?? record.currencyCode) === "string" ? String(record.currency ?? record.currencyCode) : null;
+            const business = record.business && typeof record.business === "object"
+              ? record.business as Record<string, unknown>
+              : null;
+            const businessName = typeof business?.name === "string" ? business.name : null;
+            const businessId = typeof business?.id === "string" ? business.id : null;
             const isSelected = accountId !== null && accountId === connection.selectedAccountId;
 
             return (
@@ -882,6 +887,14 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                   </span>
                   {accountId && <span className="mt-1 block truncate text-xs text-slate-500">{accountId}</span>}
                   {currency && <span className="mt-1 block text-[11px] text-slate-400">Currency: {currency}</span>}
+                  {provider === "metaAds" && (businessName || businessId) && (
+                    <span className="mt-1 block truncate text-[11px] text-slate-500">
+                      Business Portfolio: {businessName || businessId}
+                    </span>
+                  )}
+                  {provider === "metaAds" && !businessId && (
+                    <span className="mt-1 block text-[11px] text-amber-700">No owning Business Portfolio was returned for this ad account.</span>
+                  )}
                   {!accountId && <span className="mt-1 block text-xs text-amber-700">Account ID unavailable</span>}
                 </span>
 

@@ -67,6 +67,7 @@ interface MetaAdAccount {
   currency?: string;
   timezone_name?: string;
   timezone_id?: number;
+  business?: { id?: string; name?: string };
   [key: string]: unknown;
 }
 
@@ -1025,6 +1026,7 @@ async function fetchAllMetaAdAccounts(
         "currency",
         "timezone_name",
         "timezone_id",
+        "business{id,name}",
       ].join(",")
     );
 
@@ -1085,6 +1087,12 @@ async function fetchAllMetaAdAccounts(
       timezone: account.timezone_name ?? null,
       timezone_name: account.timezone_name ?? null,
       timezone_id: account.timezone_id ?? null,
+      business: account.business?.id
+        ? {
+            id: String(account.business.id),
+            name: account.business.name ?? null,
+          }
+        : null,
     }));
 }
 

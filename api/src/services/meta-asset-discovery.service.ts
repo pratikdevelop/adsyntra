@@ -673,10 +673,10 @@ export async function discoverMetaAssetReadiness(
       });
     }
 
-    if (businessState === "no_assets") {
+    if (businessState === "no_assets" || businessState === "permission_missing" || businessState === "unable_to_verify") {
       businessState = "partial";
       businessPortfolios.status = "partial";
-      businessPortfolios.message = "A Business Portfolio was identified from the selected Ad Account, although it was not returned by the connected identity's Business Portfolio list.";
+      businessPortfolios.message = "A Business Portfolio was identified from the selected Ad Account, but its membership and full asset access were not returned by the connected identity's Business Portfolio list. AdSyntra will attempt the separate read-only asset checks and show any permission errors.";
     } else if (businessState === "ready") {
       businessPortfolios.message = `${businessPortfolios.items.length} Business Portfolio${businessPortfolios.items.length === 1 ? "" : "s"} discovered, including the selected Ad Account's owner where returned.`;
     }

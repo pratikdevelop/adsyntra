@@ -402,11 +402,14 @@ export default function OnboardingAssetReadinessPage() {
   const isProviderComplete = useCallback((provider: OnboardingProvider) => {
     const connection = snapshot?.providers[provider];
     const discovered = snapshot?.run.discoveredProviders?.includes(provider) === true;
+    const selectedAccountIsDiscovered = Boolean(
+      connection?.selectedAccountId &&
+      connection.accounts.some((account) => getAccountId(account) === connection.selectedAccountId),
+    );
     return Boolean(
       connection?.connected &&
       discovered &&
-      connection.accounts.length > 0 &&
-      connection.selectedAccountId,
+      selectedAccountIsDiscovered,
     );
   }, [snapshot]);
 

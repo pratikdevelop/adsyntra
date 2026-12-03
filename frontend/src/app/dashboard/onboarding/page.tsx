@@ -203,7 +203,7 @@ export default function OnboardingWelcomePage() {
             One workspace for your advertising
           </p>
           <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">
-            Welcome to AdSyntra
+            Get Started
           </h1>
           <p className="mt-4 text-base leading-7 text-slate-600">
             How would you like to get started? Choose the path that best matches your advertising experience. You can change how you work later.
@@ -330,7 +330,7 @@ export default function OnboardingWelcomePage() {
             </fieldset>
 
             <p className="mt-4 text-xs leading-5 text-slate-500">
-              You can connect one platform now and add the other later from Provider Settings.
+              You can connect one platform now and add the other later from Phase 3 · Business asset discovery.
             </p>
 
             <button

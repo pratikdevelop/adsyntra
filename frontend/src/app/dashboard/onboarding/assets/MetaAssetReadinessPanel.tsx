@@ -31,6 +31,7 @@ interface MetaBusinessPortfolio {
   name: string;
   verificationStatus: string | null;
   permittedRoles: string[];
+  discoverySource: string;
 }
 
 interface MetaPage {
@@ -395,6 +396,13 @@ export default function MetaAssetReadinessPanel({
                   <p className="mt-1 text-[11px] text-slate-600">
                     Role: {item.permittedRoles.length ? item.permittedRoles.join(", ") : "Not returned"}
                     {item.verificationStatus ? ` · Verification: ${item.verificationStatus}` : ""}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Discovered through: {item.discoverySource === "selected_ad_account_owner"
+                      ? "Selected Ad Account ownership"
+                      : item.discoverySource === "connected_meta_identity_and_selected_ad_account"
+                        ? "Meta identity and selected Ad Account"
+                        : "Connected Meta identity"}
                   </p>
                 </>
               )}

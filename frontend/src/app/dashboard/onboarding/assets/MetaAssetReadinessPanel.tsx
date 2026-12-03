@@ -911,9 +911,9 @@ export default function MetaAssetReadinessPanel({
       )}
 
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
-        <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
+        <p className="text-xs font-semibold text-blue-900">How AdSyntra changes provider access</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          AdSyntra displays the accessible Business Portfolios and their discovered Pages, Instagram identities and Pixels/Datasets. The selected Ad Account relationship is shown separately; ownership claims require a separate explicit confirmation and are never submitted automatically.
+          Business Portfolio, Page, Instagram and Pixel/Dataset discovery is read-only. AdSyntra can submit a one-time Ad Account ownership claim only after you explicitly confirm the warning above. A Pending claim is not treated as connected; refresh the relationship check after the Business/Ad Account Admins complete the Meta approval flow.
         </p>
       </div>
     </section>

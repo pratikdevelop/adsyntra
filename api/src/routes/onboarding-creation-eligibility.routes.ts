@@ -14,7 +14,6 @@ import {
   getGoogleAdsApiAccessLevel,
   googleAdsAccountCreationAccessMessage,
 } from "../config/google-ads-api-access-level.js";
-import { getMetaProvisioningFeatureFlags } from "../config/meta.js";
 import {
   discoverMetaAssetReadiness,
   isMetaAuthenticationError,
@@ -258,41 +257,6 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
           timezone: profile.timezone,
         },
       });
-
-      // Keep customer-facing automation fail-closed. Eligibility can be
-      // conditional while the required Meta app-level create permission is
-      // still unavailable; do not expose a setup action that will certainly
-      // fail at execution time.
-      if (providers.meta.status === "conditional") {
-        const flags = getMetaProvisioningFeatureFlags();
-        const isBusinessPortfolioStep = providers.meta.actions.some(
-          (action) => action.id === "meta-confirm-business-details",
-        );
-        const automationEnabled = isBusinessPortfolioStep
-          ? flags.businessPortfolioCreationEnabled
-          : flags.adAccountCreationEnabled;
-        if (!automationEnabled) {
-          providers.meta = {
-            ...providers.meta,
-            status: "platform_configuration_required",
-            title: "Meta automated setup is not enabled yet",
-            summary: isBusinessPortfolioStep
-              ? "Your Meta connection, Page and permissions have passed the user-level checks. AdSyntra's Business Portfolio creation is still disabled while the app-level access and authorised provider tests are completed. No customer form or manual operation selection is required."
-              : "Your Business Portfolio and Page checks are ready. AdSyntra's Ad Account creation is still disabled while the app-level access and authorised provider tests are completed. No customer form or manual operation selection is required.",
-            actions: [{
-              id: "meta-automation-pending",
-              title: "AdSyntra is completing Meta app access verification",
-              description: "This is an AdSyntra configuration step. You do not need to choose a provisioning operation or enter account-creation fields.",
-              owner: "adsyntra",
-              blocking: true,
-            }],
-            facts: [
-              ...providers.meta.facts,
-              "No Business Portfolio or Ad Account was created or changed by this eligibility check.",
-            ],
-          };
-        }
-      }
 
       if (metaConnection?.connected && !metaDiscovery) {
         const reconnectRequired = metaDiscoveryErrorIsAuthenticationFailure;

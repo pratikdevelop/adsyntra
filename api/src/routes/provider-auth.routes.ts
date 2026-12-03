@@ -20,6 +20,7 @@ import {
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
   GoogleAdsApiRequestError,
+  isExplicitGoogleNoAccountError,
   listAccessibleGoogleAdsCustomers,
   requestGoogleAdsJson,
 } from "../services/google-ads-api-request.service.js";
@@ -421,22 +422,6 @@ async function discoverGoogleAdsAccounts(
   };
 }
 
-
-/**
- * An explicit provider response saying that no account/customer exists is a
- * beginner setup outcome, not a generic discovery failure. Never infer this
- * from 401/403 responses: those mean access could not be verified.
- */
-function isExplicitGoogleNoAccountError(error: unknown): error is GoogleAdsApiRequestError {
-  if (!(error instanceof GoogleAdsApiRequestError)) return false;
-  if (error.httpStatus === 401 || error.httpStatus === 403) return false;
-
-  return [
-    /\bno\s+(?:(?:directly|accessible)\s+)*(?:(?:google\s+ads|advertiser)\s+)*(?:accounts?|customers?)\s+(?:(?:were|was|are|is)\s+)?found\b/i,
-    /\b(?:google\s+ads\s+)?(?:account|customer)(?:\s+account)?\s+(?:(?:was|is)\s+)?not\s+found\b/i,
-    /\bCUSTOMER_NOT_FOUND\b/i,
-  ].some((pattern) => pattern.test(error.message));
-}
 
 async function discoverGoogleAdsAccountsWithEmptyFallback(
   accessToken: string,

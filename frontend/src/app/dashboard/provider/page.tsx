@@ -1107,7 +1107,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
              </p>
            </div>
            <Link
-             href={`/dashboard/onboarding/assets?onboardingRunId=${encodeURIComponent(onboardingRunId)}`}
+             href={`/onboarding/assets?onboardingRunId=${encodeURIComponent(onboardingRunId)}`}
              className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
            >
              Review discovered assets

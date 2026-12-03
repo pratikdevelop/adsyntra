@@ -555,6 +555,184 @@ async function graphList<T>(
   return items;
 }
 
+async function graphPost<T>(
+  apiVersion: string,
+  path: string,
+  accessToken: string,
+  params: Record<string, string>,
+): Promise<MetaGraphEnvelope<T>> {
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\\/+/, "")}`);
+  const body = new URLSearchParams(params);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body,
+    signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+  });
+  const payload = await response.json().catch(() => null) as MetaGraphEnvelope<T> | null;
+  if (!response.ok || payload?.error) {
+    const error = payload?.error;
+    throw new MetaGraphRequestError(
+      error?.message || `Meta Graph API claim request failed with HTTP ${response.status}.`,
+      error?.code,
+      error?.error_subcode,
+      response.status,
+    );
+  }
+  if (!payload || typeof payload !== "object") {
+    throw new MetaGraphRequestError("Meta returned an invalid ownership-claim response.");
+  }
+  return payload;
+}
+
+export class MetaBusinessClaimError extends Error {
+  constructor(
+    message: string,
+    readonly httpStatus: number,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "MetaBusinessClaimError";
+  }
+}
+
+export type MetaAdAccountClaimResult = {
+  status: "CONFIRMED" | "PENDING" | "ALREADY_ACCESSIBLE" | "PENDING_OR_ALREADY_SUBMITTED";
+  businessId: string;
+  adAccountId: string;
+  message: string;
+};
+
+export async function claimMetaAdAccountForBusiness(
+  accessToken: string,
+  selectedAdAccount: SelectedMetaAdAccount,
+  targetBusinessId: string,
+): Promise<MetaAdAccountClaimResult> {
+  const { graphApiVersion } = getMetaOAuthConfig();
+  if (!/^\\d+$/.test(targetBusinessId)) {
+    throw new MetaBusinessClaimError("The selected Business Portfolio ID is invalid.", 400, "invalid_business_id");
+  }
+
+  const accountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+  if (!accountNodeId) {
+    throw new MetaBusinessClaimError("The selected Meta Ad Account ID is invalid.", 400, "invalid_ad_account_id");
+  }
+
+  const businesses = await graphList<MetaBusiness>(
+    graphApiVersion,
+    "me/businesses",
+    accessToken,
+    "id,name,permitted_roles",
+  );
+  const targetBusiness = businesses.find((item) => asString(item.id) === targetBusinessId);
+  if (!targetBusiness) {
+    throw new MetaBusinessClaimError(
+      "The selected Business Portfolio is not available to the connected Meta identity. Refresh Business Portfolio discovery and check access.",
+      403,
+      "business_not_accessible",
+    );
+  }
+  const isAdmin = asStringArray(targetBusiness.permitted_roles).some((role) => role.toUpperCase() === "ADMIN");
+  if (!isAdmin) {
+    throw new MetaBusinessClaimError(
+      "Only an Admin of the selected Business Portfolio can submit an Ad Account ownership claim. Choose another account or ask a Business Admin to perform this step in Meta.",
+      403,
+      "business_admin_required",
+    );
+  }
+
+  const account = await graphGet<never>(
+    graphApiVersion,
+    accountNodeId,
+    accessToken,
+    { fields: "id,name,business{id,name}" },
+  );
+  if (account.business?.id) {
+    const ownerId = String(account.business.id);
+    throw new MetaBusinessClaimError(
+      ownerId === targetBusinessId
+        ? "This Ad Account is already owned by the selected Business Portfolio. Refresh the connection checks."
+        : `This Ad Account is already owned by another Business Portfolio (${ownerId}). AdSyntra will not attempt to claim or move an already-owned account.`,
+      409,
+      ownerId === targetBusinessId ? "already_owned_by_target" : "owned_by_another_business",
+    );
+  }
+
+  const agencies = await graphList<MetaBusiness>(
+    graphApiVersion,
+    `${accountNodeId}/agencies`,
+    accessToken,
+    "id,name",
+  );
+  if (agencies.some((item) => asString(item.id) === targetBusinessId)) {
+    return {
+      status: "ALREADY_ACCESSIBLE",
+      businessId: targetBusinessId,
+      adAccountId: accountNodeId,
+      message: "The selected Business Portfolio already has agency access to this Ad Account. No ownership claim is needed.",
+    };
+  }
+
+  let claimResponse: MetaGraphEnvelope<never>;
+  try {
+    claimResponse = await graphPost<never>(
+      graphApiVersion,
+      `${encodeURIComponent(targetBusinessId)}/owned_ad_accounts`,
+      accessToken,
+      { adaccount_id: accountNodeId },
+    );
+  } catch (error) {
+    // Meta documents this as an existing claim attempt. Never automatically retry it.
+    if (error instanceof MetaGraphRequestError && error.code === 3936) {
+      return {
+        status: "PENDING_OR_ALREADY_SUBMITTED",
+        businessId: targetBusinessId,
+        adAccountId: accountNodeId,
+        message: "Meta reports that a claim request was already attempted. AdSyntra will not submit another request. Check Business notifications and Ads Manager for its current status.",
+      };
+    }
+    throw error;
+  }
+
+  const accessStatus = asString(claimResponse.access_status)?.toUpperCase();
+  if (accessStatus === "CONFIRMED") {
+    // Re-read ownership before reporting success; POST success alone is not enough.
+    const verifiedAccount = await graphGet<never>(
+      graphApiVersion,
+      accountNodeId,
+      accessToken,
+      { fields: "id,business{id,name}" },
+    );
+    if (String(verifiedAccount.business?.id ?? "") === targetBusinessId) {
+      return {
+        status: "CONFIRMED",
+        businessId: targetBusinessId,
+        adAccountId: accountNodeId,
+        message: "Meta confirmed the ownership claim, and AdSyntra verified that the Ad Account now belongs to the selected Business Portfolio.",
+      };
+    }
+    return {
+      status: "PENDING",
+      businessId: targetBusinessId,
+      adAccountId: accountNodeId,
+      message: "Meta returned CONFIRMED, but the follow-up ownership read has not reflected the new relationship yet. Refresh the checks before taking another action.",
+    };
+  }
+
+  return {
+    status: "PENDING",
+    businessId: targetBusinessId,
+    adAccountId: accountNodeId,
+    message: accessStatus === "PENDING"
+      ? "Meta submitted the ownership request. An Ad Account Admin must review and accept it in Meta before the Business Portfolio relationship is confirmed."
+      : "Meta accepted the request but did not return a confirmed ownership status. Check Meta Business notifications; do not submit the claim again until its status is known.",
+  };
+}
+
 function buildGroupStatus(
   itemsCount: number,
   sourceStates: MetaReadiness[],

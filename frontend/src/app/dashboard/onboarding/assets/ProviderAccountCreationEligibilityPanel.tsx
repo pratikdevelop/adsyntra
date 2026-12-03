@@ -673,6 +673,16 @@ export default function ProviderAccountCreationEligibilityPanel({
                                 {isLoading ? "Checking…" : "Step 3 · Check Google Ads accounts"}
                               </button>
                             )}
+                            {!googleDiscoveryComplete && (
+                              <button
+                                type="button"
+                                onClick={() => void refreshGoogleDiscovery()}
+                                disabled={isLoading}
+                                className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                              >
+                                {isLoading ? "Checking…" : "Step 3 · Retry Google account discovery"}
+                              </button>
+                            )}
                             {!googleDiscoveryComplete && onReconnectProvider && (
                               <button
                                 type="button"

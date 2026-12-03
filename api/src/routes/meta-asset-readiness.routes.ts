@@ -91,7 +91,7 @@ router.post("/claim-ad-account", async (req: Request, res: Response) => {
       message: "Confirm the one-time ownership claim in AdSyntra before continuing.",
     });
   }
-  if (!/^\\d+$/.test(businessId)) {
+  if (!/^\d+$/.test(businessId)) {
     return res.status(400).json({ success: false, code: "invalid_business_id", message: "A valid Business Portfolio ID is required." });
   }
 

@@ -70,6 +70,8 @@ export default function ProviderAccountCreationEligibilityPanel({
   enabled,
   runId,
   activeProvider,
+  onboardingMode,
+  accountCount,
   discoveryCompleted,
   onProviderProgressUpdated,
   onReconnectProvider,
@@ -77,6 +79,8 @@ export default function ProviderAccountCreationEligibilityPanel({
   enabled: boolean;
   runId: string;
   activeProvider: Provider;
+  onboardingMode: "beginner" | "existing_accounts";
+  accountCount: number;
   discoveryCompleted: boolean;
   onProviderProgressUpdated?: () => Promise<void> | void;
   onReconnectProvider?: () => void;
@@ -120,8 +124,19 @@ export default function ProviderAccountCreationEligibilityPanel({
   }, [enabled, getToken, isSignedIn, runId]);
 
   useEffect(() => {
-    if (enabled && isLoaded && isSignedIn && runId) void load();
-  }, [enabled, isLoaded, isSignedIn, runId, load]);
+    // This endpoint evaluates beginner provisioning prerequisites. Existing-
+    // account journeys use the Google account guide below and must not surface
+    // the endpoint's beginner-only 409 as a customer-facing setup error.
+    if (
+      enabled &&
+      isLoaded &&
+      isSignedIn &&
+      runId &&
+      !(activeProvider === "google" && isExistingAccountJourney)
+    ) {
+      void load();
+    }
+  }, [activeProvider, enabled, isExistingAccountJourney, isLoaded, isSignedIn, runId, load]);
 
   const refreshGoogleDiscovery = useCallback(async () => {
     if (!runId) return;
@@ -144,15 +159,19 @@ export default function ProviderAccountCreationEligibilityPanel({
         throw new Error(payload.message || "Google Ads discovery failed (HTTP " + response.status + ").");
       }
 
-      // Re-read provider eligibility and the onboarding inventory.
-      await load();
+      // Beginner journeys also refresh the detailed eligibility assessment.
+      // Existing-account journeys deliberately bypass that beginner-only
+      // endpoint and refresh only the provider inventory.
+      if (!(activeProvider === "google" && isExistingAccountJourney)) {
+        await load();
+      }
       await onProviderProgressUpdated?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Google Ads discovery failed.");
     } finally {
       setIsLoading(false);
     }
-  }, [getToken, load, onProviderProgressUpdated, runId]);
+  }, [activeProvider, getToken, isExistingAccountJourney, load, onProviderProgressUpdated, runId]);
 
   useEffect(() => {
     if (!googleManualSetupLaunched) return;
@@ -230,26 +249,47 @@ export default function ProviderAccountCreationEligibilityPanel({
 
   const providerSettingsHref = "#discovered-advertising-accounts";
   const activeProviderTitle = activeProvider === "google" ? "Google Ads" : "Meta Ads";
+  const isExistingAccountJourney = onboardingMode === "existing_accounts";
 
   return (
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Step 2 · Provider setup guide</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">{activeProvider === "google" ? "Google Ads account and access guide" : "Complete your Meta Ads account setup"}</h2>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">
+            {activeProvider === "google"
+              ? isExistingAccountJourney
+                ? "Google Ads account setup guide"
+                : "Google Ads account and access guide"
+              : "Complete your Meta Ads account setup"}
+          </h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
             {activeProvider === "google"
-              ? "This guide stays available while account discovery is pending or has failed. A failed check does not mean that you have no Google Ads account. Do not create a new account until AdSyntra completes discovery and confirms that no accessible advertiser account exists."
+              ? isExistingAccountJourney
+                ? discoveryCompleted && accountCount === 0
+                  ? "AdSyntra checked this Google identity and found no accessible advertiser account. Follow the first-time setup steps below, then return to discover and select the new account."
+                  : "AdSyntra has not confirmed an accessible account yet. Use the same Google identity below: reuse an account if Google already shows one, or create your first account only when Google confirms none exists."
+                : "This guide stays available while account discovery is pending or has failed. A failed check does not prove that you have no Google Ads account."
               : "Follow the provider-specific instructions below. Return to AdSyntra after completing a provider step so it can verify the available assets."}
           </p>
         </div>
         <button
           type="button"
-          onClick={() => void load()}
+          onClick={() => {
+            if (activeProvider === "google" && isExistingAccountJourney) {
+              void refreshGoogleDiscovery();
+            } else {
+              void load();
+            }
+          }}
           disabled={isLoading}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isLoading ? "Checking…" : `Recheck ${activeProviderTitle} setup`}
+          {isLoading
+            ? "Checking…"
+            : activeProvider === "google" && isExistingAccountJourney
+              ? "Step 3 · Check Google Ads accounts"
+              : `Recheck ${activeProviderTitle} setup`}
         </button>
       </div>
 
@@ -263,21 +303,54 @@ export default function ProviderAccountCreationEligibilityPanel({
         <p className="mt-4 text-sm text-slate-500">Checking provider setup requirements…</p>
       )}
 
-      {activeProvider === "google" && !result && (
+      {activeProvider === "google" && isExistingAccountJourney && (
         <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Google Ads account recovery guide</p>
-          <h3 className="mt-1 text-sm font-bold text-slate-950">Verify Google access before creating an account</h3>
+          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">
+            {discoveryCompleted && accountCount === 0
+              ? "First-time Google Ads account setup"
+              : "Google Ads account access and setup"}
+          </p>
+          <h3 className="mt-1 text-sm font-bold text-slate-950">
+            {discoveryCompleted && accountCount === 0
+              ? "Create your first Google Ads account"
+              : "Check whether you already have a Google Ads account"}
+          </h3>
           <p className="mt-2 text-xs leading-5 text-slate-700">
-            AdSyntra could not load the eligibility result. This is not evidence that your Google identity has no advertiser account. First verify the saved Google authorization; only a successful discovery response with zero accounts can confirm that first-time setup is needed.
+            {discoveryCompleted && accountCount === 0
+              ? "AdSyntra completed discovery for this connected identity but found no accessible advertiser account or eligible directly accessible Manager Account. Use the same Google identity to complete Google's first-time account setup."
+              : "AdSyntra has not confirmed whether this Google identity can access an Ads account. Start by opening Google Ads with the same identity. If an existing account opens, reuse it and do not create another one. If Google shows that no Ads account exists and offers Start now, follow the first-time setup steps below."}
           </p>
           <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
-            <li>Reconnect using the same Google identity you intend to manage ads with.</li>
-            <li>Approve the Google Ads access requested by AdSyntra.</li>
-            <li>Return to this onboarding page and run account discovery again.</li>
-            <li>If Google still returns HTTP 401 after a fresh authorization, check the OAuth client/project configuration and the API request diagnostics before attempting account creation.</li>
+            <li>Open Google Ads and sign in with the <strong>same Google identity</strong> connected to AdSyntra.</li>
+            <li>
+              {discoveryCompleted && accountCount === 0
+                ? <>Choose <strong>Start now</strong> to begin creating your first Google Ads account.</>
+                : <>If an existing advertiser account opens, keep using it. Create a new account only when Google confirms this identity does not already have one and shows <strong>Start now</strong>.</>}
+            </li>
+            <li>Enter your business details when Google asks. Review the billing country, currency and time zone carefully before confirming.</li>
+            <li>When Google offers campaign setup, choose <strong>Create an account without a campaign</strong> when that option is available. You can create campaigns later in AdSyntra.</li>
+            <li>Finish Google's account setup without publishing or activating a campaign.</li>
+            <li>Return to this AdSyntra tab, run Step 3 account discovery again, and select the advertiser account it finds.</li>
           </ol>
-          <div className="mt-4 flex flex-wrap items-center gap-4">
-            {onReconnectProvider && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <a
+              href={GOOGLE_ADS_SIGNUP_URL}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setGoogleManualSetupLaunched(true)}
+              className="text-xs font-semibold text-blue-700 underline underline-offset-2"
+            >
+              Open Google Ads
+            </a>
+            <a
+              href={GOOGLE_ADS_SIGNUP_HELP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs font-semibold text-blue-700 underline underline-offset-2"
+            >
+              Read Google's official account setup guide
+            </a>
+            {!discoveryCompleted && onReconnectProvider && (
               <button
                 type="button"
                 onClick={onReconnectProvider}
@@ -293,6 +366,37 @@ export default function ProviderAccountCreationEligibilityPanel({
               disabled={isLoading}
               className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
             >
+              {isLoading ? "Checking…" : "Step 3 · Check Google Ads accounts"}
+            </button>
+          </div>
+          {!discoveryCompleted && (
+            <p className="mt-3 text-[11px] leading-5 text-slate-500">
+              Discovery has not confirmed the account state yet. The guide helps you verify your Google Ads setup, but AdSyntra will not mark Google complete until discovery succeeds and you select an account.
+            </p>
+          )}
+        </div>
+      )}
+
+      {activeProvider === "google" && !isExistingAccountJourney && !result && (
+        <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Google Ads account recovery guide</p>
+          <h3 className="mt-1 text-sm font-bold text-slate-950">Verify Google access before creating an account</h3>
+          <p className="mt-2 text-xs leading-5 text-slate-700">
+            AdSyntra could not load the eligibility result. This is not evidence that your Google identity has no advertiser account. First verify the saved Google authorization; only a successful discovery response with zero accounts can confirm that first-time setup is needed.
+          </p>
+          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
+            <li>Reconnect using the same Google identity you intend to manage ads with.</li>
+            <li>Approve the Google Ads access requested by AdSyntra.</li>
+            <li>Return to this onboarding page and run account discovery again.</li>
+            <li>If Google still returns HTTP 401 after a fresh authorization, check the OAuth client/project configuration and the API request diagnostics before attempting account creation.</li>
+          </ol>
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            {onReconnectProvider && (
+              <button type="button" onClick={onReconnectProvider} disabled={isLoading} className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50">
+                Reconnect Google Ads
+              </button>
+            )}
+            <button type="button" onClick={() => void refreshGoogleDiscovery()} disabled={isLoading} className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50">
               {isLoading ? "Checking…" : "Step 3 · Retry Google account discovery"}
             </button>
           </div>

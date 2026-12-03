@@ -1160,7 +1160,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
           </div>
         </div>
 
-        {/* Business assets are managed separately from provider account connections. */}
+        {/* Optional Google resources and Ad Account-scoped Meta connections. */}
         <section aria-labelledby="business-assets-heading" className="mt-10">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Workspace resources</p>

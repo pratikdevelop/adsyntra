@@ -191,6 +191,7 @@ export default function OnboardingAssetReadinessPage() {
   const [snapshot, setSnapshot] = useState<InventorySnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshingProvider, setRefreshingProvider] = useState<OnboardingProvider | null>(null);
+  const [discoveryErrorProvider, setDiscoveryErrorProvider] = useState<OnboardingProvider | null>(null);
   const [connectingProvider, setConnectingProvider] = useState<OnboardingProvider | null>(null);
   const [savingAccount, setSavingAccount] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -350,6 +351,7 @@ export default function OnboardingAssetReadinessPage() {
   const refreshDiscovery = useCallback(async (provider: OnboardingProvider) => {
     if (!runId) return;
     setRefreshingProvider(provider);
+    setDiscoveryErrorProvider(null);
     setError("");
     setNotice("");
 
@@ -394,6 +396,7 @@ export default function OnboardingAssetReadinessPage() {
         );
       }
     } catch (cause) {
+      setDiscoveryErrorProvider(provider);
       setError(cause instanceof Error ? cause.message : PROVIDER_DETAILS[provider].title + " discovery failed.");
     } finally {
       setRefreshingProvider(null);
@@ -583,7 +586,7 @@ export default function OnboardingAssetReadinessPage() {
                         </div>
                       </div>
                       <span className={"rounded-full px-3 py-1 text-[11px] font-semibold " + (complete ? "bg-emerald-100 text-emerald-800" : current ? "bg-blue-50 text-blue-800" : "bg-slate-100 text-slate-500")}>
-                        {complete ? "Complete" : current ? connection.connected ? discovered ? "Setup in progress" : "Connection active · Checking" : "Current step" : "Next step"}
+                        {complete ? "Complete" : current ? connection.connected ? refreshingProvider === provider ? "Connection active · Checking" : discovered ? "Setup in progress" : "Connection active · Check needed" : "Current step" : "Next step"}
                       </span>
                     </div>
 
@@ -639,17 +642,30 @@ export default function OnboardingAssetReadinessPage() {
                             {!discovered ? (
                               <div className="mt-4 rounded-xl border border-slate-200 p-4">
                                 <p className="text-sm font-semibold text-slate-900">Step 2 · Check accessible advertising accounts</p>
-                                <p className="mt-1 text-xs leading-5 text-slate-600">
-                                  AdSyntra normally starts this check automatically after you return from the provider. You can run it again here if the check did not complete.
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => void refreshDiscovery(provider)}
-                                  disabled={refreshingProvider !== null}
-                                  className="mt-3 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-                                >
-                                  {refreshingProvider === provider ? "Checking accounts…" : "Check " + details.shortName + " accounts"}
-                                </button>
+                                {refreshingProvider === provider ? (
+                                  <div className="mt-3 flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2.5 text-xs font-medium text-blue-800" role="status">
+                                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-700" />
+                                    AdSyntra is checking accessible {details.title} accounts. You do not need to click anything.
+                                  </div>
+                                ) : (
+                                  <>
+                                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                                      {discoveryErrorProvider === provider
+                                        ? "The automatic account check did not complete. Review the error message above, then retry the discovery check."
+                                        : "AdSyntra starts this check automatically after you return from the provider. The manual retry option appears only if that check fails."}
+                                    </p>
+                                    {discoveryErrorProvider === provider && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void refreshDiscovery(provider)}
+                                        disabled={refreshingProvider !== null}
+                                        className="mt-3 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+                                      >
+                                        Retry {details.shortName} account check
+                                      </button>
+                                    )}
+                                  </>
+                                )}
                               </div>
                             ) : connection.accounts.length === 0 ? (
                               <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">

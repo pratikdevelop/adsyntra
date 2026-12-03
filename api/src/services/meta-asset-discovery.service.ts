@@ -57,6 +57,8 @@ interface MetaPage {
   name?: string;
   category?: string;
   tasks?: string[];
+  instagram_business_account?: MetaInstagramAccount | null;
+  connected_instagram_account?: MetaInstagramAccount | null;
 }
 
 interface MetaInstagramAccount {
@@ -271,6 +273,19 @@ export function metaPageCanAdvertise(tasks: unknown): boolean | null {
   const normalized = tasks.filter((task): task is string => typeof task === "string").map((task) => task.toUpperCase());
   if (normalized.includes("ADVERTISE") || normalized.includes("MANAGE")) return true;
   return false;
+}
+
+
+export function extractPageLinkedInstagramAccounts(page: MetaPage): MetaInstagramAccount[] {
+  const seen = new Set<string>();
+  const accounts = [page.instagram_business_account, page.connected_instagram_account];
+
+  return accounts.filter((account): account is MetaInstagramAccount => {
+    const id = asString(account?.id);
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 export function classifyMetaUserTasks(value: unknown): {
@@ -567,6 +582,11 @@ export async function discoverMetaAssetReadiness(
     }
   }
 
+  const instagramMap = new Map<string, {
+    id: string; username: string | null; name: string | null; source: Set<string>; businessId: string | null;
+  }>();
+  const instagramSourceStates: MetaReadiness[] = [];
+
   const pageMap = new Map<string, {
     id: string; name: string; category: string | null; source: Set<string>; tasks: Set<string>;
   }>();
@@ -576,8 +596,31 @@ export async function discoverMetaAssetReadiness(
     pageSourceStates.push("permission_missing");
   } else {
     try {
-      const directPages = await graphList<MetaPage>(graphApiVersion, "me/accounts", accessToken, "id,name,category,tasks");
+      let directPages: MetaPage[];
+      try {
+        directPages = await graphList<MetaPage>(
+          graphApiVersion,
+          "me/accounts",
+          accessToken,
+          "id,name,category,tasks,instagram_business_account{id,username,name},connected_instagram_account{id,username,name}",
+        );
+      } catch (instagramFieldError) {
+        // Keep Facebook Page discovery available if Meta does not expose the
+        // linked Instagram fields for this user/Page. Report the Instagram
+        // lookup as unverified instead of silently calling it an empty list.
+        instagramSourceStates.push(readinessForGraphError(instagramFieldError));
+        warnings.push(`Page-linked Instagram account fields could not be loaded: ${errorMessage(instagramFieldError)}`);
+        directPages = await graphList<MetaPage>(
+          graphApiVersion,
+          "me/accounts",
+          accessToken,
+          "id,name,category,tasks",
+        );
+      }
+
       pageSourceStates.push(directPages.length ? "ready" : "no_assets");
+      if (directPages.length === 0) instagramSourceStates.push("no_assets");
+
       for (const item of directPages) {
         const id = asString(item.id);
         if (!id) continue;
@@ -591,6 +634,28 @@ export async function discoverMetaAssetReadiness(
         existing.source.add("direct_user_access");
         for (const task of asStringArray(item.tasks)) existing.tasks.add(task.toUpperCase());
         pageMap.set(id, existing);
+
+        for (const linkedAccount of extractPageLinkedInstagramAccounts(item)) {
+          const instagramId = asString(linkedAccount.id);
+          if (!instagramId) continue;
+          const instagramExisting = instagramMap.get(instagramId) ?? {
+            id: instagramId,
+            username: asString(linkedAccount.username),
+            name: asString(linkedAccount.name),
+            source: new Set<string>(),
+            businessId: null,
+          };
+          instagramExisting.source.add("facebook_page_connection");
+          if (!instagramExisting.username) instagramExisting.username = asString(linkedAccount.username);
+          if (!instagramExisting.name) instagramExisting.name = asString(linkedAccount.name);
+          instagramMap.set(instagramId, instagramExisting);
+        }
+      }
+
+      if (directPages.some((page) => extractPageLinkedInstagramAccounts(page).length > 0)) {
+        instagramSourceStates.push("ready");
+      } else if (directPages.length > 0 && !instagramSourceStates.includes("unable_to_verify") && !instagramSourceStates.includes("permission_missing")) {
+        instagramSourceStates.push("no_assets");
       }
     } catch (error) {
       pageSourceStates.push(readinessForGraphError(error));
@@ -598,10 +663,6 @@ export async function discoverMetaAssetReadiness(
     }
   }
 
-  const instagramMap = new Map<string, {
-    id: string; username: string | null; name: string | null; source: Set<string>; businessId: string | null;
-  }>();
-  const instagramSourceStates: MetaReadiness[] = [];
   const pixelMap = new Map<string, {
     id: string; name: string; businessId: string; businessName: string;
   }>();
@@ -750,7 +811,7 @@ export async function discoverMetaAssetReadiness(
       ? "Grant business_management and ads_management in Meta Login for Business to discover Business Portfolio Instagram assets."
       : instagramAccounts.status === "unable_to_verify"
         ? "Meta could not verify Instagram asset access. Review the warning details and retry."
-        : "No Instagram business assets were returned from the discovered Business Portfolios.";
+        : "No Instagram professional/business accounts were returned through the connected Facebook Pages, selected ad account or discovered Business Portfolios. Make sure the Instagram account is linked to an accessible Facebook Page or added to the correct Business Portfolio, then refresh discovery.";
 
   const pixelItems = Array.from(pixelMap.values()).map((item) => ({
     ...item,

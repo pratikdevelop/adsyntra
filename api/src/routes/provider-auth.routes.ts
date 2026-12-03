@@ -837,7 +837,7 @@ router.get("/google/accounts", async (req, res) => {
           ? "provider_access_denied"
           : "discovery_error",
       message: authenticationRejected || refreshRejected
-        ? "Google Ads could not authenticate the saved OAuth connection, including after a refresh attempt. Reconnect Google Ads and try again."
+        ? "Google Ads rejected the saved OAuth access token even after a refresh attempt. Account discovery did not complete, so AdSyntra cannot determine whether an advertiser account exists. Reconnect the same Google identity and retry discovery."
         : providerAccessDenied
           ? "Google Ads denied this API request. Check the Google Cloud project API access level and the connected identity's permissions. This is not an empty-account result."
           : "Google Ads account discovery failed. Retry the discovery request; no account inventory was treated as empty.",

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   classifyMetaAccountStatus,
   classifyMetaPageAdAccountAssociation,
+  classifyMetaPixelAdAccountAssociation,
   classifyMetaUserTasks,
   extractPageLinkedInstagramAccounts,
   metaPageCanAdvertise,
@@ -215,6 +216,35 @@ test("Page association preserves permission and verification errors", () => {
   );
   assert.equal(
     classifyMetaPageAdAccountAssociation("page-1", null, "not_checked"),
+    "not_checked",
+  );
+});
+
+test("Pixel returned by selected Ad Account inventory is marked available", () => {
+  assert.equal(
+    classifyMetaPixelAdAccountAssociation("pixel-1", new Set(["pixel-1", "pixel-2"]), "success"),
+    "available_through_selected_account",
+  );
+});
+
+test("Business Portfolio Pixel absent from selected Ad Account inventory is not marked available", () => {
+  assert.equal(
+    classifyMetaPixelAdAccountAssociation("pixel-3", new Set(["pixel-1", "pixel-2"]), "success"),
+    "not_available_through_selected_account",
+  );
+});
+
+test("Pixel account availability preserves permission and verification failures", () => {
+  assert.equal(
+    classifyMetaPixelAdAccountAssociation("pixel-1", null, "permission_missing"),
+    "permission_missing",
+  );
+  assert.equal(
+    classifyMetaPixelAdAccountAssociation("pixel-1", null, "unable_to_verify"),
+    "unable_to_verify",
+  );
+  assert.equal(
+    classifyMetaPixelAdAccountAssociation("pixel-1", null, "not_checked"),
     "not_checked",
   );
 });

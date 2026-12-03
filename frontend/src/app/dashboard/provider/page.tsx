@@ -870,7 +870,15 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
       return (
         <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          Connected successfully, but no Meta advertising accounts were returned. Check the Business assets and ad-account permissions granted during Meta authorization.
+          <p>Meta is connected, but no advertising accounts are currently saved for this identity. Refresh discovery after confirming that this Facebook identity has access to the ad account in Meta Business Settings.</p>
+          <button
+            type="button"
+            onClick={() => void refreshMetaAccounts()}
+            disabled={isRefreshingMeta}
+            className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isRefreshingMeta ? "Refreshing…" : "Refresh Meta accounts"}
+          </button>
         </div>
       );
     }

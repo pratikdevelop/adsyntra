@@ -281,7 +281,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                   complete: googleConnected,
                   detail: googleConnected
                     ? "Your Google identity is linked to AdSyntra. Account discovery must still succeed before the account is confirmed."
-                    : "Connect the Google identity that owns or manages your advertising from Account Connections.",
+                    : "Connect the Google identity that owns or manages your advertising using the Connect Google Ads step on this page.",
                 },
                 {
                   title: "Check accessible advertising accounts",
@@ -294,7 +294,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                   title: "Make an advertiser account available",
                   complete: googleAccountFound,
                   detail: googleAccountFound
-                    ? "An active Google Ads advertiser account was found. Review and select it under Account Connections."
+                    ? "An active Google Ads advertiser account was found. Select it from the discovered account list in the current setup step."
                     : googleFirstAccountAction
                       ? "Google requires a provider-side first-time setup step. Use the same Google identity, then return here to refresh discovery."
                       : !googleDiscoveryComplete
@@ -373,7 +373,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                   title: "Reuse or finish setting up a Meta Ad Account",
                   complete: metaAccountAvailable,
                   detail: metaAccountAvailable
-                    ? "An active Meta Ad Account was found. Review and select it under Account Connections."
+                    ? "An active Meta Ad Account was found. Select it from the discovered account list in the current setup step."
                     : metaAdAccountCreationPending
                       ? "The Business Portfolio and Page prerequisites were found. AdSyntra's Ad Account creation flow is not enabled yet; it will require a separate review and your approval."
                       : metaBusinessCreationPending
@@ -399,8 +399,8 @@ export default function ProviderAccountCreationEligibilityPanel({
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Beginner setup guide</p>
-                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Meta Ads setup progress</h4>
+                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Platform setup guide</p>
+                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Meta Ads setup checklist</h4>
                         </div>
                         <span className="text-xs font-semibold text-blue-800">
                           {metaProgressCount} of 5 steps confirmed
@@ -523,8 +523,8 @@ export default function ProviderAccountCreationEligibilityPanel({
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Beginner setup guide</p>
-                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Google Ads setup progress</h4>
+                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Platform setup guide</p>
+                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Google Ads setup checklist</h4>
                         </div>
                         <span className="text-xs font-semibold text-blue-800">
                           {googleProgressCount} of 3 steps confirmed
@@ -564,7 +564,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                           </p>
                           {(item.status === "discovery_required" || item.status === "unable_to_verify" || item.status === "not_connected") && (
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                              <strong>Reconnect / verify first:</strong> AdSyntra has not confirmed Google account discovery yet. Open Account Connections and reconnect Google if the last discovery showed an OAuth authentication error. Then return here and run Google discovery. Do not create a second Google Ads account until this check succeeds.
+                              <strong>Reconnect / verify first:</strong> AdSyntra has not confirmed Google account discovery yet. Use Reconnect Google above only when the last check reported an OAuth authentication error, then run discovery again. Do not create a second Google Ads account until this check succeeds.
                               <Link href={providerSettingsHref} className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">
                                 Review discovered accounts / reconnect Google
                               </Link>
@@ -576,7 +576,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                             <li>When Google offers campaign setup, choose <strong>Create an account without a campaign</strong> to create the Ads account first and configure campaigns later. Google says you can skip the campaign recommendations during signup.</li>
                             <li>Complete any account and billing prompts Google requires. Check the billing country, currency and time zone carefully; billing options and reporting depend on these settings. Only enter payment details that you are authorised and ready to use.</li>
                             <li>Finish Google's signup. Do not publish or activate a campaign unless you separately intend to advertise.</li>
-                            <li>Return to this AdSyntra tab and run Google discovery again. When an active advertiser account is found, open Account Connections and select it.</li>
+                            <li>Return to this AdSyntra tab and run Google discovery again. When an active advertiser account is found, return to this step, refresh discovery, and select it from the account list above.</li>
                           </ol>
                           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                             <a
@@ -610,7 +610,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
                           <p className="text-xs font-semibold text-emerald-900">An active Google Ads account was discovered.</p>
                           <p className="mt-1 text-xs leading-5 text-emerald-800">
-                            Reuse this account instead of creating another one. Open Account Connections to review and select the advertiser account.
+                            Reuse this account instead of creating another one. Select it from the discovered account list above.
                           </p>
                           <Link href={providerSettingsHref} className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">
                             Review discovered accounts
@@ -618,7 +618,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                         </div>
                       )}
                       <p className="mt-3 text-[11px] leading-5 text-slate-500">
-                        Progress advances only when AdSyntra confirms the connection or discovery result. Opening Google Ads or clicking refresh does not mark an account as created. Google-hosted signup, billing and any campaign decision remain under your control.
+                        The next platform unlocks only after AdSyntra confirms discovery and you select an advertiser account. Opening Google Ads or clicking refresh alone never marks setup as complete. Google-hosted signup, billing and every campaign decision remain under your control.
                       </p>
                     </div>
                   )}

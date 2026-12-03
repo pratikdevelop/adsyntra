@@ -140,18 +140,16 @@ function AssetGroup<T>({
   group,
   renderItem,
   setupGuidance,
+  accordion = false,
 }: {
   title: string;
   group: MetaAssetGroup<T>;
   renderItem: (item: T) => ReactNode;
   setupGuidance?: ReactNode;
+  accordion?: boolean;
 }) {
-  return (
-    <section className="rounded-xl border border-slate-200 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-        <StatusPill status={group.status} />
-      </div>
+  const content = (
+    <>
       <p className="mt-2 text-xs leading-5 text-slate-600">{group.message}</p>
       {group.items.length > 0 && (
         <div className="mt-3 space-y-2">
@@ -167,6 +165,36 @@ function AssetGroup<T>({
           {setupGuidance}
         </div>
       )}
+    </>
+  );
+
+  if (accordion) {
+    return (
+      <details className="group rounded-xl border border-slate-200 bg-white">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-4 [&::-webkit-details-marker]:hidden">
+          <span className="text-sm font-semibold text-slate-900">{title}</span>
+          <span className="flex items-center gap-2">
+            {group.items.length > 0 && (
+              <span className="text-[11px] text-slate-500">{group.items.length} found</span>
+            )}
+            <StatusPill status={group.status} />
+            <span aria-hidden="true" className="text-slate-400 transition group-open:rotate-180">⌄</span>
+          </span>
+        </summary>
+        <div className="border-t border-slate-100 px-4 pb-4 pt-1">
+          {content}
+        </div>
+      </details>
+    );
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        <StatusPill status={group.status} />
+      </div>
+      {content}
     </section>
   );
 }
@@ -231,13 +259,39 @@ export default function MetaAssetReadinessPanel({
     if (enabled && isLoaded && isSignedIn) void load();
   }, [enabled, isLoaded, isSignedIn, load]);
 
-  if (!enabled || !isLoaded) return null;
+  const fallbackAssetGroup = <T,>(assetName: string): MetaAssetGroup<T> => ({
+    status: !enabled ? "not_selected" : error ? "unable_to_verify" : "not_selected",
+    items: [],
+    message: !enabled
+      ? "Connect Meta Ads to let AdSyntra check which " + assetName + " this identity can access."
+      : error
+        ? "AdSyntra could not verify " + assetName + " right now. Review the connection or permissions, then refresh the checks."
+        : isLoading
+          ? "Checking accessible " + assetName + "…"
+          : "No successful discovery has run yet. Refresh Meta checks to look for existing " + assetName + ".",
+  });
+
+  const displayResult: MetaDiscoveryResponse | null = result ?? (showSetupGuides ? {
+    success: true,
+    apiVersion: "—",
+    checkedAt: "",
+    permissions: [],
+    selectedAdAccount: null,
+    businessPortfolios: fallbackAssetGroup<MetaBusinessPortfolio>("Business Portfolios"),
+    pages: fallbackAssetGroup<MetaPage>("Facebook Pages"),
+    instagramAccounts: fallbackAssetGroup<MetaInstagramAccount>("Instagram professional accounts"),
+    pixels: fallbackAssetGroup<MetaPixel>("Pixels / Datasets"),
+    warnings: [],
+    readOnly: true,
+  } : null);
+
+  if (!isLoaded || (!enabled && !showSetupGuides)) return null;
 
   return (
-    <section className={showSetupGuides ? "mt-5 border-t border-slate-200 pt-5" : "mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"}>
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta provider access</p>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta Ads</p>
           <h2 className="mt-1 text-lg font-bold text-slate-950">Business assets and permissions</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
             AdSyntra checks the permissions and Meta assets visible to the connected identity. This is a read-only check; it does not claim, create or link assets.
@@ -262,18 +316,21 @@ export default function MetaAssetReadinessPanel({
         </div>
       )}
 
-      {isLoading && !result && !error && (
+      {enabled && isLoading && !result && !error && (
         <p className="mt-4 text-sm text-slate-500">Checking Meta permissions and accessible business assets…</p>
       )}
 
       {result && (
         <>
+          {result && (
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
             <span>Graph API {result.apiVersion}</span>
             {lastChecked && <span>Checked {lastChecked}</span>}
             <span>{result.readOnly ? "Read-only check" : "Provider state check"}</span>
           </div>
+          )}
 
+          {result && (
           <div className="mt-5 rounded-xl border border-slate-200 p-4">
             <h3 className="text-sm font-semibold text-slate-900">Granted Meta permissions</h3>
             <p className="mt-1 text-xs leading-5 text-slate-500">
@@ -285,7 +342,9 @@ export default function MetaAssetReadinessPanel({
               ))}
             </div>
           </div>
+          )}
 
+          {result && (
           <div className="mt-4 rounded-xl border border-slate-200 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900">Selected Meta ad account</h3>
@@ -318,11 +377,12 @@ export default function MetaAssetReadinessPanel({
               </>
             )}
           </div>
+          )}
 
-          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          <div className={showSetupGuides ? "mt-4 flex flex-col gap-3" : "mt-4 grid gap-3 lg:grid-cols-2"}>
             <AssetGroup
               title="Meta Business Portfolios"
-              group={result.businessPortfolios}
+              group={displayResult.businessPortfolios}
               renderItem={(item) => (
                 <>
                   <p className="text-xs font-semibold text-slate-900">{item.name}</p>
@@ -333,6 +393,7 @@ export default function MetaAssetReadinessPanel({
                   </p>
                 </>
               )}
+              accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
                 <details className="text-xs">
                   <summary className="cursor-pointer font-semibold text-blue-700">How to add a Business Portfolio or fix access</summary>
@@ -349,7 +410,7 @@ export default function MetaAssetReadinessPanel({
 
             <AssetGroup
               title="Facebook Pages"
-              group={result.pages}
+              group={displayResult.pages}
               renderItem={(item) => (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -365,6 +426,7 @@ export default function MetaAssetReadinessPanel({
                   {item.canAdvertise === false && <p className="mt-1 text-[11px] text-amber-700">The returned Page tasks do not include ADVERTISE or MANAGE.</p>}
                 </>
               )}
+              accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
                 <details className="text-xs">
                   <summary className="cursor-pointer font-semibold text-blue-700">How to create a Page or grant Page access</summary>
@@ -384,7 +446,7 @@ export default function MetaAssetReadinessPanel({
 
             <AssetGroup
               title="Instagram identities"
-              group={result.instagramAccounts}
+              group={displayResult.instagramAccounts}
               renderItem={(item) => (
                 <>
                   <p className="text-xs font-semibold text-slate-900">{item.username ? `@${item.username}` : item.name || `Instagram ${item.id}`}</p>
@@ -392,23 +454,39 @@ export default function MetaAssetReadinessPanel({
                   <p className="mt-1 text-[11px] text-slate-600">Access: {item.source.join(", ")}</p>
                 </>
               )}
+              accordion={showSetupGuides}
+              accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
-                <details className="text-xs">
-                  <summary className="cursor-pointer font-semibold text-blue-700">How to connect an Instagram Business account</summary>
-                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
-                    <li>In Instagram, open Settings and activity → Account type and tools.</li>
-                    <li>Switch to a Professional account and choose Business.</li>
-                    <li>Connect it to the relevant Facebook Page/Business where your workflow requires that relationship.</li>
-                    <li>Ensure your connected Meta identity has access, then refresh discovery here.</li>
-                  </ol>
-                  <a href="https://www.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Meta Instagram Business setup guide</a>
-                </details>
+                <div className="space-y-3 text-xs leading-5 text-slate-600">
+                  <div>
+                    <p className="font-semibold text-slate-800">Set up from the Instagram app</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4">
+                      <li>Open Instagram and go to your profile.</li>
+                      <li>Tap the menu, then open <strong>Settings and activity</strong>.</li>
+                      <li>Under <strong>For professionals</strong>, open <strong>Account type and tools</strong>.</li>
+                      <li>Choose <strong>Switch to professional account</strong>, continue and select the category that best describes your business.</li>
+                      <li>Choose <strong>Business</strong> (Creator is intended for public figures, artists and content creators), then continue.</li>
+                      <li>Add business contact details, or skip them if you do not want to provide or display contact information.</li>
+                      <li>When offered, connect an existing Facebook Page to enable connected experiences such as ads and cross-posting. This step is optional in Instagram's setup flow, but the relevant Page/ad-account relationship may be required for specific AdSyntra campaign workflows.</li>
+                    </ol>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-slate-800">Set up from Instagram on the web</p>
+                    <p className="mt-1">Open <strong>More → Settings</strong>, find <strong>For professionals → Account type and tools</strong>, choose <strong>Switch to professional account</strong>, select <strong>Business</strong>, choose a category and finish the prompts.</p>
+                  </div>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                    <p className="font-semibold">Before switching</p>
+                    <p className="mt-1">A private personal account becomes public when switched to a professional account. Instagram also accepts pending follow requests automatically. Review this privacy change before continuing.</p>
+                  </div>
+                  <p>After setup, return to AdSyntra and select <strong>Refresh Meta checks</strong>. Your Instagram identity should appear if the connected Meta user has the required access and Meta returns it through discovery.</p>
+                  <a href="https://www.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="inline-flex font-semibold text-blue-700 underline underline-offset-2">Open the official Meta Instagram Business setup guide</a>
+                </div>
               ) : undefined}
             />
 
             <AssetGroup
               title="Meta Pixels / Datasets"
-              group={result.pixels}
+              group={displayResult.pixels}
               renderItem={(item) => (
                 <>
                   <p className="text-xs font-semibold text-slate-900">{item.name}</p>
@@ -417,6 +495,7 @@ export default function MetaAssetReadinessPanel({
                   <p className="mt-1 text-[11px] text-amber-700">Selected ad-account access has not been verified yet.</p>
                 </>
               )}
+              accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
                 <details className="text-xs">
                   <summary className="cursor-pointer font-semibold text-blue-700">How to create or share a Pixel / Dataset</summary>
@@ -432,16 +511,17 @@ export default function MetaAssetReadinessPanel({
             />
           </div>
 
-          {result.warnings.length > 0 && (
+          {displayResult.warnings.length > 0 && (
             <details className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
               <summary className="cursor-pointer text-xs font-semibold text-amber-900">Discovery warnings ({result.warnings.length})</summary>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-5 text-amber-900">
-                {result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+                {displayResult.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
               </ul>
             </details>
           )}
         </>
       )}
+    )}
 
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>

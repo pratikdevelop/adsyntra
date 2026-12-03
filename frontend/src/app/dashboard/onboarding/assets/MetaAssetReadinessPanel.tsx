@@ -459,6 +459,11 @@ export default function MetaAssetReadinessPanel({
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
                 <div className="space-y-3 text-xs leading-5 text-slate-600">
+                  <div className="rounded-lg border border-slate-200 p-3">
+                    <p className="font-semibold text-slate-800">Don't have an Instagram account yet?</p>
+                    <p className="mt-1">Create a regular Instagram account first. After signing in, follow the steps below to switch it to a Professional Business account.</p>
+                    <a href="https://www.instagram.com/accounts/emailsignup/" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Create an Instagram account</a>
+                  </div>
                   <div>
                     <p className="font-semibold text-slate-800">Set up from the Instagram app</p>
                     <ol className="mt-2 list-decimal space-y-1 pl-4">

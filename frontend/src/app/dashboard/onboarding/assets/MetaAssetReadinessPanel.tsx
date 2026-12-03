@@ -12,6 +12,7 @@ type ReadinessStatus =
   | "not_eligible"
   | "permission_missing"
   | "not_selected"
+  | "not_checked"
   | "no_assets"
   | "partial"
   | "unable_to_verify";
@@ -102,6 +103,7 @@ const STATUS_LABELS: Record<ReadinessStatus, string> = {
   not_eligible: "Not eligible",
   permission_missing: "Permission missing",
   not_selected: "Not selected",
+  not_checked: "Not checked",
   no_assets: "No assets found",
   partial: "Partially checked",
   unable_to_verify: "Unable to verify",
@@ -260,7 +262,7 @@ export default function MetaAssetReadinessPanel({
   }, [enabled, isLoaded, isSignedIn, load]);
 
   const fallbackAssetGroup = <T,>(assetName: string): MetaAssetGroup<T> => ({
-    status: !enabled ? "not_selected" : error ? "unable_to_verify" : "not_selected",
+    status: error ? "unable_to_verify" : "not_checked",
     items: [],
     message: !enabled
       ? "Connect Meta Ads to let AdSyntra check which " + assetName + " this identity can access."

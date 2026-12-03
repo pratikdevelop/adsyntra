@@ -781,6 +781,7 @@ export default function OnboardingAssetReadinessPage() {
                                 enabled={true}
                                 runId={runId}
                                 activeProvider={provider}
+                                discoveryCompleted={discovered}
                                 onProviderProgressUpdated={refreshInventorySnapshot}
                                 onReconnectProvider={provider === "google" ? () => void startProviderConnection("google") : undefined}
                               />

@@ -486,7 +486,7 @@ function getFrontendProviderUrl(
   // OAuth started from onboarding returns to Phase 3 so connection,
   // discovery, account selection and eligibility stay in one workspace.
   const returnPath = onboardingRunId
-    ? "/dashboard/onboarding/assets"
+    ? "/onboarding/assets"
     : "/dashboard/provider";
   const url = new URL(returnPath, FRONTEND_URL);
 

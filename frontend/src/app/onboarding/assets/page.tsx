@@ -406,6 +406,8 @@ export default function OnboardingAssetReadinessPage() {
   const refreshInventorySnapshot = useCallback(async () => {
     const nextSnapshot = await readInventory();
     applyInventory(nextSnapshot);
+    setDiscoveryErrorProvider(null);
+    setError("");
   }, [applyInventory, readInventory]);
 
   const isProviderComplete = useCallback((provider: OnboardingProvider) => {
@@ -635,7 +637,11 @@ export default function OnboardingAssetReadinessPage() {
                             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
                               <p className="text-sm font-semibold text-emerald-900">Step 1 complete · {details.title} identity connected</p>
                               <p className="mt-1 text-xs leading-5 text-emerald-800">
-                                Your provider authorization is saved. AdSyntra is checking which advertising accounts this identity can access. The setup guide appears below after discovery is confirmed.
+                                {discoveryErrorProvider === provider
+                                  ? "Your Google identity authorization is saved, but Google Ads did not confirm account access. This is an authentication failure, not proof that an advertiser account is missing. Use the guide below to reconnect and verify access."
+                                  : refreshingProvider === provider
+                                    ? "Your provider authorization is saved. AdSyntra is checking which advertising accounts this identity can access."
+                                    : "Your provider authorization is saved. Account discovery is the next step; the setup guide remains available if the check needs attention."}
                               </p>
                             </div>
 
@@ -651,10 +657,12 @@ export default function OnboardingAssetReadinessPage() {
                                   <>
                                     <p className="mt-1 text-xs leading-5 text-slate-600">
                                       {discoveryErrorProvider === provider
-                                        ? "The automatic account check did not complete. Review the error message above, then retry the discovery check."
+                                        ? provider === "google"
+                                          ? "Account discovery did not complete. Use the Google Ads access guide below to reconnect or investigate the authentication issue, then retry Step 3 there."
+                                          : "The automatic account check did not complete. Review the error message above, then retry the discovery check."
                                         : "AdSyntra starts this check automatically after you return from the provider. The manual retry option appears only if that check fails."}
                                     </p>
-                                    {discoveryErrorProvider === provider && (
+                                    {discoveryErrorProvider === provider && provider === "meta" && (
                                       <button
                                         type="button"
                                         onClick={() => void refreshDiscovery(provider)}
@@ -764,13 +772,17 @@ export default function OnboardingAssetReadinessPage() {
                               </div>
                             )}
 
-                            {discovered && connection.accounts.length === 0 && (
+                            {(
+                              (provider === "google" && connection.connected && (!discovered || connection.accounts.length === 0)) ||
+                              (provider === "meta" && discovered && connection.accounts.length === 0)
+                            ) && (
                               <ProviderAccountCreationEligibilityPanel
                                 key={provider}
                                 enabled={true}
                                 runId={runId}
                                 activeProvider={provider}
                                 onProviderProgressUpdated={refreshInventorySnapshot}
+                                onReconnectProvider={provider === "google" ? () => void startProviderConnection("google") : undefined}
                               />
                             )}
                           </>

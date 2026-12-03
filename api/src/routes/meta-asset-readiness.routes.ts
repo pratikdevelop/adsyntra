@@ -124,7 +124,7 @@ router.post("/claim-ad-account", async (req: Request, res: Response) => {
       businessId,
     );
 
-    const httpStatus = result.status === "PENDING" || result.status === "PENDING_OR_ALREADY_SUBMITTED" ? 202 : 200;
+    const httpStatus = result.status === "PENDING" || result.status === "UNVERIFIED" || result.status === "PENDING_OR_ALREADY_SUBMITTED" ? 202 : 200;
     return res.status(httpStatus).json({ success: true, ...result });
   } catch (error) {
     if (error instanceof MetaBusinessClaimError) {

@@ -645,6 +645,7 @@ export async function discoverMetaAssetReadiness(
   }
 
   let selectedAccountPromotedPageIds: Set<string> | null = null;
+  let selectedAccountPromotedPages: MetaPage[] = [];
   let selectedAccountPageCheckStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked" =
     selectedAdAccount ? "unable_to_verify" : "not_checked";
   if (selectedAdAccount) {
@@ -661,8 +662,9 @@ export async function discoverMetaAssetReadiness(
           accessToken,
           "id,name",
         );
+        selectedAccountPromotedPages = promotedPages.filter((page) => Boolean(asString(page.id)));
         selectedAccountPromotedPageIds = new Set(
-          promotedPages.map((page) => asString(page.id)).filter((id): id is string => Boolean(id)),
+          selectedAccountPromotedPages.map((page) => asString(page.id)).filter((id): id is string => Boolean(id)),
         );
         selectedAccountPageCheckStatus = "success";
       } catch (error) {
@@ -774,6 +776,28 @@ export async function discoverMetaAssetReadiness(
     id: string; name: string; category: string | null; source: Set<string>; tasks: Set<string>;
   }>();
   const pageSourceStates: MetaReadiness[] = [];
+
+  // Seed the Page inventory with the selected Ad Account's own promote_pages
+  // edge. This keeps account-scoped Pages visible even when they are not also
+  // returned by the connected user's general Page or Business Portfolio lists.
+  if (selectedAccountPageCheckStatus === "success") {
+    pageSourceStates.push(selectedAccountPromotedPages.length ? "ready" : "no_assets");
+    for (const item of selectedAccountPromotedPages) {
+      const id = asString(item.id);
+      if (!id) continue;
+      const existing = pageMap.get(id) ?? {
+        id,
+        name: asString(item.name) ?? `Facebook Page ${id}`,
+        category: null,
+        source: new Set<string>(),
+        tasks: new Set<string>(),
+      };
+      existing.source.add("selected_ad_account");
+      pageMap.set(id, existing);
+    }
+  } else if (selectedAccountPageCheckStatus !== "not_checked") {
+    pageSourceStates.push(selectedAccountPageCheckStatus);
+  }
 
   if (!hasPagesShowList && permissionLookupSucceeded) {
     pageSourceStates.push("permission_missing");

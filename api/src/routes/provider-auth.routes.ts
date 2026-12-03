@@ -483,9 +483,12 @@ function getFrontendProviderUrl(
   accountSync?: "success" | "error",
   onboardingRunId?: string | null,
 ): string {
-  // Keep the existing Provider Settings return location. The run ID lets
-  // that page resume the correct onboarding workflow after OAuth.
-  const url = new URL("/dashboard/provider", FRONTEND_URL);
+  // OAuth started from onboarding returns to Phase 3 so connection,
+  // discovery, account selection and eligibility stay in one workspace.
+  const returnPath = onboardingRunId
+    ? "/dashboard/onboarding/assets"
+    : "/dashboard/provider";
+  const url = new URL(returnPath, FRONTEND_URL);
 
   url.searchParams.set(provider, status);
 

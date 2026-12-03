@@ -40,7 +40,7 @@ interface GooglePlatformOAuthStatus {
 interface GoogleDiscoveryResponse {
   success?: boolean;
   connected?: boolean;
-  status?: "success" | "partial" | "no_accounts" | "discovery_error";
+  status?: "success" | "partial" | "no_accounts" | "reconnect_required" | "provider_access_denied" | "discovery_error";
   hasAccounts?: boolean;
   accountCount?: number;
   message?: string;
@@ -55,6 +55,7 @@ interface GoogleDiscoveryState {
   nextSteps: string[];
   warnings: string[];
   accountCount: number;
+  errorKind?: "oauth" | "provider";
 }
 
 const emptyProvider: ProviderConnection = {
@@ -244,6 +245,7 @@ export default function ProviderPage() {
   }, [getToken]);
 
   const refreshGoogleAccounts = useCallback(async (automatic = false) => {
+    let discoveryErrorKind: "oauth" | "provider" = "provider";
     try {
       setIsRefreshingGoogle(true);
       setError("");
@@ -274,6 +276,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         await response.json().catch(() => ({}));
 
       if (!response.ok || data.success === false) {
+        discoveryErrorKind = data.status === "reconnect_required" ? "oauth" : "provider";
         throw new Error(
           asMessage(data.message, `Google Ads account discovery failed (HTTP ${response.status}).`),
         );
@@ -344,6 +347,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         nextSteps: defaultGoogleNextSteps,
         warnings: [],
         accountCount: 0,
+        errorKind: discoveryErrorKind,
       });
 
       if (!automatic) {
@@ -535,6 +539,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         nextSteps: [],
         warnings: [],
         accountCount: 0,
+        errorKind: undefined,
       });
 
       const token = await getToken();
@@ -751,18 +756,37 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
     }
 
     if (googleDiscovery.status === "error") {
+      const oauthFailure = googleDiscovery.errorKind === "oauth";
       return (
         <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <p className="font-semibold">Google Ads account discovery could not finish</p>
+          <p className="font-semibold">
+            {oauthFailure ? "Google Ads authorization needs to be reconnected" : "Google Ads account discovery needs attention"}
+          </p>
           <p className="mt-1 text-xs leading-5">{googleDiscovery.message}</p>
-          <button
-            type="button"
-            onClick={() => void refreshGoogleAccounts(false)}
-            disabled={isRefreshingGoogle}
-            className="mt-3 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60"
-          >
-            {isRefreshingGoogle ? "Retrying…" : "Try again"}
-          </button>
+          {oauthFailure ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void refreshGoogleAccounts(false)}
+                disabled={isRefreshingGoogle}
+                className="rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60"
+              >
+                {isRefreshingGoogle ? "Checking authorization…" : "Retry OAuth discovery"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void connectGoogle()}
+                disabled={isConnectingGoogle}
+                className="rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+              >
+                {isConnectingGoogle ? "Opening Google…" : "Reconnect Google Ads"}
+              </button>
+            </div>
+          ) : (
+            <p className="mt-3 text-xs leading-5 text-red-700">
+              This is not being treated as an empty account list. Check Google Ads API access and the account permissions for this Google identity. The discovery retry action is hidden because Google did not report an OAuth reconnect failure.
+            </p>
+          )}
         </div>
       );
     }

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   classifyMetaAccountStatus,
+  classifyMetaPageAdAccountAssociation,
   classifyMetaUserTasks,
   extractPageLinkedInstagramAccounts,
   metaPageCanAdvertise,
@@ -187,4 +188,33 @@ test("Instagram Business Asset without ig_user_id safely falls back to its graph
     username: "adsyntra971",
     name: null,
   });
+});
+
+test("Page association is confirmed when Meta lists it under the selected Ad Account promote_pages edge", () => {
+  assert.equal(
+    classifyMetaPageAdAccountAssociation("page-1", new Set(["page-1", "page-2"]), "success"),
+    "promoted_under_selected_account",
+  );
+});
+
+test("Page association is not inferred when a successful promote_pages list does not include it", () => {
+  assert.equal(
+    classifyMetaPageAdAccountAssociation("page-3", new Set(["page-1", "page-2"]), "success"),
+    "not_listed_under_selected_account",
+  );
+});
+
+test("Page association preserves permission and verification errors", () => {
+  assert.equal(
+    classifyMetaPageAdAccountAssociation("page-1", null, "permission_missing"),
+    "permission_missing",
+  );
+  assert.equal(
+    classifyMetaPageAdAccountAssociation("page-1", null, "unable_to_verify"),
+    "unable_to_verify",
+  );
+  assert.equal(
+    classifyMetaPageAdAccountAssociation("page-1", null, "not_checked"),
+    "not_checked",
+  );
 });

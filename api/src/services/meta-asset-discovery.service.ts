@@ -806,7 +806,7 @@ export async function discoverMetaAssetReadiness(
   instagramAccounts.items = instagramItems;
   instagramAccounts.status = buildGroupStatus(instagramItems.length, instagramSourceStates);
   instagramAccounts.message = instagramItems.length
-    ? `${instagramItems.length} Instagram business asset${instagramItems.length === 1 ? "" : "s"} discovered from accessible Business Portfolios.`
+    ? `${instagramItems.length} Instagram identity asset${instagramItems.length === 1 ? "" : "s"} discovered from accessible Facebook Pages, selected ad accounts or Business Portfolios.`
     : instagramAccounts.status === "permission_missing"
       ? "Grant business_management and ads_management in Meta Login for Business to discover Business Portfolio Instagram assets."
       : instagramAccounts.status === "unable_to_verify"

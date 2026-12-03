@@ -1016,19 +1016,6 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
               <p className="mt-5 text-sm leading-6 text-slate-600">Manage Google Search, Display and Performance Max campaigns from your workspace.</p>
               {renderAccounts("googleAds", google)}
 
-              <div className="mt-5 rounded-xl border border-slate-200 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-slate-900">Google Business Profile</p>
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">Optional · deferred</span>
-                </div>
-                <p className="mt-1 text-xs leading-5 text-slate-600">
-                  Used only for eligible local-business workflows. This integration is not connected in AdSyntra yet, so its access cannot currently be checked here. You can add or claim the profile with Google and return when this integration is available.
-                </p>
-                <a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
-                  Add or claim a Google Business Profile
-                </a>
-              </div>
-
               {googlePlatformStatus?.isOperator && (
                 <div className="mt-5 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
                   <div className="flex items-center justify-between gap-3">
@@ -1084,7 +1071,6 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
               <p className="mt-5 text-sm leading-6 text-slate-600">Manage Facebook and Instagram campaigns, audiences and advertising creatives.</p>
               {renderAccounts("metaAds", meta)}
-              <MetaAssetReadinessPanel enabled={meta.connected} showSetupGuides />
 
               {!meta.connected && (
                 <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
@@ -1100,6 +1086,43 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             </section>
           </div>
         </div>
+
+        {/* Business assets are managed separately from provider account connections. */}
+        <section aria-labelledby="business-assets-heading" className="mt-10">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Workspace resources</p>
+            <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Business assets & setup guides</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
+              Manage optional business assets separately from your Google Ads and Meta Ads account connections. Expand any asset to see its current access status and guided setup steps.
+            </p>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <details className="group rounded-xl border border-slate-200 bg-white shadow-sm">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-4 [&::-webkit-details-marker]:hidden">
+                <span className="text-sm font-semibold text-slate-900">Google Business Profile</span>
+                <span className="flex items-center gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">Optional · integration deferred</span>
+                  <span aria-hidden="true" className="text-slate-400 transition group-open:rotate-180">⌄</span>
+                </span>
+              </summary>
+              <div className="border-t border-slate-100 px-4 pb-4 pt-3 text-xs leading-5 text-slate-600">
+                <p>Google Business Profile is used for eligible local-business workflows. AdSyntra does not currently connect to or verify Business Profile access, so this asset is optional and does not block advertising account setup.</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4">
+                  <li>Open Google Business Profile while signed in with the Google account that should manage the business.</li>
+                  <li>Create a new profile or request access to an existing business profile. Avoid creating a duplicate location.</li>
+                  <li>Complete Google's ownership or verification steps in the Google-hosted flow.</li>
+                  <li>Return to AdSyntra when Google Business Profile integration becomes available; its status cannot be refreshed from this page yet.</li>
+                </ol>
+                <a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                  Open Google Business Profile setup
+                </a>
+              </div>
+            </details>
+
+            <MetaAssetReadinessPanel enabled={meta.connected} showSetupGuides />
+          </div>
+        </section>
 
         {/* Information */}
         <div className="mt-8 flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4">

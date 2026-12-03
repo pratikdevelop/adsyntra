@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   classifyMetaAccountStatus,
   classifyMetaUserTasks,
+  extractPageLinkedInstagramAccounts,
   metaPageCanAdvertise,
   normalizeMetaPermissionState,
   MetaGraphRequestError,
@@ -107,4 +108,35 @@ test("Meta permission errors remain distinct from invalid-token errors", () => {
     isMetaAuthenticationError(new MetaGraphRequestError("Temporary server error", 2, undefined, 500)),
     false,
   );
+});
+
+test("Instagram professional accounts linked from accessible Facebook Pages are extracted", () => {
+  const accounts = extractPageLinkedInstagramAccounts({
+    id: "page-1",
+    instagram_business_account: { id: "ig-1", username: "brand_business", name: "Brand" },
+    connected_instagram_account: { id: "ig-2", username: "brand_creator", name: "Brand Creator" },
+  });
+
+  assert.deepEqual(accounts.map((account) => account.id), ["ig-1", "ig-2"]);
+});
+
+test("Page-linked Instagram discovery deduplicates the same account returned by both fields", () => {
+  const accounts = extractPageLinkedInstagramAccounts({
+    id: "page-1",
+    instagram_business_account: { id: "ig-1", username: "brand_business" },
+    connected_instagram_account: { id: "ig-1", username: "brand_business" },
+  });
+
+  assert.equal(accounts.length, 1);
+  assert.equal(accounts[0]?.id, "ig-1");
+});
+
+test("Page-linked Instagram discovery ignores malformed account rows without an id", () => {
+  const accounts = extractPageLinkedInstagramAccounts({
+    id: "page-1",
+    instagram_business_account: { username: "missing_id" },
+    connected_instagram_account: null,
+  });
+
+  assert.deepEqual(accounts, []);
 });

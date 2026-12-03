@@ -320,7 +320,7 @@ export default function MetaAssetReadinessPanel({
         <p className="mt-4 text-sm text-slate-500">Checking Meta permissions and accessible business assets…</p>
       )}
 
-      {result && (
+      {displayResult && (
         <>
           {result && (
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
@@ -455,7 +455,6 @@ export default function MetaAssetReadinessPanel({
                 </>
               )}
               accordion={showSetupGuides}
-              accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
                 <div className="space-y-3 text-xs leading-5 text-slate-600">
                   <div>
@@ -513,7 +512,7 @@ export default function MetaAssetReadinessPanel({
 
           {displayResult.warnings.length > 0 && (
             <details className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <summary className="cursor-pointer text-xs font-semibold text-amber-900">Discovery warnings ({result.warnings.length})</summary>
+              <summary className="cursor-pointer text-xs font-semibold text-amber-900">Discovery warnings ({displayResult.warnings.length})</summary>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-[11px] leading-5 text-amber-900">
                 {displayResult.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
               </ul>

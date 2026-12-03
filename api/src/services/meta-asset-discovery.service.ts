@@ -899,7 +899,7 @@ export async function discoverMetaAssetReadiness(
               }));
               instagramAccounts.items = refreshed;
               instagramAccounts.status = buildGroupStatus(refreshed.length, instagramSourceStates);
-              instagramAccounts.message = `${refreshed.length} Instagram identity asset${refreshed.length === 1 ? "" : "s"} discovered across Business Portfolios and the selected ad account.`;
+              instagramAccounts.message = `${refreshed.length} Instagram identity asset${refreshed.length === 1 ? "" : "s"} discovered across accessible Facebook Pages, Business Portfolios and the selected ad account.`;
             }
           } catch (error) {
             warnings.push(`Instagram identities linked to the selected ad account could not be loaded: ${errorMessage(error)}`);

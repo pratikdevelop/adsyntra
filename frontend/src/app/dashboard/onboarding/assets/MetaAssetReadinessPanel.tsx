@@ -452,7 +452,9 @@ export default function MetaAssetReadinessPanel({
                   <p className="mt-1 text-[11px] leading-5 text-slate-600">{result.selectedAdAccount.userAccess.message}</p>
                 </div>
                 {result.selectedAdAccount.business ? (
-                  <p className="mt-1 text-xs text-slate-500">Business Portfolio: {result.selectedAdAccount.business.name || result.selectedAdAccount.business.id}</p>
+                  <p className="mt-1 text-xs text-slate-500">Business Portfolio linked to this Ad Account: {result.selectedAdAccount.business.name || result.selectedAdAccount.business.id}</p>
+                ) : result.selectedAdAccount.readiness === "unable_to_verify" ? (
+                  <p className="mt-1 text-xs text-amber-700">AdSyntra could not verify the owning Business Portfolio relationship for this Ad Account. This is unverified, not confirmation that no Business Portfolio is linked.</p>
                 ) : (
                   <p className="mt-1 text-xs text-amber-700">Meta did not return an owning Business Portfolio for this selected Ad Account. The ad account can still be active; AdSyntra will not infer a Business Portfolio from Pages or Instagram identities visible elsewhere.</p>
                 )}

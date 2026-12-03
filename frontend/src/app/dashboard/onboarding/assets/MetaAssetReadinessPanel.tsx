@@ -484,8 +484,24 @@ export default function MetaAssetReadinessPanel({
                     <p className="font-semibold">Before switching</p>
                     <p className="mt-1">A private personal account becomes public when switched to a professional account. Instagram also accepts pending follow requests automatically. Review this privacy change before continuing.</p>
                   </div>
-                  <p>After setup, return to AdSyntra and select <strong>Refresh Meta checks</strong>. Your Instagram identity should appear if the connected Meta user has the required access and Meta returns it through discovery.</p>
+                  <div>
+                    <p className="font-semibold text-slate-800">Add the Instagram account to your Business Portfolio</p>
+                    <p className="mt-1">Switching to a Professional Business account does not automatically add it as an asset in Meta Business Suite. To make it discoverable through Business Portfolio inventory:</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-4">
+                      <li>Open Meta Business Suite and select the customer-owned Business Portfolio you want to use.</li>
+                      <li>Go to <strong>Settings → Accounts → Instagram accounts</strong>.</li>
+                      <li>Select <strong>Add → Add Instagram account</strong>, sign in to the Instagram account and confirm the prompts.</li>
+                      <li>Make sure the Facebook identity connected to AdSyntra has access to that portfolio and the Instagram asset. If the Instagram account is already owned by another portfolio, ask its admin about access instead of trying to claim it twice.</li>
+                    </ol>
+                    <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Business Settings</a>
+                  </div>
+                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-blue-900">
+                    <p className="font-semibold">Why AdSyntra may not show it yet</p>
+                    <p className="mt-1">AdSyntra checks Instagram accounts returned through accessible Facebook Pages, the selected ad account and discovered Business Portfolios. A Professional account that is not linked to an accessible Page, added to a visible Business Portfolio or connected to the selected ad account may not appear.</p>
+                  </div>
+                  <p>After linking or adding the account, return to AdSyntra and select <strong>Refresh Meta checks</strong>. Discovery is read-only; it does not add or claim the Instagram asset for you.</p>
                   <a href="https://www.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="inline-flex font-semibold text-blue-700 underline underline-offset-2">Open the official Meta Instagram Business setup guide</a>
+                  <a href="https://developers.facebook.com/docs/business-management-apis/business-asset-management/guides/instagram-accounts" target="_blank" rel="noopener noreferrer" className="inline-flex font-semibold text-blue-700 underline underline-offset-2">Meta developer guide: Instagram Business assets</a>
                 </div>
               ) : undefined}
             />

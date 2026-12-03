@@ -139,10 +139,12 @@ function AssetGroup<T>({
   title,
   group,
   renderItem,
+  setupGuidance,
 }: {
   title: string;
   group: MetaAssetGroup<T>;
   renderItem: (item: T) => ReactNode;
+  setupGuidance?: ReactNode;
 }) {
   return (
     <section className="rounded-xl border border-slate-200 p-4">
@@ -158,6 +160,11 @@ function AssetGroup<T>({
               {renderItem(item)}
             </div>
           ))}
+        </div>
+      )}
+      {setupGuidance && (
+        <div className="mt-3 border-t border-slate-100 pt-3">
+          {setupGuidance}
         </div>
       )}
     </section>
@@ -177,7 +184,13 @@ function PermissionName({ permission }: { permission: MetaPermission }) {
   );
 }
 
-export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean }) {
+export default function MetaAssetReadinessPanel({
+  enabled,
+  showSetupGuides = false,
+}: {
+  enabled: boolean;
+  showSetupGuides?: boolean;
+}) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [result, setResult] = useState<MetaDiscoveryResponse | null>(null);
   const [error, setError] = useState("");
@@ -221,7 +234,7 @@ export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean 
   if (!enabled || !isLoaded) return null;
 
   return (
-    <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+    <section className={showSetupGuides ? "mt-5 border-t border-slate-200 pt-5" : "mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta provider access</p>
@@ -320,6 +333,18 @@ export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean 
                   </p>
                 </>
               )}
+              setupGuidance={showSetupGuides ? (
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold text-blue-700">How to add a Business Portfolio or fix access</summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
+                    <li>Open Meta Business Settings and check whether you already have a suitable portfolio. Reuse it instead of creating a duplicate.</li>
+                    <li>If none is available, create a portfolio for your own business in Meta Business Suite and complete the details Meta requests.</li>
+                    <li>Give your connected Meta identity Business Admin access, then add or assign the relevant Page and ad account.</li>
+                    <li>Return here and refresh Meta checks to verify that the portfolio is visible.</li>
+                  </ol>
+                  <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Business Settings</a>
+                </details>
+              ) : undefined}
             />
 
             <AssetGroup
@@ -340,6 +365,21 @@ export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean 
                   {item.canAdvertise === false && <p className="mt-1 text-[11px] text-amber-700">The returned Page tasks do not include ADVERTISE or MANAGE.</p>}
                 </>
               )}
+              setupGuidance={showSetupGuides ? (
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold text-blue-700">How to create a Page or grant Page access</summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
+                    <li>Use an existing Page when possible. Otherwise create a Page with your business name and category.</li>
+                    <li>In Meta Business Settings, add the Page to the correct customer-owned Business Portfolio.</li>
+                    <li>Assign the connected identity the Page tasks required by your campaign workflow, such as MANAGE or ADVERTISE.</li>
+                    <li>Refresh Meta checks here. Page-to-ad-account compatibility is verified separately before campaign use.</li>
+                  </ol>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Create a Facebook Page</a>
+                    <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Business Settings</a>
+                  </div>
+                </details>
+              ) : undefined}
             />
 
             <AssetGroup
@@ -352,6 +392,18 @@ export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean 
                   <p className="mt-1 text-[11px] text-slate-600">Access: {item.source.join(", ")}</p>
                 </>
               )}
+              setupGuidance={showSetupGuides ? (
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold text-blue-700">How to connect an Instagram Business account</summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
+                    <li>In Instagram, open Settings and activity → Account type and tools.</li>
+                    <li>Switch to a Professional account and choose Business.</li>
+                    <li>Connect it to the relevant Facebook Page/Business where your workflow requires that relationship.</li>
+                    <li>Ensure your connected Meta identity has access, then refresh discovery here.</li>
+                  </ol>
+                  <a href="https://www.facebook.com/business/instagram/getting-started" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Meta Instagram Business setup guide</a>
+                </details>
+              ) : undefined}
             />
 
             <AssetGroup
@@ -365,6 +417,18 @@ export default function MetaAssetReadinessPanel({ enabled }: { enabled: boolean 
                   <p className="mt-1 text-[11px] text-amber-700">Selected ad-account access has not been verified yet.</p>
                 </>
               )}
+              setupGuidance={showSetupGuides ? (
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold text-blue-700">How to create or share a Pixel / Dataset</summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
+                    <li>In Events Manager, choose Connect data → Web → Meta Pixel, or select an existing Dataset/Pixel.</li>
+                    <li>Install it using manual setup, a supported partner integration or your tag manager, then configure and test events.</li>
+                    <li>Share the data source with the correct Business Portfolio and grant the ad account the access it needs.</li>
+                    <li>Return and refresh Meta checks. A visible Pixel does not by itself prove that the selected ad account can use it.</li>
+                  </ol>
+                  <a href="https://eventsmanager.facebook.com/business/tools/meta-pixel" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Meta Events Manager</a>
+                </details>
+              ) : undefined}
             />
           </div>
 

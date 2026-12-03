@@ -82,7 +82,7 @@ export default function RootLayout({
 </style>
       </head>
       <body className="relative flex min-h-full flex-col bg-slate-100">
-        <ClerkProvider>{children}</ClerkProvider>
+        <ClerkProvider signUpForceRedirectUrl="/dashboard/onboarding">{children}</ClerkProvider>
       </body>
     </html>
   );

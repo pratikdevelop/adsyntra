@@ -587,7 +587,7 @@ export default function MetaAssetReadinessPanel({
                           onClick={() => setShowClaimConfirmation(true)}
                           className="mt-3 rounded-lg bg-amber-700 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          {claimAttemptedBusinessId === `${selectedBusinessPortfolio.id}:${displayResult.selectedAdAccount?.id ?? ""}` ? "Claim submitted / check status" : "Continue with this Ad Account"}
+                          {claimAttemptedBusinessId === `${selectedBusinessPortfolio.id}:${displayResult.selectedAdAccount?.id ?? ""}` ? "Claim submitted / check status" : "Claim this Ad Account"}
                         </button>
                       ) : (
                         <p className="mt-2 text-xs">Claim is unavailable because the required Business Admin role or relationship checks could not be verified. Switch to an account already associated with this Portfolio, or ask its Business Admin.</p>

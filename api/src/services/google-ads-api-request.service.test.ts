@@ -3,10 +3,44 @@ import test from "node:test";
 
 import {
   GoogleAdsApiRequestError,
+  isExplicitGoogleNoAccountError,
   listAccessibleGoogleAdsCustomers,
   normalizeGoogleOAuthAccessToken,
   requestGoogleAdsJson,
 } from "./google-ads-api-request.service.js";
+
+test("explicit Google no-account responses are distinguished from auth and permission failures", () => {
+  const noAccountError = new GoogleAdsApiRequestError({
+    message: "No Google Ads account found for this identity.",
+    httpStatus: 404,
+    apiCode: 404,
+    apiStatus: "NOT_FOUND",
+  });
+  const customerNotFoundError = new GoogleAdsApiRequestError({
+    message: "CUSTOMER_NOT_FOUND",
+    httpStatus: 404,
+    apiCode: 404,
+    apiStatus: "NOT_FOUND",
+  });
+  const authError = new GoogleAdsApiRequestError({
+    message: "Request is missing required authentication credential.",
+    httpStatus: 401,
+    apiCode: 401,
+    apiStatus: "UNAUTHENTICATED",
+  });
+  const permissionError = new GoogleAdsApiRequestError({
+    message: "No accessible accounts found because access was denied.",
+    httpStatus: 403,
+    apiCode: 403,
+    apiStatus: "PERMISSION_DENIED",
+  });
+
+  assert.equal(isExplicitGoogleNoAccountError(noAccountError), true);
+  assert.equal(isExplicitGoogleNoAccountError(customerNotFoundError), true);
+  assert.equal(isExplicitGoogleNoAccountError(authError), false);
+  assert.equal(isExplicitGoogleNoAccountError(permissionError), false);
+  assert.equal(isExplicitGoogleNoAccountError(new Error("No account found")), false);
+});
 
 test("Google access token normalization strips an optional Bearer prefix", () => {
   assert.equal(normalizeGoogleOAuthAccessToken("  Bearer abc.def  "), "abc.def");

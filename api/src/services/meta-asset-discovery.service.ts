@@ -1090,14 +1090,16 @@ export async function discoverMetaAssetReadiness(
   pixels.items = pixelItems;
   pixels.status = buildGroupStatus(pixelItems.length, pixelSourceStates);
   pixels.message = pixelItems.length
-    ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. The selected Ad Account's own /adspixels inventory is checked read-only, matching the lookup used by Campaign Creation.`
+    ? selectedAdAccount
+      ? selectedAccountPixelCheckStatus === "success"
+        ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. The selected Ad Account's own /adspixels inventory was checked read-only, matching the lookup used by Campaign Creation.`
+        : `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered through accessible Business Portfolios. The selected Ad Account's own Pixel inventory could not be verified; review the warning and permission status.`
+      : `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered through accessible Business Portfolios. Select a Meta Ad Account to check whether each Pixel is available to campaign creation.`
     : pixels.status === "permission_missing"
-      ? "Grant ads_read and business_management in Meta Login for Business to discover Pixels / Datasets."
+      ? "Meta did not allow Pixel/Dataset discovery for the current identity or selected Ad Account. Check the granted ads_read permission and Business Portfolio access, then refresh."
       : pixels.status === "unable_to_verify"
-        ? "Meta could not verify Pixel / Dataset access. Review the warning details and retry."
-        : businessPortfolios.items.length === 0
-        ? "No Pixels / Datasets were returned because AdSyntra could not identify an accessible Business Portfolio for this Meta identity or selected Ad Account. Check the Ad Account's Business Portfolio ownership/access and grant ads_read plus business_management."
-        : "No Meta Pixels / Datasets were returned from the discovered Business Portfolios.";
+        ? "Meta could not verify Pixel / Dataset access for the current identity or selected Ad Account. Review the discovery warnings and retry."
+        : "No Meta Pixels / Datasets were returned from the selected Ad Account's Pixel inventory or accessible Business Portfolios.";
 
   let selectedAccountResult: MetaAssetDiscoveryResult["selectedAdAccount"] = null;
   if (!selectedAdAccount) {

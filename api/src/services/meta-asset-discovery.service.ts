@@ -561,7 +561,7 @@ async function graphPost<T>(
   accessToken: string,
   params: Record<string, string>,
 ): Promise<MetaGraphEnvelope<T>> {
-  const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\\/+/, "")}`);
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\/+/, "")}`);
   const body = new URLSearchParams(params);
   const response = await fetch(url, {
     method: "POST",
@@ -613,7 +613,7 @@ export async function claimMetaAdAccountForBusiness(
   targetBusinessId: string,
 ): Promise<MetaAdAccountClaimResult> {
   const { graphApiVersion } = getMetaOAuthConfig();
-  if (!/^\\d+$/.test(targetBusinessId)) {
+  if (!/^\d+$/.test(targetBusinessId)) {
     throw new MetaBusinessClaimError("The selected Business Portfolio ID is invalid.", 400, "invalid_business_id");
   }
 

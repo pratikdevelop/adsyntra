@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import MetaAssetReadinessPanel from "../onboarding/assets/MetaAssetReadinessPanel";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
@@ -40,7 +41,7 @@ interface GooglePlatformOAuthStatus {
 interface GoogleDiscoveryResponse {
   success?: boolean;
   connected?: boolean;
-  status?: "success" | "partial" | "no_accounts" | "discovery_error";
+  status?: "success" | "partial" | "no_accounts" | "reconnect_required" | "provider_access_denied" | "discovery_error";
   hasAccounts?: boolean;
   accountCount?: number;
   message?: string;
@@ -55,6 +56,7 @@ interface GoogleDiscoveryState {
   nextSteps: string[];
   warnings: string[];
   accountCount: number;
+  errorKind?: "oauth" | "provider";
 }
 
 const emptyProvider: ProviderConnection = {
@@ -172,6 +174,7 @@ export default function ProviderPage() {
   const [googlePlatformStatus, setGooglePlatformStatus] = useState<GooglePlatformOAuthStatus | null>(null);
   const [isConnectingMeta, setIsConnectingMeta] = useState(false);
   const [isRefreshingGoogle, setIsRefreshingGoogle] = useState(false);
+  const [isRefreshingMeta, setIsRefreshingMeta] = useState(false);
   const [savingProvider, setSavingProvider] = useState<ProviderName | null>(
     null,
   );
@@ -243,7 +246,49 @@ export default function ProviderPage() {
     setMeta(normalizeProvider(data.providers?.metaAds));
   }, [getToken]);
 
+  const refreshMetaAccounts = useCallback(async () => {
+    try {
+      setIsRefreshingMeta(true);
+      setError("");
+      setNotice("");
+
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before refreshing Meta Ads accounts.");
+
+      const response = await fetch(`${API_BASE_URL}/api/auth/meta/accounts`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({})) as {
+        message?: string;
+        accounts?: unknown[];
+      };
+
+      if (!response.ok) {
+        throw new Error(asMessage(data.message, `Meta Ads account discovery failed (HTTP ${response.status}).`));
+      }
+
+      await loadSavedConnections();
+      const count = Array.isArray(data.accounts) ? data.accounts.length : 0;
+      setNotice(
+        count > 0
+          ? `Meta Ads account discovery refreshed. ${count} accessible account${count === 1 ? "" : "s"} found. Existing selection was preserved when still available.`
+          : "Meta authorization is active, but no advertising accounts were returned for this identity or its selected Business access.",
+      );
+    } catch (refreshError) {
+      setError(
+        refreshError instanceof Error
+          ? refreshError.message
+          : "Unable to refresh Meta Ads accounts.",
+      );
+    } finally {
+      setIsRefreshingMeta(false);
+    }
+  }, [getToken, loadSavedConnections]);
+
   const refreshGoogleAccounts = useCallback(async (automatic = false) => {
+    let discoveryErrorKind: "oauth" | "provider" = "provider";
     try {
       setIsRefreshingGoogle(true);
       setError("");
@@ -274,6 +319,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         await response.json().catch(() => ({}));
 
       if (!response.ok || data.success === false) {
+        discoveryErrorKind = data.status === "reconnect_required" ? "oauth" : "provider";
         throw new Error(
           asMessage(data.message, `Google Ads account discovery failed (HTTP ${response.status}).`),
         );
@@ -344,6 +390,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         nextSteps: defaultGoogleNextSteps,
         warnings: [],
         accountCount: 0,
+        errorKind: discoveryErrorKind,
       });
 
       if (!automatic) {
@@ -535,6 +582,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         nextSteps: [],
         warnings: [],
         accountCount: 0,
+        errorKind: undefined,
       });
 
       const token = await getToken();
@@ -751,18 +799,37 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
     }
 
     if (googleDiscovery.status === "error") {
+      const oauthFailure = googleDiscovery.errorKind === "oauth";
       return (
         <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <p className="font-semibold">Google Ads account discovery could not finish</p>
+          <p className="font-semibold">
+            {oauthFailure ? "Google Ads authorization needs to be reconnected" : "Google Ads account discovery needs attention"}
+          </p>
           <p className="mt-1 text-xs leading-5">{googleDiscovery.message}</p>
-          <button
-            type="button"
-            onClick={() => void refreshGoogleAccounts(false)}
-            disabled={isRefreshingGoogle}
-            className="mt-3 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60"
-          >
-            {isRefreshingGoogle ? "Retrying…" : "Try again"}
-          </button>
+          {oauthFailure ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void refreshGoogleAccounts(false)}
+                disabled={isRefreshingGoogle}
+                className="rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60"
+              >
+                {isRefreshingGoogle ? "Checking authorization…" : "Retry OAuth discovery"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void connectGoogle()}
+                disabled={isConnectingGoogle}
+                className="rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+              >
+                {isConnectingGoogle ? "Opening Google…" : "Reconnect Google Ads"}
+              </button>
+            </div>
+          ) : (
+            <p className="mt-3 text-xs leading-5 text-red-700">
+              This is not being treated as an empty account list. Check Google Ads API access and the account permissions for this Google identity. The discovery retry action is hidden because Google did not report an OAuth reconnect failure.
+            </p>
+          )}
         </div>
       );
     }
@@ -803,7 +870,15 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
       return (
         <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          Connected successfully, but no Meta advertising accounts were returned. Check the Business assets and ad-account permissions granted during Meta authorization.
+          <p>Meta is connected, but no advertising accounts are currently saved for this identity. Refresh discovery after confirming that this Facebook identity has access to the ad account in Meta Business Settings.</p>
+          <button
+            type="button"
+            onClick={() => void refreshMetaAccounts()}
+            disabled={isRefreshingMeta}
+            className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isRefreshingMeta ? "Refreshing…" : "Refresh Meta accounts"}
+          </button>
         </div>
       );
     }
@@ -825,6 +900,16 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
               {isRefreshingGoogle ? "Refreshing…" : "Refresh accounts"}
             </button>
           )}
+          {provider === "metaAds" && (
+            <button
+              type="button"
+              onClick={() => void refreshMetaAccounts()}
+              disabled={isRefreshingMeta}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-60"
+            >
+              {isRefreshingMeta ? "Refreshing…" : "Refresh Meta accounts"}
+            </button>
+          )}
         </div>
 
         <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
@@ -834,6 +919,11 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             const record = account && typeof account === "object" ? account as Record<string, unknown> : {};
             const isManager = record.isManager === true || record.manager === true;
             const currency = typeof (record.currency ?? record.currencyCode) === "string" ? String(record.currency ?? record.currencyCode) : null;
+            const business = record.business && typeof record.business === "object"
+              ? record.business as Record<string, unknown>
+              : null;
+            const businessName = typeof business?.name === "string" ? business.name : null;
+            const businessId = typeof business?.id === "string" ? business.id : null;
             const isSelected = accountId !== null && accountId === connection.selectedAccountId;
 
             return (
@@ -857,6 +947,14 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                   </span>
                   {accountId && <span className="mt-1 block truncate text-xs text-slate-500">{accountId}</span>}
                   {currency && <span className="mt-1 block text-[11px] text-slate-400">Currency: {currency}</span>}
+                  {provider === "metaAds" && (businessName || businessId) && (
+                    <span className="mt-1 block truncate text-[11px] text-slate-500">
+                      Business Portfolio: {businessName || businessId}
+                    </span>
+                  )}
+                  {provider === "metaAds" && !businessId && (
+                    <span className="mt-1 block text-[11px] text-amber-700">No owning Business Portfolio was returned for this ad account.</span>
+                  )}
                   {!accountId && <span className="mt-1 block text-xs text-amber-700">Account ID unavailable</span>}
                 </span>
 
@@ -962,7 +1060,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
         {/* Provider Cards */}
         <div className="mt-10">
-          <div className="flex items-end justify-between">
+          <div id="account-connections" className="flex items-end justify-between scroll-mt-24">
             <div>
               <h2 className="text-lg font-bold tracking-tight">Advertising Platforms</h2>
               <p className="mt-1 text-sm text-slate-500">Connect your accounts, select an active account, and manage campaigns.</p>
@@ -973,7 +1071,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             {/* Google Ads */}
-            <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md">
+            <section id="google-ads-accounts" className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md scroll-mt-24">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-white text-xl font-bold text-blue-600 shadow-sm">G</div>
@@ -1029,7 +1127,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             </section>
 
             {/* Meta Ads */}
-            <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md">
+            <section id="meta-ads-accounts" className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md scroll-mt-24">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-xl font-bold text-white shadow-sm">M</div>
@@ -1062,6 +1160,43 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
           </div>
         </div>
 
+        {/* Business assets are managed separately from provider account connections. */}
+        <section aria-labelledby="business-assets-heading" className="mt-10">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Workspace resources</p>
+            <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Business assets & setup guides</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
+              Manage optional business assets separately from your Google Ads and Meta Ads account connections. Expand any asset to see its current access status and guided setup steps.
+            </p>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <details className="group rounded-xl border border-slate-200 bg-white shadow-sm">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-4 [&::-webkit-details-marker]:hidden">
+                <span className="text-sm font-semibold text-slate-900">Google Business Profile</span>
+                <span className="flex items-center gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">Optional · integration deferred</span>
+                  <span aria-hidden="true" className="text-slate-400 transition group-open:rotate-180">⌄</span>
+                </span>
+              </summary>
+              <div className="border-t border-slate-100 px-4 pb-4 pt-3 text-xs leading-5 text-slate-600">
+                <p>Google Business Profile is used for eligible local-business workflows. AdSyntra does not currently connect to or verify Business Profile access, so this asset is optional and does not block advertising account setup.</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4">
+                  <li>Open Google Business Profile while signed in with the Google account that should manage the business.</li>
+                  <li>Create a new profile or request access to an existing business profile. Avoid creating a duplicate location.</li>
+                  <li>Complete Google's ownership or verification steps in the Google-hosted flow.</li>
+                  <li>Return to AdSyntra when Google Business Profile integration becomes available; its status cannot be refreshed from this page yet.</li>
+                </ol>
+                <a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                  Open Google Business Profile setup
+                </a>
+              </div>
+            </details>
+
+            <MetaAssetReadinessPanel enabled={meta.connected} showSetupGuides />
+          </div>
+        </section>
+
         {/* Information */}
         <div className="mt-8 flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4">
           <svg className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1083,7 +1218,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
              </p>
            </div>
            <Link
-             href={`/dashboard/onboarding/assets?onboardingRunId=${encodeURIComponent(onboardingRunId)}`}
+             href={`/onboarding/assets?onboardingRunId=${encodeURIComponent(onboardingRunId)}`}
              className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
            >
              Review discovered assets

@@ -22,6 +22,23 @@ export class GoogleAdsApiRequestError extends Error {
   }
 }
 
+
+/**
+ * Treat only an explicit provider "account/customer not found" response as
+ * an empty inventory. Authentication and permission failures must never be
+ * converted into the beginner account-creation path.
+ */
+export function isExplicitGoogleNoAccountError(error: unknown): error is GoogleAdsApiRequestError {
+  if (!(error instanceof GoogleAdsApiRequestError)) return false;
+  if (error.httpStatus === 401 || error.httpStatus === 403) return false;
+
+  return [
+    /\bno\s+(?:(?:directly|accessible)\s+)*(?:(?:google\s+ads|advertiser)\s+)*(?:accounts?|customers?)\s+(?:(?:were|was|are|is)\s+)?found\b/i,
+    /\b(?:google\s+ads\s+)?(?:account|customer)(?:\s+account)?\s+(?:(?:was|is)\s+)?not\s+found\b/i,
+    /\bCUSTOMER_NOT_FOUND\b/i,
+  ].some((pattern) => pattern.test(error.message));
+}
+
 export function normalizeGoogleOAuthAccessToken(value: unknown): string {
   if (typeof value !== "string") return "";
   return value.trim().replace(/^Bearer\s+/i, "").trim();

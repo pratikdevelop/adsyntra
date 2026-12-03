@@ -20,6 +20,7 @@ import {
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
   GoogleAdsApiRequestError,
+  isExplicitGoogleNoAccountError,
   listAccessibleGoogleAdsCustomers,
   requestGoogleAdsJson,
 } from "../services/google-ads-api-request.service.js";
@@ -66,6 +67,7 @@ interface MetaAdAccount {
   currency?: string;
   timezone_name?: string;
   timezone_id?: number;
+  business?: { id?: string; name?: string };
   [key: string]: unknown;
 }
 
@@ -422,6 +424,30 @@ async function discoverGoogleAdsAccounts(
 }
 
 
+async function discoverGoogleAdsAccountsWithEmptyFallback(
+  accessToken: string,
+  developerToken: string | undefined,
+): ReturnType<typeof discoverGoogleAdsAccounts> {
+  try {
+    return await discoverGoogleAdsAccounts(accessToken, developerToken);
+  } catch (error) {
+    if (!isExplicitGoogleNoAccountError(error)) throw error;
+
+    console.info("Google Ads explicitly reported no accessible account; using the beginner account-creation path.", {
+      httpStatus: error.httpStatus,
+      apiStatus: error.apiStatus,
+      requestId: error.requestId,
+    });
+
+    return {
+      accessibleCustomerResourceNames: [],
+      accounts: [],
+      managerAccountsExpanded: 0,
+      warnings: [],
+    };
+  }
+}
+
 // ------------------------------------------------------------------
 // PERSISTENT OAUTH STATE
 // ------------------------------------------------------------------
@@ -483,9 +509,12 @@ function getFrontendProviderUrl(
   accountSync?: "success" | "error",
   onboardingRunId?: string | null,
 ): string {
-  // Keep the existing Provider Settings return location. The run ID lets
-  // that page resume the correct onboarding workflow after OAuth.
-  const url = new URL("/dashboard/provider", FRONTEND_URL);
+  // OAuth started from onboarding returns to Phase 3 so connection,
+  // discovery, account selection and eligibility stay in one workspace.
+  const returnPath = onboardingRunId
+    ? "/onboarding/assets"
+    : "/dashboard/provider";
+  const url = new URL(returnPath, FRONTEND_URL);
 
   url.searchParams.set(provider, status);
 
@@ -743,7 +772,7 @@ router.get("/google/accounts", async (req, res) => {
     // refresh token and retry discovery exactly once.
     let discovery: Awaited<ReturnType<typeof discoverGoogleAdsAccounts>>;
     try {
-      discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken, developerToken);
     } catch (error) {
       if (!(error instanceof GoogleAdsApiRequestError) || error.httpStatus !== 401) {
         throw error;
@@ -755,7 +784,7 @@ router.get("/google/accounts", async (req, res) => {
       accessToken = await getProviderAccessToken(userId, "googleAds", {
         forceRefresh: true,
       });
-      discovery = await discoverGoogleAdsAccounts(accessToken, developerToken);
+      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken, developerToken);
     }
 
     // Save accounts belonging to the currently authorized Google identity.
@@ -834,7 +863,7 @@ router.get("/google/accounts", async (req, res) => {
           ? "provider_access_denied"
           : "discovery_error",
       message: authenticationRejected || refreshRejected
-        ? "Google Ads could not authenticate the saved OAuth connection, including after a refresh attempt. Reconnect Google Ads and try again."
+        ? "Google Ads rejected the saved OAuth access token even after a refresh attempt. Account discovery did not complete, so AdSyntra cannot determine whether an advertiser account exists. Reconnect the same Google identity and retry discovery."
         : providerAccessDenied
           ? "Google Ads denied this API request. Check the Google Cloud project API access level and the connected identity's permissions. This is not an empty-account result."
           : "Google Ads account discovery failed. Retry the discovery request; no account inventory was treated as empty.",
@@ -997,6 +1026,7 @@ async function fetchAllMetaAdAccounts(
         "currency",
         "timezone_name",
         "timezone_id",
+        "business{id,name}",
       ].join(",")
     );
 
@@ -1057,6 +1087,12 @@ async function fetchAllMetaAdAccounts(
       timezone: account.timezone_name ?? null,
       timezone_name: account.timezone_name ?? null,
       timezone_id: account.timezone_id ?? null,
+      business: account.business?.id
+        ? {
+            id: String(account.business.id),
+            name: account.business.name ?? null,
+          }
+        : null,
     }));
 }
 

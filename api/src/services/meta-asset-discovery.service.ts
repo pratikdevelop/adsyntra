@@ -57,12 +57,19 @@ interface MetaPage {
   name?: string;
   category?: string;
   tasks?: string[];
+  instagram_business_account?: MetaInstagramAccount | null;
+  connected_instagram_account?: MetaInstagramAccount | null;
 }
 
 interface MetaInstagramAccount {
+  /** Instagram User ID on IGUser edges, or Instagram Business Asset ID on business asset edges. */
   id?: string;
   username?: string;
   name?: string;
+  /** Actual Instagram profile ID returned by InstagramBusinessAsset nodes. */
+  ig_user_id?: string;
+  /** Actual Instagram username returned by InstagramBusinessAsset nodes. */
+  ig_username?: string;
 }
 
 interface MetaPixel {
@@ -75,6 +82,20 @@ interface MetaAssetGroup<T> {
   items: T[];
   message: string;
 }
+
+export type MetaPageAdAccountAssociation =
+  | "promoted_under_selected_account"
+  | "not_listed_under_selected_account"
+  | "permission_missing"
+  | "unable_to_verify"
+  | "not_checked";
+
+export type MetaPixelAdAccountAssociation =
+  | "available_through_selected_account"
+  | "not_available_through_selected_account"
+  | "permission_missing"
+  | "unable_to_verify"
+  | "not_checked";
 
 export interface MetaAssetDiscoveryResult {
   success: true;
@@ -110,6 +131,7 @@ export interface MetaAssetDiscoveryResult {
     name: string;
     verificationStatus: string | null;
     permittedRoles: string[];
+    discoverySource: string;
   }>;
   pages: MetaAssetGroup<{
     id: string;
@@ -118,10 +140,13 @@ export interface MetaAssetDiscoveryResult {
     source: string[];
     tasks: string[];
     canAdvertise: boolean | null;
-    adAccountAssociation: "not_checked";
+    adAccountAssociation: MetaPageAdAccountAssociation;
   }>;
   instagramAccounts: MetaAssetGroup<{
+    /** Canonical Instagram User ID (ig_user_id for Business Asset nodes). */
     id: string;
+    /** Business Manager asset ID, kept separately from the Instagram User ID. */
+    businessAssetId: string | null;
     username: string | null;
     name: string | null;
     source: string[];
@@ -130,9 +155,10 @@ export interface MetaAssetDiscoveryResult {
   pixels: MetaAssetGroup<{
     id: string;
     name: string;
-    businessId: string;
-    businessName: string;
-    selectedAdAccountAssociation: "not_checked";
+    businessId: string | null;
+    businessName: string | null;
+    source: string[];
+    selectedAdAccountAssociation: MetaPixelAdAccountAssociation;
   }>;
   warnings: string[];
   readOnly: true;
@@ -271,6 +297,74 @@ export function metaPageCanAdvertise(tasks: unknown): boolean | null {
   const normalized = tasks.filter((task): task is string => typeof task === "string").map((task) => task.toUpperCase());
   if (normalized.includes("ADVERTISE") || normalized.includes("MANAGE")) return true;
   return false;
+}
+
+/**
+ * Meta documents AdAccount.promote_pages as the Pages previously promoted
+ * under that ad account. A match is evidence of a recorded relationship;
+ * absence is not proof that a Page is unusable for every campaign objective.
+ */
+export function classifyMetaPageAdAccountAssociation(
+  pageId: string,
+  selectedAccountPromotedPageIds: ReadonlySet<string> | null,
+  checkStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked",
+): MetaPageAdAccountAssociation {
+  if (checkStatus === "not_checked") return "not_checked";
+  if (checkStatus === "permission_missing") return "permission_missing";
+  if (checkStatus === "unable_to_verify" || !selectedAccountPromotedPageIds) return "unable_to_verify";
+  return selectedAccountPromotedPageIds.has(pageId)
+    ? "promoted_under_selected_account"
+    : "not_listed_under_selected_account";
+}
+
+export function classifyMetaPixelAdAccountAssociation(
+  pixelId: string,
+  selectedAccountPixelIds: ReadonlySet<string> | null,
+  checkStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked",
+): MetaPixelAdAccountAssociation {
+  if (checkStatus === "not_checked") return "not_checked";
+  if (checkStatus === "permission_missing") return "permission_missing";
+  if (checkStatus === "unable_to_verify" || !selectedAccountPixelIds) return "unable_to_verify";
+  return selectedAccountPixelIds.has(pixelId)
+    ? "available_through_selected_account"
+    : "not_available_through_selected_account";
+}
+
+
+export function extractPageLinkedInstagramAccounts(page: MetaPage): MetaInstagramAccount[] {
+  const seen = new Set<string>();
+  const accounts = [page.instagram_business_account, page.connected_instagram_account];
+
+  return accounts.filter((account): account is MetaInstagramAccount => {
+    const id = asString(account?.id);
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/**
+ * Normalize both Graph API Instagram node shapes to the real Instagram User ID.
+ * Page/ad-account edges return IGUser {id, username}; Business Portfolio
+ * owned/client Instagram asset edges return InstagramBusinessAsset
+ * {id, ig_user_id, ig_username}, where id is a different business asset ID.
+ */
+export function normalizeMetaInstagramIdentity(account: MetaInstagramAccount): {
+  id: string;
+  businessAssetId: string | null;
+  username: string | null;
+  name: string | null;
+} | null {
+  const graphId = asString(account.id);
+  const instagramUserId = asString(account.ig_user_id) ?? graphId;
+  if (!instagramUserId) return null;
+
+  return {
+    id: instagramUserId,
+    businessAssetId: graphId && graphId !== instagramUserId ? graphId : null,
+    username: asString(account.ig_username) ?? asString(account.username),
+    name: asString(account.name),
+  };
 }
 
 export function classifyMetaUserTasks(value: unknown): {
@@ -517,6 +611,69 @@ export async function discoverMetaAssetReadiness(
   const hasAdsRead = isGranted(permissionStates, "ads_read", permissionLookupSucceeded);
   const hasAdsManagement = isGranted(permissionStates, "ads_management", permissionLookupSucceeded);
 
+  let selectedAccountBusiness: { id: string; name: string | null } | null = null;
+  if (selectedAdAccount) {
+    const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (selectedAccountNodeId) {
+      try {
+        const accountBusinessNode = await graphGet<never>(
+          graphApiVersion,
+          selectedAccountNodeId,
+          accessToken,
+          { fields: "id,business{id,name}" },
+        );
+        if (accountBusinessNode.business?.id) {
+          selectedAccountBusiness = {
+            id: String(accountBusinessNode.business.id),
+            name: asString(accountBusinessNode.business.name),
+          };
+        }
+      } catch (error) {
+        warnings.push(`The selected Meta ad account's Business Portfolio relationship could not be read: ${errorMessage(error)}`);
+        const cachedBusiness = selectedAdAccount.providerData?.business;
+        if (cachedBusiness && typeof cachedBusiness === "object") {
+          const businessRecord = cachedBusiness as Record<string, unknown>;
+          const id = asString(businessRecord.id);
+          if (id) selectedAccountBusiness = { id, name: asString(businessRecord.name) };
+        }
+      }
+    } else if (selectedAdAccount.providerData?.business && typeof selectedAdAccount.providerData.business === "object") {
+      const cachedBusiness = selectedAdAccount.providerData.business as Record<string, unknown>;
+      const id = asString(cachedBusiness.id);
+      if (id) selectedAccountBusiness = { id, name: asString(cachedBusiness.name) };
+    }
+  }
+
+  let selectedAccountPromotedPageIds: Set<string> | null = null;
+  let selectedAccountPageCheckStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked" =
+    selectedAdAccount ? "unable_to_verify" : "not_checked";
+  if (selectedAdAccount) {
+    const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (!selectedAccountNodeId) {
+      selectedAccountPageCheckStatus = "unable_to_verify";
+    } else if (!hasAdsRead && !hasAdsManagement) {
+      selectedAccountPageCheckStatus = "permission_missing";
+    } else {
+      try {
+        const promotedPages = await graphList<MetaPage>(
+          graphApiVersion,
+          `${selectedAccountNodeId}/promote_pages`,
+          accessToken,
+          "id,name",
+        );
+        selectedAccountPromotedPageIds = new Set(
+          promotedPages.map((page) => asString(page.id)).filter((id): id is string => Boolean(id)),
+        );
+        selectedAccountPageCheckStatus = "success";
+      } catch (error) {
+        selectedAccountPageCheckStatus = readinessForGraphError(error) === "permission_missing"
+          ? "permission_missing"
+          : "unable_to_verify";
+        warnings.push(`Pages previously promoted under the selected Ad Account could not be loaded: ${errorMessage(error)}`);
+      }
+    }
+  }
+
   const businessPortfolios: MetaAssetDiscoveryResult["businessPortfolios"] = {
     status: "unable_to_verify",
     items: [],
@@ -554,11 +711,12 @@ export async function discoverMetaAssetReadiness(
         name: asString(item.name) ?? `Business Portfolio ${item.id}`,
         verificationStatus: asString(item.verification_status),
         permittedRoles: asStringArray(item.permitted_roles),
+        discoverySource: "connected_meta_identity",
       }));
       businessPortfolios.status = businessState;
       businessPortfolios.message = businesses.length
         ? `${businesses.length} Business Portfolio${businesses.length === 1 ? "" : "s"} discovered.`
-        : "No Business Portfolios were returned for this Meta identity.";
+        : "No Business Portfolios were returned for this Meta identity. The selected Ad Account may be personal, or its owning Business Portfolio may not be visible to the connected Meta identity.";
     } catch (error) {
       businessState = readinessForGraphError(error);
       businessPortfolios.status = businessState;
@@ -566,6 +724,51 @@ export async function discoverMetaAssetReadiness(
       warnings.push(`Business Portfolio discovery failed: ${errorMessage(error)}`);
     }
   }
+
+  // A person can have an accessible Ad Account owned by a Business Portfolio
+  // even when /me/businesses did not return that portfolio in this response.
+  // Use the Ad Account's business edge as an additional read-only discovery
+  // source and enumerate that Business Portfolio's assets as well.
+  if (selectedAccountBusiness) {
+    const existingBusiness = businessPortfolios.items.find(
+      (item) => item.id === selectedAccountBusiness!.id,
+    );
+    const selectedAccountPortfolioWasInIdentityList = Boolean(existingBusiness);
+
+    if (existingBusiness) {
+      existingBusiness.discoverySource = "connected_meta_identity_and_selected_ad_account";
+    } else {
+      businessPortfolios.items.push({
+        id: selectedAccountBusiness.id,
+        name: selectedAccountBusiness.name ?? `Business Portfolio ${selectedAccountBusiness.id}`,
+        verificationStatus: null,
+        permittedRoles: [],
+        discoverySource: "selected_ad_account_owner",
+      });
+      businesses.push({
+        id: selectedAccountBusiness.id,
+        name: selectedAccountBusiness.name ?? undefined,
+      });
+    }
+
+    if (!selectedAccountPortfolioWasInIdentityList) {
+      businessState = "partial";
+      businessPortfolios.status = "partial";
+      businessPortfolios.message = "A Business Portfolio was identified from the selected Ad Account, but it was not returned in the connected identity's Business Portfolio membership list. AdSyntra will attempt separate read-only asset checks and show any permission errors.";
+    } else {
+      businessPortfolios.message = `${businessPortfolios.items.length} Business Portfolio${businessPortfolios.items.length === 1 ? "" : "s"} discovered, including the selected Ad Account's owner.`;
+    }
+  }
+
+  const instagramMap = new Map<string, {
+    id: string;
+    businessAssetId: string | null;
+    username: string | null;
+    name: string | null;
+    source: Set<string>;
+    businessId: string | null;
+  }>();
+  const instagramSourceStates: MetaReadiness[] = [];
 
   const pageMap = new Map<string, {
     id: string; name: string; category: string | null; source: Set<string>; tasks: Set<string>;
@@ -576,8 +779,31 @@ export async function discoverMetaAssetReadiness(
     pageSourceStates.push("permission_missing");
   } else {
     try {
-      const directPages = await graphList<MetaPage>(graphApiVersion, "me/accounts", accessToken, "id,name,category,tasks");
+      let directPages: MetaPage[];
+      try {
+        directPages = await graphList<MetaPage>(
+          graphApiVersion,
+          "me/accounts",
+          accessToken,
+          "id,name,category,tasks,instagram_business_account{id,username,name},connected_instagram_account{id,username,name}",
+        );
+      } catch (instagramFieldError) {
+        // Keep Facebook Page discovery available if Meta does not expose the
+        // linked Instagram fields for this user/Page. Report the Instagram
+        // lookup as unverified instead of silently calling it an empty list.
+        instagramSourceStates.push(readinessForGraphError(instagramFieldError));
+        warnings.push(`Page-linked Instagram account fields could not be loaded: ${errorMessage(instagramFieldError)}`);
+        directPages = await graphList<MetaPage>(
+          graphApiVersion,
+          "me/accounts",
+          accessToken,
+          "id,name,category,tasks",
+        );
+      }
+
       pageSourceStates.push(directPages.length ? "ready" : "no_assets");
+      if (directPages.length === 0) instagramSourceStates.push("no_assets");
+
       for (const item of directPages) {
         const id = asString(item.id);
         if (!id) continue;
@@ -591,6 +817,27 @@ export async function discoverMetaAssetReadiness(
         existing.source.add("direct_user_access");
         for (const task of asStringArray(item.tasks)) existing.tasks.add(task.toUpperCase());
         pageMap.set(id, existing);
+
+        for (const linkedAccount of extractPageLinkedInstagramAccounts(item)) {
+          const normalized = normalizeMetaInstagramIdentity(linkedAccount);
+          if (!normalized) continue;
+          const instagramExisting = instagramMap.get(normalized.id) ?? {
+            ...normalized,
+            source: new Set<string>(),
+            businessId: null,
+          };
+          instagramExisting.source.add("facebook_page_connection");
+          if (!instagramExisting.username) instagramExisting.username = normalized.username;
+          if (!instagramExisting.name) instagramExisting.name = normalized.name;
+          if (!instagramExisting.businessAssetId) instagramExisting.businessAssetId = normalized.businessAssetId;
+          instagramMap.set(normalized.id, instagramExisting);
+        }
+      }
+
+      if (directPages.some((page) => extractPageLinkedInstagramAccounts(page).length > 0)) {
+        instagramSourceStates.push("ready");
+      } else if (directPages.length > 0 && !instagramSourceStates.includes("unable_to_verify") && !instagramSourceStates.includes("permission_missing")) {
+        instagramSourceStates.push("no_assets");
       }
     } catch (error) {
       pageSourceStates.push(readinessForGraphError(error));
@@ -598,12 +845,13 @@ export async function discoverMetaAssetReadiness(
     }
   }
 
-  const instagramMap = new Map<string, {
-    id: string; username: string | null; name: string | null; source: Set<string>; businessId: string | null;
-  }>();
-  const instagramSourceStates: MetaReadiness[] = [];
   const pixelMap = new Map<string, {
-    id: string; name: string; businessId: string; businessName: string;
+    id: string;
+    name: string;
+    businessId: string | null;
+    businessName: string | null;
+    source: Set<string>;
+    selectedAdAccountAssociation: MetaPixelAdAccountAssociation;
   }>();
   const pixelSourceStates: MetaReadiness[] = [];
 
@@ -622,10 +870,10 @@ export async function discoverMetaAssetReadiness(
         graphList<MetaPage>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_pages`, accessToken, "id,name,category,tasks"),
         graphList<MetaPage>(graphApiVersion, `${encodeURIComponent(businessId)}/client_pages`, accessToken, "id,name,category,tasks"),
         hasAdsManagement
-          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_instagram_assets`, accessToken, "id,username,name")
+          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/owned_instagram_assets`, accessToken, "id,ig_user_id,ig_username")
           : Promise.reject(new MetaGraphRequestError("Grant ads_management to discover Business Portfolio Instagram assets." , 200)),
         hasAdsManagement
-          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/client_instagram_assets`, accessToken, "id,username,name")
+          ? graphList<MetaInstagramAccount>(graphApiVersion, `${encodeURIComponent(businessId)}/client_instagram_assets`, accessToken, "id,ig_user_id,ig_username")
           : Promise.reject(new MetaGraphRequestError("Grant ads_management to discover client Instagram assets.", 200)),
         hasAdsRead
           ? graphList<MetaPixel>(graphApiVersion, `${encodeURIComponent(businessId)}/adspixels`, accessToken, "id,name")
@@ -666,19 +914,19 @@ export async function discoverMetaAssetReadiness(
         }
         instagramSourceStates.push(result.value.length ? "ready" : "no_assets");
         for (const item of result.value) {
-          const id = asString(item.id);
-          if (!id) continue;
-          const existing = instagramMap.get(id) ?? {
-            id,
-            username: asString(item.username),
-            name: asString(item.name),
+          const normalized = normalizeMetaInstagramIdentity(item);
+          if (!normalized) continue;
+          const existing = instagramMap.get(normalized.id) ?? {
+            ...normalized,
             source: new Set<string>(),
             businessId,
           };
           existing.source.add(source);
-          if (!existing.username) existing.username = asString(item.username);
-          if (!existing.name) existing.name = asString(item.name);
-          instagramMap.set(id, existing);
+          if (!existing.username) existing.username = normalized.username;
+          if (!existing.name) existing.name = normalized.name;
+          if (!existing.businessAssetId) existing.businessAssetId = normalized.businessAssetId;
+          if (!existing.businessId) existing.businessId = businessId;
+          instagramMap.set(normalized.id, existing);
         }
       };
 
@@ -693,12 +941,19 @@ export async function discoverMetaAssetReadiness(
         for (const item of pixelsResult.value) {
           const id = asString(item.id);
           if (!id) continue;
-          pixelMap.set(id, {
+          const existing = pixelMap.get(id) ?? {
             id,
             name: asString(item.name) ?? `Meta Pixel ${id}`,
             businessId,
             businessName,
-          });
+            source: new Set<string>(),
+            selectedAdAccountAssociation: "not_checked" as MetaPixelAdAccountAssociation,
+          };
+          existing.source.add("business_portfolio");
+          if (!existing.businessId) existing.businessId = businessId;
+          if (!existing.businessName) existing.businessName = businessName;
+          if (existing.name.startsWith("Meta Pixel ") && item.name) existing.name = String(item.name);
+          pixelMap.set(id, existing);
         }
       }
     }
@@ -712,6 +967,73 @@ export async function discoverMetaAssetReadiness(
     pixelSourceStates.push(hasBusinessManagement && hasAdsRead ? "no_assets" : "permission_missing");
   }
 
+  let selectedAccountPixelIds: Set<string> | null = null;
+  let selectedAccountPixelCheckStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked" =
+    selectedAdAccount ? "unable_to_verify" : "not_checked";
+
+  if (selectedAdAccount) {
+    const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+    if (!selectedAccountNodeId) {
+      selectedAccountPixelCheckStatus = "unable_to_verify";
+      warnings.push("The selected Meta Ad Account ID could not be normalized for Pixel/Dataset discovery.");
+    } else {
+      try {
+        // Match the source used by Campaign Creation: list Pixels/Datasets
+        // directly through the selected Ad Account's /adspixels edge.
+        const selectedAccountPixels = await graphList<MetaPixel>(
+          graphApiVersion,
+          `${selectedAccountNodeId}/adspixels`,
+          accessToken,
+          "id,name,last_fired_time,creation_time,is_unavailable",
+        );
+        selectedAccountPixelIds = new Set(
+          selectedAccountPixels
+            .map((pixel) => asString(pixel.id))
+            .filter((id): id is string => Boolean(id)),
+        );
+        selectedAccountPixelCheckStatus = "success";
+        pixelSourceStates.push(selectedAccountPixels.length ? "ready" : "no_assets");
+
+        for (const item of selectedAccountPixels) {
+          const id = asString(item.id);
+          if (!id) continue;
+          const existing = pixelMap.get(id) ?? {
+            id,
+            name: asString(item.name) ?? `Meta Pixel ${id}`,
+            businessId: null,
+            businessName: null,
+            source: new Set<string>(),
+            selectedAdAccountAssociation: "not_checked" as MetaPixelAdAccountAssociation,
+          };
+          existing.source.add("selected_ad_account");
+          if (!existing.name || existing.name.startsWith("Meta Pixel ")) {
+            existing.name = asString(item.name) ?? existing.name;
+          }
+          existing.selectedAdAccountAssociation = "available_through_selected_account";
+          pixelMap.set(id, existing);
+        }
+      } catch (error) {
+        selectedAccountPixelCheckStatus = readinessForGraphError(error) === "permission_missing"
+          ? "permission_missing"
+          : "unable_to_verify";
+        pixelSourceStates.push(selectedAccountPixelCheckStatus);
+        warnings.push(`Pixel / Dataset inventory for the selected Meta Ad Account could not be loaded: ${errorMessage(error)}`);
+      }
+    }
+  }
+
+  for (const pixel of pixelMap.values()) {
+    if (pixel.source.has("selected_ad_account")) {
+      pixel.selectedAdAccountAssociation = "available_through_selected_account";
+    } else {
+      pixel.selectedAdAccountAssociation = classifyMetaPixelAdAccountAssociation(
+        pixel.id,
+        selectedAccountPixelIds,
+        selectedAccountPixelCheckStatus,
+      );
+    }
+  }
+
   const pageItems = Array.from(pageMap.values()).map((item) => {
     const tasks = Array.from(item.tasks);
     return {
@@ -721,14 +1043,18 @@ export async function discoverMetaAssetReadiness(
       source: Array.from(item.source),
       tasks,
       canAdvertise: tasks.length ? metaPageCanAdvertise(tasks) : null,
-      adAccountAssociation: "not_checked" as const,
+      adAccountAssociation: classifyMetaPageAdAccountAssociation(
+        item.id,
+        selectedAccountPromotedPageIds,
+        selectedAccountPageCheckStatus,
+      ),
     };
   });
 
   pages.items = pageItems;
   pages.status = buildGroupStatus(pageItems.length, pageSourceStates);
   pages.message = pageItems.length
-    ? `${pageItems.length} Facebook Page${pageItems.length === 1 ? "" : "s"} discovered. Page access tasks are reported where Meta returned them; Page-to-ad-account compatibility is not inferred.`
+    ? `${pageItems.length} Facebook Page${pageItems.length === 1 ? "" : "s"} discovered. The selected Ad Account's promote_pages relationship is checked where Meta permits it; a Page not listed there is not automatically considered incompatible with every campaign objective.`
     : pages.status === "permission_missing"
       ? "Grant pages_show_list and/or business_management in Meta Login for Business to discover accessible Pages."
       : pages.status === "unable_to_verify"
@@ -737,6 +1063,7 @@ export async function discoverMetaAssetReadiness(
 
   const instagramItems = Array.from(instagramMap.values()).map((item) => ({
     id: item.id,
+    businessAssetId: item.businessAssetId,
     username: item.username,
     name: item.name,
     source: Array.from(item.source),
@@ -745,26 +1072,34 @@ export async function discoverMetaAssetReadiness(
   instagramAccounts.items = instagramItems;
   instagramAccounts.status = buildGroupStatus(instagramItems.length, instagramSourceStates);
   instagramAccounts.message = instagramItems.length
-    ? `${instagramItems.length} Instagram business asset${instagramItems.length === 1 ? "" : "s"} discovered from accessible Business Portfolios.`
+    ? `${instagramItems.length} Instagram identity asset${instagramItems.length === 1 ? "" : "s"} discovered from accessible Facebook Pages, selected ad accounts or Business Portfolios.`
     : instagramAccounts.status === "permission_missing"
-      ? "Grant business_management and ads_management in Meta Login for Business to discover Business Portfolio Instagram assets."
+      ? "Meta could not expose Instagram identities through the available sources. Check that the connected identity has access to the Instagram account and its linked Facebook Page or Business Portfolio, and that the required Instagram, Pages and Business permissions are granted."
       : instagramAccounts.status === "unable_to_verify"
         ? "Meta could not verify Instagram asset access. Review the warning details and retry."
-        : "No Instagram business assets were returned from the discovered Business Portfolios.";
+        : "No Instagram professional/business accounts were returned through the connected Facebook Pages, selected ad account or discovered Business Portfolios. Make sure the Instagram account is linked to an accessible Facebook Page or added to the correct Business Portfolio, then refresh discovery.";
 
   const pixelItems = Array.from(pixelMap.values()).map((item) => ({
-    ...item,
-    selectedAdAccountAssociation: "not_checked" as const,
+    id: item.id,
+    name: item.name,
+    businessId: item.businessId,
+    businessName: item.businessName,
+    source: Array.from(item.source),
+    selectedAdAccountAssociation: item.selectedAdAccountAssociation,
   }));
   pixels.items = pixelItems;
   pixels.status = buildGroupStatus(pixelItems.length, pixelSourceStates);
   pixels.message = pixelItems.length
-    ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. Their relationship to the selected ad account is not yet verified.`
+    ? selectedAdAccount
+      ? selectedAccountPixelCheckStatus === "success"
+        ? `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered. The selected Ad Account's own /adspixels inventory was checked read-only, matching the lookup used by Campaign Creation.`
+        : `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered through accessible Business Portfolios. The selected Ad Account's own Pixel inventory could not be verified; review the warning and permission status.`
+      : `${pixelItems.length} Meta Pixel / Dataset asset${pixelItems.length === 1 ? "" : "s"} discovered through accessible Business Portfolios. Select a Meta Ad Account to check whether each Pixel is available to campaign creation.`
     : pixels.status === "permission_missing"
-      ? "Grant ads_read and business_management in Meta Login for Business to discover Pixels / Datasets."
+      ? "Meta did not allow Pixel/Dataset discovery for the current identity or selected Ad Account. Check the granted ads_read permission and Business Portfolio access, then refresh."
       : pixels.status === "unable_to_verify"
-        ? "Meta could not verify Pixel / Dataset access. Review the warning details and retry."
-        : "No Meta Pixels / Datasets were returned from the discovered Business Portfolios.";
+        ? "Meta could not verify Pixel / Dataset access for the current identity or selected Ad Account. Review the discovery warnings and retry."
+        : "No Meta Pixels / Datasets were returned from the selected Ad Account's Pixel inventory or accessible Business Portfolios.";
 
   let selectedAccountResult: MetaAssetDiscoveryResult["selectedAdAccount"] = null;
   if (!selectedAdAccount) {
@@ -820,6 +1155,7 @@ export async function discoverMetaAssetReadiness(
                 if (!existing) {
                   instagramMap.set(account.id, {
                     id: account.id,
+                    businessAssetId: null,
                     username: account.username,
                     name: null,
                     source: new Set(["selected_ad_account_connection"]),
@@ -831,6 +1167,7 @@ export async function discoverMetaAssetReadiness(
               }
               const refreshed = Array.from(instagramMap.values()).map((item) => ({
                 id: item.id,
+                businessAssetId: item.businessAssetId,
                 username: item.username,
                 name: item.name,
                 source: Array.from(item.source),
@@ -838,7 +1175,7 @@ export async function discoverMetaAssetReadiness(
               }));
               instagramAccounts.items = refreshed;
               instagramAccounts.status = buildGroupStatus(refreshed.length, instagramSourceStates);
-              instagramAccounts.message = `${refreshed.length} Instagram identity asset${refreshed.length === 1 ? "" : "s"} discovered across Business Portfolios and the selected ad account.`;
+              instagramAccounts.message = `${refreshed.length} Instagram identity asset${refreshed.length === 1 ? "" : "s"} discovered across accessible Facebook Pages, Business Portfolios and the selected ad account.`;
             }
           } catch (error) {
             warnings.push(`Instagram identities linked to the selected ad account could not be loaded: ${errorMessage(error)}`);

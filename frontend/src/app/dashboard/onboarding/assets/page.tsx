@@ -191,6 +191,8 @@ export default function OnboardingAssetReadinessPage() {
   const [snapshot, setSnapshot] = useState<InventorySnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshingProvider, setRefreshingProvider] = useState<OnboardingProvider | null>(null);
+  const [connectingProvider, setConnectingProvider] = useState<OnboardingProvider | null>(null);
+  const [savingAccount, setSavingAccount] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -281,9 +283,60 @@ export default function OnboardingAssetReadinessPage() {
 
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
   const isBeginnerJourney = snapshot?.run.mode === "beginner";
+
+  const startProviderConnection = async (provider: OnboardingProvider) => {
+    try {
+      setConnectingProvider(provider);
+      setError("");
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const authUrl = new URL(`${API_BASE_URL}/api/auth/${provider}`);
+      if (runId) authUrl.searchParams.set("onboardingRunId", runId);
+      const response = await fetch(authUrl.toString(), {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as { authUrl?: string; message?: string };
+      if (!response.ok || !payload.authUrl) {
+        throw new Error(payload.message || `Unable to start ${PROVIDER_DETAILS[provider].title} connection.`);
+      }
+      window.location.assign(payload.authUrl);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to start provider connection.");
+      setConnectingProvider(null);
+    }
+  };
+
+  const selectProviderAccount = async (provider: OnboardingProvider, accountId: string) => {
+    const key = `${provider}:${accountId}`;
+    try {
+      setSavingAccount(key);
+      setError("");
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const response = await fetch(`${API_BASE_URL}/api/connections/${provider}Ads/select-account`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ accountId }),
+      });
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(payload.message || "Unable to select this advertising account.");
+      const next = await readInventory();
+      applyInventory(next);
+      setNotice(`${PROVIDER_DETAILS[provider].title} account selected.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to select the advertising account.");
+    } finally {
+      setSavingAccount(null);
+    }
+  };
   const discoveryComplete = useMemo(
-    () => selectedProviders.length > 0 && selectedProviders.every(
-      (provider) => snapshot?.run.discoveredProviders?.includes(provider) === true,
+    () => selectedProviders.length > 0 && selectedProviders.every((provider) =>
+      snapshot?.providers[provider]?.connected === true &&
+      snapshot?.run.discoveredProviders?.includes(provider) === true,
     ),
     [selectedProviders, snapshot],
   );
@@ -369,9 +422,7 @@ export default function OnboardingAssetReadinessPage() {
     }
   };
 
-  const providerSettingsHref = runId
-    ? `/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`
-    : "/dashboard/provider";
+  const canFinishSetup = discoveryComplete && (isBeginnerJourney || accountSelectionComplete);
 
   if (!isLoaded || isLoading) {
     return (
@@ -393,8 +444,8 @@ export default function OnboardingAssetReadinessPage() {
     <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:py-12">
       <div className="mx-auto max-w-5xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
-          <Link href={providerSettingsHref} className="text-sm font-medium text-slate-500 hover:text-slate-900">
-            ← Back to account connections
+          <Link href="/dashboard/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
+            ← Back to onboarding
           </Link>
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Guided setup · Asset readiness</span>
         </div>
@@ -485,9 +536,19 @@ export default function OnboardingAssetReadinessPage() {
                     </div>
 
                     {!connection.connected ? (
-                      <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                        Connect {details.title} to continue. {isBeginnerJourney ? "An existing advertising account is not required for the beginner setup path." : "Then choose an accessible advertising account."}
-                      </p>
+                      <div className="mt-4 rounded-lg bg-slate-50 p-3">
+                        <p className="text-sm text-slate-600">
+                          Connect {details.title} here. {isBeginnerJourney ? "An existing advertising account is not required for the beginner setup path." : "Then choose an accessible advertising account."}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void startProviderConnection(provider)}
+                          disabled={connectingProvider !== null}
+                          className="mt-3 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          {connectingProvider === provider ? "Redirecting…" : `Connect ${details.title}`}
+                        </button>
+                      </div>
                     ) : connection.accounts.length === 0 ? (
                       <p className={`mt-4 rounded-lg p-3 text-sm leading-6 ${isBeginnerJourney ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-800"}`}>
                         {discovered
@@ -516,6 +577,16 @@ export default function OnboardingAssetReadinessPage() {
                                   {selected ? "Selected account" : "Not selected"}
                                 </span>
                               </div>
+                              {id && !selected && (
+                                <button
+                                  type="button"
+                                  onClick={() => void selectProviderAccount(provider, id)}
+                                  disabled={savingAccount !== null}
+                                  className="mt-3 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                                >
+                                  {savingAccount === `${provider}:${id}` ? "Saving…" : "Use this account"}
+                                </button>
+                              )}
                             </div>
                           );
                         })}
@@ -544,11 +615,9 @@ export default function OnboardingAssetReadinessPage() {
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
             <p className="max-w-2xl text-xs leading-5 text-slate-500">
-              {isBeginnerJourney ? "You can manage connected provider identities here. Choosing an existing ad account is optional until the provider eligibility check confirms that an account should be reused." : "Account selection is managed in Account Connections. You can return there at any time to connect another provider or select a different account."}
+              Connect providers, refresh discovery, and select existing accounts directly on this page. You do not need to visit a separate Provider Settings screen.
             </p>
-            <Link href={providerSettingsHref} className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
-              Manage account connections
-            </Link>
+            <span className="text-xs font-semibold text-blue-700">All provider connections are managed in Phase 3</span>
           </div>
         </section>
 
@@ -578,6 +647,26 @@ export default function OnboardingAssetReadinessPage() {
               <MetaAssetReadinessPanel enabled={true} />
             )}
           </>
+        )}
+
+        {canFinishSetup && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+            <div>
+              <p className="text-sm font-semibold text-emerald-900">Onboarding checks are complete</p>
+              <p className="mt-1 text-xs leading-5 text-emerald-800">
+                {isBeginnerJourney
+                  ? "Your selected providers have completed discovery. Any first-time provider signup can be continued later from this workspace."
+                  : "Your selected providers are connected, discovered and have an account selected."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard")}
+              className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+            >
+              Finish setup · Go to Dashboard
+            </button>
+          </div>
         )}
 
         <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">

@@ -653,18 +653,21 @@ export default function OnboardingAssetReadinessPage() {
                               </div>
                             ) : connection.accounts.length === 0 ? (
                               <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                                <p className="text-sm font-semibold text-amber-950">No advertising account is available yet</p>
-                                <p className="mt-1 text-xs leading-5 text-amber-900">
-                                  The connection is valid and discovery completed, but this identity did not return an advertising account. Review the {details.title} setup guide below. When you finish the provider-side steps, return here and recheck discovery.
+                                <p className="text-sm font-semibold text-amber-950">
+                                  {provider === "google"
+                                    ? "Step 2 · Create or finish your Google Ads account"
+                                    : "Step 2 · Complete your Meta business setup"}
                                 </p>
-                                <button
-                                  type="button"
-                                  onClick={() => void refreshDiscovery(provider)}
-                                  disabled={refreshingProvider !== null}
-                                  className="mt-3 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-                                >
-                                  {refreshingProvider === provider ? "Checking accounts…" : "Recheck " + details.shortName + " accounts"}
-                                </button>
+                                <p className="mt-1 text-xs leading-5 text-amber-900">
+                                  {provider === "google"
+                                    ? "Your Google identity is connected, and AdSyntra has confirmed that no Google Ads advertiser account is available yet. Follow the Google Ads setup checklist below using this same Google identity. Meta will stay locked until Google discovery succeeds and you select the account."
+                                    : "Your Meta identity is connected, but no advertising account is available yet. Follow the Meta setup checklist below to make the required business assets and Ad Account available. AdSyntra will verify the result before moving to the next platform."}
+                                </p>
+                                <p className="mt-2 text-xs font-medium text-amber-950">
+                                  {provider === "google"
+                                    ? "Next: complete the provider-hosted signup, then use Step 3 in the guide below to check Google Ads access again."
+                                    : "Next: complete the Meta steps in the guide below, then recheck Meta asset discovery."}
+                                </p>
                               </div>
                             ) : (
                               <div className="mt-4 rounded-xl border border-slate-200 p-4">

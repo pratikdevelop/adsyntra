@@ -609,7 +609,7 @@ export class MetaBusinessClaimError extends Error {
 }
 
 export type MetaAdAccountClaimResult = {
-  status: "CONFIRMED" | "PENDING" | "ALREADY_ACCESSIBLE" | "PENDING_OR_ALREADY_SUBMITTED";
+  status: "CONFIRMED" | "PENDING" | "UNVERIFIED" | "ALREADY_ACCESSIBLE" | "PENDING_OR_ALREADY_SUBMITTED";
   businessId: string;
   adAccountId: string;
   message: string;
@@ -741,20 +741,27 @@ export async function claimMetaAdAccountForBusiness(
       };
     }
     return {
-      status: "PENDING",
+      status: "UNVERIFIED",
       businessId: targetBusinessId,
       adAccountId: accountNodeId,
       message: "Meta returned CONFIRMED, but the follow-up ownership read has not reflected the new relationship yet. Refresh the checks before taking another action.",
     };
   }
 
+  if (accessStatus === "PENDING") {
+    return {
+      status: "PENDING",
+      businessId: targetBusinessId,
+      adAccountId: accountNodeId,
+      message: "Meta submitted the ownership request. An Ad Account Admin must review and accept it in Meta before the Business Portfolio relationship is confirmed.",
+    };
+  }
+
   return {
-    status: "PENDING",
+    status: "UNVERIFIED",
     businessId: targetBusinessId,
     adAccountId: accountNodeId,
-    message: accessStatus === "PENDING"
-      ? "Meta submitted the ownership request. An Ad Account Admin must review and accept it in Meta before the Business Portfolio relationship is confirmed."
-      : "Meta accepted the request but did not return a confirmed ownership status. Check Meta Business notifications; do not submit the claim again until its status is known.",
+    message: "Meta accepted the request but did not return a recognized ownership status. Check Meta Business notifications; do not submit the claim again until its status is known.",
   };
 }
 

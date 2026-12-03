@@ -302,6 +302,8 @@ export default function MetaAssetReadinessPanel({
     readOnly: true,
   } : null);
 
+  const selectedAccountPages = displayResult?.pages.items.filter((page) => page.adAccountAssociation === "promoted_under_selected_account") ?? [];
+
   if (!isLoaded || (!enabled && !showSetupGuides)) return null;
 
   return (
@@ -309,9 +311,11 @@ export default function MetaAssetReadinessPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta Ads</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">Business assets and permissions</h2>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">{showSetupGuides ? "Selected Ad Account connections" : "Business assets and permissions"}</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-            When Meta Ads is connected, AdSyntra checks the permissions and assets visible to that identity. This is read-only; AdSyntra does not claim, create or link assets.
+            {showSetupGuides
+              ? "AdSyntra shows the Business Portfolio relationship and connections returned for the selected Ad Account. Portfolio-only assets are not listed again here."
+              : "When Meta Ads is connected, AdSyntra checks the permissions and assets visible to that identity. This is read-only; AdSyntra does not claim, create or link assets."}
           </p>
         </div>
         <button
@@ -386,7 +390,7 @@ export default function MetaAssetReadinessPanel({
                 {result.selectedAdAccount.business ? (
                   <p className="mt-1 text-xs text-slate-500">Business Portfolio: {result.selectedAdAccount.business.name || result.selectedAdAccount.business.id}</p>
                 ) : (
-                  <p className="mt-1 text-xs text-amber-700">Meta did not return an owning Business Portfolio for this selected Ad Account. The ad account can still be active, but Business-owned Pixels and other portfolio assets may not be discoverable until the correct business relationship/access is available.</p>
+                  <p className="mt-1 text-xs text-amber-700">Meta did not return an owning Business Portfolio relationship for this selected Ad Account. AdSyntra will not infer a Portfolio from Pages or Instagram identities that happen to be visible elsewhere.</p>
                 )}
                 {result.selectedAdAccount.linkedInstagramAccounts.length > 0 && (
                   <p className="mt-2 text-xs text-slate-600">
@@ -398,6 +402,75 @@ export default function MetaAssetReadinessPanel({
           </div>
           )}
 
+{showSetupGuides ? (
+            <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Connections returned by this Ad Account</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Only relationships Meta returns for the selected Ad Account are shown here. Business Portfolio-only assets are not repeated as separate connections.
+                </p>
+              </div>
+
+              {!displayResult.selectedAdAccount ? (
+                <p className="mt-3 rounded-lg bg-slate-50 px-3 py-3 text-xs leading-5 text-slate-600">
+                  Select a Meta Ad Account in Account Connections to see its Business Portfolio relationship, linked Instagram identities and previously promoted Pages.
+                </p>
+              ) : (
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 p-3">
+                    <p className="text-xs font-semibold text-slate-900">Facebook Pages</p>
+                    <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                      Pages Meta lists as previously promoted under this Ad Account.
+                    </p>
+                    {displayResult.pages.status === "permission_missing" ? (
+                      <p className="mt-3 text-xs text-amber-700">Meta did not grant the permission needed to check the Ad Account's promoted Pages.</p>
+                    ) : displayResult.pages.status === "unable_to_verify" || displayResult.pages.status === "partial" ? (
+                      <p className="mt-3 text-xs text-amber-700">The Ad Account's Page relationship could not be fully verified. Refresh the check or review the Meta permissions.</p>
+                    ) : selectedAccountPages.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {selectedAccountPages.map((page) => (
+                          <div key={page.id} className="rounded-md bg-slate-50 px-3 py-2">
+                            <p className="text-xs font-semibold text-slate-800">{page.name}</p>
+                            <p className="mt-1 font-mono text-[10px] text-slate-500">{page.id}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-xs leading-5 text-slate-600">
+                        Meta did not return any Pages previously promoted under this Ad Account. This is not proof that a Page can never be selected in a new campaign.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 p-3">
+                    <p className="text-xs font-semibold text-slate-900">Instagram identities</p>
+                    <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                      Instagram identities directly returned as connected to this Ad Account.
+                    </p>
+                    {displayResult.selectedAdAccount.linkedInstagramAccounts.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {displayResult.selectedAdAccount.linkedInstagramAccounts.map((account) => (
+                          <div key={account.id} className="rounded-md bg-slate-50 px-3 py-2">
+                            <p className="text-xs font-semibold text-slate-800">
+                              {account.username ? `@${account.username}` : `Instagram ${account.id}`}
+                            </p>
+                            <p className="mt-1 font-mono text-[10px] text-slate-500">{account.id}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-xs leading-5 text-slate-600">
+                        Meta did not return an Instagram identity directly connected to this Ad Account.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+              <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                A Page listed as previously promoted is a historical account relationship, not a guarantee for every new campaign setup. Meta's current Page selector remains the final availability check.
+              </p>
+            </section>
+          ) : (
           <div className={showSetupGuides ? "mt-4 flex flex-col gap-3" : "mt-4 grid gap-3 lg:grid-cols-2"}>
             <AssetGroup
               title="Meta Business Portfolios"
@@ -627,6 +700,7 @@ export default function MetaAssetReadinessPanel({
               ) : undefined}
             />
           </div>
+          )}
 
           {displayResult.warnings.length > 0 && (
             <details className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -642,7 +716,9 @@ export default function MetaAssetReadinessPanel({
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. For Pages, the result shows whether Meta lists the Page among those previously promoted under the selected Ad Account; the guide above explains how to check current Page availability in a draft ad. For Pixels / Datasets, AdSyntra now checks the selected Ad Account's own Pixel inventory read-only, matching the lookup used by Campaign Creation.
+          {showSetupGuides
+            ? "AdSyntra only reads the selected Ad Account's Business Portfolio, Page and Instagram relationships here. It does not create, claim, assign, share or modify provider assets. Pixel selection remains part of Campaign Creation, where the selected Ad Account's own Pixel inventory is used."
+            : "AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. For Pages, the result shows whether Meta lists the Page among those previously promoted under the selected Ad Account; the guide above explains how to check current Page availability in a draft ad. For Pixels / Datasets, AdSyntra checks the selected Ad Account's own Pixel inventory read-only, matching the lookup used by Campaign Creation."}
         </p>
       </div>
     </section>

@@ -45,23 +45,23 @@ const STATUS_LABELS: Record<string, string> = {
   not_connected: "Connection needed",
   discovery_required: "Discovery needed",
   existing_account_available: "Existing account found",
-  ready_for_confirmation: "Provider setup required",
-  conditional: "Ready for automated review",
-  manual_setup_required: "Action needed with provider",
+  ready_for_confirmation: "Ready for your review",
+  conditional: "Prerequisites found",
+  manual_setup_required: "Provider step required",
   permission_required: "Permission required",
-  platform_configuration_required: "AdSyntra configuration pending",
+  platform_configuration_required: "AdSyntra setup required",
   not_eligible: "Not eligible",
   unable_to_verify: "Unable to verify",
 };
 
 function statusStyle(status: string): string {
-  if (status === "existing_account_available" || status === "conditional") {
+  if (status === "existing_account_available" || status === "ready_for_confirmation") {
     return "border-emerald-200 bg-emerald-50 text-emerald-800";
   }
-  if (status === "manual_setup_required" || status === "permission_required" || status === "discovery_required") {
+  if (status === "conditional" || status === "manual_setup_required" || status === "discovery_required") {
     return "border-amber-200 bg-amber-50 text-amber-900";
   }
-  if (status === "not_eligible") {
+  if (status === "permission_required" || status === "not_eligible") {
     return "border-rose-200 bg-rose-50 text-rose-800";
   }
   return "border-slate-200 bg-slate-100 text-slate-700";
@@ -78,7 +78,9 @@ export default function ProviderAccountCreationEligibilityPanel({
   const [result, setResult] = useState<EligibilityResponse | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const accountConnectionsHref = `/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`;
+  const [lastChecked, setLastChecked] = useState("");
+  const [googleManualSetupLaunched, setGoogleManualSetupLaunched] = useState(false);
+  const [metaManualSetupLaunched, setMetaManualSetupLaunched] = useState(false);
 
   const load = useCallback(async () => {
     if (!enabled || !isSignedIn || !runId) return;
@@ -91,193 +93,624 @@ export default function ProviderAccountCreationEligibilityPanel({
       const response = await fetch(
         `${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/creation-eligibility`,
         {
-          headers: { Authorization: "Bearer " + token },
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
         },
       );
-      const payload = await response.json().catch(() => ({})) as EligibilityResponse & { message?: string };
+      const payload = await response.json().catch(() => ({})) as Partial<EligibilityResponse> & { message?: string };
       if (!response.ok || payload.success !== true) {
         throw new Error(payload.message || `Eligibility check failed (HTTP ${response.status}).`);
       }
-      setResult(payload);
+      setResult(payload as EligibilityResponse);
+      setLastChecked(new Date(payload.checkedAt || Date.now()).toLocaleString());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to check provider setup requirements.");
+      setError(cause instanceof Error ? cause.message : "Provider eligibility could not be checked.");
+      setResult(null);
     } finally {
       setIsLoading(false);
     }
   }, [enabled, getToken, isSignedIn, runId]);
 
   useEffect(() => {
-    if (enabled && isLoaded && isSignedIn) void load();
-  }, [enabled, isLoaded, isSignedIn, load]);
+    if (enabled && isLoaded && isSignedIn && runId) void load();
+  }, [enabled, isLoaded, isSignedIn, runId, load]);
+
+  const refreshGoogleDiscovery = useCallback(async () => {
+    if (!runId) return;
+
+    setIsLoading(true);
+    setError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const response = await fetch(
+        API_BASE_URL + "/api/auth/google/accounts?onboardingRunId=" + encodeURIComponent(runId),
+        {
+          method: "GET",
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) {
+        throw new Error(payload.message || "Google Ads discovery failed (HTTP " + response.status + ").");
+      }
+
+      // Re-read eligibility after discovery. The provider response, not a
+      // client-side checkbox, determines whether the account setup is complete.
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Google Ads discovery failed.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [getToken, load, runId]);
+
+  useEffect(() => {
+    if (!googleManualSetupLaunched) return;
+
+    const refreshWhenUserReturns = () => {
+      if (document.visibilityState !== "visible") return;
+      setGoogleManualSetupLaunched(false);
+      void refreshGoogleDiscovery();
+    };
+
+    window.addEventListener("focus", refreshWhenUserReturns);
+    return () => window.removeEventListener("focus", refreshWhenUserReturns);
+  }, [googleManualSetupLaunched, refreshGoogleDiscovery]);
+
+  const refreshMetaEligibility = useCallback(async () => {
+    if (!runId) return;
+    setMetaManualSetupLaunched(false);
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+
+      const response = await fetch(
+        API_BASE_URL + "/api/auth/meta/accounts?onboardingRunId=" + encodeURIComponent(runId),
+        {
+          method: "GET",
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) {
+        throw new Error(payload.message || "Meta Ad Account discovery failed (HTTP " + response.status + ").");
+      }
+
+      // Refresh the Ad Account inventory first, then re-read Pages,
+      // Business Portfolios and eligibility from Meta.
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Meta setup could not be refreshed.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [getToken, load, runId]);
+
+  useEffect(() => {
+    if (!metaManualSetupLaunched) return;
+
+    const refreshWhenUserReturns = () => {
+      if (document.visibilityState !== "visible") return;
+      void refreshMetaEligibility();
+    };
+
+    window.addEventListener("focus", refreshWhenUserReturns);
+    return () => window.removeEventListener("focus", refreshWhenUserReturns);
+  }, [metaManualSetupLaunched, refreshMetaEligibility]);
+
+  const runAction = async (action: EligibilityAction) => {
+    if (
+      action.id === "discover-google" ||
+      action.id === "google-first-account" ||
+      action.id === "google-first-account-manual"
+    ) {
+      await refreshGoogleDiscovery();
+      return;
+    }
+
+    await load();
+  };
 
   if (!enabled || !isLoaded || !isSignedIn) return null;
+
+  const providerSettingsHref = `/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`;
 
   return (
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">First-time advertiser setup</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">Recommended next step for each provider</h2>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Beginner setup · Account creation eligibility</p>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">What can AdSyntra set up for you?</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
-            AdSyntra checks provider eligibility and chooses the supported setup path. You will not be asked to select internal operations or fill in account-creation forms.
+            AdSyntra checks your connected identity, existing assets, permissions and provider rules. An empty account list is normal for a new advertiser; it does not mean onboarding has failed.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void load()}
           disabled={isLoading}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isLoading ? "Checking…" : "Refresh eligibility"}
+          {isLoading ? "Checking…" : "Recheck eligibility"}
         </button>
       </div>
 
+      {lastChecked && <p className="mt-3 text-[11px] text-slate-500">Last checked: {lastChecked}</p>}
       {error && (
-        <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+        <div role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           {error}
         </div>
       )}
       {isLoading && !result && !error && (
-        <p className="mt-4 text-sm text-slate-500">Checking the completed provider discovery results…</p>
+        <p className="mt-4 text-sm text-slate-500">Checking provider setup requirements…</p>
       )}
 
       {result && (
-        <div className="mt-5 space-y-4">
-          {(["google", "meta"] as const).map((provider) => {
-            const item = result.providers[provider];
-            if (!item) return null;
-
-            return (
-              <article key={provider} className="rounded-xl border border-slate-200 p-4 sm:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      {provider === "google" ? "Google Ads" : "Meta Ads"}
-                    </p>
-                    <h3 className="mt-1 text-base font-bold text-slate-950">{item.title}</h3>
-                  </div>
-                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${statusStyle(item.status)}`}>
-                    {STATUS_LABELS[item.status] ?? item.status.replaceAll("_", " ")}
-                  </span>
-                </div>
-                <p className="mt-3 text-sm leading-6 text-slate-700">{item.summary}</p>
-
-                {provider === "google" && item.status !== "existing_account_available" && (
-                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
-                    <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Google-hosted first-time setup</p>
-                    <h4 className="mt-1 text-sm font-bold text-slate-950">Create your first Google Ads account with Google</h4>
-                    <p className="mt-2 text-xs leading-5 text-slate-700">
-                      Google first-account signup stays on Google's website. AdSyntra will not create a Google client account under its Manager Account for this customer setup. Use the same Google identity connected here, finish the initial account setup, then return and refresh Google discovery.
-                    </p>
-                    <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs leading-5 text-slate-700">
-                      <li>Open Google Ads and sign in with the same Google identity connected to AdSyntra.</li>
-                      <li>Complete Google's account setup. Choose the option to create an account without launching a campaign when offered.</li>
-                      <li>Review country, currency, time zone and any billing prompts directly with Google.</li>
-                      <li>Return to AdSyntra and refresh Google Ads discovery so the new account can be found and selected.</li>
-                    </ol>
-                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <a
-                        href={GOOGLE_ADS_SIGNUP_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-blue-700 underline underline-offset-2"
-                      >
-                        Open Google Ads
-                      </a>
-                      <a
-                        href={GOOGLE_ADS_SIGNUP_HELP_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-blue-700 underline underline-offset-2"
-                      >
-                        Google's official signup guide
-                      </a>
-                      <Link
-                        href={accountConnectionsHref}
-                        className="text-xs font-semibold text-blue-700 underline underline-offset-2"
-                      >
-                        Return to account connections
-                      </Link>
+        <>
+          <div className="mt-5 grid gap-4">
+            {(["google", "meta"] as const).map((provider) => {
+              const item = result.providers[provider];
+              if (!item) return null;
+              const googleFirstAccountAction = provider === "google"
+                ? item.actions.find((action) =>
+                    action.id === "google-first-account" ||
+                    action.id === "google-first-account-manual",
+                  )
+                : undefined;
+              const googleConnected = provider === "google" && item.status !== "not_connected";
+              const googleDiscoveryComplete = googleConnected && !["discovery_required", "unable_to_verify"].includes(item.status);
+              const googleAccountFound = provider === "google" && item.status === "existing_account_available";
+              const googleProgressCount = Number(googleConnected) +
+                Number(googleDiscoveryComplete) +
+                Number(googleAccountFound);
+              const googleSteps = [
+                {
+                  title: "Connect your Google identity",
+                  complete: googleConnected,
+                  detail: googleConnected
+                    ? "Your Google identity is linked to AdSyntra. Account discovery must still succeed before the account is confirmed."
+                    : "Connect the Google identity that owns or manages your advertising from Account Connections.",
+                },
+                {
+                  title: "Check accessible advertising accounts",
+                  complete: googleDiscoveryComplete,
+                  detail: googleDiscoveryComplete
+                    ? "AdSyntra has completed account discovery for this onboarding run."
+                    : "Run discovery to verify the saved OAuth token and find accounts this Google identity can access. If you see an authentication error, reconnect Google first.",
+                },
+                {
+                  title: "Make an advertiser account available",
+                  complete: googleAccountFound,
+                  detail: googleAccountFound
+                    ? "An active Google Ads advertiser account was found. Review and select it under Account Connections."
+                    : googleFirstAccountAction
+                      ? "Google requires a provider-side first-time setup step. Use the same Google identity, then return here to refresh discovery."
+                      : !googleDiscoveryComplete
+                        ? "Do not create another account yet. First reconnect Google if needed and complete account discovery; AdSyntra must check for an account you can already reuse."
+                        : googleDiscoveryComplete
+                        ? item.status === "ready_for_confirmation"
+                          ? "The Manager Account check passed. Review the account details before any separate creation approval."
+                          : item.summary
+                        : "After discovery, AdSyntra will tell you whether to reuse an existing account or complete a provider-side step.",
+                },
+              ];
+              const metaActionIds = item.actions.map((action) => action.id);
+              const metaConnected = provider === "meta" && item.status !== "not_connected";
+              const metaDiscoveryComplete = metaConnected && item.status !== "unable_to_verify";
+              const metaAccountAvailable = provider === "meta" && item.status === "existing_account_available";
+              const metaBusinessCreationPending = provider === "meta" && metaActionIds.includes("meta-confirm-business-details");
+              const metaAdAccountCreationPending = provider === "meta" && metaActionIds.includes("meta-confirm-account-details");
+              const metaPageBlockerIds = [
+                "grant-meta-business-management",
+                "grant-meta-ads-management",
+                "verify-meta-page-access",
+                "meta-create-page",
+                "meta-add-primary-page",
+                "meta-request-business-admin",
+                "verify-meta-business-role",
+                "retry-meta-permissions",
+              ];
+              const metaPageAndPermissionReady = metaAccountAvailable || (
+                metaDiscoveryComplete &&
+                metaActionIds.some((id) => id === "meta-confirm-business-details" || id === "meta-confirm-account-details") &&
+                !item.actions.some((action) => metaPageBlockerIds.includes(action.id))
+              );
+              const metaBusinessPortfolioReady = metaAccountAvailable || metaAdAccountCreationPending;
+              const metaPageAction = item.actions.find((action) =>
+                ["meta-create-page", "meta-add-primary-page"].includes(action.id),
+              );
+              const metaPagePermissionAction = item.actions.find((action) =>
+                metaPageBlockerIds.includes(action.id),
+              );
+              const metaSteps = [
+                {
+                  title: "Connect your Facebook identity",
+                  complete: metaConnected,
+                  detail: metaConnected
+                    ? "Your Facebook identity is connected to AdSyntra."
+                    : "Connect the Facebook identity that owns or manages your business assets.",
+                },
+                {
+                  title: "Discover your existing Meta assets",
+                  complete: metaDiscoveryComplete,
+                  detail: metaDiscoveryComplete
+                    ? "AdSyntra has checked the Business Portfolios, Pages, permissions and accessible Ad Accounts for this identity."
+                    : "AdSyntra needs a successful read-only discovery before it can recommend the next setup step.",
+                },
+                {
+                  title: "Confirm a manageable Facebook Page and permissions",
+                  complete: metaPageAndPermissionReady,
+                  detail: metaPageAction
+                    ? metaPageAction.description
+                    : metaPagePermissionAction
+                      ? metaPagePermissionAction.description
+                      : metaPageAndPermissionReady
+                        ? "The Page and permission prerequisites reported by Meta are available for the selected setup path."
+                        : "AdSyntra will verify Page management access and the required Meta permissions before any new business asset is prepared.",
+                },
+                {
+                  title: "Reuse or prepare a Business Portfolio",
+                  complete: metaBusinessPortfolioReady,
+                  detail: metaBusinessCreationPending
+                    ? "No suitable Business Portfolio was found. The Page and permission checks passed, but AdSyntra's Business Portfolio creation flow is not enabled yet."
+                    : metaBusinessPortfolioReady
+                      ? "A suitable Business Portfolio is available for the existing Ad Account setup; AdSyntra will reuse it."
+                      : "AdSyntra will reuse an eligible Business Portfolio where available. A new Portfolio is a separate step and will not be created without verified app access and your approval.",
+                },
+                {
+                  title: "Reuse or finish setting up a Meta Ad Account",
+                  complete: metaAccountAvailable,
+                  detail: metaAccountAvailable
+                    ? "An active Meta Ad Account was found. Review and select it under Account Connections."
+                    : metaAdAccountCreationPending
+                      ? "The Business Portfolio and Page prerequisites were found. AdSyntra's Ad Account creation flow is not enabled yet; it will require a separate review and your approval."
+                      : metaBusinessCreationPending
+                        ? "Complete the Business Portfolio step first. AdSyntra will then reassess Ad Account setup."
+                        : item.summary,
+                },
+              ];
+              const metaProgressCount = metaSteps.filter((step) => step.complete).length;
+              return (
+                <article key={provider} className="rounded-xl border border-slate-200 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{provider === "google" ? "Google Ads" : "Meta Ads"}</p>
+                      <h3 className="mt-1 text-base font-bold text-slate-950">{item.title}</h3>
                     </div>
+                    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${statusStyle(item.status)}`}>
+                      {STATUS_LABELS[item.status] ?? item.status.replaceAll("_", " ")}
+                    </span>
                   </div>
-                )}
+                  <p className="mt-3 text-sm leading-6 text-slate-700">{item.summary}</p>
 
-                {provider === "meta" && (
-                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
-                    <p className="text-xs font-bold uppercase tracking-wide text-blue-800">AdSyntra-managed setup</p>
-                    <h4 className="mt-1 text-sm font-bold text-slate-950">One automated Meta setup flow</h4>
-                    <p className="mt-2 text-xs leading-5 text-slate-700">
-                      AdSyntra checks for a reusable Business Portfolio and Page first. When creation is needed and Meta app access is enabled, it prepares the required steps from your saved business profile and discovered assets. You only review and approve the summary; no operation dropdown or manual account fields are shown.
-                    </p>
-
-                    {item.status === "platform_configuration_required" && (
-                      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                        <p className="font-semibold">Automated Meta setup is waiting on AdSyntra.</p>
-                        <p className="mt-1">The customer-side connection and discovery checks are complete, but provider-side creation remains disabled until Meta app access and authorised tests are verified. No action or account-creation form is required from you right now.</p>
+                  {provider === "meta" && (
+                    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Beginner setup guide</p>
+                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Meta Ads setup progress</h4>
+                        </div>
+                        <span className="text-xs font-semibold text-blue-800">
+                          {metaProgressCount} of 5 steps confirmed
+                        </span>
                       </div>
-                    )}
-
-                    {item.status === "conditional" && (
-                      <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
-                        The provider checks passed. AdSyntra can now prepare the automated setup summary for your review.
+                      <div
+                        className="mt-3 h-2 overflow-hidden rounded-full bg-blue-100"
+                        role="progressbar"
+                        aria-label="Meta Ads setup progress"
+                        aria-valuemin={0}
+                        aria-valuemax={5}
+                        aria-valuenow={metaProgressCount}
+                      >
+                        <div
+                          className="h-full rounded-full bg-blue-600 transition-all"
+                          style={{ width: String((metaProgressCount / 5) * 100) + "%" }}
+                        />
+                      </div>
+                      <ol className="mt-4 space-y-3">
+                        {metaSteps.map((step, index) => (
+                          <li key={step.title} className="flex items-start gap-3">
+                            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${step.complete ? "bg-emerald-100 text-emerald-800" : "bg-white text-slate-500 ring-1 ring-slate-200"}`}>
+                              {step.complete ? "✓" : index + 1}
+                            </span>
+                            <div>
+                              <p className="text-xs font-semibold text-slate-900">{step.title}</p>
+                              <p className="mt-0.5 text-xs leading-5 text-slate-600">{step.detail}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      {(metaBusinessCreationPending || metaAdAccountCreationPending) && (
+                        <div className="mt-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                          {metaBusinessCreationPending && (
+                            <p>
+                              <strong>Business Portfolio:</strong> this is a planned AdSyntra-managed step, not a completed creation. Meta app access must be verified and the shared provisioning workflow must be enabled before AdSyntra can show a creation preview.
+                            </p>
+                          )}
+                          {metaAdAccountCreationPending && (
+                            <p>
+                              <strong>Ad Account:</strong> this is separate from Business Portfolio setup. AdSyntra will ask you to review the account details and explicitly approve creation once Meta access and the provisioning workflow are ready.
+                            </p>
+                          )}
+                          <p>No Business Portfolio or Ad Account has been created by this eligibility check.</p>
+                        </div>
+                      )}
+                      {metaBusinessCreationPending && (
+                        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">Business Portfolio · Manual setup</p>
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            AdSyntra's Business Portfolio automation is not enabled yet. To finish setup now, use Meta Business Suite. If you already own a suitable Business Portfolio, select and reuse it instead of creating a duplicate.
+                          </p>
+                          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
+                            <li>Open Meta Business Suite on a desktop browser and sign in with the same Facebook identity connected to AdSyntra.</li>
+                            <li>Select <strong>Create new account</strong>, then choose <strong>Create a business portfolio</strong>.</li>
+                            <li>Enter your business/portfolio name, your name and business email, then complete Meta's email confirmation if requested.</li>
+                            <li>Add or connect the Facebook Page you manage and confirm that your identity has the required business and Page admin access.</li>
+                          </ol>
+                          <div className="mt-3 flex flex-wrap items-center gap-4">
+                            <a
+                              href="https://business.facebook.com/"
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => setMetaManualSetupLaunched(true)}
+                              className="text-xs font-semibold text-blue-700 underline underline-offset-2"
+                            >
+                              Open Meta Business Suite
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void refreshMetaEligibility()}
+                              disabled={isLoading}
+                              className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                            >
+                              {isLoading ? "Checking…" : "I've created or selected a Portfolio — recheck"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {metaAdAccountCreationPending && (
+                        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">Meta Ad Account · Manual setup</p>
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            AdSyntra's Ad Account automation is not enabled yet. You can create the Ad Account in the Business Portfolio that owns your Page. This is a separate step from creating the Business Portfolio.
+                          </p>
+                          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
+                            <li>Open the correct Business Portfolio in Meta Business Suite.</li>
+                            <li>Go to <strong>Settings → Accounts → Ad accounts</strong>, choose <strong>Add</strong>, then select the option to create a new Ad Account.</li>
+                            <li>Enter the account details. Review the currency and time zone carefully before confirming.</li>
+                            <li>Make sure the Facebook Page is connected to the Business Portfolio and your Facebook identity has the required Ad Account permissions.</li>
+                          </ol>
+                          <div className="mt-3 flex flex-wrap items-center gap-4">
+                            <a
+                              href="https://business.facebook.com/settings/ad-accounts"
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => setMetaManualSetupLaunched(true)}
+                              className="text-xs font-semibold text-blue-700 underline underline-offset-2"
+                            >
+                              Open Meta Ad Account settings
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void refreshMetaEligibility()}
+                              disabled={isLoading}
+                              className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                            >
+                              {isLoading ? "Checking…" : "I've created the Ad Account — rediscover"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                        When a Page or Business Settings link opens, keep this onboarding run open. Returning to AdSyntra refreshes Meta Ad Account inventory and Meta eligibility; you can also use the recheck action below. Only provider discovery can confirm that an asset is available.
                       </p>
-                    )}
+                    </div>
+                  )}
 
-                    {item.actions.filter((action) =>
-                      action.owner === "you" &&
-                      action.id !== "meta-confirm-business-details" &&
-                      action.id !== "meta-confirm-account-details",
-                    ).length > 0 && (
-                      <div className="mt-3 space-y-2">
-                        {item.actions
-                          .filter((action) =>
-                            action.owner === "you" &&
-                            action.id !== "meta-confirm-business-details" &&
-                            action.id !== "meta-confirm-account-details",
-                          )
-                          .map((action) => (
-                            <div key={action.id} className="rounded-lg bg-white p-3">
-                              <p className="text-xs font-semibold text-slate-900">{action.title}</p>
-                              <p className="mt-1 text-xs leading-5 text-slate-600">{action.description}</p>
-                              {action.url && (
-                                <a href={action.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">
-                                  Open Meta settings
-                                </a>
+                  {provider === "google" && (
+                    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wide text-blue-800">Beginner setup guide</p>
+                          <h4 className="mt-1 text-sm font-bold text-slate-950">Your Google Ads setup progress</h4>
+                        </div>
+                        <span className="text-xs font-semibold text-blue-800">
+                          {googleProgressCount} of 3 steps confirmed
+                        </span>
+                      </div>
+                      <div
+                        className="mt-3 h-2 overflow-hidden rounded-full bg-blue-100"
+                        role="progressbar"
+                        aria-label="Google Ads setup progress"
+                        aria-valuemin={0}
+                        aria-valuemax={3}
+                        aria-valuenow={googleProgressCount}
+                      >
+                        <div
+                          className="h-full rounded-full bg-blue-600 transition-all"
+                          style={{ width: `${(googleProgressCount / 3) * 100}%` }}
+                        />
+                      </div>
+                      <ol className="mt-4 space-y-3">
+                        {googleSteps.map((step, index) => (
+                          <li key={step.title} className="flex items-start gap-3">
+                            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${step.complete ? "bg-emerald-100 text-emerald-800" : "bg-white text-slate-500 ring-1 ring-slate-200"}`}>
+                              {step.complete ? "✓" : index + 1}
+                            </span>
+                            <div>
+                              <p className="text-xs font-semibold text-slate-900">{step.title}</p>
+                              <p className="mt-0.5 text-xs leading-5 text-slate-600">{step.detail}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      {!googleAccountFound ? (
+                        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">First-time Google Ads account setup</p>
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            Follow this only after Google discovery completes and confirms that you do not already have an advertiser account you can reuse. Keep using the same Google identity that you connected to AdSyntra.
+                          </p>
+                          {(item.status === "discovery_required" || item.status === "unable_to_verify" || item.status === "not_connected") && (
+                            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                              <strong>Reconnect / verify first:</strong> AdSyntra has not confirmed Google account discovery yet. Open Account Connections and reconnect Google if the last discovery showed an OAuth authentication error. Then return here and run Google discovery. Do not create a second Google Ads account until this check succeeds.
+                              <Link href={providerSettingsHref} className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">
+                                Open account connections / reconnect Google
+                              </Link>
+                            </div>
+                          )}
+                          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-5 text-slate-700">
+                            <li>Open Google Ads and sign in with the <strong>same Google account</strong> you connected in AdSyntra. Choose <strong>Start now</strong>.</li>
+                            <li>Enter your business name and website when Google asks for your business information. Link other Google properties only when you want to.</li>
+                            <li>When Google offers campaign setup, choose <strong>Create an account without a campaign</strong> to create the Ads account first and configure campaigns later. Google says you can skip the campaign recommendations during signup.</li>
+                            <li>Complete any account and billing prompts Google requires. Check the billing country, currency and time zone carefully; billing options and reporting depend on these settings. Only enter payment details that you are authorised and ready to use.</li>
+                            <li>Finish Google's signup. Do not publish or activate a campaign unless you separately intend to advertise.</li>
+                            <li>Return to this AdSyntra tab and run Google discovery again. When an active advertiser account is found, open Account Connections and select it.</li>
+                          </ol>
+                          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                            <a
+                              href={GOOGLE_ADS_SIGNUP_URL}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => setGoogleManualSetupLaunched(true)}
+                              className="inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2"
+                            >
+                              Open Google Ads — Start now
+                            </a>
+                            <a
+                              href={GOOGLE_ADS_SIGNUP_HELP_URL}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2"
+                            >
+                              Read Google's official signup guide
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void refreshGoogleDiscovery()}
+                              disabled={isLoading}
+                              className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                            >
+                              {isLoading ? "Checking…" : "I've completed setup — check Google Ads again"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                          <p className="text-xs font-semibold text-emerald-900">An active Google Ads account was discovered.</p>
+                          <p className="mt-1 text-xs leading-5 text-emerald-800">
+                            Reuse this account instead of creating another one. Open Account Connections to review and select the advertiser account.
+                          </p>
+                          <Link href={providerSettingsHref} className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">
+                            Review Google account connections
+                          </Link>
+                        </div>
+                      )}
+                      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                        Progress advances only when AdSyntra confirms the connection or discovery result. Opening Google Ads or clicking refresh does not mark an account as created. Google-hosted signup, billing and any campaign decision remain under your control.
+                      </p>
+                    </div>
+                  )}
+
+                  {item.facts.length > 0 && (
+                    <ul className="mt-3 space-y-1 text-xs leading-5 text-slate-600">
+                      {item.facts.map((fact, index) => <li key={index}>• {fact}</li>)}
+                    </ul>
+                  )}
+
+                  {item.actions.length > 0 && (
+                    <div className="mt-4 space-y-3">
+                      {item.actions.map((action) => (
+                        <div key={action.id} className="rounded-lg bg-slate-50 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-slate-900">{action.title}</p>
+                            <span className="rounded-full bg-white px-2 py-1 text-[10px] font-medium text-slate-500">
+                              {action.owner === "you" ? "Your step" : action.owner === "adsyntra" ? "AdSyntra team" : "Provider check"}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs leading-5 text-slate-600">{action.description}</p>
+                          {action.url ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                              <a
+                                href={action.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={() => {
+                                  if (provider === "google" && googleFirstAccountAction?.id === action.id) {
+                                    setGoogleManualSetupLaunched(true);
+                                  }
+                                  if (provider === "meta") {
+                                    setMetaManualSetupLaunched(true);
+                                  }
+                                }}
+                                className="inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2"
+                              >
+                                {provider === "google" && googleFirstAccountAction?.id === action.id
+                                  ? "Open Google Ads account setup"
+                                  : action.id === "google-api-access-upgrade"
+                                    ? "Review Google Ads API access requirements"
+                                    : action.id === "meta-create-page"
+                                      ? "Create a Facebook Page"
+                                      : ["meta-add-primary-page", "meta-request-business-admin", "verify-meta-business-role"].includes(action.id)
+                                        ? "Open Meta Business Settings"
+                                        : action.id === "meta-review-account-billing"
+                                          ? "Open Meta billing"
+                                          : action.id === "meta-review-account-status"
+                                            ? "Review Meta Ad Account status"
+                                            : "Open provider page"}
+                              </a>
+                              {provider === "google" && googleFirstAccountAction?.id === action.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void runAction(action)}
+                                  disabled={isLoading}
+                                  className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                                >
+                                  {isLoading ? "Checking…" : "I’ve finished setup — check Google Ads again"}
+                                </button>
                               )}
-                              {action.owner === "adsyntra" && (
-                                <span className="mt-2 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">AdSyntra action</span>
+                              {provider === "meta" && action.url && (
+                                <button
+                                  type="button"
+                                  onClick={() => void refreshMetaEligibility()}
+                                  disabled={isLoading}
+                                  className="text-xs font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50"
+                                >
+                                  {isLoading ? "Checking…" : "I’ve finished this step — recheck Meta"}
+                                </button>
                               )}
                             </div>
-                          ))}
-                      </div>
-                    )}
+                          ) : action.id === "connect-google" || action.id === "connect-meta" || action.id === "select-google-existing" || action.id === "select-meta-existing" ? (
+                            <Link href={providerSettingsHref} className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">
+                              Open account connections
+                            </Link>
+                          ) : action.id === "discover-google" ? (
+                            <button type="button" onClick={() => void runAction(action)} disabled={isLoading} className="mt-2 text-xs font-semibold text-blue-700 underline underline-offset-2 disabled:opacity-50">
+                              Run Google discovery
+                            </button>
+                          ) : (
+                            <button type="button" onClick={() => void runAction(action)} disabled={isLoading} className="mt-2 text-xs font-semibold text-blue-700 underline underline-offset-2 disabled:opacity-50">
+                              Refresh check
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
 
-                    {(item.status === "conditional" || item.status === "platform_configuration_required") && (
-                      <ProvisioningOperationsPanel
-                        enabled={true}
-                        canStart={item.status === "conditional"}
-                        runId={runId}
-                        onRefresh={load}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {item.facts.length > 0 && (
-                  <ul className="mt-3 space-y-1 text-xs leading-5 text-slate-600">
-                    {item.facts.map((fact, index) => <li key={index}>• {fact}</li>)}
-                  </ul>
-                )}
-              </article>
-            );
-          })}
-        </div>
+          <ProvisioningOperationsPanel enabled={enabled} runId={runId} providerStatuses={result.providers} />
+        </>
       )}
-
-      <p className="mt-5 text-xs leading-5 text-slate-500">
-        Eligibility checks are read-only. Creating a provider asset requires a separate review and explicit approval. No campaign, budget or payment method is created by this workflow.
-      </p>
     </section>
   );
 }

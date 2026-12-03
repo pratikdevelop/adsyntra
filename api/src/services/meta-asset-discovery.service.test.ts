@@ -7,6 +7,7 @@ import {
   extractPageLinkedInstagramAccounts,
   metaPageCanAdvertise,
   normalizeMetaPermissionState,
+  normalizeMetaInstagramIdentity,
   MetaGraphRequestError,
   isMetaAuthenticationError,
 } from "./meta-asset-discovery.service.js";
@@ -139,4 +140,51 @@ test("Page-linked Instagram discovery ignores malformed account rows without an 
   });
 
   assert.deepEqual(accounts, []);
+});
+
+test("Instagram Business Asset IDs are normalized to the actual Instagram User ID", () => {
+  const businessAsset = normalizeMetaInstagramIdentity({
+    id: "1525274830661483",
+    ig_user_id: "17841473152100282",
+    ig_username: "adsyntra971",
+  });
+
+  assert.deepEqual(businessAsset, {
+    id: "17841473152100282",
+    businessAssetId: "1525274830661483",
+    username: "adsyntra971",
+    name: null,
+  });
+});
+
+test("Page-linked IGUser and Business Portfolio asset resolve to the same canonical identity", () => {
+  const pageIdentity = normalizeMetaInstagramIdentity({
+    id: "17841473152100282",
+    username: "adsyntra971",
+  });
+  const businessAssetIdentity = normalizeMetaInstagramIdentity({
+    id: "1525274830661483",
+    ig_user_id: "17841473152100282",
+    ig_username: "adsyntra971",
+  });
+
+  assert.ok(pageIdentity);
+  assert.ok(businessAssetIdentity);
+  assert.equal(pageIdentity.id, businessAssetIdentity.id);
+  assert.equal(pageIdentity.username, businessAssetIdentity.username);
+  assert.equal(businessAssetIdentity.businessAssetId, "1525274830661483");
+});
+
+test("Instagram Business Asset without ig_user_id safely falls back to its graph ID", () => {
+  const identity = normalizeMetaInstagramIdentity({
+    id: "1525274830661483",
+    ig_username: "adsyntra971",
+  });
+
+  assert.deepEqual(identity, {
+    id: "1525274830661483",
+    businessAssetId: null,
+    username: "adsyntra971",
+    name: null,
+  });
 });

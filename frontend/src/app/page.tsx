@@ -195,7 +195,7 @@ export default async function Home() {
                     Sign In
                   </button>
                 </SignInButton>
-                <SignUpButton mode="modal"  forceRedirectUrl="/dashboard/onboarding">
+                <SignUpButton mode="modal"  forceRedirectUrl="/onboarding">
                   <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800">
                     Get Started
                   </button>
@@ -245,7 +245,7 @@ export default async function Home() {
             </p>
 
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <SignUpButton mode="modal" forceRedirectUrl="/dashboard/onboarding">
+              <SignUpButton mode="modal" forceRedirectUrl="/onboarding">
                 <button className="group relative w-full overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-3.5 font-semibold text-white shadow-lg shadow-blue-500/25 transition hover:shadow-xl hover:shadow-blue-500/30 sm:w-auto">
                   <span className="relative z-10 flex items-center justify-center gap-2">
                     Start for free
@@ -369,7 +369,7 @@ export default async function Home() {
               single dashboard. Free to start.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <SignUpButton mode="modal" forceRedirectUrl="/dashboard/onboarding">
+              <SignUpButton mode="modal" forceRedirectUrl="/onboarding">
                 <button className="w-full rounded-xl bg-white px-8 py-3.5 font-semibold text-slate-900 shadow-lg transition hover:bg-slate-100 sm:w-auto">
                   Create free account
                 </button>

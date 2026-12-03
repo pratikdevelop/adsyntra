@@ -598,7 +598,7 @@ export default function ProviderAccountCreationEligibilityPanel({
                       </ol>
                       {!googleAccountFound ? (
                         <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">First-time Google Ads account setup</p>
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-700">{!googleDiscoveryComplete ? "Google Ads access verification" : googleFirstAccountAction ? "First-time Google Ads account setup" : "Google Ads account status review"}</p>
                           {!googleDiscoveryComplete ? (
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                               <strong>Do not create an account yet.</strong> Google returned an authentication or verification failure, not a successful empty-account result. An existing advertiser account may already be available to this identity. Reconnect the same Google identity, then retry discovery before deciding whether first-time signup is required.

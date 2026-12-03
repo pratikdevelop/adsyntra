@@ -290,7 +290,7 @@ export default function MetaAssetReadinessPanel({
   if (!isLoaded || (!enabled && !showSetupGuides)) return null;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+    <section className={showSetupGuides ? "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7" : "mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta Ads</p>

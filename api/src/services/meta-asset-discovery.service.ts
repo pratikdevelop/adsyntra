@@ -645,6 +645,7 @@ export async function discoverMetaAssetReadiness(
   }
 
   let selectedAccountPromotedPageIds: Set<string> | null = null;
+  let selectedAccountPromotedPages: MetaPage[] = [];
   let selectedAccountPageCheckStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked" =
     selectedAdAccount ? "unable_to_verify" : "not_checked";
   if (selectedAdAccount) {
@@ -661,6 +662,7 @@ export async function discoverMetaAssetReadiness(
           accessToken,
           "id,name",
         );
+        selectedAccountPromotedPages = promotedPages;
         selectedAccountPromotedPageIds = new Set(
           promotedPages.map((page) => asString(page.id)).filter((id): id is string => Boolean(id)),
         );
@@ -843,6 +845,26 @@ export async function discoverMetaAssetReadiness(
       pageSourceStates.push(readinessForGraphError(error));
       warnings.push(`Direct Facebook Page discovery failed: ${errorMessage(error)}`);
     }
+  }
+
+  // Preserve the Page rows returned directly by the selected Ad Account so
+  // Provider Settings can display account-scoped connections without relying
+  // on the identity-wide or Business Portfolio Page inventories.
+  for (const promotedPage of selectedAccountPromotedPages) {
+    const id = asString(promotedPage.id);
+    if (!id) continue;
+    const existing = pageMap.get(id) ?? {
+      id,
+      name: asString(promotedPage.name) ?? `Facebook Page ${id}`,
+      category: null,
+      source: new Set<string>(),
+      tasks: new Set<string>(),
+    };
+    existing.source.add("selected_account_promote_pages");
+    if (!existing.name || existing.name.startsWith("Facebook Page ")) {
+      existing.name = asString(promotedPage.name) ?? existing.name;
+    }
+    pageMap.set(id, existing);
   }
 
   const pixelMap = new Map<string, {

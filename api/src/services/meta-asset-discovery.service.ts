@@ -1483,18 +1483,28 @@ export async function discoverMetaAssetReadiness(
     let relationship: MetaBusinessAdAccountRelationship = "not_selected";
 
     if (selectedAdAccount) {
-      if (selectedAccountBusinessLookupSucceeded && isOwner) {
-        relationship = "owned_by_selected_business";
+      if (accessType === "AGENCY") {
+        relationship = "agency_access";
+      } else if (selectedAccountBusinessLookupSucceeded && selectedAccountBusiness) {
+        if (isOwner) {
+          relationship = "owned_by_selected_business";
+        } else if (accessType === "OWNER") {
+          // The Ad Account and Business-side reads disagree. Do not guess which
+          // relationship is current or offer a claim/switch action from stale data.
+          relationship = "unable_to_verify";
+        } else if (businessAccountCheck?.checkSucceeded) {
+          relationship = "owned_by_another_business";
+        } else {
+          relationship = "unable_to_verify";
+        }
+      } else if (selectedAccountBusinessLookupSucceeded && !selectedAccountBusiness) {
+        relationship = businessAccountCheck?.checkSucceeded && !accessType
+          ? "not_connected"
+          : "unable_to_verify";
       } else if (accessType === "OWNER") {
         relationship = "owned_by_selected_business";
-      } else if (accessType === "AGENCY") {
-        relationship = "agency_access";
-      } else if (!selectedAccountBusinessLookupSucceeded || !businessAccountCheck?.checkSucceeded) {
-        relationship = "unable_to_verify";
-      } else if (selectedAccountBusiness) {
-        relationship = "owned_by_another_business";
       } else {
-        relationship = "not_connected";
+        relationship = "unable_to_verify";
       }
     }
 

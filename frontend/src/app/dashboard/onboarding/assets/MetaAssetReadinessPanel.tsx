@@ -294,7 +294,7 @@ export default function MetaAssetReadinessPanel({
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta Ads</p>
           <h2 className="mt-1 text-lg font-bold text-slate-950">Business assets and permissions</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-            AdSyntra checks the permissions and Meta assets visible to the connected identity. This is a read-only check; it does not claim, create or link assets.
+            When Meta Ads is connected, AdSyntra checks the permissions and assets visible to that identity. This is read-only; AdSyntra does not claim, create or link assets.
           </p>
         </div>
         <button
@@ -524,7 +524,7 @@ export default function MetaAssetReadinessPanel({
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          AdSyntra only read Meta permission and asset data. Page-to-ad-account compatibility and Pixel-to-selected-account sharing still require a dedicated relationship check before any campaign is created.
+          When connected, AdSyntra reads Meta permission and asset data only. Page-to-ad-account compatibility and Pixel-to-selected-account sharing still require a dedicated relationship check before any campaign is created.
         </p>
       </div>
     </section>

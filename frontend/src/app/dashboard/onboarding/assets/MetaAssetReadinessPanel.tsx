@@ -308,6 +308,32 @@ export default function MetaAssetReadinessPanel({
     });
   }, [result]);
 
+  const fallbackAssetGroup = <T,>(assetName: string): MetaAssetGroup<T> => ({
+    status: error ? "unable_to_verify" : "not_checked",
+    items: [],
+    message: !enabled
+      ? "Connect Meta Ads to let AdSyntra check which " + assetName + " this identity can access."
+      : error
+        ? "AdSyntra could not verify " + assetName + " right now. Review the connection or permissions, then refresh the checks."
+        : isLoading
+          ? "Checking accessible " + assetName + "…"
+          : "No successful discovery has run yet. Refresh Meta checks to look for existing " + assetName + ".",
+  });
+
+  const displayResult: MetaDiscoveryResponse | null = result ?? (showSetupGuides ? {
+    success: true,
+    apiVersion: "—",
+    checkedAt: "",
+    permissions: [],
+    selectedAdAccount: null,
+    businessPortfolios: fallbackAssetGroup<MetaBusinessPortfolio>("Business Portfolios"),
+    pages: fallbackAssetGroup<MetaPage>("Facebook Pages"),
+    instagramAccounts: fallbackAssetGroup<MetaInstagramAccount>("Instagram professional accounts"),
+    pixels: fallbackAssetGroup<MetaPixel>("Pixels / Datasets"),
+    warnings: [],
+    readOnly: true,
+  } : null);
+
   const selectedBusinessPortfolio = displayResult?.businessPortfolios.items.find(
     (item) => item.id === selectedBusinessPortfolioId,
   ) ?? null;
@@ -387,32 +413,6 @@ export default function MetaAssetReadinessPanel({
       setIsClaiming(false);
     }
   };
-
-  const fallbackAssetGroup = <T,>(assetName: string): MetaAssetGroup<T> => ({
-    status: error ? "unable_to_verify" : "not_checked",
-    items: [],
-    message: !enabled
-      ? "Connect Meta Ads to let AdSyntra check which " + assetName + " this identity can access."
-      : error
-        ? "AdSyntra could not verify " + assetName + " right now. Review the connection or permissions, then refresh the checks."
-        : isLoading
-          ? "Checking accessible " + assetName + "…"
-          : "No successful discovery has run yet. Refresh Meta checks to look for existing " + assetName + ".",
-  });
-
-  const displayResult: MetaDiscoveryResponse | null = result ?? (showSetupGuides ? {
-    success: true,
-    apiVersion: "—",
-    checkedAt: "",
-    permissions: [],
-    selectedAdAccount: null,
-    businessPortfolios: fallbackAssetGroup<MetaBusinessPortfolio>("Business Portfolios"),
-    pages: fallbackAssetGroup<MetaPage>("Facebook Pages"),
-    instagramAccounts: fallbackAssetGroup<MetaInstagramAccount>("Instagram professional accounts"),
-    pixels: fallbackAssetGroup<MetaPixel>("Pixels / Datasets"),
-    warnings: [],
-    readOnly: true,
-  } : null);
 
   if (!isLoaded || (!enabled && !showSetupGuides)) return null;
 

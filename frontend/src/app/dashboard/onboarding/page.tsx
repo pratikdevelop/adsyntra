@@ -155,7 +155,7 @@ export default function OnboardingWelcomePage() {
       );
 
       router.push(
-        `/dashboard/provider?onboardingRunId=${encodeURIComponent(runId)}`,
+        `/dashboard/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`,
       );
     } catch (cause) {
       setError(

@@ -366,13 +366,17 @@ export default function MetaAssetReadinessPanel({
 
   const submitAdAccountClaim = async () => {
     if (!selectedBusinessPortfolio || !result?.selectedAdAccount || !selectedBusinessPortfolio.canClaimSelectedAdAccount) return;
+    const claimKey = `${selectedBusinessPortfolio.id}:${result.selectedAdAccount.id}`;
+    let requestMayHaveReachedMeta = false;
     setIsClaiming(true);
-    setClaimAttemptedBusinessId(`${selectedBusinessPortfolio.id}:${result.selectedAdAccount.id}`);
     setClaimFeedback(null);
     setError("");
     try {
       const token = await getToken();
       if (!token) throw new Error("Please sign in before submitting the claim.");
+      // Once the request is sent, a network interruption may leave the outcome
+      // ambiguous. Keep the retry guard until a fresh relationship check resolves it.
+      requestMayHaveReachedMeta = true;
       const response = await fetch(`${API_BASE_URL}/api/auth/meta-assets/claim-ad-account`, {
         method: "POST",
         headers: {
@@ -390,9 +394,15 @@ export default function MetaAssetReadinessPanel({
         message?: string;
       };
       if (!response.ok || payload.success !== true) {
+        // These responses are returned by the backend before it submits the
+        // provider claim. A 5xx or lost connection remains ambiguous.
+        if ([400, 403, 409, 429].includes(response.status)) {
+          requestMayHaveReachedMeta = false;
+        }
         throw new Error(payload.message || `Meta claim request failed (HTTP ${response.status}).`);
       }
-      const status = payload.status || "PENDING";
+      setClaimAttemptedBusinessId(claimKey);
+      const status = payload.status || "UNVERIFIED";
       setClaimFeedback({
         status,
         message: payload.message || "Meta received the ownership request. Refresh the relationship status before continuing.",
@@ -400,13 +410,16 @@ export default function MetaAssetReadinessPanel({
       setShowClaimConfirmation(false);
       await load();
     } catch (cause) {
-      // Once a claim POST has been attempted, do not invite an immediate retry:
-      // an interrupted response can still mean Meta received the one-time request.
+      if (requestMayHaveReachedMeta) setClaimAttemptedBusinessId(claimKey);
       setClaimFeedback({
         status: "CHECK_REQUIRED",
-        message: cause instanceof Error
-          ? `${cause.message} Do not submit the claim again yet. Refresh discovery and check Meta Business notifications first.`
-          : "The claim result is uncertain. Do not submit it again yet; check Meta Business notifications first.",
+        message: requestMayHaveReachedMeta
+          ? cause instanceof Error
+            ? `${cause.message} Do not submit the claim again yet. Refresh discovery and check Meta Business notifications first.`
+            : "The claim result is uncertain. Do not submit it again yet; check Meta Business notifications first."
+          : cause instanceof Error
+            ? cause.message
+            : "The claim could not be submitted.",
       });
       setShowClaimConfirmation(false);
     } finally {

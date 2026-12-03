@@ -640,7 +640,7 @@ export async function discoverMetaAssetReadiness(
       businessPortfolios.status = businessState;
       businessPortfolios.message = businesses.length
         ? `${businesses.length} Business Portfolio${businesses.length === 1 ? "" : "s"} discovered.`
-        : "No Business Portfolios were returned for this Meta identity.";
+        : "No Business Portfolios were returned for this Meta identity. The selected Ad Account may be personal, or its owning Business Portfolio may not be visible to the connected Meta identity.";
     } catch (error) {
       businessState = readinessForGraphError(error);
       businessPortfolios.status = businessState;
@@ -930,6 +930,8 @@ export async function discoverMetaAssetReadiness(
       ? "Grant ads_read and business_management in Meta Login for Business to discover Pixels / Datasets."
       : pixels.status === "unable_to_verify"
         ? "Meta could not verify Pixel / Dataset access. Review the warning details and retry."
+        : businessPortfolios.items.length === 0
+        ? "No Pixels / Datasets were returned because AdSyntra could not identify an accessible Business Portfolio for this Meta identity or selected Ad Account. Check the Ad Account's Business Portfolio ownership/access and grant ads_read plus business_management."
         : "No Meta Pixels / Datasets were returned from the discovered Business Portfolios.";
 
   let selectedAccountResult: MetaAssetDiscoveryResult["selectedAdAccount"] = null;

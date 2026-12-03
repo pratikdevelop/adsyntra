@@ -44,7 +44,10 @@ interface MetaPage {
 }
 
 interface MetaInstagramAccount {
+  /** Canonical Instagram User ID. */
   id: string;
+  /** Separate Meta Business Asset ID; not a second Instagram profile ID. */
+  businessAssetId?: string | null;
   username: string | null;
   name: string | null;
   source: string[];

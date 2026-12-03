@@ -109,8 +109,8 @@ The server must:
 | `CONFIRMED` and follow-up read points to target Business | `owned_by_selected_business` |
 | `PENDING` | `claim_pending`; wait for Ad Account Admin approval in Meta |
 | `CONFIRMED` but follow-up read has not caught up | `unable_to_verify`; refresh before further action |
-| `ALREADY_ACCESSIBLE` via agency edge | `agency_access`; no ownership claim |
 | Owner points to a different Business | `owned_by_another_business`; no claim attempt |
+| Unknown Meta status / conflicting reads | `unable_to_verify`; never mark connected or auto-retry |
 | 3936 / ambiguous POST result | `claim_pending` or `unable_to_verify`; never auto-retry |
 | Permission, account-type or Meta restriction | Show exact provider error/manual fallback; do not misreport as unlinked |
 

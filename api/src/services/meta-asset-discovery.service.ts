@@ -584,6 +584,12 @@ export async function discoverMetaAssetReadiness(
         }
       } catch (error) {
         warnings.push(`The selected Meta ad account's Business Portfolio relationship could not be read: ${errorMessage(error)}`);
+        const cachedBusiness = selectedAdAccount.providerData?.business;
+        if (cachedBusiness && typeof cachedBusiness === "object") {
+          const businessRecord = cachedBusiness as Record<string, unknown>;
+          const id = asString(businessRecord.id);
+          if (id) selectedAccountBusiness = { id, name: asString(businessRecord.name) };
+        }
       }
     } else if (selectedAdAccount.providerData?.business && typeof selectedAdAccount.providerData.business === "object") {
       const cachedBusiness = selectedAdAccount.providerData.business as Record<string, unknown>;

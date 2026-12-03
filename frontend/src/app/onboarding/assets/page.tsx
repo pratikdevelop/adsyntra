@@ -508,8 +508,8 @@ export default function OnboardingAssetReadinessPage() {
           </h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
             {isBeginnerJourney
-              ? "We’ll guide you through one platform at a time. Connect the first platform, follow its setup guide, and let AdSyntra verify the account. Once it is ready, the next platform will unlock. Your progress is saved as you go."
-              : "Connect and verify one selected platform at a time. Choose an advertising account for each platform; the next step unlocks after the current account is connected, discovered and selected."}
+              ? "We’ll guide you through one platform at a time. When both are selected, Google Ads comes first and Meta Ads follows. If no Google Ads account exists, we’ll show you how to set one up before checking access again. Your progress is saved as you go."
+              : "We’ll process Google Ads first and Meta Ads next whenever both are selected. For each platform, connect the identity, discover accessible accounts, and select the account you want to manage before moving on."}
           </p>
         </header>
 
@@ -746,7 +746,7 @@ export default function OnboardingAssetReadinessPage() {
                               </button>
                             </div>
 
-                            {isBeginnerJourney && discovered && (
+                            {discovered && connection.accounts.length === 0 && (
                               <ProviderAccountCreationEligibilityPanel
                                 key={provider}
                                 enabled={true}

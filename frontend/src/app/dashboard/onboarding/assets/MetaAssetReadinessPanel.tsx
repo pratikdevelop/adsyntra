@@ -63,9 +63,15 @@ interface MetaInstagramAccount {
 interface MetaPixel {
   id: string;
   name: string;
-  businessId: string;
-  businessName: string;
-  selectedAdAccountAssociation: "not_verified_read_only" | "not_checked";
+  businessId: string | null;
+  businessName: string | null;
+  source: string[];
+  selectedAdAccountAssociation:
+    | "available_through_selected_account"
+    | "not_available_through_selected_account"
+    | "permission_missing"
+    | "unable_to_verify"
+    | "not_checked";
 }
 
 interface MetaAssetGroup<T> {
@@ -559,26 +565,44 @@ export default function MetaAssetReadinessPanel({
                 <>
                   <p className="text-xs font-semibold text-slate-900">{item.name}</p>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">{item.id}</p>
-                  <p className="mt-1 text-[11px] text-slate-600">Available through: {item.businessName}</p>
-                  <p className="mt-1 text-[11px] text-amber-700">
-                    Selected Ad Account sharing: {item.selectedAdAccountAssociation === "not_verified_read_only"
-                      ? "Not verified by read-only discovery"
-                      : "Not checked"}
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    Discovered through: {[
+                      item.businessName ? `Business Portfolio: ${item.businessName}` : null,
+                      item.source.includes("selected_ad_account") ? "Selected Ad Account" : null,
+                    ].filter(Boolean).join(" · ") || "Meta asset inventory"}
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-600">Meta documents shared_accounts as an operation to grant or revoke Pixel access. AdSyntra does not call that access-changing operation just to check status.</p>
+                  <p className={`mt-1 text-[11px] font-medium ${
+                    item.selectedAdAccountAssociation === "available_through_selected_account"
+                      ? "text-emerald-700"
+                      : item.selectedAdAccountAssociation === "not_available_through_selected_account"
+                        ? "text-amber-700"
+                        : "text-slate-600"
+                  }`}>
+                    Selected Ad Account: {item.selectedAdAccountAssociation === "available_through_selected_account"
+                      ? "Available — returned by the selected account's Pixel inventory"
+                      : item.selectedAdAccountAssociation === "not_available_through_selected_account"
+                        ? "Not returned by the selected account's Pixel inventory"
+                        : item.selectedAdAccountAssociation === "permission_missing"
+                          ? "Could not check — permission missing"
+                          : item.selectedAdAccountAssociation === "unable_to_verify"
+                            ? "Could not verify"
+                            : "Not checked"}
+                  </p>
                 </>
               )}
               accordion={showSetupGuides}
               setupGuidance={showSetupGuides ? (
                 <div className="space-y-3 text-xs">
                   <div>
-                    <p className="font-semibold text-slate-800">How to verify the Pixel / Dataset is connected to the selected Ad Account</p>
+                    <p className="font-semibold text-slate-800">How AdSyntra verifies the selected Ad Account</p>
+                    <p className="mt-1 leading-5 text-slate-600">AdSyntra now reads the selected account's own <strong>/{"{ad_account_id}"}/adspixels</strong> inventory, the same account-scoped lookup used by Campaign Creation. When a Pixel appears in that response, it is marked <strong>Available</strong> for the selected account. This is a read-only check and does not change sharing.</p>
+                    <p className="mt-3 font-semibold text-slate-800">How to verify or fix access manually in Meta</p>
                     <ol className="mt-2 list-decimal space-y-1 pl-4 leading-5 text-slate-600">
                       <li>Open <strong>Meta Business Settings</strong> for the Business Portfolio that owns this Pixel / Dataset.</li>
                       <li>Go to <strong>Data Sources → Datasets</strong> (some accounts label this <strong>Datasets & Pixels</strong>), then select the correct Pixel / Dataset.</li>
                       <li>Open its <strong>Connected assets</strong> tab.</li>
                       <li>Check whether the exact Ad Account selected in AdSyntra is listed. Match the account ID, not only the display name.</li>
-                      <li>If it is listed, the Business Settings relationship is present. For an end-to-end check, open Ads Manager, create a draft ad set with a website conversion location, and check whether this Dataset appears in the Dataset / Pixel selector. Do not publish the draft.</li>
+                      <li>If the account is listed but AdSyntra cannot verify it, return to Provider Settings and refresh the Meta checks. If the account is absent, an authorised Business admin can connect it manually.</li>
                     </ol>
                     <a href="https://business.facebook.com/settings/datasets" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex font-semibold text-blue-700 underline underline-offset-2">Open Business Settings → Datasets</a>
                   </div>
@@ -592,8 +616,8 @@ export default function MetaAssetReadinessPanel({
                     </ol>
                   </div>
                   <div>
-                    <p className="font-semibold text-slate-800">What AdSyntra can verify automatically</p>
-                    <p className="mt-1 leading-5 text-slate-600">AdSyntra can discover the Dataset under an accessible Business Portfolio, but it does not currently have a documented read-only API result for this Pixel-to-Ad-Account sharing check. The manual steps above are the source of confirmation until a safe read-only check is available.</p>
+                    <p className="font-semibold text-slate-800">Understanding the result</p>
+                    <p className="mt-1 leading-5 text-slate-600">If the Pixel is returned by the selected Ad Account's inventory, AdSyntra marks it available for campaign selection. If it is found only under a Business Portfolio and not returned by the selected account, use Connected assets to review or grant access. AdSyntra never calls an access-changing sharing operation automatically.</p>
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1">
                     <a href="https://eventsmanager.facebook.com/business/tools/meta-pixel" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-700 underline underline-offset-2">Open Meta Events Manager</a>
@@ -618,7 +642,7 @@ export default function MetaAssetReadinessPanel({
       <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">No provider assets were changed</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
-          AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. For Pages, the result shows whether Meta lists the Page among those previously promoted under the selected Ad Account; the guide above explains how to check current Page availability in a draft ad. For Pixels / Datasets, use the Connected assets steps above to manually confirm the selected Ad Account. AdSyntra does not automatically mark that manual check as verified.
+          AdSyntra only reads Meta permissions and asset relationships here; it does not create, claim, assign, share or modify provider assets. For Pages, the result shows whether Meta lists the Page among those previously promoted under the selected Ad Account; the guide above explains how to check current Page availability in a draft ad. For Pixels / Datasets, AdSyntra now checks the selected Ad Account's own Pixel inventory read-only, matching the lookup used by Campaign Creation.
         </p>
       </div>
     </section>

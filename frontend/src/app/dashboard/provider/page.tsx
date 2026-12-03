@@ -1164,9 +1164,9 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         <section aria-labelledby="business-assets-heading" className="mt-10">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Workspace resources</p>
-            <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Business assets & setup guides</h2>
+            <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Additional resources & Meta account connections</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-              Manage optional business assets separately from your Google Ads and Meta Ads account connections. Expand any asset to see its current access status and guided setup steps.
+              Google Business Profile remains optional. Meta details below are tied to the selected Ad Account; Business Portfolio-only assets are not listed again here.
             </p>
           </div>
 

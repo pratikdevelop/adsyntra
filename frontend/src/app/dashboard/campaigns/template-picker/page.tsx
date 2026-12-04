@@ -304,7 +304,7 @@ export default function CampaignTemplatePickerPage() {
               What does your business do?
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 1, mb: 3, lineHeight: 1.7, maxWidth: 680 }}>
-              Add a short description and we’ll show campaign starting points that fit your business. You can browse every objective and choose the one you need.
+              Add a short description and we’ll show campaign and ad creative templates that fit your business. Preview the sample ad, copy and visual direction before choosing one.
             </Typography>
             <Stack spacing={2}>
               <TextField

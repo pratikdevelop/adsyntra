@@ -342,6 +342,12 @@ const navigationGroups = [
         description: "Create & manage campaigns",
       },
       {
+        label: "Campaign Templates",
+        href: "/dashboard/campaigns/templates",
+        icon: AutoAwesomeOutlinedIcon,
+        description: "Start campaigns from curated templates",
+      },
+      {
         label: "Ads Management",
         href: "/dashboard/ads",
         icon: AdUnitsOutlinedIcon,

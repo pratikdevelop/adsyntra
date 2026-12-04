@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -28,6 +29,7 @@ import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import GoogleIcon from "@mui/icons-material/Google";
 import FacebookRoundedIcon from "@mui/icons-material/FacebookRounded";
 import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
+import { authenticatedApiRequest } from "@/lib/api";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import {
   CAMPAIGN_TEMPLATE_INDUSTRY_LABELS,
@@ -54,6 +56,57 @@ const OBJECTIVE_LABELS: Record<string, string> = {
   ENGAGEMENT: "Engagement",
   APP_PROMOTION: "App promotion",
 };
+
+interface SavedBusinessProfile {
+  businessName?: string;
+  industry?: { code?: string; label?: string };
+  businessModel?: "STORE_FRONT" | "SERVICE_AREA" | "HYBRID" | "ONLINE_ONLY";
+  websiteUrl?: string;
+  countryCode?: string;
+  address?: {
+    locality?: string;
+    administrativeArea?: string;
+    countryCode?: string;
+  };
+  serviceAreas?: string[];
+  description?: string;
+}
+
+interface BusinessProfileApiResponse {
+  profile?: SavedBusinessProfile | null;
+}
+
+function formatBusinessModel(value?: SavedBusinessProfile["businessModel"]): string {
+  switch (value) {
+    case "STORE_FRONT": return "physical storefront";
+    case "SERVICE_AREA": return "service-area business";
+    case "HYBRID": return "online and physical business";
+    case "ONLINE_ONLY": return "online-only business";
+    default: return "";
+  }
+}
+
+function buildBusinessProfileContext(profile: SavedBusinessProfile): string {
+  const location = [
+    profile.address?.locality,
+    profile.address?.administrativeArea,
+    profile.address?.countryCode ?? profile.countryCode,
+  ].filter(Boolean).join(", ");
+  const model = formatBusinessModel(profile.businessModel);
+  const serviceAreas = (profile.serviceAreas ?? []).filter(Boolean).slice(0, 8);
+  return [
+    profile.description?.trim().slice(0, 280) ?? "",
+    profile.industry?.label ? `Industry: ${profile.industry.label.trim()}.` : "",
+    model ? `Business model: ${model}.` : "",
+    location ? `Business location: ${location}.` : "",
+    serviceAreas.length ? `Service areas: ${serviceAreas.join(", ")}.` : "",
+  ].filter(Boolean).join(" ").slice(0, 500);
+}
+
+function personalizeTemplateCopy(value: string, businessName?: string): string {
+  const brand = businessName?.trim();
+  return value.replace(/\[Brand Name\]/gi, brand || "[Brand Name]");
+}
 
 function TemplateCreativeArtwork({
   template,
@@ -115,10 +168,10 @@ function TemplateCreativeArtwork({
             {brand}
           </Typography>
           <Typography sx={{ mt: compact ? 1.6 : 2.5, maxWidth: "76%", fontSize: compact ? 18 : 27, lineHeight: 1.04, fontWeight: 900, letterSpacing: "-.04em" }}>
-            {creative.overlayHeadline}
+            {personalizeTemplateCopy(creative.overlayHeadline, businessName)}
           </Typography>
           <Typography sx={{ mt: 0.8, maxWidth: "68%", fontSize: compact ? 9 : 12, lineHeight: 1.45, opacity: 0.78 }}>
-            {creative.overlaySupport}
+            {personalizeTemplateCopy(creative.overlaySupport, businessName)}
           </Typography>
         </Box>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ position: "relative", zIndex: 1 }}>
@@ -168,7 +221,7 @@ function MetaFeedAdPreview({
           {businessName?.trim() || "[Brand Name]"}
         </Typography>
         <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.55 }}>
-          {template.metaPrimaryText}
+          {personalizeTemplateCopy(template.metaPrimaryText, businessName)}
         </Typography>
       </Box>
       <Box sx={{ px: 1.5 }}>
@@ -176,10 +229,10 @@ function MetaFeedAdPreview({
       </Box>
       <Box sx={{ p: 1.75 }}>
         <Typography variant="caption" color="text.secondary">
-          {template.metaDescription}
+          {personalizeTemplateCopy(template.metaDescription, businessName)}
         </Typography>
         <Typography variant="body2" fontWeight={900} sx={{ mt: 0.25 }}>
-          {template.metaHeadline}
+          {personalizeTemplateCopy(template.metaHeadline, businessName)}
         </Typography>
         <Box sx={{ mt: 1.25, py: 1, px: 1.5, borderRadius: 1.5, backgroundColor: "action.hover", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <Typography variant="caption" color="text.secondary">Sponsored</Typography>
@@ -190,7 +243,7 @@ function MetaFeedAdPreview({
   );
 }
 
-function GoogleSearchAdPreview({ template }: { template: CampaignStarterTemplate }) {
+function GoogleSearchAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
   return (
     <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 3, p: 2 }}>
       <Typography variant="caption" color="text.secondary" fontWeight={800}>
@@ -200,10 +253,10 @@ function GoogleSearchAdPreview({ template }: { template: CampaignStarterTemplate
         Ad · {template.googleCampaignType.replace(/_/g, " ")}
       </Typography>
       <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17 }}>
-        {template.googleHeadlines.slice(0, 3).join(" | ")}
+        {template.googleHeadlines.slice(0, 3).map((item) => personalizeTemplateCopy(item, businessName)).join(" | ")}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
-        {template.googleDescriptions.join(" ")}
+        {template.googleDescriptions.map((item) => personalizeTemplateCopy(item, businessName)).join(" ")}
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
         Destination URL will be added in the campaign builder.
@@ -214,9 +267,14 @@ function GoogleSearchAdPreview({ template }: { template: CampaignStarterTemplate
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
+  const [businessProfileStatus, setBusinessProfileStatus] = useState<"LOADING" | "LOADED" | "MISSING" | "ERROR">("LOADING");
+  const [businessProfileError, setBusinessProfileError] = useState("");
+  const manuallyEditedFields = useRef({ businessName: false, businessDescription: false, websiteUrl: false });
   const [descriptionError, setDescriptionError] = useState("");
   const [urlError, setUrlError] = useState("");
   const [industry, setIndustry] = useState<CampaignTemplateIndustry | null>(null);
@@ -228,6 +286,56 @@ export default function CampaignTemplatePickerPage() {
   const [catalogError, setCatalogError] = useState("");
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
   const lastLoadedQueryKey = useRef("");
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setBusinessProfileStatus("MISSING");
+      return;
+    }
+
+    let cancelled = false;
+    const loadSavedBusinessProfile = async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to get your authentication token.");
+        const response = await authenticatedApiRequest(
+          "/api/onboarding/business-profile",
+          token,
+        ) as BusinessProfileApiResponse;
+        if (cancelled) return;
+
+        const profile = response.profile ?? null;
+        if (!profile) {
+          setBusinessProfileStatus("MISSING");
+          return;
+        }
+
+        setSavedBusinessProfile(profile);
+        if (!manuallyEditedFields.current.businessName) {
+          setBusinessName(profile.businessName ?? "");
+        }
+        if (!manuallyEditedFields.current.websiteUrl) {
+          setWebsiteUrl(profile.websiteUrl ?? "");
+        }
+        if (!manuallyEditedFields.current.businessDescription) {
+          setBusinessDescription(buildBusinessProfileContext(profile));
+        }
+        setBusinessProfileStatus("LOADED");
+      } catch (error) {
+        if (cancelled) return;
+        setBusinessProfileError(
+          error instanceof Error ? error.message : "Unable to load your saved business profile.",
+        );
+        setBusinessProfileStatus("ERROR");
+      }
+    };
+
+    void loadSavedBusinessProfile();
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, isLoaded, isSignedIn]);
 
   const startBrowsing = async () => {
     setDescriptionError("");
@@ -308,6 +416,8 @@ export default function CampaignTemplatePickerPage() {
 
   const useTemplate = (item: CampaignStarterTemplate) => {
     const params = new URLSearchParams();
+    const brandName = businessName.trim();
+    const personalize = (value: string) => personalizeTemplateCopy(value, brandName);
     params.set("fromTemplate", "1");
     params.set("templateId", item.id);
     params.set("templateName", item.name);
@@ -321,19 +431,22 @@ export default function CampaignTemplatePickerPage() {
     params.set("googleCampaignType", item.googleCampaignType);
     params.set("googlePerformanceGoal", item.googlePerformanceGoal);
     params.set("metaOptimizationGoal", item.metaOptimizationGoal);
-    params.set("googleHeadlines", item.googleHeadlines.join("\n"));
-    params.set("googleDescriptions", item.googleDescriptions.join("\n"));
-    params.set("metaPrimaryText", item.metaPrimaryText);
-    params.set("metaHeadline", item.metaHeadline);
-    params.set("metaDescription", item.metaDescription);
+    params.set("googleHeadlines", item.googleHeadlines.map(personalize).join("\n"));
+    params.set("googleDescriptions", item.googleDescriptions.map(personalize).join("\n"));
+    params.set("metaPrimaryText", personalize(item.metaPrimaryText));
+    params.set("metaHeadline", personalize(item.metaHeadline));
+    params.set("metaDescription", personalize(item.metaDescription));
     params.set("metaCreativeFormat", item.creative.format);
     params.set("metaCallToAction", item.creative.metaCallToAction);
     params.set(
       "creativePrompt",
       [
         item.creative.imagePrompt,
-        businessName.trim() ? `Brand name: ${businessName.trim()}.` : "",
-        `Business description from advertiser: ${businessDescription.trim()}`,
+        brandName ? `Brand name: ${brandName}.` : "",
+        `Business description and saved onboarding context: ${businessDescription.trim()}`,
+        `Suggested artwork headline: ${personalize(item.creative.overlayHeadline)}`,
+        `Suggested artwork supporting text: ${personalize(item.creative.overlaySupport)}`,
+
         "Keep the actual product or service accurate to this business. Do not invent prices, discounts, guarantees, awards or customer claims.",
       ].filter(Boolean).join("\n").slice(0, 2000),
     );
@@ -364,11 +477,30 @@ export default function CampaignTemplatePickerPage() {
               Add a short description and we’ll show campaign and ad creative templates that fit your business. Preview the sample ad, copy and visual direction before choosing one.
             </Typography>
             <Stack spacing={2}>
+              {businessProfileStatus === "LOADED" && savedBusinessProfile && (
+                <Alert severity="success">
+                  Using your saved onboarding profile for <strong>{savedBusinessProfile.businessName}</strong>. Industry, business model, location and service areas are included in the business context. Review or edit these fields before choosing a template.
+                </Alert>
+              )}
+              {businessProfileStatus === "LOADING" && (
+                <Alert severity="info">Loading your saved onboarding business details…</Alert>
+              )}
+              {businessProfileStatus === "MISSING" && (
+                <Alert severity="info">No saved onboarding business profile was found. You can enter your business details below.</Alert>
+              )}
+              {businessProfileStatus === "ERROR" && (
+                <Alert severity="warning">
+                  {businessProfileError || "Your saved business profile could not be loaded."} You can still enter the details manually.
+                </Alert>
+              )}
               <TextField
                 fullWidth
                 label="Business name (optional)"
                 value={businessName}
-                onChange={(event) => setBusinessName(event.target.value)}
+                onChange={(event) => {
+                  manuallyEditedFields.current.businessName = true;
+                  setBusinessName(event.target.value);
+                }}
                 placeholder="e.g. BrightHome Services"
               />
               <TextField
@@ -380,6 +512,7 @@ export default function CampaignTemplatePickerPage() {
                 label="Briefly describe your business"
                 value={businessDescription}
                 onChange={(event) => {
+                  manuallyEditedFields.current.businessDescription = true;
                   setBusinessDescription(event.target.value);
                   setDescriptionError("");
                 }}
@@ -393,6 +526,7 @@ export default function CampaignTemplatePickerPage() {
                 label="Website (optional)"
                 value={websiteUrl}
                 onChange={(event) => {
+                  manuallyEditedFields.current.websiteUrl = true;
                   setWebsiteUrl(event.target.value);
                   setUrlError("");
                 }}
@@ -411,9 +545,9 @@ export default function CampaignTemplatePickerPage() {
                   size="large"
                   endIcon={<ArrowForwardRoundedIcon />}
                   onClick={() => void startBrowsing()}
-                  disabled={businessDescription.trim().length < 20 || loadingTemplates}
+                  disabled={businessDescription.trim().length < 20 || loadingTemplates || businessProfileStatus === "LOADING"}
                 >
-                  {loadingTemplates ? "Finding templates…" : "Find templates"}
+                  {businessProfileStatus === "LOADING" ? "Loading business profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
                 </Button>
               </Box>
             </Stack>
@@ -564,7 +698,7 @@ export default function CampaignTemplatePickerPage() {
                   <MetaFeedAdPreview template={preview} businessName={businessName} />
                 </Box>
                 {preview.providers.includes("googleAds") && preview.googleCampaignType === "SEARCH" && (
-                  <GoogleSearchAdPreview template={preview} />
+                  <GoogleSearchAdPreview template={preview} businessName={businessName} />
                 )}
                 <Box>
                   <Typography variant="subtitle2" fontWeight={800}>Creative production brief</Typography>

@@ -97,8 +97,8 @@ function TemplatePreview({ template, providerChoice, onClose }: {
       <DialogTitle>
         <Stack spacing={1}>
           <Stack direction="row" flexWrap="wrap" gap={0.75}>
-            <Chip size="small" color="primary" label={template.industry.replaceAll("_", " ")} />
-            <Chip size="small" variant="outlined" label={template.businessGoal.replaceAll("_", " ")} />
+            <Chip size="small" color="primary" label={template.industry.replace(/_/g, " ")} />
+            <Chip size="small" variant="outlined" label={template.businessGoal.replace(/_/g, " ")} />
           </Stack>
           <Typography variant="h5" fontWeight={800}>{template.name}</Typography>
           <Typography variant="body2" color="text.secondary">{template.description}</Typography>
@@ -403,7 +403,7 @@ export default function CampaignTemplateStartPage() {
                               <Typography variant="h6" fontWeight={800}>{template.name}</Typography>
                               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{template.description}</Typography>
                             </Box>
-                            <Chip size="small" color="primary" variant="outlined" label={template.businessGoal.replaceAll("_", " ")} />
+                            <Chip size="small" color="primary" variant="outlined" label={template.businessGoal.replace(/_/g, " ")} />
                           </Stack>
                           <Box sx={{ my: 2, p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
                             <Typography variant="caption" fontWeight={800} color="text.secondary">BEST FOR</Typography>

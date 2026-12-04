@@ -232,7 +232,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     objective: "ENGAGEMENT",
     providers: META,
     googleCampaignType: "DEMAND_GEN",
-    googlePerformanceGoal: "IMPRESSIONS",
+    googlePerformanceGoal: "CLICKS",
     metaOptimizationGoal: "POST_ENGAGEMENT",
     tags: ["social content", "interaction", "community"],
   }),

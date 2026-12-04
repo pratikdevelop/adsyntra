@@ -11,6 +11,45 @@ export type CampaignTemplateIndustry =
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
 
+export type CampaignCreativeStyle =
+  | "Premium lifestyle"
+  | "Minimal product focus"
+  | "Bold promotional"
+  | "Editorial / magazine"
+  | "Playful and energetic";
+
+export type CampaignCreativeLayout =
+  | "PRODUCT_HERO"
+  | "SERVICE_IN_ACTION"
+  | "LEARNING_MOMENT"
+  | "PROPERTY_SHOWCASE"
+  | "SOFTWARE_WORKFLOW"
+  | "VENUE_EXPERIENCE"
+  | "BRAND_EDITORIAL";
+
+export interface CampaignCreativeBlueprint {
+  format: "SINGLE_IMAGE";
+  formatLabel: string;
+  aspectRatio: "4:5" | "1:1" | "9:16" | "16:9" | "1.91:1";
+  googleAspectRatio: "4:5" | "1:1" | "16:9" | "1.91:1";
+  style: CampaignCreativeStyle;
+  layout: CampaignCreativeLayout;
+  visualDirection: string;
+  overlayHeadline: string;
+  overlaySupport: string;
+  cta: string;
+  metaCallToAction:
+    | "SHOP_NOW"
+    | "LEARN_MORE"
+    | "GET_QUOTE"
+    | "SIGN_UP"
+    | "INSTALL_MOBILE_APP";
+  backgroundColor: string;
+  accentColor: string;
+  textColor: string;
+  imagePrompt: string;
+}
+
 export interface CampaignStarterTemplate {
   id: string;
   name: string;
@@ -27,6 +66,7 @@ export interface CampaignStarterTemplate {
   metaPrimaryText: string;
   metaHeadline: string;
   metaDescription: string;
+  creative: CampaignCreativeBlueprint;
 }
 
 export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
@@ -65,9 +105,121 @@ export function detectBusinessIndustry(description: string): CampaignTemplateInd
 const BOTH = ["googleAds", "metaAds"] as CampaignTemplateProvider[];
 const META = ["metaAds"] as CampaignTemplateProvider[];
 
+const CREATIVE_VISUAL_DIRECTIONS: Record<CampaignTemplateIndustry, {
+  layout: CampaignCreativeLayout;
+  style: CampaignCreativeStyle;
+  direction: string;
+  backgroundColor: string;
+  accentColor: string;
+  textColor: string;
+}> = {
+  ECOMMERCE: {
+    layout: "PRODUCT_HERO",
+    style: "Minimal product focus",
+    direction: "A premium product hero photograph with the featured item as the clear focal point, tactile material detail, soft studio light and generous negative space for ad copy.",
+    backgroundColor: "#f3eee7",
+    accentColor: "#b86b4b",
+    textColor: "#30251f",
+  },
+  LOCAL_SERVICES: {
+    layout: "SERVICE_IN_ACTION",
+    style: "Premium lifestyle",
+    direction: "A credible professional delivering the service in a bright, real customer setting. Show an authentic moment, clean surroundings and a confident human presence.",
+    backgroundColor: "#e9f0ec",
+    accentColor: "#34745e",
+    textColor: "#183b30",
+  },
+  EDUCATION: {
+    layout: "LEARNING_MOMENT",
+    style: "Premium lifestyle",
+    direction: "An aspirational learning moment with a focused learner, practical study materials and a bright modern learning environment. Keep the image authentic and encouraging.",
+    backgroundColor: "#edf0f8",
+    accentColor: "#586da8",
+    textColor: "#202d54",
+  },
+  REAL_ESTATE: {
+    layout: "PROPERTY_SHOWCASE",
+    style: "Editorial / magazine",
+    direction: "An architectural property photograph with strong natural light, clean composition and a clear view of the property's most compelling real feature. Avoid unrealistic luxury cues.",
+    backgroundColor: "#eeeae3",
+    accentColor: "#8b7654",
+    textColor: "#302b23",
+  },
+  SAAS: {
+    layout: "SOFTWARE_WORKFLOW",
+    style: "Minimal product focus",
+    direction: "A polished product-marketing composition with a laptop or phone showing abstract, legible-free interface blocks, supported by a calm modern workspace and a clear focal point.",
+    backgroundColor: "#eaf0f8",
+    accentColor: "#5278b9",
+    textColor: "#1d2b43",
+  },
+  HOSPITALITY: {
+    layout: "VENUE_EXPERIENCE",
+    style: "Premium lifestyle",
+    direction: "An inviting editorial photograph of the guest experience: warm natural light, thoughtful details, welcoming surroundings and a realistic sense of place.",
+    backgroundColor: "#f2e9df",
+    accentColor: "#b8794f",
+    textColor: "#3f2b20",
+  },
+  GENERAL: {
+    layout: "BRAND_EDITORIAL",
+    style: "Bold promotional",
+    direction: "A clear, polished brand campaign photograph that communicates the product or service benefit at a glance, with a single strong focal point and uncluttered composition.",
+    backgroundColor: "#edf0f2",
+    accentColor: "#496a7a",
+    textColor: "#1e3038",
+  },
+};
+
+function buildCreativeBlueprint(
+  item: Pick<CampaignStarterTemplate, "industry" | "objective" | "googleCampaignType" | "description">,
+): CampaignCreativeBlueprint {
+  const visual = CREATIVE_VISUAL_DIRECTIONS[item.industry];
+  const objectiveCopy: Record<Objective, { headline: string; support: string; cta: string; metaCta: CampaignCreativeBlueprint["metaCallToAction"] }> = {
+    SALES: { headline: "Find your next favourite", support: "Explore the collection", cta: "Shop now", metaCta: "SHOP_NOW" },
+    LEADS: { headline: "Let's find the right fit", support: "Get the details you need", cta: "Get quote", metaCta: "GET_QUOTE" },
+    WEBSITE_TRAFFIC: { headline: "Explore what is possible", support: "See the details online", cta: "Learn more", metaCta: "LEARN_MORE" },
+    AWARENESS: { headline: "Meet [Brand Name]", support: "A better way to discover [offer]", cta: "Learn more", metaCta: "LEARN_MORE" },
+    ENGAGEMENT: { headline: "Be part of the conversation", support: "Discover and share more", cta: "Learn more", metaCta: "LEARN_MORE" },
+    APP_PROMOTION: { headline: "More, right at your fingertips", support: "Discover the app", cta: "Install now", metaCta: "INSTALL_MOBILE_APP" },
+  };
+  const copy = objectiveCopy[item.objective];
+  const googleAspectRatio = item.googleCampaignType === "DISPLAY"
+    ? "1.91:1"
+    : item.googleCampaignType === "APP"
+      ? "1:1"
+      : "1.91:1";
+
+  return {
+    format: "SINGLE_IMAGE",
+    formatLabel: "Single image · Meta Feed",
+    aspectRatio: "4:5",
+    googleAspectRatio,
+    style: visual.style,
+    layout: visual.layout,
+    visualDirection: visual.direction,
+    overlayHeadline: copy.headline,
+    overlaySupport: copy.support,
+    cta: copy.cta,
+    metaCallToAction: copy.metaCta,
+    backgroundColor: visual.backgroundColor,
+    accentColor: visual.accentColor,
+    textColor: visual.textColor,
+    imagePrompt: [
+      "Create an original, high-quality paid social advertising image.",
+      visual.direction,
+      `Business offer and campaign context: ${item.description}`,
+      "Composition: one clear hero subject, balanced negative space for a headline overlay, strong visual hierarchy and mobile-first readability.",
+      "Use realistic photography or polished commercial art direction appropriate to the business. Keep the subject and important details inside the safe area.",
+      "Do not render words, letters, prices, logos, watermarks, fake testimonials or interface text; the ad copy and brand identity will be added separately in the editor.",
+      "Deliver a clean 4:5 portrait image suitable for a social feed advertisement.",
+    ].join(" "),
+  };
+}
+
 function template(
-  item: Omit<CampaignStarterTemplate, "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" | "metaDescription"> &
-    Partial<Pick<CampaignStarterTemplate, "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" | "metaDescription">>,
+  item: Omit<CampaignStarterTemplate, "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" | "metaDescription" | "creative"> &
+    Partial<Pick<CampaignStarterTemplate, "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" | "metaDescription" | "creative">>,
 ): CampaignStarterTemplate {
   return {
     ...item,
@@ -83,6 +235,7 @@ function template(
     metaPrimaryText: item.metaPrimaryText ?? "Looking for [product or service]? Explore what [Brand Name] offers and learn more.",
     metaHeadline: item.metaHeadline ?? "Explore [Brand Name]",
     metaDescription: item.metaDescription ?? "View details and learn more.",
+    creative: item.creative ?? buildCreativeBlueprint(item),
   };
 }
 

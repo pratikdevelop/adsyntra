@@ -176,3 +176,9 @@ For Meta:
 - Business Asset Management overview: https://developers.facebook.com/docs/business-management-apis/business-asset-management/overview
 
 **Release gate:** The claim endpoint and the Business `/<business-id>/owned_ad_accounts` inventory have not been tested with this Meta app, its granted permissions or a real test Business. Run unit tests, API tests, frontend lint/build, and a controlled Meta test-account walkthrough before merging.
+
+## 8. Optional Business Portfolio ownership and migration eligibility
+
+A Business Portfolio is an optional organization layer for AdSyntra's basic Meta Ads workflow. The essential connection is an accessible Meta Ad Account with the required advertising permissions. Do not block campaign workflows solely because the selected Ad Account is not owned by a Business Portfolio or has not been claimed. The Portfolio inventory and relationship panel are useful for asset organization, ownership visibility and optional account-management workflows.
+
+Ownership claims remain explicit and optional. If Meta returns Graph API error `3994` with subcode `1690113`, classify the account as `NOT_ELIGIBLE_FOR_MIGRATION`. This means Meta will not migrate that personal Ad Account because it has no advertising activity history. Do not automatically retry the same Ad Account/Business Portfolio claim. Explain that the user may continue using the existing Ad Account in AdSyntra when their Meta permissions allow. Only if they specifically want a Business-owned account should they create a new Ad Account inside the selected Business Portfolio (Meta Business Settings → Accounts → Ad Accounts → Add → Create a new ad account), then refresh available Meta accounts and select that new account. Keep this eligibility result separate from transient, permission, authentication, pending and ambiguous claim errors.

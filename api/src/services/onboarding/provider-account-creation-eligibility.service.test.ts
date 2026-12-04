@@ -306,6 +306,33 @@ test("Meta does not assume a Page is missing when Page discovery is incomplete",
   assert.match(result.summary, /could not confirm a complete Page inventory/i);
 });
 
+test("Meta can proceed with a discovered advertisable Page even if unrelated inventory is partial", () => {
+  const result = evaluateMetaAccountCreationEligibility({
+    connected: true,
+    discovery: metaDiscovery({
+      pagesStatus: "partial",
+      permissions: [
+        { name: "pages_show_list", label: "Page list", state: "granted", purpose: "Test" },
+        { name: "ads_management", label: "Ads Management", state: "granted", purpose: "Test" },
+      ],
+      pages: [{
+        id: "page-1",
+        name: "Available Page",
+        category: "Retail",
+        source: ["direct_user_access"],
+        tasks: ["ADVERTISE"],
+        canAdvertise: true,
+        adAccountAssociation: "not_checked",
+      }],
+    }),
+    existingAdAccounts: [],
+    profile,
+  });
+
+  assert.equal(result.status, "manual_setup_required");
+  assert.equal(result.actions[0]?.id, "meta-first-account-setup");
+});
+
 test("Meta Business Management permission is not required for the personal Ad Account setup path", () => {
   const result = evaluateMetaAccountCreationEligibility({
     connected: true,

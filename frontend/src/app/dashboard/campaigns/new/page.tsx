@@ -2222,6 +2222,91 @@ export default function CreateCampaignPage() {
   );
   const [objective, setObjective] = useState<Objective | "">("SALES");
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("fromTemplate") !== "1") return;
+
+    const templateName = params.get("templateName")?.trim() || "Campaign template";
+    const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
+    const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
+    const businessDescription = params.get("businessDescription")?.trim() ?? "";
+    const objectiveValue = params.get("objective") ?? "";
+    const validObjectives: Objective[] = [
+      "SALES",
+      "LEADS",
+      "WEBSITE_TRAFFIC",
+      "AWARENESS",
+      "ENGAGEMENT",
+      "APP_PROMOTION",
+    ];
+
+    setCampaignName(
+      params.get("campaignName")?.trim() ||
+        (businessNameFromTemplate
+          ? templateName + " - " + businessNameFromTemplate
+          : templateName),
+    );
+    setBusinessName(businessNameFromTemplate);
+    setWebsiteUrl(websiteFromTemplate);
+    setDescription(
+      businessDescription
+        ? templateName + ". Business context: " + businessDescription
+        : templateName,
+    );
+
+    if (validObjectives.includes(objectiveValue as Objective)) {
+      const selectedObjective = objectiveValue as Objective;
+      setObjective(selectedObjective);
+      setGoogleMarketingObjective(googleObjectiveFromShared[selectedObjective]);
+    }
+
+    const campaignType = params.get("googleCampaignType");
+    if (
+      campaignType &&
+      ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"].includes(campaignType)
+    ) {
+      setGoogleCampaignType(campaignType);
+    }
+
+    const performanceGoal = params.get("googlePerformanceGoal");
+    if (
+      performanceGoal &&
+      ["CONVERSIONS", "CLICKS", "IMPRESSIONS", "IMPRESSION_SHARE", "CONVERSION_VALUE"].includes(performanceGoal)
+    ) {
+      setGooglePerformanceGoal(performanceGoal as GooglePerformanceGoal);
+    }
+
+    const metaOptimizationGoalValue = params.get("metaOptimizationGoal");
+    if (metaOptimizationGoalValue) setMetaOptimizationGoal(metaOptimizationGoalValue);
+
+    setMetaPrimaryText(params.get("metaPrimaryText") ?? "");
+    setMetaAdHeadline(params.get("metaHeadline") ?? "");
+    setMetaAdDescription(params.get("metaDescription") ?? "");
+    setGoogleSearchHeadlines(params.get("googleHeadlines") ?? "");
+    setGoogleSearchDescriptions(params.get("googleDescriptions") ?? "");
+
+    if (websiteFromTemplate) {
+      setGoogleSearchFinalUrl(websiteFromTemplate);
+      setGoogleDisplayFinalUrl(websiteFromTemplate);
+      setMetaDestinationUrl(websiteFromTemplate);
+    } else {
+      setGoogleSearchFinalUrl("");
+      setGoogleDisplayFinalUrl("");
+      setMetaDestinationUrl("");
+    }
+
+    // Templates must not invent budgets or schedules; require the advertiser to enter them.
+    setGoogleDailyBudget("");
+    setGoogleCampaignTotalBudget("");
+    setGoogleStartDate("");
+    setGoogleEndDate("");
+    setMetaDailyBudget("");
+    setMetaLifetimeBudget("");
+    setMetaStartTime("");
+    setMetaEndTime("");
+  }, []);
+
+
   // Google Ads settings.
   const [googleCampaignType, setGoogleCampaignType] = useState("SEARCH");
   const [googleMarketingObjective, setGoogleMarketingObjective] =
@@ -4578,7 +4663,18 @@ export default function CreateCampaignPage() {
         if (google.connected && google.selectedAccountId)
           available.push("googleAds");
         if (meta.connected && meta.selectedAccountId) available.push("metaAds");
-        setSelectedPlatforms(available);
+        const requestedProviders = new URLSearchParams(window.location.search)
+          .get("providers")
+          ?.split(",")
+          .map((provider) => provider.trim())
+          .filter((provider): provider is ProviderName =>
+            provider === "googleAds" || provider === "metaAds",
+          );
+        setSelectedPlatforms(
+          requestedProviders?.length
+            ? available.filter((provider) => requestedProviders.includes(provider as "googleAds" | "metaAds"))
+            : available,
+        );
       } catch (err) {
         if (!cancelled) {
           setConnectionError(

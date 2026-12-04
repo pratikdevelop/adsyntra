@@ -619,12 +619,12 @@ export function evaluateMetaAccountCreationEligibility(input: {
     };
   }
 
-  if (["unable_to_verify", "partial", "permission_missing"].includes(input.discovery.pages.status)) {
+  if (advertisablePages.length === 0 && ["unable_to_verify", "partial", "permission_missing"].includes(input.discovery.pages.status)) {
     return {
       ...base,
       status: "unable_to_verify",
       title: "Facebook Page access could not be fully verified",
-      summary: "AdSyntra could not confirm a complete Page inventory. Refresh Page discovery before selecting an identity for your ad.",
+      summary: "AdSyntra could not confirm a complete Page inventory and did not find a Page with known advertising access. Refresh Page discovery before selecting an identity for your ad.",
       actions: [{
         id: "verify-meta-page-access",
         title: "Refresh Meta Page discovery",

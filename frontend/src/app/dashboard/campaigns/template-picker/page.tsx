@@ -447,10 +447,10 @@ export default function CampaignTemplatePickerPage() {
               Choose a campaign starting point
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-              Templates matched to {businessName.trim() || "your business"} · {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
+              Templates matched to {businessName.trim() || "your business"} · {industryLabel || CAMPAIGN_TEMPLATE_CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
             </Typography>
           </Box>
-          <Chip icon={<BusinessRoundedIcon />} label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
+          <Chip icon={<BusinessRoundedIcon />} label={industryLabel || CAMPAIGN_TEMPLATE_CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
         </Box>
 
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
@@ -503,7 +503,7 @@ export default function CampaignTemplatePickerPage() {
                 <CardContent sx={{ p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
                   <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
                     <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective]} />
-                    <Chip size="small" variant="outlined" label={INDUSTRY_LABELS[item.industry]} />
+                    <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
                   </Stack>
                   <Typography variant="h6" fontWeight={800} sx={{ mt: 1.5, lineHeight: 1.3 }}>
                     {item.name}
@@ -550,7 +550,7 @@ export default function CampaignTemplatePickerPage() {
             <DialogTitle sx={{ pr: 6 }}>
               {preview.name}
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {OBJECTIVE_LABELS[preview.objective]} · {INDUSTRY_LABELS[preview.industry]}
+                {OBJECTIVE_LABELS[preview.objective]} · {CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[preview.industry]}
               </Typography>
             </DialogTitle>
             <DialogContent dividers>

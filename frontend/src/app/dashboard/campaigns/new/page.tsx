@@ -11131,7 +11131,7 @@ export default function CreateCampaignPage() {
           setMetaAdDescription(value);
           break;
         case "CALL_TO_ACTION": {
-          const nativeCta = value.toUpperCase().replace(/[\\s-]+/g, "_");
+          const nativeCta = value.toUpperCase().replace(/[\s-]+/g, "_");
           const supportedCtas = [
             "APPLY_NOW",
             "DOWNLOAD",

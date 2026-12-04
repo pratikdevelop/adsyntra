@@ -330,7 +330,7 @@ export default function CampaignTemplatePickerPage() {
                   ))}
                 </Box>
                 <Alert severity="info">
-                  This template fills in a suggested objective, campaign type and draft ad copy. Budgets, dates, connected accounts and tracking resources are selected in the campaign builder.
+                  This template fills in a suggested objective, campaign type and editable draft ad copy. Budgets, dates, connected accounts and tracking resources are selected in the campaign builder, where provider capability and account readiness are checked.
                 </Alert>
               </Stack>
             </DialogContent>

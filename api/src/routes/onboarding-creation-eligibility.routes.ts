@@ -258,7 +258,16 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
         },
       });
 
-      if (metaConnection?.connected && !metaDiscovery) {
+      // A failed optional Business Portfolio/Page inventory read must not
+      // override an already discovered Ad Account. Authentication failures
+      // still require reconnecting because campaign API calls need a valid token.
+      // Campaign creation verifies the selected Page and objective-specific
+      // assets separately.
+      if (
+        metaConnection?.connected &&
+        !metaDiscovery &&
+        (existingAccounts.length === 0 || metaDiscoveryErrorIsAuthenticationFailure)
+      ) {
         const reconnectRequired = metaDiscoveryErrorIsAuthenticationFailure;
         providers.meta = {
           ...emptyEligibility(
@@ -266,7 +275,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
             reconnectRequired ? "Reconnect Meta Ads" : "Meta setup could not be checked",
             reconnectRequired
               ? "Meta rejected the saved user access token. Reconnect Meta Ads to refresh the session, then run discovery again."
-              : "Meta is connected, but AdSyntra could not read Business Portfolios and Pages for this identity.",
+              : "Meta is connected, but AdSyntra could not verify Facebook Page access and the required advertising permissions for this identity.",
           ),
           actions: [{
             id: reconnectRequired ? "reconnect-meta" : "retry-meta-discovery",

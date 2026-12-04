@@ -1,284 +1,198 @@
-# AdSyntra — Meta Ad Account-First Workflow and Deferred Business Portfolio Architecture
+# AdSyntra — Meta Business Portfolio + Ad Account Relationship Workflow
 
-**Status:** Updated implementation direction — Ad Account-only active scope  
-**Research checked:** 3 December 2026
+**Status:** Active implementation specification  
+**Research checked:** 3 December 2026  
+**Current app Graph API default:** v26.0 (from `META_GRAPH_API_VERSION`; keep configurable and validate against Meta app access before release)
 
-## 1. Decision summary
+## 1. Product decision
 
-### Active implementation: Meta Ad Account only
+Provider Settings must show the existing **Business Portfolio inventory and its discovered assets**, not hide them behind an Ad Account-only view. The user may have several Business Portfolios and several Ad Accounts. AdSyntra must help them select the Portfolio they want to work with and then explain whether the currently selected Ad Account belongs to it, already has agency access through it, is unconnected, or is owned by a different Business.
 
-The active Meta workflow is limited to the customer's advertising account:
+Keep these ideas separate:
 
-1. Connect the Meta identity.
-2. Discover accessible Ad Accounts through GET /me/adaccounts.
-3. Select one Ad Account.
-4. Read its status, granted user tasks, Business relationship when returned, and campaign-relevant inventory such as Pixels/Datasets exposed through that account.
-5. Verify whether the selected Ad Account reports a Business relationship.
-6. If no Business relationship is returned, allow the user to supply a target Business Portfolio ID and review an explicit claim-ownership preview.
-7. Submit a claim only after explicit confirmation and only where Meta's API and permissions allow it.
-8. Persist CONFIRMED or PENDING; re-read the selected Ad Account relationship before showing verified success.
-9. If blocked or unsupported, preserve the Ad Account connection and provide clear manual fallback instructions.
+- **Meta identity connection:** which Facebook identity authorized AdSyntra.
+- **Business Portfolio:** a business container the identity can access.
+- **Ad Account:** the selected advertising account used to create campaigns.
+- **Ownership:** the Business that owns the Ad Account.
+- **Agency/partner access:** a Business that can use an Ad Account owned by another Business.
+- **Asset inventory:** Pages, Instagram business assets, Pixels/Datasets and other assets surfaced through a Business.
+- **Campaign availability:** whether the selected Ad Account's own campaign-facing API edge returns an asset.
 
-The active UI must not provide full Business Portfolio management. Do not list/manage Business Portfolios, Pages, Instagram business assets, Business-owned Pixels, Business creation, Business asset assignment, or Business Portfolio provisioning. Campaign setup uses only assets available through the selected Ad Account.
+Showing an asset in a Business Portfolio does not prove that it can be selected in a campaign under the current Ad Account. Keep that relationship check visible.
 
-### Deferred: full Business Portfolio integration
+## 2. Provider Settings UX
 
-Preserve the architecture below for future implementation. Do not call Business Portfolio discovery endpoints or expose those workflows in the active Ad Account-only experience. The only current exception is the minimal Business ID supplied by the user as the target of an Ad Account claim; this is not full Business Portfolio discovery.
+### 2.1 Show Business Portfolios and their assets
 
-## 2. Ownership vs access — critical distinction
+Show all Business Portfolios returned to the connected identity. Keep the previous asset sections:
+- Business Portfolios.
+- Facebook Pages discovered through accessible identity/Business Portfolio relationships.
+- Instagram identities discovered through Pages and Business Portfolio owned/client asset relationships.
+- Pixels/Datasets discovered through Business Portfolios and selected Ad Account inventory.
 
-Meta's POST /{business_id}/owned_ad_accounts operation is a claim/ownership operation, not a generic reversible "connect" toggle.
+Deduplicate the same Page, Instagram profile or Pixel by its canonical ID, retaining its discovery sources instead of presenting it as multiple unrelated assets. Keep the Business Portfolio ID and the asset's source where the API exposes it.
 
-Meta documents:
-- The requester must be an Admin of the Business that is claiming the Ad Account.
-- An Ad Account managed outside a Business Portfolio can be claimed for the Business.
-- If the requester is an Ad Account Admin, Meta can immediately approve the claim and return access_status=CONFIRMED.
-- If the requester lacks the required Ad Account permission, Meta can send an ownership request to the Ad Account admins and return access_status=PENDING.
-- A confirmed owner account cannot simply be removed through the documented business ad-account removal operation.
-- Ad Account Groups cannot be claimed; Creative Accounts are not claimable.
-- Meta documents an eligibility error for personal Ad Accounts without any activity history and recommends creating a new Ad Account inside the Business instead.
-- Duplicate/ambiguous claim attempts must not be retried blindly.
+The Business Portfolio selector is a **workspace context choice**; it does not automatically change Meta ownership or access. The user chooses which Portfolio they want AdSyntra to use for this setup.
 
-Therefore label this action **Claim ownership into Business Portfolio**, not simply "Connect". Explain the consequence before confirmation.
+### 2.2 Compare the selected Ad Account to the chosen Business Portfolio
 
-If the Ad Account is already owned by another Business, do not attempt to claim it into a second Business. Agency/client use may require Meta's separate partner/business access-sharing flow, which belongs to the deferred module.
+For the selected Business Portfolio, show a clear relationship result:
 
-## 3. Active Ad Account-only architecture
+| Status | Meaning | Recommended action |
+|---|---|---|
+| `owned_by_selected_business` | The selected Ad Account's live `business{id,name}` points to this Portfolio. | Continue. |
+| `agency_access` | The selected account appears in this Business's `/owned_ad_accounts` inventory with `access_type=AGENCY`. It has access, but is not necessarily the owner. | Continue with the existing partner access; do not claim ownership. |
+| `not_connected` | A live Ad Account read returned no owning Business, and a successful read of the chosen Business's `/owned_ad_accounts` inventory did not return this Ad Account. | Offer a one-time ownership claim only when the user is a Business Admin. Also offer switching to another Ad Account already owned by the chosen Portfolio. |
+| `owned_by_another_business` | The Ad Account's live `business{id,name}` points to a different Portfolio and the chosen Business's `/owned_ad_accounts` inventory does not show this account as `AGENCY`. | Do not claim/move the account. Show the current owner and offer to switch to an Ad Account already owned by the chosen Portfolio. Partner access can be requested by the owner/admin in Meta. |
+| `unable_to_verify` | A required read failed, permission is missing, or the API response was ambiguous. | Do not offer a claim. Ask the user to refresh, reconnect or verify in Meta. |
+| `not_selected` | No Ad Account is selected. | Ask the user to select an Ad Account first. |
 
-    Meta OAuth identity
-           |
-           v
-    GET /me/adaccounts
-           |
-           v
-    Ad Account selection
-           |
-           +--> GET /act_<ID>?fields=id,name,account_status,business{id,name}
-           |
-           +--> GET /act_<ID>/adspixels
-           |
-           v
-    Business relationship status
-           |
-           +--> business{id,name} present --> relationship reported
-           |
-           +--> business absent --> not returned / potentially unlinked
-                                          |
-                                          v
-                            User supplies Business Portfolio ID
-                                          |
-                                          v
-                              Explicit claim preview + consent
-                                          |
-                                          v
-                 POST /<BUSINESS_ID>/owned_ad_accounts
-                      adaccount_id=act_<AD_ACCOUNT_ID>
-                                          |
-                            +-------------+-------------+
-                            |                           |
-                       CONFIRMED                     PENDING
-                            |                           |
-                    Re-read account              Await admin approval
-                    relationship                 Do not report linked
-                            |                           |
-                            +---------- refresh --------+
+Never infer a Business Portfolio relationship just because a Page or Instagram profile appears in that Portfolio.
 
-### Active data model
+### 2.3 Switch Ad Account
 
-    type MetaBusinessRelationshipStatus =
-      | "linked"
-      | "not_linked"
-      | "claim_pending"
-      | "claim_confirmed_unverified"
-      | "permission_missing"
-      | "unsupported"
-      | "unable_to_verify";
+The account selector already lists Ad Accounts discovered through the connected Meta identity. When the user chooses a Business Portfolio, find discovered Ad Accounts whose saved Meta `business{id,name}` relation matches that Portfolio.
 
-    interface MetaAdAccountBusinessRelationship {
-      adAccountId: string; // numeric ID, normalized without act_ prefix
-      status: MetaBusinessRelationshipStatus;
-      businessId: string | null;
-      businessName: string | null;
-      claimRequestStatus: "CONFIRMED" | "PENDING" | null;
-      checkedAt: string | null;
-      message: string;
-    }
+A switch:
+1. Saves the chosen Ad Account as the active Meta Ad Account in AdSyntra.
+2. Does not change ownership or access in Meta.
+3. Refreshes the selected Ad Account checks, including its Business owner, Pages relationship, connected Instagram identities, and account-scoped Pixel inventory.
 
-Rules:
-- A missing business field is not proof that an account is claimable. Treat it as "not returned" until the current API contract and account type establish otherwise.
-- Permission, authentication, rate-limit and network errors must remain distinct from a successful response with no Business relationship.
-- Do not infer that a Business Portfolio is absent globally.
-- PENDING is a pending ownership request, not a completed link.
-- CONFIRMED must be followed by a fresh Ad Account read before displaying verified relationship status.
-- After a timeout during POST, do not replay automatically. Reconcile first.
+Do not call this “Switch Meta account”: the Facebook login stays the same; only the active advertising account changes.
 
-## 4. Active API endpoints and permissions
+If no matching Ad Account is in the current discovered inventory, tell the user to refresh Meta accounts or ask the Portfolio Admin for access. Do not invent a matching account.
 
-Use the configured Graph API version and the connected user's Meta OAuth token. Keep tokens server-side.
+## 3. Ownership claim — high-risk, explicit action only
 
-### 4.1 Discover accessible Ad Accounts
+Meta's `POST /{business_id}/owned_ad_accounts` is a one-time **ownership claim**, not a reversible “connect” toggle. Meta's Ad Account guide says that once claimed, the account can only be managed in that Business. A claim must therefore be presented as a consequential ownership operation.
 
-GET /{version}/me/adaccounts?fields=id,name,account_status,currency,timezone_name,timezone_id,business{id,name}
+### Eligibility check
 
-Purpose: discover accounts accessible to the identity and read the Business relationship where Meta returns it.
+Offer the claim only when all of the following are true:
+1. A Meta Ad Account is selected.
+2. A live GET of `/act_<AD_ACCOUNT_ID>?fields=id,name,business{id,name}` succeeded.
+3. The Ad Account response did not return an owning Business.
+4. A successful GET of `/<BUSINESS_ID>/owned_ad_accounts` did not return the selected Ad Account with `access_type=AGENCY` or `OWNER`.
+5. The target Business was returned through `/me/businesses` and its `permitted_roles` includes `ADMIN`.
+6. The account ID is normalized to `act_<numeric_id>`.
 
-### 4.2 Refresh one Ad Account relationship
+If any required read fails, set `unable_to_verify` and do not offer claim. A cached/no-owner value is not enough.
 
-GET /{version}/act_<AD_ACCOUNT_ID>?fields=id,name,account_status,business{id,name}
+### Confirmation UI
 
-A populated business relationship is evidence of a returned relationship. A missing field is only "not returned" unless the current API contract supports a stronger conclusion. Permission/API errors mean unable to verify.
-
-### 4.3 Claim an eligible Ad Account
-
-POST /{version}/<BUSINESS_ID>/owned_ad_accounts
-
-Form parameter:
-- adaccount_id=act_<AD_ACCOUNT_ID>
-
-Documented result:
-- access_status=CONFIRMED: claim immediately approved.
-- access_status=PENDING: ownership request awaits Ad Account admin action.
-
-Prerequisites:
-- Connected user must be Admin of the target Business.
-- Immediate approval requires Ad Account Admin access.
-- App must have appropriate Marketing API access and business_management permission; the user token must have the necessary Business and Ad Account access.
-- Meta may require 2FA or provider-side review.
-- Account type and account history can make the account unclaimable.
-
-Do not use this endpoint to claim an account already owned by another Business. Do not call it from a GET/read-only route.
-
-### 4.4 Campaign-usable Pixel inventory
-
-GET /{version}/act_<AD_ACCOUNT_ID>/adspixels?fields=id,name
-
-Only this selected-account inventory feeds the active Campaign Creation Pixel selector. Business Portfolio-only Pixels are outside the active workflow until the future module is implemented.
-
-## 5. Claim UX and safety
-
-Before claim, show:
+Before the POST, show:
 - Selected Ad Account name and ID.
-- Target Business Portfolio ID supplied by the customer.
-- Warning that this is an ownership claim and the account will be managed under that Business if confirmed.
-- Warning that confirmed ownership is not a simple reversible connection.
-- Explicit acknowledgement checkbox and separate final confirmation action.
+- Target Business Portfolio name and ID.
+- A clear warning: this is an ownership claim, not a temporary link. A confirmed claim makes the account managed by that Business.
+- The possibility of `PENDING` approval by an Ad Account Admin.
+- A separate final action such as **“I understand — confirm claim”** and a Cancel action.
 
-Numeric ID validation is syntax validation only; it does not prove that the Business exists or that the user is its Admin.
+Do not trigger the claim on dropdown selection, account refresh, page load or any other implicit action.
 
-### Result handling
+### Server-side execution
 
-| Provider result | AdSyntra state | Customer message |
+The server must:
+1. Authenticate the AdSyntra user and load the currently selected Meta Ad Account from the database. Do not trust an Ad Account ID supplied by the browser.
+2. Re-fetch `/me/businesses` and verify that the requested target Business is returned with `ADMIN` in `permitted_roles`.
+3. Re-read the selected Ad Account's `business{id,name}` and verify it has no owner.
+4. Re-read `/<BUSINESS_ID>/owned_ad_accounts` and verify that the selected Ad Account is not already listed with `access_type=AGENCY` or `OWNER`.
+5. Only then POST to `/{BUSINESS_ID}/owned_ad_accounts` with `adaccount_id=act_<AD_ACCOUNT_ID>`.
+6. Treat `access_status=CONFIRMED` as a provisional response until a follow-up Ad Account read verifies `business.id === targetBusinessId`.
+7. Treat `access_status=PENDING` as pending, never as connected.
+8. If Meta returns error 3936 (a claim was already attempted), show a pending/previously submitted message and do not send another POST.
+9. If the request times out or the response is ambiguous, do not retry automatically. Reconcile through a fresh read and Meta Business notifications first.
+
+### Result states
+
+| Meta result | AdSyntra result |
+|---|---|
+| `CONFIRMED` and follow-up read points to target Business | `owned_by_selected_business` |
+| `PENDING` | `claim_pending`; wait for Ad Account Admin approval in Meta |
+| `CONFIRMED` but follow-up read has not caught up | `unable_to_verify`; refresh before further action |
+| Owner points to a different Business | `owned_by_another_business`; no claim attempt |
+| Unknown Meta status / conflicting reads | `unable_to_verify`; never mark connected or auto-retry |
+| 3936 / ambiguous POST result | `claim_pending` or `unable_to_verify`; never auto-retry |
+| Permission, account-type or Meta restriction | Show exact provider error/manual fallback; do not misreport as unlinked |
+
+Meta documents that an Ad Account Admin can receive immediate confirmation, while an eligible Business Admin without the required Ad Account permission may trigger a pending request to the Ad Account Admin. Creative Accounts and Ad Account Groups are not claimable. Meta also documents eligibility restrictions for personal Ad Accounts without activity history. The API/app must handle Meta's actual error response rather than assuming every unowned account can be claimed.
+
+## 4. Read-only Business Portfolio asset inventory
+
+Use the configured Graph API version and the connected Meta token, with the token kept on the backend.
+
+| Purpose | Endpoint | Notes |
 |---|---|---|
-| CONFIRMED | claim_confirmed_unverified until refresh | Meta accepted the claim. Refreshing the account relationship. |
-| PENDING | claim_pending | Meta sent an ownership request. A Business/Ad Account admin must approve it in Meta. |
-| Missing/unknown status | unable_to_verify | Meta returned an unclear result. Do not retry automatically; refresh and check Meta notifications. |
-| Permission denied | permission_missing | Business Admin rights are required on the target Business; Ad Account Admin access is needed for immediate approval. |
-| Already owned by another Business | unsupported/manual fallback | Do not attempt a second ownership claim; use the appropriate Meta access-sharing process. |
-| Creative Account / Ad Account Group | unsupported | This account type cannot be claimed through the documented endpoint. |
-| Inactive personal account with no history | unsupported | Meta does not allow migration; create a new Ad Account inside the Business manually. |
-| 2FA / review / restriction | requires_user_action | Complete the provider action in Meta, then refresh. |
-| Timeout after POST | unable_to_verify | Claim outcome is unknown. Reconcile before any further claim attempt. |
+| Business Portfolios visible to identity | GET `/me/businesses?fields=id,name,verification_status,permitted_roles` | Requested/granted `business_management` must be checked. |
+| Account's owning Business | GET `/act_<id>?fields=id,name,business{id,name}` | Authoritative owner relationship returned by the Ad Account. |
+| Business Ad Account access inventory | GET `/<business-id>/owned_ad_accounts?fields=id,account_id,name,account_status,access_type` | Returns accounts the Business can access; `access_type` distinguishes `OWNER` and `AGENCY`. |
+| User-accessible Pages | GET `/me/accounts` | Read Page identity/tasks and linked Instagram fields where permitted. |
+| Business-owned Pages | GET `/<business-id>/owned_pages` | Business-owned asset inventory. |
+| Business client/shared Pages | GET `/<business-id>/client_pages` | Shared Page access. |
+| Business-owned Instagram assets | GET `/<business-id>/owned_instagram_assets` | Normalize `ig_user_id` separately from Business Asset `id`. |
+| Business client Instagram assets | GET `/<business-id>/client_instagram_assets` | Shared Instagram access. |
+| Business Pixels/Datasets | GET `/<business-id>/adspixels` | Business inventory; not proof of selected Ad Account availability. |
+| Selected-account Pixels/Datasets | GET `/act_<id>/adspixels` | Campaign Creation's active Pixel selector source. |
+| Previously promoted Pages | GET `/act_<id>/promote_pages` | Historical promoted-Page relationship only; absence is not universal incompatibility. |
 
-Manual fallback should direct the user to Meta Business Settings and, for PENDING, to the Ad Account admin's Meta notification/Ads Manager approval flow. Never show "linked" until a fresh account read verifies it.
+Keep Pages/Instagram/Pixel inventories deduplicated. Preserve source details. A Business Portfolio Pixel being visible must not automatically make it available in Campaign Creation; that selector continues using the selected Ad Account's own `/adspixels` inventory.
 
-## 6. Active codebase exclusions
+For Facebook Pages, the selected Ad Account's `/promote_pages` edge only shows Pages previously promoted under that account. Do not interpret an absent Page as proof that it cannot be selected for a new campaign. The current Ads Manager Ad → Identity Page selector remains the final check.
 
-Keep:
-- Meta OAuth and /me/adaccounts discovery.
-- Selected Ad Account status and user-task checks.
-- Selected-account Pixel inventory.
-- Read-only Business relationship check.
-- Explicit claim preview/confirm/execute/reconcile workflow.
-- Existing Google Ads workflow unchanged.
+## 5. Permissions and app access
 
-Exclude from active Meta execution/UI:
-- /me/businesses and Business Portfolio inventory.
-- Business-owned/client Pages and Instagram assets.
-- Business Portfolio Pixel/Dataset discovery.
-- Business Portfolio creation and Ad Account creation under a Business.
-- Business asset assignment and sharing.
-- Any automatic claim without explicit approval.
+Inspect `/me/permissions` and show actual granted scopes, not merely requested OAuth permissions.
 
-Before removing existing Business Portfolio code, inspect every active consumer and campaign dependency. Move reusable logic to a clearly separated future module or keep it behind an explicitly disabled feature flag. Do not leave old routes callable from active UI.
+Relevant scopes used by the discovery flow:
+- `business_management`: Business Portfolio and business asset discovery/management.
+- `ads_management`: advertising account and supported Business asset operations.
+- `ads_read`: read-only advertising data and Pixel/Dataset inventory.
+- `pages_show_list`: Pages visible to the connected identity.
+- `pages_read_engagement`: additional Page information where permitted.
+- `instagram_basic`: basic Instagram identity information where exposed.
 
-## 7. Deferred full Business Portfolio integration — future technical reference
+Meta Business-to-Business access endpoints are separately documented, but Meta states access to those endpoints is limited for some apps. Do not assume an app can request partner access programmatically. In the current UX, if an Ad Account is owned by another Business, show the owner and offer an account switch; direct the customer to request partner access from the owner/admin through Meta when appropriate.
 
-This is a future module, not part of the current active workflow.
+The repo currently defaults to Graph API v26.0 via `META_GRAPH_API_VERSION`. Meta's live developer documentation at research time shows v27.0. Do not blindly bump the app version. Confirm the app's supported version, Login for Business configuration, permissions, Advanced Access/App Review, Business verification and actual endpoint behaviour in a Meta test Business before release.
 
-### 7.1 Future architecture
+## 6. Code boundaries and Google Ads
 
-1. Discover Business Portfolios accessible to the identity.
-2. Classify relationships as owned, client/shared or other access; do not conflate access with ownership.
-3. Discover owned/shared Pages, Instagram business assets, Pixels/Datasets, catalogs and other supported assets.
-4. Show ownership and access source separately.
-5. Verify relationships to the selected Ad Account using documented read edges only.
-6. For relationship changes, require explicit consent and use the correct asset-specific mutation.
-7. Preserve partial discovery and permission-specific states.
+Keep Google Ads account discovery, selection and campaigns unchanged.
 
-### 7.2 Future endpoints inventory
+For Meta:
+- Keep OAuth and `/me/adaccounts` discovery.
+- Keep the Business Portfolio and asset inventory in Provider Settings.
+- Keep selected Ad Account status/tasks and relationship checks.
+- Keep selected-account Pixel inventory for Campaign Creation.
+- Keep claim ownership behind a backend endpoint, Admin check and a separate explicit UI confirmation.
+- Keep Business-to-Business partner access as a separate Meta workflow; do not label agency access as ownership.
+- Never show Pending as connected.
 
-| Purpose | Graph API endpoint (version omitted) | Notes |
-|---|---|---|
-| List businesses | GET /me/businesses | Requires business_management access. |
-| Read Business details | GET /{business-id}?fields=id,name,verification_status,permitted_roles | Verify current field support. |
-| Owned Ad Accounts | GET /{business-id}/owned_ad_accounts | Business Asset guide documents inventory; validate current version support. |
-| Pending owned Ad Accounts | GET /{business-id}/pending_owned_ad_accounts | Reconciliation where supported. |
-| Client/shared Ad Accounts | GET /{business-id}/client_ad_accounts | Validate current edge and permissions. |
-| Owned Pages | GET /{business-id}/owned_pages | Business-owned Pages. |
-| Client Pages | GET /{business-id}/client_pages | Shared Pages. |
-| Owned Instagram assets | GET /{business-id}/owned_instagram_assets | Preserve Business Asset ID separately from Instagram User ID. |
-| Client Instagram assets | GET /{business-id}/client_instagram_assets | Shared Instagram access. |
-| Business Pixels/Datasets | GET /{business-id}/adspixels | Business inventory; does not prove selected Ad Account availability. |
-| Selected-account Pixels | GET /act_<id>/adspixels | Campaign-usable selected-account inventory. |
-| Page relationship evidence | GET /act_<id>/promote_pages | Previously promoted Pages only; absence is not universal incompatibility. |
-| Pixel sharing mutation | POST /{pixel-id}/shared_accounts | Changes access; never use for read-only verification. |
-| Remove Pixel sharing | DELETE /{pixel-id}/shared_accounts | Access mutation; require explicit consent. |
-| Assign Ad Account tasks | POST /act_<id>/assigned_users | Admin permission; mutation. |
-| Read assigned users | GET /act_<id>/assigned_users | Read-only roster where supported. |
+## 7. Official Meta references
 
-### 7.3 Future permissions
-
-Validate actual granted scopes and current app access level:
-- business_management: Business Portfolio and business asset management.
-- ads_management: Ad Account management and supported business asset operations.
-- ads_read: advertising data and Pixel/Dataset inventory.
-- pages_show_list: discover Pages visible to the identity.
-- pages_read_engagement: additional Page information where permitted.
-- instagram_basic: basic Instagram identity information where exposed.
-
-Some operations require Advanced Access, App Review, Business Verification, app-business association, Business Admin or asset-specific admin tasks. Requested OAuth scopes are not proof of granted access.
-
-### 7.4 Future setup and verification
-
-1. Confirm Meta App Live mode and required Advanced Access/App Review.
-2. Confirm Business Management API access and Graph API version.
-3. Connect an authorized Meta identity.
-4. Read /me/permissions and show granted scopes.
-5. Read /me/businesses; distinguish empty success from permission/error.
-6. Discover owned and shared asset edges separately.
-7. Read selected Ad Account relationships and asset inventories.
-8. Preview every ownership/access mutation.
-9. Require explicit user confirmation.
-10. Execute through an idempotent operation record.
-11. Re-read the relationship; never infer success only from mutation response.
-12. Preserve pending, denied, unsupported and ambiguous outcomes with manual fallback.
-
-### 7.5 Future relationship model
-
-Keep separate:
-- Ownership: which Business owns the asset.
-- Access: which Business/person can use it and with which tasks.
-- Campaign availability: whether the selected Ad Account's own campaign-facing inventory exposes it.
-- Verification: whether the relationship was read successfully or is unknown.
-
-A Business Portfolio Pixel being visible does not prove it is usable by the selected Ad Account. Campaign Creation must use selected-Ad-Account inventory.
-
-## 8. Official Meta references
-
-- Ad Account asset management, claim accounts and view owned accounts: https://developers.facebook.com/docs/business-management-apis/business-asset-management/guides/ad-accounts/
+- Ad Account Asset Management (claim accounts, pending requests, view owned accounts): https://developers.facebook.com/docs/business-management-apis/business-asset-management/guides/ad-accounts/
+- Business-to-Business Functions (request/accept partner access and access limitations): https://developers.facebook.com/docs/business-management-apis/business-asset-management/guides/business-to-business/
 - Graph API Ad Account reference: https://developers.facebook.com/docs/graph-api/reference/ad-account/
 - Business Owned Ad Accounts edge: https://developers.facebook.com/docs/graph-api/reference/business/owned_ad_accounts/
-- Business Asset Management overview and tasks: https://developers.facebook.com/docs/business-management-apis/business-asset-management/overview
-- Business Management API getting started: https://developers.facebook.com/docs/business-management-apis/business-manager/get-started/
+- Business Asset Management overview: https://developers.facebook.com/docs/business-management-apis/business-asset-management/overview
 
-**Implementation caveat:** Meta's Business Asset guide and current Graph API reference can differ on GET support for owned Ad Accounts. Validate read edges against the app's actual Graph API version and production permissions. The claim POST is documented, but it is an ownership change requiring eligibility checks and explicit consent.
+**Release gate:** The claim endpoint and the Business `/<business-id>/owned_ad_accounts` inventory have not been tested with this Meta app, its granted permissions or a real test Business. Run unit tests, API tests, frontend lint/build, and a controlled Meta test-account walkthrough before merging.
+
+## 8. Optional Business Portfolio ownership and migration eligibility
+
+A Business Portfolio is an optional organization layer for AdSyntra's basic Meta Ads workflow. The essential connection is an accessible Meta Ad Account with the required advertising permissions. Do not block campaign workflows solely because the selected Ad Account is not owned by a Business Portfolio or has not been claimed. The Portfolio inventory and relationship panel are useful for asset organization, ownership visibility and optional account-management workflows.
+
+Ownership claims remain explicit and optional. If Meta returns Graph API error `3994` with subcode `1690113`, classify the account as `NOT_ELIGIBLE_FOR_MIGRATION`. This means Meta will not migrate that personal Ad Account because it has no advertising activity history. Do not automatically retry the same Ad Account/Business Portfolio claim. Explain that the user may continue using the existing Ad Account in AdSyntra when their Meta permissions allow. Only if they specifically want a Business-owned account should they create a new Ad Account inside the selected Business Portfolio (Meta Business Settings → Accounts → Ad Accounts → Add → Create a new ad account), then refresh available Meta accounts and select that new account. Keep this eligibility result separate from transient, permission, authentication, pending and ambiguous claim errors.
+
+
+## 9. Beginner onboarding: Ad Account first, Business Portfolio optional
+
+The beginner Meta setup path must prioritize reuse of an accessible active Ad Account. If one is found, mark the provider account as available even when Business Portfolio discovery is unavailable or returns an incomplete inventory. Do not require `business_management`, Business Portfolio ownership, or an ownership claim to continue with an existing Ad Account. The campaign builder separately checks the selected Facebook Page and campaign-specific resources through its server-side prerequisite validation.
+
+If no active Ad Account is found, the beginner guide should:
+- Verify `pages_show_list` and `ads_management` permissions, and discover a Page with `ADVERTISE` or `MANAGE` access.
+- If there is no Page with known advertising access, ask the user to create a Page or request the appropriate Page permissions.
+- Otherwise, direct the user to Meta Ads Manager using the same Facebook identity to finish setting up a personal Ad Account or request access to an existing account.
+- Ask the user to return and refresh account discovery, then select the account.
+- Explain that payment setup is completed with Meta before ads can run, while Instagram identity, Pixel/Dataset and WhatsApp are needed only for campaign choices that use them.
+
+Business Portfolio creation, Business-owned Ad Account creation, and Ad Account ownership claims remain optional advanced workflows. A failure in Business Portfolio asset discovery must not override the ready state of an already-discovered active Ad Account. Google Ads onboarding remains unchanged.

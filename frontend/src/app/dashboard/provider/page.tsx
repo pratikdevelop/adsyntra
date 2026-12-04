@@ -1163,14 +1163,23 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         {/* Business assets are managed separately from provider account connections. */}
         <section aria-labelledby="business-assets-heading" className="mt-10">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Workspace resources</p>
-            <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Business assets & setup guides</h2>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Account setup</p>
+            <h2 id="business-assets-heading" className="mt-1 text-xl font-bold tracking-tight text-slate-950">Meta Ads setup & optional resources</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-              Manage optional business assets separately from your Google Ads and Meta Ads account connections. Expand any asset to see its current access status and guided setup steps.
+              Start with the basic Meta checks below. Business Portfolios, detailed asset inventories and Google Business Profile are optional extras that can be configured later when a campaign needs them.
             </p>
           </div>
 
           <div className="mt-5 space-y-4">
+            <MetaAssetReadinessPanel
+              enabled={meta.connected}
+              showSetupGuides
+              availableAdAccounts={meta.accounts}
+              onSelectAdAccount={async (accountId) => {
+                await selectAccount("metaAds", accountId);
+              }}
+            />
+
             <details className="group rounded-xl border border-slate-200 bg-white shadow-sm">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-4 [&::-webkit-details-marker]:hidden">
                 <span className="text-sm font-semibold text-slate-900">Google Business Profile</span>
@@ -1192,8 +1201,6 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                 </a>
               </div>
             </details>
-
-            <MetaAssetReadinessPanel enabled={meta.connected} showSetupGuides />
           </div>
         </section>
 

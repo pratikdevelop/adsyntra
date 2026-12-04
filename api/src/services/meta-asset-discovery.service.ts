@@ -38,6 +38,7 @@ interface MetaGraphEnvelope<T> {
   user_tasks?: string[];
   business?: { id?: string; name?: string };
   connected_instagram_accounts?: MetaInstagramAccount[];
+  access_status?: string;
 }
 
 interface MetaPermissionRow {
@@ -51,6 +52,22 @@ interface MetaBusiness {
   verification_status?: string;
   permitted_roles?: string[];
 }
+
+interface MetaBusinessAdAccount {
+  id?: string;
+  account_id?: string;
+  name?: string;
+  account_status?: number;
+  access_type?: "OWNER" | "AGENCY" | string;
+}
+
+export type MetaBusinessAdAccountRelationship =
+  | "not_selected"
+  | "owned_by_selected_business"
+  | "agency_access"
+  | "not_connected"
+  | "owned_by_another_business"
+  | "unable_to_verify";
 
 interface MetaPage {
   id?: string;
@@ -132,6 +149,9 @@ export interface MetaAssetDiscoveryResult {
     verificationStatus: string | null;
     permittedRoles: string[];
     discoverySource: string;
+    selectedAdAccountRelationship: MetaBusinessAdAccountRelationship;
+    canClaimSelectedAdAccount: boolean;
+    selectedAdAccountOwner: { id: string; name: string | null } | null;
   }>;
   pages: MetaAssetGroup<{
     id: string;
@@ -543,6 +563,219 @@ async function graphList<T>(
   return items;
 }
 
+async function graphPost<T>(
+  apiVersion: string,
+  path: string,
+  accessToken: string,
+  params: Record<string, string>,
+): Promise<MetaGraphEnvelope<T>> {
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${path.replace(/^\/+/, "")}`);
+  const body = new URLSearchParams(params);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body,
+    signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+  });
+  const payload = await response.json().catch(() => null) as MetaGraphEnvelope<T> | null;
+  if (!response.ok || payload?.error) {
+    const error = payload?.error;
+    throw new MetaGraphRequestError(
+      error?.message || `Meta Graph API claim request failed with HTTP ${response.status}.`,
+      error?.code,
+      error?.error_subcode,
+      response.status,
+    );
+  }
+  if (!payload || typeof payload !== "object") {
+    throw new MetaGraphRequestError("Meta returned an invalid ownership-claim response.");
+  }
+  return payload;
+}
+
+export class MetaBusinessClaimError extends Error {
+  constructor(
+    message: string,
+    readonly httpStatus: number,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "MetaBusinessClaimError";
+  }
+}
+
+export type MetaAdAccountClaimResult = {
+  status: "CONFIRMED" | "PENDING" | "UNVERIFIED" | "ALREADY_ACCESSIBLE" | "PENDING_OR_ALREADY_SUBMITTED" | "NOT_ELIGIBLE_FOR_MIGRATION";
+  businessId: string;
+  adAccountId: string;
+  message: string;
+};
+
+export async function claimMetaAdAccountForBusiness(
+  accessToken: string,
+  selectedAdAccount: SelectedMetaAdAccount,
+  targetBusinessId: string,
+): Promise<MetaAdAccountClaimResult> {
+  const { graphApiVersion } = getMetaOAuthConfig();
+  if (!/^\d+$/.test(targetBusinessId)) {
+    throw new MetaBusinessClaimError("The selected Business Portfolio ID is invalid.", 400, "invalid_business_id");
+  }
+
+  const accountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+  if (!accountNodeId) {
+    throw new MetaBusinessClaimError("The selected Meta Ad Account ID is invalid.", 400, "invalid_ad_account_id");
+  }
+
+  const businesses = await graphList<MetaBusiness>(
+    graphApiVersion,
+    "me/businesses",
+    accessToken,
+    "id,name,permitted_roles",
+  );
+  const targetBusiness = businesses.find((item) => asString(item.id) === targetBusinessId);
+  if (!targetBusiness) {
+    throw new MetaBusinessClaimError(
+      "The selected Business Portfolio is not available to the connected Meta identity. Refresh Business Portfolio discovery and check access.",
+      403,
+      "business_not_accessible",
+    );
+  }
+  const isAdmin = asStringArray(targetBusiness.permitted_roles).some((role) => role.toUpperCase() === "ADMIN");
+  if (!isAdmin) {
+    throw new MetaBusinessClaimError(
+      "Only an Admin of the selected Business Portfolio can submit an Ad Account ownership claim. Choose another account or ask a Business Admin to perform this step in Meta.",
+      403,
+      "business_admin_required",
+    );
+  }
+
+  const account = await graphGet<never>(
+    graphApiVersion,
+    accountNodeId,
+    accessToken,
+    { fields: "id,name,business{id,name}" },
+  );
+  if (account.business?.id) {
+    const ownerId = String(account.business.id);
+    throw new MetaBusinessClaimError(
+      ownerId === targetBusinessId
+        ? "This Ad Account is already owned by the selected Business Portfolio. Refresh the connection checks."
+        : `This Ad Account is already owned by another Business Portfolio (${ownerId}). AdSyntra will not attempt to claim or move an already-owned account.`,
+      409,
+      ownerId === targetBusinessId ? "already_owned_by_target" : "owned_by_another_business",
+    );
+  }
+
+  const businessAccounts = await graphList<MetaBusinessAdAccount>(
+    graphApiVersion,
+    `${encodeURIComponent(targetBusinessId)}/owned_ad_accounts`,
+    accessToken,
+    "id,account_id,name,account_status,access_type",
+  );
+  const selectedAccountAccess = businessAccounts.find((item) =>
+    metaConnectionId(asString(item.id) ?? asString(item.account_id) ?? "") === accountNodeId,
+  );
+  if (selectedAccountAccess?.access_type?.toUpperCase() === "AGENCY") {
+    return {
+      status: "ALREADY_ACCESSIBLE",
+      businessId: targetBusinessId,
+      adAccountId: accountNodeId,
+      message: "The selected Business Portfolio already has agency access to this Ad Account. No ownership claim is needed.",
+    };
+  }
+  if (selectedAccountAccess?.access_type?.toUpperCase() === "OWNER") {
+    throw new MetaBusinessClaimError(
+      "Meta reports that this Business Portfolio already owns the selected Ad Account. Refresh the Business Portfolio relationship check before continuing.",
+      409,
+      "already_owned_by_target",
+    );
+  }
+  if (selectedAccountAccess) {
+    throw new MetaBusinessClaimError(
+      "Meta lists this Ad Account in the Business Portfolio inventory but did not return a recognized OWNER or AGENCY access type. AdSyntra will not attempt an ownership claim until the relationship can be verified.",
+      409,
+      "business_access_type_unverified",
+    );
+  }
+
+  let claimResponse: MetaGraphEnvelope<never>;
+  try {
+    claimResponse = await graphPost<never>(
+      graphApiVersion,
+      `${encodeURIComponent(targetBusinessId)}/owned_ad_accounts`,
+      accessToken,
+      { adaccount_id: accountNodeId },
+    );
+  } catch (error) {
+    // Meta rejects personal ad accounts with no activity history from migration.
+    // This is a permanent eligibility result for this account/claim path, not a
+    // transient failure. Return a distinct result so the UI can stop retries.
+    if (error instanceof MetaGraphRequestError && error.code === 3994 && error.subcode === 1690113) {
+      return {
+        status: "NOT_ELIGIBLE_FOR_MIGRATION",
+        businessId: targetBusinessId,
+        adAccountId: accountNodeId,
+        message: "Meta does not allow this personal Ad Account to be migrated because it has no advertising activity history. You can keep using it in AdSyntra if your Meta permissions allow. If you specifically need a Business-owned account, create a new Ad Account inside the selected Business Portfolio, then refresh your Meta accounts and select it.",
+      };
+    }
+    // Meta documents this as an existing claim attempt. Never automatically retry it.
+    if (error instanceof MetaGraphRequestError && error.code === 3936) {
+      return {
+        status: "PENDING_OR_ALREADY_SUBMITTED",
+        businessId: targetBusinessId,
+        adAccountId: accountNodeId,
+        message: "Meta reports that a claim request was already attempted. AdSyntra will not submit another request. Check Business notifications and Ads Manager for its current status.",
+      };
+    }
+    throw error;
+  }
+
+  const accessStatus = asString(claimResponse.access_status)?.toUpperCase();
+  if (accessStatus === "CONFIRMED") {
+    // Re-read ownership before reporting success; POST success alone is not enough.
+    const verifiedAccount = await graphGet<never>(
+      graphApiVersion,
+      accountNodeId,
+      accessToken,
+      { fields: "id,business{id,name}" },
+    );
+    if (String(verifiedAccount.business?.id ?? "") === targetBusinessId) {
+      return {
+        status: "CONFIRMED",
+        businessId: targetBusinessId,
+        adAccountId: accountNodeId,
+        message: "Meta confirmed the ownership claim, and AdSyntra verified that the Ad Account now belongs to the selected Business Portfolio.",
+      };
+    }
+    return {
+      status: "UNVERIFIED",
+      businessId: targetBusinessId,
+      adAccountId: accountNodeId,
+      message: "Meta returned CONFIRMED, but the follow-up ownership read has not reflected the new relationship yet. Refresh the checks before taking another action.",
+    };
+  }
+
+  if (accessStatus === "PENDING") {
+    return {
+      status: "PENDING",
+      businessId: targetBusinessId,
+      adAccountId: accountNodeId,
+      message: "Meta submitted the ownership request. An Ad Account Admin must review and accept it in Meta before the Business Portfolio relationship is confirmed.",
+    };
+  }
+
+  return {
+    status: "UNVERIFIED",
+    businessId: targetBusinessId,
+    adAccountId: accountNodeId,
+    message: "Meta accepted the request but did not return a recognized ownership status. Check Meta Business notifications; do not submit the claim again until its status is known.",
+  };
+}
+
 function buildGroupStatus(
   itemsCount: number,
   sourceStates: MetaReadiness[],
@@ -612,6 +845,7 @@ export async function discoverMetaAssetReadiness(
   const hasAdsManagement = isGranted(permissionStates, "ads_management", permissionLookupSucceeded);
 
   let selectedAccountBusiness: { id: string; name: string | null } | null = null;
+  let selectedAccountBusinessLookupSucceeded = false;
   if (selectedAdAccount) {
     const selectedAccountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
     if (selectedAccountNodeId) {
@@ -622,6 +856,7 @@ export async function discoverMetaAssetReadiness(
           accessToken,
           { fields: "id,business{id,name}" },
         );
+        selectedAccountBusinessLookupSucceeded = true;
         if (accountBusinessNode.business?.id) {
           selectedAccountBusiness = {
             id: String(accountBusinessNode.business.id),
@@ -642,9 +877,11 @@ export async function discoverMetaAssetReadiness(
       const id = asString(cachedBusiness.id);
       if (id) selectedAccountBusiness = { id, name: asString(cachedBusiness.name) };
     }
+
   }
 
   let selectedAccountPromotedPageIds: Set<string> | null = null;
+  let selectedAccountPromotedPages: MetaPage[] = [];
   let selectedAccountPageCheckStatus: "success" | "permission_missing" | "unable_to_verify" | "not_checked" =
     selectedAdAccount ? "unable_to_verify" : "not_checked";
   if (selectedAdAccount) {
@@ -661,6 +898,7 @@ export async function discoverMetaAssetReadiness(
           accessToken,
           "id,name",
         );
+        selectedAccountPromotedPages = promotedPages;
         selectedAccountPromotedPageIds = new Set(
           promotedPages.map((page) => asString(page.id)).filter((id): id is string => Boolean(id)),
         );
@@ -712,6 +950,9 @@ export async function discoverMetaAssetReadiness(
         verificationStatus: asString(item.verification_status),
         permittedRoles: asStringArray(item.permitted_roles),
         discoverySource: "connected_meta_identity",
+        selectedAdAccountRelationship: "not_selected" as MetaBusinessAdAccountRelationship,
+        canClaimSelectedAdAccount: false,
+        selectedAdAccountOwner: selectedAccountBusiness,
       }));
       businessPortfolios.status = businessState;
       businessPortfolios.message = businesses.length
@@ -744,6 +985,9 @@ export async function discoverMetaAssetReadiness(
         verificationStatus: null,
         permittedRoles: [],
         discoverySource: "selected_ad_account_owner",
+        selectedAdAccountRelationship: "not_selected",
+        canClaimSelectedAdAccount: false,
+        selectedAdAccountOwner: selectedAccountBusiness,
       });
       businesses.push({
         id: selectedAccountBusiness.id,
@@ -757,6 +1001,45 @@ export async function discoverMetaAssetReadiness(
       businessPortfolios.message = "A Business Portfolio was identified from the selected Ad Account, but it was not returned in the connected identity's Business Portfolio membership list. AdSyntra will attempt separate read-only asset checks and show any permission errors.";
     } else {
       businessPortfolios.message = `${businessPortfolios.items.length} Business Portfolio${businessPortfolios.items.length === 1 ? "" : "s"} discovered, including the selected Ad Account's owner.`;
+    }
+  }
+
+  const businessAccountInventory = new Map<string, {
+    checkSucceeded: boolean;
+    accountFound: boolean;
+    accessType: string | null;
+  }>();
+  const selectedAccountNodeIdForBusinessCheck = selectedAdAccount
+    ? metaConnectionId(selectedAdAccount.externalAccountId)
+    : null;
+
+  if (selectedAccountNodeIdForBusinessCheck) {
+    const portfoliosToCheck = businessPortfolios.items.slice(0, MAX_BUSINESSES_TO_EXPAND);
+    if (businessPortfolios.items.length > portfoliosToCheck.length) {
+      warnings.push(`Business Ad Account relationship checks are limited to the first ${MAX_BUSINESSES_TO_EXPAND} accessible Portfolios in this refresh.`);
+    }
+    for (const portfolio of portfoliosToCheck) {
+      const businessId = asString(portfolio.id);
+      if (!businessId) continue;
+      try {
+        const businessAccounts = await graphList<MetaBusinessAdAccount>(
+          graphApiVersion,
+          `${encodeURIComponent(businessId)}/owned_ad_accounts`,
+          accessToken,
+          "id,account_id,name,account_status,access_type",
+        );
+        const matchingAccount = businessAccounts.find((account) =>
+          metaConnectionId(asString(account.id) ?? asString(account.account_id) ?? "") === selectedAccountNodeIdForBusinessCheck,
+        );
+        businessAccountInventory.set(businessId, {
+          checkSucceeded: true,
+          accountFound: Boolean(matchingAccount),
+          accessType: asString(matchingAccount?.access_type)?.toUpperCase() ?? null,
+        });
+      } catch (error) {
+        businessAccountInventory.set(businessId, { checkSucceeded: false, accountFound: false, accessType: null });
+        warnings.push(`Ad Account inventory for Business Portfolio ${businessId} could not be loaded: ${errorMessage(error)}`);
+      }
     }
   }
 
@@ -843,6 +1126,26 @@ export async function discoverMetaAssetReadiness(
       pageSourceStates.push(readinessForGraphError(error));
       warnings.push(`Direct Facebook Page discovery failed: ${errorMessage(error)}`);
     }
+  }
+
+  // Preserve the Page rows returned directly by the selected Ad Account so
+  // Provider Settings can display account-scoped connections without relying
+  // on the identity-wide or Business Portfolio Page inventories.
+  for (const promotedPage of selectedAccountPromotedPages) {
+    const id = asString(promotedPage.id);
+    if (!id) continue;
+    const existing = pageMap.get(id) ?? {
+      id,
+      name: asString(promotedPage.name) ?? `Facebook Page ${id}`,
+      category: null,
+      source: new Set<string>(),
+      tasks: new Set<string>(),
+    };
+    existing.source.add("selected_account_promote_pages");
+    if (!existing.name || existing.name.startsWith("Facebook Page ")) {
+      existing.name = asString(promotedPage.name) ?? existing.name;
+    }
+    pageMap.set(id, existing);
   }
 
   const pixelMap = new Map<string, {
@@ -1196,12 +1499,62 @@ export async function discoverMetaAssetReadiness(
           message: `The selected ad account could not be re-validated with Meta: ${errorMessage(error)}`,
           linkedInstagramAccounts: [],
           userAccess: classifyMetaUserTasks(undefined),
-          business: null,
+          business: selectedAccountBusiness,
         };
         warnings.push(`Selected Meta ad account validation failed: ${errorMessage(error)}`);
       }
     }
   }
+
+  businessPortfolios.items = businessPortfolios.items.map((portfolio) => {
+    const isOwner = selectedAccountBusiness?.id === portfolio.id;
+    const businessAccountCheck = businessAccountInventory.get(portfolio.id);
+    const accessType = businessAccountCheck?.accessType;
+    const isBusinessAdmin = portfolio.permittedRoles.some((role) => role.toUpperCase() === "ADMIN");
+    let relationship: MetaBusinessAdAccountRelationship = "not_selected";
+
+    if (selectedAdAccount) {
+      if (selectedAccountBusinessLookupSucceeded && selectedAccountBusiness) {
+        if (isOwner) {
+          relationship = accessType === "AGENCY" ? "unable_to_verify" : "owned_by_selected_business";
+        } else if (accessType === "AGENCY") {
+          relationship = "agency_access";
+        } else if (!businessAccountCheck?.checkSucceeded) {
+          relationship = "unable_to_verify";
+        } else if (businessAccountCheck.accountFound) {
+          relationship = "unable_to_verify";
+        } else {
+          relationship = "owned_by_another_business";
+        }
+      } else if (selectedAccountBusinessLookupSucceeded && !selectedAccountBusiness) {
+        relationship = businessAccountCheck?.checkSucceeded && !businessAccountCheck.accountFound
+          ? "not_connected"
+          : "unable_to_verify";
+      } else if (accessType === "OWNER") {
+        relationship = "owned_by_selected_business";
+      } else if (accessType === "AGENCY") {
+        relationship = "agency_access";
+      } else {
+        relationship = "unable_to_verify";
+      }
+    }
+
+    const canClaimSelectedAdAccount = Boolean(
+      selectedAdAccount &&
+      selectedAccountBusinessLookupSucceeded &&
+      !selectedAccountBusiness &&
+      businessAccountCheck?.checkSucceeded &&
+      !businessAccountCheck.accountFound &&
+      isBusinessAdmin,
+    );
+
+    return {
+      ...portfolio,
+      selectedAdAccountRelationship: relationship,
+      canClaimSelectedAdAccount,
+      selectedAdAccountOwner: selectedAccountBusiness,
+    };
+  });
 
   return {
     success: true,

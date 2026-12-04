@@ -36,6 +36,7 @@ import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import MoreHorizOutlinedIcon from "@mui/icons-material/MoreHorizOutlined";
 import PersonOutlineRoundedIcon from "@mui/icons-material/PersonOutlineRounded";
 import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import { authenticatedApiRequest } from "@/lib/api";
@@ -322,102 +323,59 @@ function ThemePreferenceSync() {
 }
 
 // ── Navigation config ───────────────────────────────────
-const navigationGroups = [
+const navigation = [
   {
-    label: "Workspace",
-    items: [
-      {
-        label: "Overview",
-        href: "/dashboard",
-        icon: DashboardOutlinedIcon,
-        description: "Workspace summary & KPIs",
-      },
-      {
-        label: "Business Starter Kit",
-        href: "/dashboard/business-kit",
-        icon: AutoAwesomeOutlinedIcon,
-        description: "Set up your business and save campaign starting points",
-      },
-    ],
+    label: "Home",
+    href: "/dashboard",
+    icon: DashboardOutlinedIcon,
+    description: "Your performance and account overview",
   },
   {
-    label: "Ad Management",
-    items: [
-      {
-        label: "Campaigns",
-        href: "/dashboard/campaigns",
-        icon: CampaignOutlinedIcon,
-        description: "Create & manage campaigns",
-      },
-      {
-        label: "Campaign Templates",
-        href: "/dashboard/campaigns/templates",
-        icon: AutoAwesomeOutlinedIcon,
-        description: "Start campaigns from curated templates",
-      },
-      {
-        label: "Ads Management",
-        href: "/dashboard/ads",
-        icon: AdUnitsOutlinedIcon,
-        description: "Manage published Google & Meta ads",
-      },
-      {
-        label: "Asset Library",
-        href: "/dashboard/assets",
-        icon: PhotoLibraryOutlinedIcon,
-        description: "Manage images, videos & advertising assets",
-      },
-      {
-        label: "AI Creation",
-        href: "/dashboard/ai-creation",
-        icon: AutoAwesomeOutlinedIcon,
-        description: "Generate advertising creatives using AI",
-      },
-    ],
+    label: "Campaigns",
+    href: "/dashboard/campaigns",
+    icon: CampaignOutlinedIcon,
+    description: "Manage campaigns, Google ad groups, Meta ad sets and their ads",
   },
   {
-    label: "Marketing",
-    items: [
-      {
-        label: "Audiences",
-        href: "/dashboard/audiences",
-        icon: GroupsOutlinedIcon,
-        description: "Manage advertising audiences",
-      },
-      {
-        label: "Conversions & Tracking",
-        href: "/dashboard/conversions",
-        icon: TrackChangesOutlinedIcon,
-        description: "Manage conversion tracking and pixels",
-      },
-    ],
+    label: "Ads",
+    href: "/dashboard/ads",
+    icon: AdUnitsOutlinedIcon,
+    description: "Review and manage individual ads across providers",
   },
   {
-    label: "Account",
-    items: [
-      {
-        label: "Billing",
-        href: "/dashboard/billing",
-        icon: CreditCardOutlinedIcon,
-        description: "Manage advertising spend and billing",
-      },
-      {
-        label: "Provider Settings",
-        href: "/dashboard/provider",
-        icon: CableOutlinedIcon,
-        description: "Connect Google & Meta accounts",
-      },
-      {
-        label: "Settings",
-        href: "/dashboard/settings",
-        icon: SettingsOutlinedIcon,
-        description: "Manage application settings",
-      },
-    ],
+    label: "Creatives",
+    href: "/dashboard/assets",
+    icon: PhotoLibraryOutlinedIcon,
+    description: "Create and organize ad creatives and assets",
+  },
+  {
+    label: "Audiences",
+    href: "/dashboard/audiences",
+    icon: GroupsOutlinedIcon,
+    description: "Manage reusable advertising audiences",
   },
 ];
 
-const navigation = navigationGroups.flatMap((group) => group.items);
+const secondaryNavigation = [
+  {
+    label: "Tracking",
+    href: "/dashboard/conversions",
+    icon: TrackChangesOutlinedIcon,
+    description: "Manage conversions and tracking",
+  },
+  {
+    label: "Spend & billing",
+    href: "/dashboard/billing",
+    icon: CreditCardOutlinedIcon,
+    description: "Review advertising spend and billing details",
+  },
+  {
+    label: "Ad accounts",
+    href: "/dashboard/provider",
+    icon: CableOutlinedIcon,
+    description: "Connect Google Ads and Meta Ads accounts",
+  },
+];
 
 // ── Layout ──────────────────────────────────────────────
 export default function DashboardLayout({
@@ -427,6 +385,7 @@ export default function DashboardLayout({
 }>) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreMenuAnchor, setMoreMenuAnchor] = useState<HTMLElement | null>(null);
   const [createMenuAnchor, setCreateMenuAnchor] = useState<HTMLElement | null>(
     null
   );
@@ -440,39 +399,21 @@ export default function DashboardLayout({
   const createMenuItems = [
     {
       label: "Campaign",
-      description: "Open the campaign builder",
-      href: "/dashboard/campaigns/new",
+      description: "Choose a playbook or start from scratch",
+      href: "/dashboard/campaigns/templates",
       icon: CampaignOutlinedIcon,
     },
     {
-      label: "Audience",
-      description: "Create and manage audience segments",
-      href: "/dashboard/audiences",
-      icon: GroupsOutlinedIcon,
-    },
-    {
-      label: "Conversion",
-      description: "Set up conversion actions and tracking",
-      href: "/dashboard/conversions",
-      icon: TrackChangesOutlinedIcon,
-    },
-    {
-      label: "Ad",
-      description: "Open the ads management workspace",
-      href: "/dashboard/ads",
-      icon: AdUnitsOutlinedIcon,
-    },
-    {
-      label: "AI creative",
-      description: "Generate ad copy and creatives",
+      label: "Creative",
+      description: "Create ad copy and visual variations",
       href: "/dashboard/ai-creation",
       icon: AutoAwesomeOutlinedIcon,
     },
     {
-      label: "Asset",
-      description: "Open the asset library",
-      href: "/dashboard/assets",
-      icon: PhotoLibraryOutlinedIcon,
+      label: "Audience",
+      description: "Build and manage audience segments",
+      href: "/dashboard/audiences",
+      icon: GroupsOutlinedIcon,
     },
   ];
 
@@ -489,12 +430,14 @@ export default function DashboardLayout({
       }
     }
 
+    if (href === "/dashboard/assets" && pathname.startsWith("/dashboard/ai-creation")) return true;
+
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
   const activeItem = useMemo(
     () =>
-      navigation
+      [...navigation, ...secondaryNavigation]
         .filter((item) => isActive(item.href))
         .sort((a, b) => b.href.length - a.href.length)[0],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -532,83 +475,75 @@ export default function DashboardLayout({
         </IconButton>
       </div>
 
-      {/* Navigation */}
+      {/* Primary navigation: keep the most-used workspaces visible. */}
       <div className="flex-1 overflow-y-auto px-3 py-5">
-        {navigationGroups.map((group) => (
-          <div key={group.label} className="mb-6 last:mb-0">
-            <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
-              {group.label}
-            </p>
+        <nav className="space-y-1" aria-label="Main navigation">
+          {navigation.map((item) => {
+            const active = isActive(item.href);
+            const Icon = item.icon;
 
-            <nav className="space-y-0.5" aria-label={`${group.label} navigation`}>
-              {group.items.map((item) => {
-                const active = isActive(item.href);
-                const Icon = item.icon;
+            return (
+              <Tooltip
+                key={item.href}
+                title={item.description}
+                placement="right"
+                arrow
+                enterDelay={700}
+              >
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setMobileOpen(false)}
+                  className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                    active
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                  }`}
+                >
+                  <Icon
+                    sx={{
+                      fontSize: 20,
+                      color: active ? "primary.main" : "inherit",
+                    }}
+                  />
+                  <span className="flex-1">{item.label}</span>
+                  {active && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                  )}
+                </Link>
+              </Tooltip>
+            );
+          })}
 
-                return (
-                  <Tooltip
-                    key={item.href}
-                    title={item.description}
-                    placement="right"
-                    arrow
-                    enterDelay={700}
-                  >
-                    <Link
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => setMobileOpen(false)}
-                      className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-                        active
-                          ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                      }`}
-                    >
-                      <Icon
-                        sx={{
-                          fontSize: 20,
-                          color: active ? "primary.main" : "inherit",
-                        }}
-                      />
-                      <span className="flex-1">{item.label}</span>
-                      {active && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-                      )}
-                    </Link>
-                  </Tooltip>
-                );
-              })}
-            </nav>
-          </div>
-        ))}
+          <Button
+            fullWidth
+            variant="text"
+            color="inherit"
+            startIcon={<MoreHorizOutlinedIcon />}
+            endIcon={<ExpandMoreRoundedIcon />}
+            onClick={(event) => setMoreMenuAnchor(event.currentTarget)}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(moreMenuAnchor) ? "true" : undefined}
+            sx={{
+              justifyContent: "flex-start",
+              borderRadius: 2,
+              px: 1.5,
+              py: 1.15,
+              mt: 0.5,
+              textTransform: "none",
+              fontWeight: 600,
+              color: secondaryNavigation.some((item) => isActive(item.href)) ? "primary.main" : "text.secondary",
+              backgroundColor: secondaryNavigation.some((item) => isActive(item.href)) ? "action.hover" : "transparent",
+            }}
+          >
+            More
+          </Button>
+        </nav>
       </div>
 
-      {/* Footer promo card */}
-      <div className="border-t border-slate-200 p-3 dark:border-slate-800">
-        <div className="rounded-xl bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 p-3 ring-1 ring-blue-100 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40 dark:ring-slate-700">
-          <div className="flex items-start gap-2">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm">
-              <AutoAwesomeOutlinedIcon
-                sx={{ fontSize: 16, color: "primary.main" }}
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                AI Creative Studio
-              </p>
-              <p className="mt-0.5 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
-                Generate ads for Google &amp; Meta in seconds.
-              </p>
-              <Link
-                href="/dashboard/ai-creation"
-                className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200"
-              >
-                Try it now
-                <ChevronRightOutlinedIcon sx={{ fontSize: 12 }} />
-              </Link>
-            </div>
-          </div>
-        </div>
-        <p className="mt-3 px-1 text-[10px] text-slate-400 dark:text-slate-500">
+      {/* Secondary tools live under More to keep the sidebar focused. */}
+      <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+        <p className="text-[10px] text-slate-400 dark:text-slate-500">
           © {new Date().getFullYear()} AdSyntra
         </p>
       </div>
@@ -822,6 +757,54 @@ export default function DashboardLayout({
               secondaryTypographyProps={{ fontSize: 11 }}
             />
           </MenuItem>
+        </Menu>
+
+        <Menu
+          id="more-navigation-menu"
+          anchorEl={moreMenuAnchor}
+          open={Boolean(moreMenuAnchor)}
+          onClose={() => setMoreMenuAnchor(null)}
+          anchorOrigin={{ vertical: "top", horizontal: "right" }}
+          transformOrigin={{ vertical: "top", horizontal: "left" }}
+          slotProps={{
+            paper: {
+              sx: {
+                ml: 1,
+                minWidth: 230,
+                p: 0.75,
+                border: "1px solid",
+                borderColor: "divider",
+                borderRadius: 2.5,
+              },
+            },
+          }}
+        >
+          {secondaryNavigation.map((item) => {
+            const Icon = item.icon;
+            return (
+              <MenuItem
+                key={item.href}
+                component={Link}
+                href={item.href}
+                onClick={() => {
+                  setMoreMenuAnchor(null);
+                  setMobileOpen(false);
+                }}
+                selected={isActive(item.href)}
+                sx={{ borderRadius: 2, py: 1.1, gap: 1 }}
+              >
+                <ListItemIcon sx={{ minWidth: 30 }}>
+                  <Icon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText
+                  primary={item.label}
+                  secondary={item.description}
+                  primaryTypographyProps={{ fontSize: 13, fontWeight: 700 }}
+                  secondaryTypographyProps={{ fontSize: 11 }}
+                />
+              </MenuItem>
+            );
+          })}
         </Menu>
 
         <ThemePreferenceSync />

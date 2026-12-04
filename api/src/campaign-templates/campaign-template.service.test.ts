@@ -5,6 +5,7 @@ import {
   detectBusinessIndustry,
   searchCampaignTemplates,
   validateCampaignTemplateQuery,
+  validateCampaignTemplateHierarchy,
 } from "./campaign-template.service.js";
 import { CAMPAIGN_STARTER_TEMPLATES } from "./campaign-template.catalog.js";
 
@@ -153,4 +154,31 @@ test("expanded hierarchy preserves the legacy copy and creative brief fields", (
   assert.ok(template.metaPrimaryText.length > 0);
   assert.ok(template.creative.imagePrompt.length > 100);
   assert.equal(template.hierarchy.campaign.objective, template.objective);
+});
+
+
+test("campaign hierarchy validation accepts the default catalog and detects provider omissions", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    assert.deepEqual(validateCampaignTemplateHierarchy(template), []);
+  }
+
+  const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("googleAds"));
+  assert.ok(template);
+  const invalid = {
+    ...template,
+    hierarchy: {
+      campaign: {
+        objective: template.objective,
+        metaAds: template.hierarchy.campaign.metaAds,
+      },
+    },
+  } as typeof template;
+  assert.ok(validateCampaignTemplateHierarchy(invalid).some((issue) => issue.includes("missing its Google Ads campaign configuration")));
+});
+
+test("industry keyword matching avoids substring collisions while preserving valid terms", () => {
+  assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
+  assert.equal(detectBusinessIndustry("We offer workshops and courses for professionals."), "EDUCATION");
+  assert.equal(detectBusinessIndustry("We build apps for teams."), "SAAS");
+  assert.equal(detectBusinessIndustry("We provide plumbing and home repair services."), "LOCAL_SERVICES");
 });

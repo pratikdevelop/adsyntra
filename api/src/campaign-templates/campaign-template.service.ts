@@ -7,6 +7,7 @@ import type {
   CampaignTemplateIndustry,
   CampaignTemplateObjective,
   CampaignTemplateProvider,
+  CampaignTemplateCreativeRequirement,
 } from "./campaign-template.types.js";
 
 export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.0.0";
@@ -75,12 +76,12 @@ export function detectBusinessIndustry(
 ): CampaignTemplateIndustry {
   const value = `${businessName} ${businessDescription}`.toLowerCase();
 
-  if (/(e-commerce|ecommerce|online store|shop|sell products|product store|fashion|clothing|retail)/.test(value)) return "ECOMMERCE";
-  if (/(real estate|realty|property|properties|flats|apartments|plots|builder|broker)/.test(value)) return "REAL_ESTATE";
-  if (/(school|college|institute|education|course|training|coaching|academy|tuition)/.test(value)) return "EDUCATION";
-  if (/(saas|software|app|platform|subscription|demo request|cloud product)/.test(value)) return "SAAS";
-  if (/(hotel|restaurant|cafe|café|resort|homestay|hospitality|food service)/.test(value)) return "HOSPITALITY";
-  if (/(service|cleaning|plumb|electric|repair|maintenance|agency|salon|clinic|consult)/.test(value)) return "LOCAL_SERVICES";
+  if (/\b(e-commerce|ecommerce|online store|shops?|shopping|sell products|product store|fashion|clothing|retail)\b/.test(value)) return "ECOMMERCE";
+  if (/\b(real estate|realty|property|properties|flats|apartments|plots|builder|broker)\b/.test(value)) return "REAL_ESTATE";
+  if (/\b(school|college|institute|education|courses?|training|coaching|academy|tuition)\b/.test(value)) return "EDUCATION";
+  if (/\b(saas|software|apps?|platform|subscription|demo request|cloud product)\b/.test(value)) return "SAAS";
+  if (/\b(hotels?|restaurants?|cafes?|café|cafés|resorts?|homestays?|hospitality|food service)\b/.test(value)) return "HOSPITALITY";
+  if (/\b(services?|cleaning|plumb\w*|electric\w*|repairs?|maintenance|agencies?|salons?|clinics?|consult\w*)\b/.test(value)) return "LOCAL_SERVICES";
 
   return "GENERAL";
 }
@@ -120,10 +121,93 @@ export function validateCampaignTemplateQuery(
   };
 }
 
+
+/**
+ * Validates the nested catalog contract at the API boundary. Catalog entries are
+ * static defaults today; validating them here prevents an incomplete hierarchy
+ * from being returned to the builder if a future edit bypasses the typed helper.
+ */
+export function validateCampaignTemplateHierarchy(
+  template: CampaignStarterTemplate,
+): string[] {
+  const issues: string[] = [];
+  const campaign = template.hierarchy?.campaign;
+
+  if (!campaign) return [`Template "${template.id}" has no campaign hierarchy.`];
+  if (campaign.objective !== template.objective) {
+    issues.push(`Template "${template.id}" hierarchy objective does not match its legacy objective.`);
+  }
+
+  const hasGoogle = template.providers.includes("googleAds");
+  if (hasGoogle && !campaign.googleAds) {
+    issues.push(`Template "${template.id}" is missing its Google Ads campaign configuration.`);
+  }
+  if (!hasGoogle && campaign.googleAds) {
+    issues.push(`Template "${template.id}" has a Google Ads configuration but does not list that provider.`);
+  }
+  if (campaign.googleAds) {
+    if (campaign.googleAds.campaignType !== template.googleCampaignType) {
+      issues.push(`Template "${template.id}" Google campaign type is inconsistent.`);
+    }
+    if (campaign.googleAds.adGroups.length === 0) {
+      issues.push(`Template "${template.id}" Google campaign must contain at least one ad group.`);
+    }
+    for (const group of campaign.googleAds.adGroups) {
+      if (!group.id.trim() || !group.name.trim() || group.ads.length === 0) {
+        issues.push(`Template "${template.id}" Google ad groups need an ID, name and at least one ad.`);
+      }
+      for (const ad of group.ads) {
+        if (!ad.id.trim() || ad.creativeRequirements.length === 0) {
+          issues.push(`Template "${template.id}" Google ads need an ID and creative requirements.`);
+        }
+        if (!ad.creativeRequirements.some((requirement: CampaignTemplateCreativeRequirement) => requirement.kind === "TEXT")) {
+          issues.push(`Template "${template.id}" Google ads need a text creative requirement.`);
+        }
+        if (campaign.googleAds.campaignType !== "SEARCH" &&
+            !ad.creativeRequirements.some((requirement: CampaignTemplateCreativeRequirement) => requirement.kind === "IMAGE")) {
+          issues.push(`Template "${template.id}" non-Search Google ads need an image creative requirement.`);
+        }
+      }
+    }
+  }
+
+  const hasMeta = template.providers.includes("metaAds");
+  if (hasMeta && !campaign.metaAds) {
+    issues.push(`Template "${template.id}" is missing its Meta Ads campaign configuration.`);
+  }
+  if (!hasMeta && campaign.metaAds) {
+    issues.push(`Template "${template.id}" has a Meta Ads configuration but does not list that provider.`);
+  }
+  if (campaign.metaAds) {
+    if (campaign.metaAds.optimizationGoal !== template.metaOptimizationGoal) {
+      issues.push(`Template "${template.id}" Meta optimization goal is inconsistent.`);
+    }
+    if (campaign.metaAds.adSets.length === 0) {
+      issues.push(`Template "${template.id}" Meta campaign must contain at least one ad set.`);
+    }
+    for (const adSet of campaign.metaAds.adSets) {
+      if (!adSet.id.trim() || !adSet.name.trim() || adSet.ads.length === 0) {
+        issues.push(`Template "${template.id}" Meta ad sets need an ID, name and at least one ad.`);
+      }
+      for (const ad of adSet.ads) {
+        if (!ad.id.trim() || !ad.creativeRequirements.some((requirement) => requirement.kind === "IMAGE")) {
+          issues.push(`Template "${template.id}" Meta ads need an ID and image creative requirement.`);
+        }
+      }
+    }
+  }
+
+  return issues;
+}
+
 export function searchCampaignTemplates(
   rawQuery: CampaignTemplateQuery,
 ): CampaignTemplateSearchResult {
   const query = validateCampaignTemplateQuery(rawQuery);
+  const hierarchyIssues = CAMPAIGN_STARTER_TEMPLATES.flatMap(validateCampaignTemplateHierarchy);
+  if (hierarchyIssues.length > 0) {
+    throw new Error(`Invalid campaign template catalog hierarchy: ${hierarchyIssues.join(" ")}`);
+  }
   const industry = detectBusinessIndustry(
     query.businessDescription,
     query.businessName,

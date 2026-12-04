@@ -1065,43 +1065,18 @@ function MetricCard({
   loading: boolean;
 }) {
   return (
-    <Card
-      variant="outlined"
-      sx={{
-        height: "100%",
-        borderRadius: 3,
-        borderColor: "#e2e8f0",
-        boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
-      }}
-    >
+    <Card className="overview-metric-card" variant="outlined" sx={{ height: "100%", borderRadius: 3.5, borderColor: "#e6e9f2", boxShadow: "0 5px 18px rgba(23, 32, 68, 0.035)" }}>
       <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
-        <div className="flex items-center justify-between gap-3">
-          <Typography variant="body2" color="text.secondary" fontWeight={600}>
-            {label}
-          </Typography>
-          <span
-            className={`flex h-10 w-10 items-center justify-center rounded-xl text-lg ${accent}`}
-          >
-            {icon}
-          </span>
+        <div className="overview-metric-top">
+          <Typography variant="body2" color="text.secondary" fontWeight={700}>{label}</Typography>
+          <span className={`overview-metric-icon ${accent}`}>{icon}</span>
         </div>
-        <Typography
-          variant="h4"
-          component="p"
-          fontWeight={750}
-          letterSpacing="-0.03em"
-          sx={{ mt: 2.5, color: "#0f172a" }}
-        >
+        <Typography variant="h4" component="p" fontWeight={800} letterSpacing="-0.045em"
+          sx={{ mt: 2.1, color: "text.primary", fontSize: { xs: 25, sm: 29 } }}>
           {loading ? <span className="text-slate-300">•••</span> : value}
         </Typography>
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          component="p"
-          sx={{ mt: 1, minHeight: 16 }}
-        >
-          {helper}
-        </Typography>
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.8, minHeight: 18, lineHeight: 1.5 }}>{helper}</Typography>
+        <div className="overview-metric-foot"><span /></div>
       </CardContent>
     </Card>
   );
@@ -1781,107 +1756,76 @@ export default function DashboardPage() {
 
   const isConnected = (report: ProviderReport) => report.status === "connected";
   const topCampaignRows = overview?.campaigns ?? [];
+  const connectedProviderCount = Number(isConnected(google)) + Number(isConnected(meta));
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 pb-10">
-      <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div>
-          <Typography variant="overline" color="primary.main" fontWeight={800}>
-            Workspace Overview
+    <div className="adsyntra-overview mx-auto max-w-[1440px] space-y-7 pb-10">
+      <section className="overview-hero">
+        <div className="overview-hero-glow" aria-hidden="true" />
+        <div className="overview-hero-copy">
+          <div className="overview-eyebrow"><span className="overview-eyebrow-mark">A</span>ADSYNTRA PERFORMANCE CENTER</div>
+          <Typography variant="h4" component="h1" fontWeight={800} letterSpacing="-0.045em"
+            sx={{ mt: 1.6, color: "text.primary", fontSize: { xs: 28, sm: 34, lg: 38 } }}>
+            Your ads, at a glance.
           </Typography>
-          <Typography
-            variant="h4"
-            component="h1"
-            fontWeight={800}
-            letterSpacing="-0.03em"
-            sx={{ mt: 0.5, color: "#0f172a" }}
-          >
-            Dashboard
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 570, lineHeight: 1.8 }}>
+            One clear view of your Google Ads and Meta Ads performance. Track spend, spot trends and understand what is driving results.
           </Typography>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ mt: 1, maxWidth: 650, lineHeight: 1.7 }}
-          >
-            A detailed view of your Google Ads and Meta Ads performance,
-            reporting and campaign insights.
-          </Typography>
-          {overview?.dateRange && (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              component="p"
-              sx={{ mt: 1 }}
-            >
-              Reporting period: {dateLabel(overview.dateRange.since, true)} –{" "}
-              {dateLabel(overview.dateRange.until, true)}
-            </Typography>
-          )}
+          <div className="overview-hero-meta">
+            <Chip size="small" color={demoMode ? "warning" : connectedProviderCount > 0 ? "success" : "default"} variant="outlined"
+              label={demoMode ? "Sample data preview" : loading ? "Updating reports" : `${connectedProviderCount}/2 platforms connected`} />
+            {overview?.dateRange && <span className="overview-date-range">Reporting period <b>{dateLabel(overview.dateRange.since, true)} – {dateLabel(overview.dateRange.until, true)}</b></span>}
+          </div>
+          <div className="overview-hero-cta">
+            <Button component={Link} href="/dashboard/campaigns/new" variant="contained" disableElevation endIcon={<span aria-hidden="true">↗</span>}
+              sx={{ borderRadius: 2.5, px: 2.2, py: 1.05, textTransform: "none", fontWeight: 750 }}>Create campaign</Button>
+            <Button component={Link} href="/dashboard/provider" variant="text" color="inherit"
+              sx={{ borderRadius: 2.5, px: 1.5, textTransform: "none", fontWeight: 700 }}>Manage connections</Button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            onClick={() => setDemoMode((enabled) => !enabled)}
-            aria-pressed={demoMode}
-            variant={demoMode ? "outlined" : "contained"}
-            color={demoMode ? "warning" : "secondary"}
-            startIcon={<AutoAwesomeRoundedIcon />}
-            sx={{
-              borderRadius: 2.5,
-              textTransform: "none",
-              fontWeight: 700,
-              boxShadow: "none",
-            }}
-          >
-            {demoMode ? "Exit demo data" : "Show demo data"}
-          </Button>
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            value={range}
-            onChange={(_event: unknown, value: RangeOption | null) => {
-              if (value) setRange(value);
-            }}
-            aria-label="Reporting date range"
-            sx={{
-              backgroundColor: "#fff",
-              borderRadius: 2.5,
-              "& .MuiToggleButton-root": {
-                px: 1.5,
-                py: 0.8,
-                textTransform: "none",
-                fontWeight: 700,
-                borderColor: "#e2e8f0",
-              },
-            }}
-          >
-            {RANGE_OPTIONS.map((option) => (
-              <ToggleButton key={option.value} value={option.value}>
-                {option.label}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-          <Button
-            type="button"
-            onClick={() => setRefreshKey((value) => value + 1)}
-            disabled={loading}
-            variant="outlined"
-            color="inherit"
-            startIcon={
-              loading ? <CircularProgress size={16} /> : <RefreshRoundedIcon />
-            }
-            sx={{
-              borderRadius: 2.5,
-              textTransform: "none",
-              fontWeight: 700,
-              borderColor: "#e2e8f0",
-              color: "#334155",
-            }}
-          >
-            {loading ? "Refreshing…" : "Refresh"}
-          </Button>
+        <div className="overview-hero-panel">
+          <div className="overview-hero-panel-heading">
+            <div><span className="overview-panel-kicker">WORKSPACE HEALTH</span>
+              <Typography variant="subtitle1" fontWeight={800} color="text.primary" sx={{ mt: 0.4 }}>Reporting status</Typography>
+            </div>
+            <span className={loading ? "overview-status-indicator is-loading" : "overview-status-indicator"} />
+          </div>
+          <div className="overview-platform-status">
+            <div className="overview-platform-row">
+              <span className="overview-platform-logo google">G</span><span className="overview-platform-name">Google Ads</span>
+              <Chip size="small" color={demoMode ? "warning" : google.status === "connected" ? "success" : google.status === "error" ? "error" : "default"} variant="outlined" label={demoMode ? "Preview" : statusLabel(google.status)} />
+            </div>
+            <div className="overview-platform-row">
+              <span className="overview-platform-logo meta">M</span><span className="overview-platform-name">Meta Ads</span>
+              <Chip size="small" color={demoMode ? "warning" : meta.status === "connected" ? "success" : meta.status === "error" ? "error" : "default"} variant="outlined" label={demoMode ? "Preview" : statusLabel(meta.status)} />
+            </div>
+          </div>
+          <div className="overview-hero-panel-footer">
+            <span>{demoMode ? "Showing fictional preview metrics" : "Provider data stays separated by account currency."}</span>
+            <Link href="/dashboard/provider">View accounts <span aria-hidden="true">→</span></Link>
+          </div>
         </div>
-      </header>
+        <div className="overview-hero-toolbar">
+          <div className="overview-toolbar-left">
+            <span className="overview-toolbar-label">DATE RANGE</span>
+            <ToggleButtonGroup size="small" exclusive value={range}
+              onChange={(_event: unknown, value: RangeOption | null) => { if (value) setRange(value); }}
+              aria-label="Reporting date range"
+              sx={{ backgroundColor: "rgba(255,255,255,.9)", borderRadius: 2.5,
+                "& .MuiToggleButton-root": { px: { xs: 1.1, sm: 1.5 }, py: 0.75, textTransform: "none", fontSize: 12, fontWeight: 750, borderColor: "#e5e7f2" } }}>
+              {RANGE_OPTIONS.map((option) => <ToggleButton key={option.value} value={option.value}>{option.label}</ToggleButton>)}
+            </ToggleButtonGroup>
+          </div>
+          <div className="overview-toolbar-actions">
+            <Button type="button" onClick={() => setDemoMode((enabled) => !enabled)} aria-pressed={demoMode}
+              variant="outlined" color={demoMode ? "warning" : "inherit"} startIcon={<AutoAwesomeRoundedIcon />}
+              sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 700, borderColor: "#e0e4ef" }}>{demoMode ? "Exit demo" : "Demo preview"}</Button>
+            <Button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading} variant="contained" disableElevation
+              startIcon={loading ? <CircularProgress size={15} /> : <RefreshRoundedIcon />}
+              sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 750, boxShadow: "none" }}>{loading ? "Refreshing" : "Refresh"}</Button>
+          </div>
+        </div>
+      </section>
 
       {demoMode && (
         <Alert

@@ -579,7 +579,7 @@ export default function MetaAssetReadinessPanel({
 
                   {selectedBusinessPortfolio.selectedAdAccountRelationship === "not_connected" && (
                     <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                      <p>The selected Ad Account has no owning Business Portfolio. You can request a one-time ownership claim for this Portfolio, provided you are its Business Admin.</p>
+                      <p>This Ad Account is not owned by a Business Portfolio. Business Portfolio ownership is optional for using AdSyntra: if your Meta permissions allow, you can continue with this Ad Account without claiming it. The one-time ownership claim below is optional and only needed if you specifically want this account owned by this Portfolio.</p>
                       {selectedBusinessPortfolio.canClaimSelectedAdAccount ? (
                         <button
                           type="button"
@@ -590,7 +590,7 @@ export default function MetaAssetReadinessPanel({
                           {claimAttemptedBusinessId === `${selectedBusinessPortfolio.id}:${displayResult.selectedAdAccount?.id ?? ""}` ? "Claim submitted / check status" : "Claim this Ad Account"}
                         </button>
                       ) : (
-                        <p className="mt-2 text-xs">Claim is unavailable because the required Business Admin role or relationship checks could not be verified. Switch to an account already associated with this Portfolio, or ask its Business Admin.</p>
+                        <p className="mt-2 text-xs">The optional ownership claim is unavailable because the required Business Admin role or relationship checks could not be verified. You can still use the selected Ad Account if Meta grants the required advertising permissions.</p>
                       )}
                     </div>
                   )}

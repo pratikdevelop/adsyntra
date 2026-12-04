@@ -43,8 +43,6 @@ import { authenticatedApiRequest } from "@/lib/api";
 // ── Static maps ─────────────────────────────────────────
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard/campaigns/new": "Create campaign",
-  "/dashboard/business-kit": "Business Starter Kit",
-  "/dashboard/business-kit/setup": "Set up your business",
   "/dashboard/profile": "My profile",
 };
 
@@ -332,12 +330,6 @@ const navigationGroups = [
         icon: DashboardOutlinedIcon,
         description: "Workspace summary & KPIs",
       },
-      {
-        label: "Business Starter Kit",
-        href: "/dashboard/business-kit",
-        icon: AutoAwesomeOutlinedIcon,
-        description: "Set up your business and save campaign starting points",
-      },
     ],
   },
   {
@@ -348,12 +340,6 @@ const navigationGroups = [
         href: "/dashboard/campaigns",
         icon: CampaignOutlinedIcon,
         description: "Create & manage campaigns",
-      },
-      {
-        label: "Campaign Templates",
-        href: "/dashboard/campaigns/templates",
-        icon: AutoAwesomeOutlinedIcon,
-        description: "Start campaigns from curated templates",
       },
       {
         label: "Ads Management",
@@ -440,8 +426,8 @@ export default function DashboardLayout({
   const createMenuItems = [
     {
       label: "Campaign",
-      description: "Open the campaign builder",
-      href: "/dashboard/campaigns/new",
+      description: "Choose a template or start from scratch",
+      href: "/dashboard/campaigns?create=1",
       icon: CampaignOutlinedIcon,
     },
     {

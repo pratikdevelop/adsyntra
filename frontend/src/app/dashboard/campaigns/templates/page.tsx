@@ -73,13 +73,7 @@ export default function CampaignTemplateStartPage() {
     return getCampaignTemplates({ industry, businessGoal: goal });
   }, [industry, goal]);
 
-  const availableGoals = useMemo(() => {
-    if (!industry) return [];
-    const supported = new Set(
-      getCampaignTemplates({ industry }).map((template) => template.businessGoal),
-    );
-    return GOALS.filter((item) => supported.has(item.value));
-  }, [industry]);
+  const availableGoals = useMemo(() => GOALS, []);
 
   const selectedIndustry = CAMPAIGN_TEMPLATE_INDUSTRIES.find(
     (item) => item.value === industry,

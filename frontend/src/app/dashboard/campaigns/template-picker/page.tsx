@@ -271,7 +271,15 @@ export default function CampaignTemplatePickerPage() {
     params.set("metaDescription", item.metaDescription);
     params.set("metaCreativeFormat", item.creative.format);
     params.set("metaCallToAction", item.creative.metaCallToAction);
-    params.set("creativePrompt", item.creative.imagePrompt);
+    params.set(
+      "creativePrompt",
+      [
+        item.creative.imagePrompt,
+        businessName.trim() ? `Brand name: ${businessName.trim()}.` : "",
+        `Business description from advertiser: ${businessDescription.trim()}`,
+        "Keep the actual product or service accurate to this business. Do not invent prices, discounts, guarantees, awards or customer claims.",
+      ].filter(Boolean).join("\n").slice(0, 2000),
+    );
     params.set("creativeStyle", item.creative.style);
     params.set("creativeAspectRatio", item.creative.aspectRatio);
     params.set("googleCreativeAspectRatio", item.creative.googleAspectRatio);

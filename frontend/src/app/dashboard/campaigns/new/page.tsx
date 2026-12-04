@@ -4597,6 +4597,13 @@ export default function CreateCampaignPage() {
 
     const metaOptimizationGoalValue = params.get("metaOptimizationGoal");
     if (metaOptimizationGoalValue) setMetaOptimizationGoal(metaOptimizationGoalValue);
+    if (objectiveValue === "APP_PROMOTION") {
+      setMetaDestinationType("APP");
+      setMetaCallToAction("INSTALL_MOBILE_APP");
+    } else {
+      setMetaDestinationType("WEBSITE");
+      setMetaCallToAction("LEARN_MORE");
+    }
 
     setMetaPrimaryText(params.get("metaPrimaryText") ?? "");
     setMetaAdHeadline(params.get("metaHeadline") ?? "");

@@ -96,3 +96,61 @@ test("template providers are limited to the connected catalog providers", () => 
     /provider must be googleAds or metaAds/,
   );
 });
+
+
+test("templates expose a full provider-specific campaign hierarchy", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    const campaign = template.hierarchy.campaign;
+    assert.equal(campaign.objective, template.objective);
+
+    if (template.providers.includes("googleAds")) {
+      assert.ok(campaign.googleAds);
+      assert.equal(campaign.googleAds.campaignType, template.googleCampaignType);
+      assert.equal(campaign.googleAds.performanceGoal, template.googlePerformanceGoal);
+      assert.ok(campaign.googleAds.adGroups.length >= 2);
+      for (const group of campaign.googleAds.adGroups) {
+        assert.ok(group.ads.length >= 2);
+        for (const ad of group.ads) {
+          assert.ok(ad.id);
+          assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "TEXT"));
+          if (template.googleCampaignType !== "SEARCH") {
+            assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "IMAGE"));
+          }
+        }
+      }
+    } else {
+      assert.equal(campaign.googleAds, undefined);
+    }
+
+    if (template.providers.includes("metaAds")) {
+      assert.ok(campaign.metaAds);
+      assert.equal(campaign.metaAds.optimizationGoal, template.metaOptimizationGoal);
+      assert.ok(campaign.metaAds.adSets.length >= 2);
+      for (const adSet of campaign.metaAds.adSets) {
+        assert.ok(adSet.ads.length >= 2);
+        for (const ad of adSet.ads) {
+          assert.equal(ad.format, "SINGLE_IMAGE");
+          assert.equal(ad.callToAction, template.creative.metaCallToAction);
+          assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "IMAGE"));
+        }
+      }
+    } else {
+      assert.equal(campaign.metaAds, undefined);
+    }
+
+    assert.equal("budget" in campaign, false);
+    assert.equal("schedule" in campaign, false);
+    assert.equal("accountId" in campaign, false);
+    assert.equal("trackingResourceId" in campaign, false);
+  }
+});
+
+test("expanded hierarchy preserves the legacy copy and creative brief fields", () => {
+  const template = CAMPAIGN_STARTER_TEMPLATES[0];
+  assert.ok(template);
+  assert.ok(template.googleHeadlines.length > 0);
+  assert.ok(template.googleDescriptions.length > 0);
+  assert.ok(template.metaPrimaryText.length > 0);
+  assert.ok(template.creative.imagePrompt.length > 100);
+  assert.equal(template.hierarchy.campaign.objective, template.objective);
+});

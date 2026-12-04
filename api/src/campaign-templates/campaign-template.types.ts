@@ -56,6 +56,93 @@ export interface CampaignCreativeBlueprint {
   imagePrompt: string;
 }
 
+
+export type GoogleCampaignAdFormat =
+  | "RESPONSIVE_SEARCH_AD"
+  | "RESPONSIVE_DISPLAY_AD"
+  | "DEMAND_GEN_AD"
+  | "APP_AD";
+
+export interface TextCreativeRequirement {
+  id: string;
+  kind: "TEXT";
+  required: boolean;
+  minHeadlines: number;
+  minDescriptions: number;
+}
+
+export interface ImageCreativeRequirement {
+  id: string;
+  kind: "IMAGE";
+  required: boolean;
+  minAssets: number;
+  aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
+  creativeBrief?: CampaignCreativeBlueprint;
+}
+
+export type CampaignTemplateCreativeRequirement =
+  | TextCreativeRequirement
+  | ImageCreativeRequirement;
+
+export interface GoogleCampaignAdTemplate {
+  id: string;
+  name: string;
+  format: GoogleCampaignAdFormat;
+  headlines: string[];
+  descriptions: string[];
+  creativeRequirements: CampaignTemplateCreativeRequirement[];
+}
+
+export interface GoogleAdGroupTemplate {
+  id: string;
+  name: string;
+  description: string;
+  ads: GoogleCampaignAdTemplate[];
+}
+
+export interface GoogleAdsCampaignTemplate {
+  campaignType: string;
+  performanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS";
+  adGroups: GoogleAdGroupTemplate[];
+}
+
+export interface MetaCampaignAdTemplate {
+  id: string;
+  name: string;
+  format: "SINGLE_IMAGE";
+  primaryText: string;
+  headline: string;
+  description: string;
+  callToAction: CampaignCreativeBlueprint["metaCallToAction"];
+  creativeRequirements: ImageCreativeRequirement[];
+}
+
+export interface MetaAdSetTemplate {
+  id: string;
+  name: string;
+  description: string;
+  ads: MetaCampaignAdTemplate[];
+}
+
+export interface MetaAdsCampaignTemplate {
+  optimizationGoal: string;
+  adSets: MetaAdSetTemplate[];
+}
+
+/**
+ * Reusable campaign blueprint. Shared campaign objective stays at the campaign
+ * level; Google ad groups and Meta ad sets retain their distinct provider shapes.
+ * It contains requirements and creative direction, never live account settings,
+ * budgets, schedules, tracking IDs or selected media assets.
+ */
+export interface CampaignTemplateHierarchy {
+  campaign: {
+    objective: CampaignTemplateObjective;
+    googleAds?: GoogleAdsCampaignTemplate;
+    metaAds?: MetaAdsCampaignTemplate;
+  };
+}
+
 export interface CampaignStarterTemplate {
   id: string;
   name: string;
@@ -73,4 +160,5 @@ export interface CampaignStarterTemplate {
   metaHeadline: string;
   metaDescription: string;
   creative: CampaignCreativeBlueprint;
+  hierarchy: CampaignTemplateHierarchy;
 }

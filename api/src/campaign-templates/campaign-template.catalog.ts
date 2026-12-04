@@ -4,6 +4,10 @@ import type {
   CampaignCreativeLayout,
   CampaignCreativeStyle,
   CampaignStarterTemplate,
+  CampaignTemplateCreativeRequirement,
+  CampaignTemplateHierarchy,
+  GoogleCampaignAdTemplate,
+  MetaCampaignAdTemplate,
   CampaignTemplateIndustry,
   CampaignTemplateProvider,
 } from "./campaign-template.types.js";
@@ -133,11 +137,119 @@ function buildCreativeBlueprint(
   };
 }
 
-function template(
-  item: Omit<CampaignStarterTemplate, "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" | "metaDescription" | "creative"> &
-    Partial<Pick<CampaignStarterTemplate, "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" | "metaDescription" | "creative">>,
-): CampaignStarterTemplate {
+
+function googleAdFormat(campaignType: string): GoogleCampaignAdTemplate["format"] {
+  switch (campaignType) {
+    case "DISPLAY": return "RESPONSIVE_DISPLAY_AD";
+    case "DEMAND_GEN": return "DEMAND_GEN_AD";
+    case "APP": return "APP_AD";
+    case "SEARCH":
+    default: return "RESPONSIVE_SEARCH_AD";
+  }
+}
+
+function buildCampaignTemplateHierarchy(
+  item: Omit<CampaignStarterTemplate, "hierarchy">,
+): CampaignTemplateHierarchy {
+  const googleAds = item.providers.includes("googleAds")
+    ? {
+        campaignType: item.googleCampaignType,
+        performanceGoal: item.googlePerformanceGoal,
+        adGroups: ["core", "alternative"].map((groupKey, groupIndex) => {
+          const buildAd = (variant: "primary" | "alternative"): GoogleCampaignAdTemplate => {
+            const requirements: CampaignTemplateCreativeRequirement[] = [{
+              id: `${item.id}-google-${groupKey}-${variant}-copy`,
+              kind: "TEXT",
+              required: true,
+              minHeadlines: 3,
+              minDescriptions: 2,
+            }];
+            if (item.googleCampaignType !== "SEARCH") {
+              requirements.push({
+                id: `${item.id}-google-${groupKey}-${variant}-image`,
+                kind: "IMAGE",
+                required: true,
+                minAssets: 1,
+                aspectRatios: [item.creative.googleAspectRatio],
+                creativeBrief: item.creative,
+              });
+            }
+            return {
+              id: `${item.id}-google-${groupKey}-${variant}`,
+              name: variant === "primary" ? "Primary ad" : "Alternative ad",
+              format: googleAdFormat(item.googleCampaignType),
+              headlines: variant === "primary" ? [...item.googleHeadlines] : [...item.googleHeadlines].reverse(),
+              descriptions: variant === "primary" ? [...item.googleDescriptions] : [...item.googleDescriptions].reverse(),
+              creativeRequirements: requirements,
+            };
+          };
+          return {
+            id: `${item.id}-google-${groupKey}`,
+            name: groupIndex === 0 ? "Core messaging" : "Alternative messaging",
+            description: groupIndex === 0
+              ? "Primary message variations for this campaign objective."
+              : "A separate message group for controlled creative testing.",
+            ads: [buildAd("primary"), buildAd("alternative")],
+          };
+        }),
+      }
+    : undefined;
+
+  const metaAds = item.providers.includes("metaAds")
+    ? {
+        optimizationGoal: item.metaOptimizationGoal,
+        adSets: ["primary", "alternative"].map((setKey, setIndex) => {
+          const buildAd = (variant: "primary" | "alternative"): MetaCampaignAdTemplate => ({
+            id: `${item.id}-meta-${setKey}-${variant}`,
+            name: variant === "primary" ? "Primary ad" : "Alternative ad",
+            format: "SINGLE_IMAGE",
+            primaryText: item.metaPrimaryText,
+            headline: item.metaHeadline,
+            description: item.metaDescription,
+            callToAction: item.creative.metaCallToAction,
+            creativeRequirements: [{
+              id: `${item.id}-meta-${setKey}-${variant}-image`,
+              kind: "IMAGE",
+              required: true,
+              minAssets: 1,
+              aspectRatios: [item.creative.aspectRatio],
+              creativeBrief: item.creative,
+            }],
+          });
+          return {
+            id: `${item.id}-meta-${setKey}`,
+            name: setIndex === 0 ? "Primary creative test" : "Alternative creative test",
+            description: setIndex === 0
+              ? "Primary creative variations. Audience, budget and schedule are configured later."
+              : "A separate creative test. Audience, budget and schedule are configured later.",
+            ads: [buildAd("primary"), buildAd("alternative")],
+          };
+        }),
+      }
+    : undefined;
+
   return {
+    campaign: {
+      objective: item.objective,
+      ...(googleAds ? { googleAds } : {}),
+      ...(metaAds ? { metaAds } : {}),
+    },
+  };
+}
+
+type CampaignStarterTemplateInput = Omit<
+  CampaignStarterTemplate,
+  "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" |
+  "metaDescription" | "creative" | "hierarchy"
+> & Partial<Pick<
+  CampaignStarterTemplate,
+  "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" |
+  "metaDescription" | "creative"
+>>;
+
+
+function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
+  const normalized = {
     ...item,
     googleHeadlines: item.googleHeadlines ?? [
       "Discover [Brand Name]",
@@ -152,6 +264,10 @@ function template(
     metaHeadline: item.metaHeadline ?? "Explore [Brand Name]",
     metaDescription: item.metaDescription ?? "View details and learn more.",
     creative: item.creative ?? buildCreativeBlueprint(item),
+  };
+  return {
+    ...normalized,
+    hierarchy: buildCampaignTemplateHierarchy(normalized),
   };
 }
 

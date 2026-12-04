@@ -6,14 +6,16 @@ import type { ReactNode } from "react";
 import {
   Alert, Box, Button, Card, CardActionArea, CardContent, Chip, Container,
   Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControl,
-  InputAdornment, LinearProgress, MenuItem, Select, Stack, Tab, Tabs,
-  TextField, Typography,
+  IconButton, InputAdornment, MenuItem, Select, Stack, Tab,
+  Tabs, TextField, Typography,
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
 import ShoppingBagOutlinedIcon from "@mui/icons-material/ShoppingBagOutlined";
 import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
@@ -61,95 +63,54 @@ const INDUSTRY_ICONS = {
 } satisfies Record<CampaignTemplateIndustry, typeof ShoppingBagOutlinedIcon>;
 
 const INDUSTRY_ACCENTS: Record<CampaignTemplateIndustry, string> = {
-  ECOMMERCE: "#7c5cf4",
+  ECOMMERCE: "#6366f1",
   LOCAL_SERVICES: "#0d9488",
   EDUCATION: "#2563eb",
   REAL_ESTATE: "#d97706",
-  SAAS: "#8b5cf6",
+  SAAS: "#7c3aed",
   HOSPITALITY: "#e11d48",
 };
 
-/** Grid columns follow the width left after dashboard navigation and page gutters. */
-const optionGridSx = {
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: 2,
-  "@container campaignTemplates (max-width: 680px)": {
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  },
-  "@container campaignTemplates (max-width: 520px)": {
-    gridTemplateColumns: "minmax(0, 1fr)",
-  },
-} as const;
-
-const providerGridSx = {
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: 2,
-  "@container campaignTemplates (max-width: 960px)": {
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  },
-  "@container campaignTemplates (max-width: 620px)": {
-    gridTemplateColumns: "minmax(0, 1fr)",
-  },
-} as const;
-
-const galleryGridSx = {
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: 2,
-  "@container campaignTemplates (max-width: 760px)": {
-    gridTemplateColumns: "minmax(0, 1fr)",
-  },
+const cardActionAreaSx = {
+  height: "100%",
+  width: "100%",
+  display: "flex",
+  alignItems: "stretch",
+  justifyContent: "flex-start",
+  textAlign: "left",
+  borderRadius: "12px",
 } as const;
 
 const GOALS: Array<{ value: Objective; label: string; description: string; Icon: typeof TrendingUpRoundedIcon }> = [
   { value: "SALES", label: "Sell products", description: "Reach people ready to compare options and make a purchase.", Icon: TrendingUpRoundedIcon },
-  { value: "LEADS", label: "Get enquiries", description: "Generate quote requests, admissions, property visits or demos.", Icon: PersonAddAltRoundedIcon },
-  { value: "WEBSITE_TRAFFIC", label: "Bring relevant visitors", description: "Help people discover a collection, service or product page.", Icon: LanguageRoundedIcon },
-  { value: "AWARENESS", label: "Build awareness", description: "Introduce a brand, product or offer to a relevant audience.", Icon: VisibilityOutlinedIcon },
+  { value: "LEADS", label: "Get enquiries", description: "Generate quote requests, admissions, property visits, or demos.", Icon: PersonAddAltRoundedIcon },
+  { value: "WEBSITE_TRAFFIC", label: "Bring relevant visitors", description: "Help people discover a collection, service, or product page.", Icon: LanguageRoundedIcon },
+  { value: "AWARENESS", label: "Build awareness", description: "Introduce a brand, product, or offer to a relevant audience.", Icon: VisibilityOutlinedIcon },
   { value: "ENGAGEMENT", label: "Increase engagement", description: "Encourage useful interactions with content or a business.", Icon: ForumOutlinedIcon },
-  { value: "APP_PROMOTION", label: "Promote an app", description: "Encourage app discovery, installs or meaningful in-app actions.", Icon: PhoneAndroidRoundedIcon },
+  { value: "APP_PROMOTION", label: "Promote an app", description: "Encourage app discovery, installs, or meaningful in-app actions.", Icon: PhoneAndroidRoundedIcon },
 ];
 
 const PROVIDERS: Array<{ value: ProviderChoice; label: string; description: string; Icon: typeof SearchRoundedIcon; note: string }> = [
-  { value: "googleAds", label: "Google Ads", description: "Build around active search intent and queries people use when looking for a solution.", Icon: SearchRoundedIcon, note: "Search workflow available in source" },
-  { value: "metaAds", label: "Meta Ads", description: "Plan visual storytelling and audience messaging for Facebook and Instagram placements.", Icon: FacebookRoundedIcon, note: "Strategy preview · setup is partial" },
-  { value: "BOTH", label: "Google + Meta", description: "Use one business brief with two separate platform strategies and creative directions.", Icon: HubRoundedIcon, note: "Meta remains review-only" },
+  { value: "googleAds", label: "Google Ads", description: "Capture active search intent from people looking for a solution.", Icon: SearchRoundedIcon, note: "Guided setup available" },
+  { value: "metaAds", label: "Meta Ads", description: "Plan visual storytelling and audience messaging for Facebook and Instagram.", Icon: FacebookRoundedIcon, note: "Strategy preview only" },
+  { value: "BOTH", label: "Google + Meta", description: "Use one business brief with separate platform strategies and creative directions.", Icon: HubRoundedIcon, note: "Meta is preview-only" },
 ];
+
+const GOAL_LABEL_MAP = Object.fromEntries(GOALS.map((g) => [g.value, g.label])) as Record<Objective, string>;
+const PROVIDER_LABEL_MAP = Object.fromEntries(PROVIDERS.map((p) => [p.value, p.label])) as Record<ProviderChoice, string>;
 
 function providerFilter(choice: ProviderChoice): CampaignTemplateProvider[] {
   return choice === "BOTH" ? ["googleAds", "metaAds"] : [choice];
 }
 
-function baseOptionCardSx(selected: boolean) {
-  return {
-    height: "100%",
-    borderRadius: 3,
-    borderWidth: selected ? 2 : 1,
-    borderColor: selected ? "primary.main" : "divider",
-    bgcolor: selected ? "action.selected" : "background.paper",
-    boxShadow: selected ? "0 12px 28px rgba(79, 70, 229, 0.12)" : "0 2px 8px rgba(15, 23, 42, 0.025)",
-    transition: "transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease",
-    "&:hover": {
-      transform: "translateY(-3px)",
-      borderColor: "primary.main",
-      boxShadow: "0 14px 30px rgba(15, 23, 42, 0.09)",
-    },
-    "&:focus-within": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
-  };
-}
-
-/** Cards for choices that have no reviewed playbook are dimmed and carry no hover effect. */
-function optionCardSx(selected: boolean, disabled = false) {
-  const base = baseOptionCardSx(selected);
-  if (!disabled) return base;
-  return {
-    ...base,
-    opacity: 0.55,
-    boxShadow: "none",
-    "&:hover": { transform: "none", borderColor: "divider", boxShadow: "none" },
-  };
+function optionCardClassName(selected: boolean, disabled = false) {
+  if (disabled) {
+    return "group h-full rounded-xl border border-slate-200 bg-slate-50/70 opacity-60 transition-none";
+  }
+  if (selected) {
+    return "group h-full rounded-xl border-2 border-blue-600 bg-blue-50/30 shadow-md ring-4 ring-blue-600/10 transition-all duration-200 active:scale-[0.99]";
+  }
+  return "group h-full rounded-xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-md active:scale-[0.99]";
 }
 
 function CoverageChip({ status }: { status: string }) {
@@ -159,44 +120,58 @@ function CoverageChip({ status }: { status: string }) {
       size="small"
       color={partial ? "warning" : "success"}
       variant="outlined"
-      label={partial ? "Review only" : "Workflow in source"}
-      sx={{ fontWeight: 700, bgcolor: partial ? "warning.50" : "success.50" }}
+      label={partial ? "Preview only" : "Guided setup"}
+      sx={{
+        fontWeight: 600,
+        bgcolor: (theme) => alpha(partial ? theme.palette.warning.main : theme.palette.success.main, 0.08),
+      }}
     />
   );
 }
 
 function Bullets({ items }: { items: string[] }) {
   return (
-    <Box component="ul" sx={{ m: 0, pl: 2.25, "& li": { mb: 0.7 }, color: "text.secondary" }}>
-      {items.map((item) => <Typography key={item} component="li" variant="body2" sx={{ lineHeight: 1.65 }}>{item}</Typography>)}
+    <Box component="ul" sx={{ m: 0, pl: 2.25, "& li": { mb: 0.75 }, color: "text.secondary" }}>
+      {items.map((item) => (
+        <Typography key={item} component="li" variant="body2" sx={{ lineHeight: 1.65 }}>
+          {item}
+        </Typography>
+      ))}
     </Box>
   );
 }
 
 function DetailHeading({ icon, title, description }: { icon: ReactNode; title: string; description?: string }) {
   return (
-    <Stack direction="row" spacing={1.25} alignItems="flex-start" sx={{ mb: 1.5 }}>
-      <Box sx={{ width: 36, height: 36, display: "grid", placeItems: "center", flexShrink: 0, borderRadius: 2, bgcolor: "action.selected", color: "primary.main" }}>
+    <div className="mb-3 flex items-start gap-3">
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
         {icon}
-      </Box>
-      <Box>
-        <Typography fontWeight={800}>{title}</Typography>
-        {description && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{description}</Typography>}
-      </Box>
-    </Stack>
+      </div>
+      <div>
+        <Typography fontWeight={700} sx={{ lineHeight: 1.3 }}>{title}</Typography>
+        {description && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+            {description}
+          </Typography>
+        )}
+      </div>
+    </div>
   );
 }
 
-function TemplatePreview({ template, providerChoice, onClose }: {
-  template: CampaignTemplate | null;
+function TemplatePreview({
+  template,
+  providerChoice,
+  onClose,
+}: {
+  template: CampaignTemplate;
   providerChoice: ProviderChoice;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<PreviewTab>("overview");
-
-  if (!template) return null;
   const playbook = template.playbook;
   const providers = providerFilter(providerChoice);
+  const accent = INDUSTRY_ACCENTS[template.industry];
 
   return (
     <Dialog
@@ -211,88 +186,119 @@ function TemplatePreview({ template, providerChoice, onClose }: {
             width: "calc(100% - 16px)",
             maxHeight: "calc(100% - 16px)",
             m: 1,
-            borderRadius: { xs: 2, sm: 3 },
-            containerType: "inline-size",
-            containerName: "templatePreview",
+            borderRadius: { xs: 2.5, sm: 3 },
+            overflow: "hidden",
           },
         },
       }}
     >
       <DialogTitle sx={{ p: 0 }}>
-        <Box sx={{ p: { xs: 2.5, sm: 3.5 }, color: "#fff", background: "linear-gradient(115deg, #111b3d 0%, #293a83 58%, #6854c8 100%)" }}>
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="flex-start"
-            gap={2}
-            sx={{ "@container templatePreview (max-width: 620px)": { flexDirection: "column" } }}
+        <div className="relative border-b border-slate-200 bg-gradient-to-r from-white via-slate-50/70 to-blue-50/50 p-5 sm:p-7">
+          <IconButton
+            aria-label="Close playbook preview"
+            onClick={onClose}
+            className="transition-colors hover:bg-slate-200/70"
+            sx={{
+              position: "absolute",
+              top: { xs: 14, sm: 18 },
+              right: { xs: 14, sm: 18 },
+              color: "text.secondary",
+              bgcolor: "action.hover",
+            }}
           >
-            <Box sx={{ maxWidth: 760 }}>
-              <Stack direction="row" flexWrap="wrap" gap={0.75} sx={{ mb: 1.5 }}>
-                <Chip size="small" label={template.industry.replace(/_/g, " ")} sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.15)", fontWeight: 700 }} />
-                <Chip size="small" label={template.businessGoal.replace(/_/g, " ")} sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.15)", fontWeight: 700 }} />
-                <Chip size="small" icon={<AutoAwesomeRoundedIcon sx={{ color: "#fff !important" }} />} label="Campaign playbook" sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.15)" }} />
-              </Stack>
-              <Typography variant="h5" fontWeight={850} sx={{ letterSpacing: "-0.025em" }}>{template.name}</Typography>
-              <Typography variant="body2" sx={{ mt: 1, color: "rgba(255,255,255,.78)", maxWidth: 700 }}>{template.description}</Typography>
-            </Box>
-            <Chip label={playbook.intentSegments.length + " intent segments"} sx={{ display: { xs: "none", sm: "inline-flex" }, color: "#fff", bgcolor: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.24)" }} />
-          </Stack>
+            <CloseRoundedIcon fontSize="small" />
+          </IconButton>
+
+          <div className="max-w-3xl pr-10">
+            <div className="mb-2.5 flex flex-wrap gap-1.5">
+              <Chip
+                size="small"
+                label={template.industry.replace(/_/g, " ")}
+                sx={{ bgcolor: alpha(accent, 0.12), color: accent, fontWeight: 700 }}
+              />
+              <Chip size="small" variant="outlined" label={template.businessGoal.replace(/_/g, " ")} sx={{ fontWeight: 600 }} />
+              <Chip
+                size="small"
+                variant="outlined"
+                icon={<HubRoundedIcon sx={{ fontSize: 15 }} />}
+                label={`${playbook.intentSegments.length} intent segments`}
+                sx={{ fontWeight: 600 }}
+              />
+            </div>
+            <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: "-0.02em", lineHeight: 1.25 }}>
+              {template.name}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.65 }}>
+              {template.description}
+            </Typography>
+          </div>
+        </div>
+
+        <Box sx={{ px: { xs: 1.5, sm: 3 }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider" }}>
+          <Tabs
+            value={tab}
+            onChange={(_, next: PreviewTab) => setTab(next)}
+            variant="scrollable"
+            allowScrollButtonsMobile
+            sx={{ "& .MuiTab-root": { minHeight: 48, textTransform: "none", fontWeight: 600 } }}
+          >
+            <Tab value="overview" label="Overview" />
+            <Tab value="audience" label="Customer intent" />
+            <Tab value="creative" label="Ad strategy" />
+            <Tab value="checklist" label="Launch checklist" />
+          </Tabs>
         </Box>
       </DialogTitle>
-      <DialogContent sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0, overflowX: "hidden" }}>
-        <Tabs
-          value={tab}
-          onChange={(_, next: PreviewTab) => setTab(next)}
-          variant="scrollable"
-          allowScrollButtonsMobile
-          sx={{ mb: 2.5, borderBottom: 1, borderColor: "divider", "& .MuiTab-root": { minHeight: 52, textTransform: "none", fontWeight: 750 } }}
-        >
-          <Tab value="overview" label="Overview" />
-          <Tab value="audience" label="Customer intent" />
-          <Tab value="creative" label="Ad strategy" />
-          <Tab value="checklist" label="Launch checklist" />
-        </Tabs>
 
+      <DialogContent className="bg-slate-50/80" sx={{ p: { xs: 2, sm: 3 }, minWidth: 0, overflowX: "hidden" }}>
         {tab === "overview" && (
-          <Stack spacing={2.5}>
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1.2fr .8fr" }, gap: 2 }}>
-              <Card variant="outlined" sx={{ borderRadius: 3 }}>
+          <Stack spacing={2}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+              <Card variant="outlined" className="rounded-xl md:col-span-7">
                 <CardContent sx={{ p: 2.5 }}>
                   <DetailHeading icon={<TrackChangesRoundedIcon />} title="The business situation" description="Why this playbook exists" />
                   <Typography variant="body2" sx={{ lineHeight: 1.75 }}>{playbook.businessScenario}</Typography>
-                  <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 2 }}>Best suited for</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.7 }}>{playbook.bestFor}</Typography>
+                  <div
+                    className="mt-4 rounded-lg bg-slate-50 p-3.5"
+                    style={{ borderLeft: `3px solid ${accent}` }}
+                  >
+                    <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ letterSpacing: "0.06em" }}>
+                      BEST SUITED FOR
+                    </Typography>
+                    <Typography variant="body2" sx={{ mt: 0.5, lineHeight: 1.65 }}>{playbook.bestFor}</Typography>
+                  </div>
                 </CardContent>
               </Card>
-              <Card variant="outlined" sx={{ borderRadius: 3, bgcolor: "action.hover" }}>
+              <Card variant="outlined" className="rounded-xl md:col-span-5">
                 <CardContent sx={{ p: 2.5 }}>
                   <DetailHeading icon={<InsightsRoundedIcon />} title="What success looks like" />
-                  <Typography variant="caption" color="text.secondary" fontWeight={800}>PRIMARY CONVERSION</Typography>
-                  <Typography variant="body2" fontWeight={750} sx={{ mt: 0.5 }}>{playbook.primaryConversion}</Typography>
+                  <Typography variant="caption" color="text.secondary" fontWeight={700}>PRIMARY CONVERSION</Typography>
+                  <Typography variant="body2" fontWeight={700} sx={{ mt: 0.5 }}>{playbook.primaryConversion}</Typography>
                   <Divider sx={{ my: 1.5 }} />
-                  <Typography variant="caption" color="text.secondary" fontWeight={800}>QUALITY SIGNALS</Typography>
+                  <Typography variant="caption" color="text.secondary" fontWeight={700}>QUALITY SIGNALS</Typography>
                   <Box sx={{ mt: 0.75 }}><Bullets items={playbook.qualitySignals} /></Box>
                 </CardContent>
               </Card>
-            </Box>
-            <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            </div>
+
+            <Card variant="outlined" className="rounded-xl">
               <CardContent sx={{ p: 2.5 }}>
                 <DetailHeading icon={<ArrowForwardRoundedIcon />} title="Customer journey" description="The sequence this campaign should support" />
                 <Typography variant="body2" sx={{ lineHeight: 1.8 }}>{playbook.customerJourney}</Typography>
               </CardContent>
             </Card>
-            <Card variant="outlined" sx={{ borderRadius: 3 }}>
+
+            <Card variant="outlined" className="rounded-xl">
               <CardContent sx={{ p: 2.5 }}>
                 <DetailHeading icon={<ChecklistRoundedIcon />} title="Landing-page essentials" description="What visitors should see after they click" />
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1.5 }}>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {playbook.landingPageChecklist.map((item) => (
-                    <Stack key={item} direction="row" spacing={1} alignItems="flex-start">
-                      <CheckCircleRoundedIcon color="success" sx={{ fontSize: 18, mt: 0.2 }} />
+                    <div key={item} className="flex items-start gap-2.5 rounded-lg border border-slate-100 bg-slate-50/80 p-3">
+                      <CheckCircleRoundedIcon color="success" sx={{ fontSize: 18, mt: 0.2, flexShrink: 0 }} />
                       <Typography variant="body2" color="text.secondary">{item}</Typography>
-                    </Stack>
+                    </div>
                   ))}
-                </Box>
+                </div>
               </CardContent>
             </Card>
           </Stack>
@@ -300,97 +306,133 @@ function TemplatePreview({ template, providerChoice, onClose }: {
 
         {tab === "audience" && (
           <Stack spacing={2}>
-            <Alert severity="info">These are customer-intent groups and example searches for planning. They are not preselected audiences, targeting IDs or keyword uploads.</Alert>
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+            <Alert severity="info" sx={{ borderRadius: 2 }}>
+              These customer-intent groups and example searches are for planning—they are not preselected audiences or automated keyword uploads.
+            </Alert>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {playbook.intentSegments.map((segment, index) => (
-                <Card key={segment.name} variant="outlined" sx={{ borderRadius: 3, height: "100%" }}>
+                <Card key={segment.name} variant="outlined" className="h-full rounded-xl transition-shadow hover:shadow-sm">
                   <CardContent sx={{ p: 2.5 }}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center">
-                      <Chip size="small" color="primary" variant="outlined" label={"INTENT 0" + (index + 1)} />
-                      <HubRoundedIcon color="action" />
-                    </Stack>
-                    <Typography variant="h6" fontWeight={800} sx={{ mt: 1.5 }}>{segment.name}</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>{segment.intent}</Typography>
+                    <div className="flex w-full items-center justify-between">
+                      <Chip
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        label={`INTENT ${String(index + 1).padStart(2, "0")}`}
+                        sx={{ fontWeight: 700 }}
+                      />
+                      <HubRoundedIcon color="action" fontSize="small" />
+                    </div>
+                    <Typography variant="h6" fontWeight={700} sx={{ mt: 1.5, fontSize: "1.05rem" }}>
+                      {segment.name}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.7 }}>
+                      {segment.intent}
+                    </Typography>
                     <Divider sx={{ my: 1.5 }} />
-                    <Typography variant="caption" fontWeight={800}>EXAMPLE SEARCHES</Typography>
-                    <Stack direction="row" flexWrap="wrap" gap={0.75} sx={{ mt: 1 }}>
-                      {segment.exampleSearches.map((query) => <Chip key={query} size="small" label={query} variant="outlined" sx={{ maxWidth: "100%" }} />)}
-                    </Stack>
-                    <Typography variant="caption" fontWeight={800} sx={{ display: "block", mt: 1.75 }}>MESSAGE ANGLE</Typography>
+                    <Typography variant="caption" fontWeight={700} color="text.secondary">EXAMPLE SEARCHES</Typography>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {segment.exampleSearches.map((query) => (
+                        <Chip key={query} size="small" label={query} variant="outlined" sx={{ maxWidth: "100%", bgcolor: "action.hover" }} />
+                      ))}
+                    </div>
+                    <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ display: "block", mt: 1.75 }}>
+                      MESSAGE ANGLE
+                    </Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{segment.messageAngle}</Typography>
                     {segment.negativeKeywordThemes?.length ? (
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-                        <strong>Review excluding:</strong> {segment.negativeKeywordThemes.join(", ")}
-                      </Typography>
+                      <div className="mt-3 rounded-lg border border-amber-200/70 bg-amber-50/70 p-2.5">
+                        <Typography variant="body2" color="text.secondary">
+                          <strong>Review excluding:</strong> {segment.negativeKeywordThemes.join(", ")}
+                        </Typography>
+                      </div>
                     ) : null}
                   </CardContent>
                 </Card>
               ))}
-            </Box>
+            </div>
           </Stack>
         )}
 
         {tab === "creative" && (
           <Stack spacing={2.5}>
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2 }}>
-              <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Card variant="outlined" className="rounded-xl">
                 <CardContent sx={{ p: 2.5 }}>
                   <DetailHeading icon={<LightbulbOutlinedIcon />} title="Creative angles" description="Different ways to frame the offer" />
                   <Bullets items={playbook.creativeAngles} />
                 </CardContent>
               </Card>
-              <Card variant="outlined" sx={{ borderRadius: 3 }}>
+              <Card variant="outlined" className="rounded-xl">
                 <CardContent sx={{ p: 2.5 }}>
                   <DetailHeading icon={<InsightsRoundedIcon />} title="Experiments to run" description="Practical ideas to test" />
                   <Bullets items={playbook.experiments} />
                 </CardContent>
               </Card>
-            </Box>
-            <Typography variant="h6" fontWeight={850}>Platform-specific recipe</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: -1.5 }}>
-              Each platform has its own structure and copy suggestions. Combined selection does not send identical settings to both.
-            </Typography>
+            </div>
+
+            <div>
+              <Typography variant="h6" fontWeight={700}>Platform-specific recipe</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                Each platform keeps its own structure and copy suggestions.
+              </Typography>
+            </div>
+
             <Stack spacing={1.5}>
               {providers.map((provider) => {
                 const recipe = template.providers[provider];
                 if (!recipe) return null;
                 const isGoogle = provider === "googleAds";
                 return (
-                  <Card key={provider} variant="outlined" sx={{ borderRadius: 3 }}>
+                  <Card key={provider} variant="outlined" className="rounded-xl">
                     <CardContent sx={{ p: 2.5 }}>
-                      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-                        <Stack direction="row" alignItems="center" spacing={1}>
+                      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
                           {isGoogle ? <SearchRoundedIcon color="primary" /> : <FacebookRoundedIcon color="primary" />}
-                          <Typography fontWeight={850}>{isGoogle ? "Google Ads · Search" : "Meta Ads · Single image"}</Typography>
-                        </Stack>
+                          <Typography fontWeight={700}>{isGoogle ? "Google Ads · Search" : "Meta Ads · Single image"}</Typography>
+                        </div>
                         <CoverageChip status={recipe.sourceCoverage} />
-                      </Stack>
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{recipe.readinessNote}</Typography>
-                      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2, mt: 2 }}>
-                        <Box>
-                          <Typography variant="caption" fontWeight={800}>SUGGESTED HEADLINES</Typography>
-                          <Bullets items={recipe.creative.headlines} />
-                          <Typography variant="caption" fontWeight={800} sx={{ display: "block", mt: 1.25 }}>DESCRIPTIONS / PRIMARY TEXT</Typography>
-                          <Bullets items={[...recipe.creative.descriptions, ...(recipe.creative.primaryTexts ?? [])]} />
-                        </Box>
-                        <Box>
+                      </div>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>
+                        {recipe.readinessNote}
+                      </Typography>
+                      <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+                        <div>
+                          <Typography variant="caption" fontWeight={700} color="text.secondary">SUGGESTED HEADLINES</Typography>
+                          <Box sx={{ mt: 0.75 }}><Bullets items={recipe.creative.headlines} /></Box>
+                          <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
+                            DESCRIPTIONS / PRIMARY TEXT
+                          </Typography>
+                          <Box sx={{ mt: 0.75 }}>
+                            <Bullets items={[...recipe.creative.descriptions, ...(recipe.creative.primaryTexts ?? [])]} />
+                          </Box>
+                        </div>
+                        <div>
                           {recipe.creative.keywordThemes?.length ? (
                             <>
-                              <Typography variant="caption" fontWeight={800}>KEYWORD THEMES</Typography>
-                              <Bullets items={recipe.creative.keywordThemes} />
+                              <Typography variant="caption" fontWeight={700} color="text.secondary">KEYWORD THEMES</Typography>
+                              <Box sx={{ mt: 0.75 }}><Bullets items={recipe.creative.keywordThemes} /></Box>
                             </>
                           ) : null}
                           {recipe.creative.callToActionSuggestions?.length ? (
                             <>
-                              <Typography variant="caption" fontWeight={800} sx={{ display: "block", mt: 1.25 }}>CALL-TO-ACTION IDEAS</Typography>
-                              <Stack direction="row" flexWrap="wrap" gap={0.75} sx={{ mt: 0.75 }}>
-                                {recipe.creative.callToActionSuggestions.map((action) => <Chip key={action} size="small" label={action} />)}
-                              </Stack>
+                              <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
+                                CALL-TO-ACTION IDEAS
+                              </Typography>
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {recipe.creative.callToActionSuggestions.map((action) => (
+                                  <Chip key={action} size="small" label={action} sx={{ fontWeight: 600 }} />
+                                ))}
+                              </div>
                             </>
                           ) : null}
-                          {recipe.creative.creativeDirection && <Alert severity="info" sx={{ mt: 1.5 }}>{recipe.creative.creativeDirection}</Alert>}
-                        </Box>
-                      </Box>
+                          {recipe.creative.creativeDirection && (
+                            <Alert severity="info" sx={{ mt: 1.5, borderRadius: 2 }}>
+                              {recipe.creative.creativeDirection}
+                            </Alert>
+                          )}
+                        </div>
+                      </div>
                     </CardContent>
                   </Card>
                 );
@@ -401,40 +443,60 @@ function TemplatePreview({ template, providerChoice, onClose }: {
 
         {tab === "checklist" && (
           <Stack spacing={2}>
-            <Alert severity="warning" icon={<FactCheckOutlinedIcon />}>
-              Review every business claim and provider requirement. This preview does not create, publish or activate a campaign.
+            <Alert severity="warning" icon={<FactCheckOutlinedIcon />} sx={{ borderRadius: 2 }}>
+              Review every business claim and platform requirement. This preview does not create, publish, or activate a campaign.
             </Alert>
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 2 }}>
-              <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Card variant="outlined" className="rounded-xl">
                 <CardContent sx={{ p: 2.5 }}>
                   <DetailHeading icon={<ChecklistRoundedIcon />} title="Your business inputs" description="Details you must provide and verify" />
                   <Bullets items={template.requiredUserInputs} />
                 </CardContent>
               </Card>
-              <Card variant="outlined" sx={{ borderRadius: 3 }}>
+              <Card variant="outlined" className="rounded-xl">
                 <CardContent sx={{ p: 2.5 }}>
                   <DetailHeading icon={<CampaignOutlinedIcon />} title="Connected account resources" description="Selected from your own ad accounts" />
                   <Bullets items={template.requiredAccountResources} />
                 </CardContent>
               </Card>
-            </Box>
-            <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "warning.main" }}>
+            </div>
+            <Card variant="outlined" className="rounded-xl border-amber-300">
               <CardContent sx={{ p: 2.5 }}>
                 <DetailHeading icon={<FactCheckOutlinedIcon color="warning" />} title="Mistakes to avoid" />
                 <Bullets items={playbook.avoid} />
               </CardContent>
             </Card>
-            {template.warnings.length > 0 && <Alert severity="info"><Bullets items={template.warnings} /></Alert>}
+            {template.warnings.length > 0 && (
+              <Alert severity="info" sx={{ borderRadius: 2 }}>
+                <Bullets items={template.warnings} />
+              </Alert>
+            )}
           </Stack>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 2, justifyContent: "space-between", borderTop: 1, borderColor: "divider" }}>
+
+      <DialogActions className="border-t border-slate-200 bg-white px-4 py-3.5 sm:px-6" sx={{ justifyContent: "space-between" }}>
         <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", sm: "block" } }}>
           Planning guidance only · no campaign is created or published
         </Typography>
-        <Button onClick={onClose} variant="contained" disableElevation sx={{ borderRadius: 2.5, px: 2.5, textTransform: "none", fontWeight: 800 }}>
-          Done reviewing
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            component={Link}
+            href="/dashboard/campaigns/new"
+            variant="outlined"
+            sx={{ borderRadius: 2, px: 2, textTransform: "none", fontWeight: 600 }}
+          >
+            Start a campaign
+          </Button>
+          <Button
+            onClick={onClose}
+            variant="contained"
+            disableElevation
+            sx={{ borderRadius: 2, px: 2.5, textTransform: "none", fontWeight: 600 }}
+          >
+            Done reviewing
+          </Button>
+        </div>
       </DialogActions>
     </Dialog>
   );
@@ -448,6 +510,19 @@ export default function CampaignTemplateStartPage() {
   const [previewTemplate, setPreviewTemplate] = useState<CampaignTemplate | null>(null);
   const [galleryQuery, setGalleryQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("recommended");
+
+  const totalPlaybooks = useMemo(() => getCampaignTemplates({}).length, []);
+
+  const industryCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        CAMPAIGN_TEMPLATE_INDUSTRIES.map((item) => [
+          item.value,
+          getCampaignTemplates({ industry: item.value }).length,
+        ]),
+      ) as Record<CampaignTemplateIndustry, number>,
+    [],
+  );
 
   const matchingTemplates = useMemo(() => {
     if (!industry || !goal) return [];
@@ -468,17 +543,20 @@ export default function CampaignTemplateStartPage() {
       ].join(" ").toLowerCase();
       return searchable.includes(query);
     });
-    return [...filtered].sort((a, b) => sortBy === "az" ? a.name.localeCompare(b.name) : 0);
+    if (sortBy === "az") {
+      return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return filtered;
   }, [matchingTemplates, galleryQuery, sortBy]);
 
   const goalOptions = useMemo(
-    () => GOALS
-      .map((item) => ({
-        ...item,
-        count: industry ? getCampaignTemplates({ industry, businessGoal: item.value }).length : 0,
-      }))
-      // Goals with a reviewed playbook come first; the rest are shown as "Coming soon".
-      .sort((a, b) => Number(b.count > 0) - Number(a.count > 0)),
+    () =>
+      GOALS
+        .map((item) => ({
+          ...item,
+          count: industry ? getCampaignTemplates({ industry, businessGoal: item.value }).length : 0,
+        }))
+        .sort((a, b) => Number(b.count > 0) - Number(a.count > 0)),
     [industry],
   );
 
@@ -494,7 +572,6 @@ export default function CampaignTemplateStartPage() {
     } satisfies Record<ProviderChoice, number>;
   }, [industry, goal]);
 
-  // Never leave a platform selected that has no playbook for this business and goal.
   useEffect(() => {
     if (step !== "PLATFORM" || providerCounts[providerChoice] > 0) return;
     const fallback = PROVIDERS.find((item) => providerCounts[item.value] > 0);
@@ -515,6 +592,12 @@ export default function CampaignTemplateStartPage() {
     PLATFORM: "Where do you want to reach customers?",
     GALLERY: "Choose a playbook built for this situation",
   };
+  const stepSubtitle: Record<FlowStep, string> = {
+    INDUSTRY: "We'll tailor the playbooks to how customers discover and choose businesses in your space.",
+    GOAL: "Choose the outcome you care about most. Each goal filters playbooks to a tailored campaign approach.",
+    PLATFORM: "Select where you want to advertise. AdSyntra keeps each platform's campaign structure separate.",
+    GALLERY: "Explore a playbook before using it. Search by customer need, product type, or campaign situation.",
+  };
 
   return (
     <Container
@@ -523,476 +606,647 @@ export default function CampaignTemplateStartPage() {
         width: "100%",
         minWidth: 0,
         boxSizing: "border-box",
-        containerType: "inline-size",
-        containerName: "campaignTemplates",
-        py: { xs: 2, md: 4.5 },
-        px: { xs: 1, sm: 2 },
+        py: { xs: 2, md: 3.5 },
+        px: { xs: 1.5, sm: 3 },
       }}
     >
-      <Stack spacing={{ xs: 2.5, md: 3 }}>
-        <Box
-          sx={{
-            position: "relative",
-            overflow: "hidden",
-            borderRadius: { xs: 3, md: 4 },
-            px: { xs: 2.5, md: 4.5 },
-            py: { xs: 3, md: 4.5 },
-            color: "#fff",
-            background: "linear-gradient(118deg, #111a38 0%, #263b83 56%, #6754c7 100%)",
-            boxShadow: "0 18px 44px rgba(35, 47, 108, .22)",
-          }}
-        >
-          <Box aria-hidden="true" sx={{ position: "absolute", width: 280, height: 280, borderRadius: "50%", right: { xs: -130, md: 70 }, top: -150, border: "1px solid rgba(255,255,255,.16)", boxShadow: "0 0 0 34px rgba(255,255,255,.035), 0 0 0 72px rgba(255,255,255,.025)" }} />
-          <Box aria-hidden="true" sx={{ position: "absolute", width: 180, height: 180, borderRadius: "50%", right: { xs: 10, md: 290 }, bottom: -145, bgcolor: "rgba(255,255,255,.06)" }} />
-          <Stack
-            direction="row"
-            useFlexGap
-            justifyContent="space-between"
-            alignItems="center"
-            gap={3}
-            sx={{
-              position: "relative",
-              display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr) auto",
-              "@container campaignTemplates (max-width: 760px)": {
-                gridTemplateColumns: "minmax(0, 1fr)",
-                gap: 2,
-              },
-            }}
-          >
-            <Box sx={{ maxWidth: 760 }}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-                <AutoAwesomeRoundedIcon sx={{ color: "#c4b5fd" }} />
-                <Typography variant="overline" sx={{ color: "#ddd6fe", fontWeight: 850, letterSpacing: ".12em" }}>ADSYNTRA · CAMPAIGN PLAYBOOKS</Typography>
-              </Stack>
+      <div className="flex flex-col gap-5">
+        {/* Production SaaS Page Header */}
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-r from-white via-white to-blue-50/70 p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-blue-700 ring-1 ring-blue-600/15">
+                <AutoAwesomeRoundedIcon sx={{ fontSize: 14 }} />
+                <span className="text-[11px] font-bold tracking-wider">CAMPAIGN PLAYBOOKS</span>
+              </div>
               <Typography
-                variant="h3"
-                fontWeight={900}
-                sx={{
-                  fontSize: "2.75rem",
-                  lineHeight: 1.1,
-                  letterSpacing: "-.045em",
-                  "@container campaignTemplates (max-width: 760px)": { fontSize: "2.25rem" },
-                  "@container campaignTemplates (max-width: 520px)": { fontSize: "1.85rem" },
-                }}
+                variant="h4"
+                fontWeight={700}
+                className="text-slate-900"
+                sx={{ letterSpacing: "-0.025em", lineHeight: 1.2 }}
               >
-                Better campaigns start with a better plan.
+                Better campaigns start with a better plan
               </Typography>
-              <Typography sx={{ mt: 1.5, maxWidth: 650, color: "rgba(255,255,255,.76)", lineHeight: 1.75, fontSize: { xs: ".92rem", md: "1rem" } }}>
-                Pick your business, choose the outcome and explore practical playbooks with customer intent, landing-page guidance, measurement and platform-specific ad ideas.
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.6 }}>
+                Pick your business and goal to explore practical playbooks with customer intent, landing-page checklists, and platform-specific ad ideas.
               </Typography>
-            </Box>
-            <Stack
-              direction="row"
-              flexWrap="wrap"
-              gap={1}
-              sx={{
-                justifySelf: "end",
-                "@container campaignTemplates (max-width: 760px)": { justifySelf: "start" },
-              }}
-            >
-              <Chip icon={<AutoAwesomeRoundedIcon sx={{ color: "#fff !important" }} />} label="6 curated playbooks" sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.13)", border: "1px solid rgba(255,255,255,.18)", fontWeight: 750 }} />
-              <Chip icon={<HubRoundedIcon sx={{ color: "#fff !important" }} />} label="2 ad platforms" sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.13)", border: "1px solid rgba(255,255,255,.18)", fontWeight: 750 }} />
-            </Stack>
-          </Stack>
-        </Box>
+            </div>
 
-        <Card variant="outlined" sx={{ borderRadius: 4, overflow: "hidden", borderColor: "divider", boxShadow: "0 8px 30px rgba(15,23,42,.045)" }}>
-          <CardContent sx={{ p: { xs: 2, sm: 3, md: 3.5 } }}>
-            <Stack spacing={2.5}>
-              <Box>
-                <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  justifyContent="space-between"
-                  alignItems={{ xs: "flex-start", sm: "center" }}
-                  gap={1.5}
-                  sx={{ "@container campaignTemplates (max-width: 600px)": { flexDirection: "column", alignItems: "flex-start" } }}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">
+                <AutoAwesomeRoundedIcon className="text-blue-600" sx={{ fontSize: 15 }} />
+                <span>{totalPlaybooks} curated {totalPlaybooks === 1 ? "playbook" : "playbooks"}</span>
+              </div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">
+                <HubRoundedIcon className="text-blue-600" sx={{ fontSize: 15 }} />
+                <span>2 ad platforms</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Wizard Card */}
+        <Card
+          variant="outlined"
+          className="overflow-hidden rounded-2xl border-slate-200 bg-white shadow-sm"
+        >
+          {/* Full-Width Horizontal Stepper Bar */}
+          <div className="grid grid-cols-2 gap-2 border-b border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-7 md:grid-cols-4">
+            {STEPS.map((item, index) => {
+              const active = item.value === step;
+              const completed = index < stepNumber - 1;
+              const canRevisit = index < stepNumber;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  disabled={!canRevisit}
+                  aria-current={active ? "step" : undefined}
+                  onClick={() => setStep(item.value)}
+                  className={[
+                    "flex items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-150",
+                    active
+                      ? "bg-white shadow-sm ring-1 ring-slate-200"
+                      : canRevisit
+                        ? "hover:bg-white/80 cursor-pointer"
+                        : "cursor-not-allowed opacity-50",
+                  ].join(" ")}
                 >
-                  <Box>
-                    <Typography variant="overline" color="primary.main" fontWeight={850} letterSpacing=".1em">STEP {stepNumber} OF 4</Typography>
-                    <Typography variant="h5" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>{stepTitle[step]}</Typography>
-                  </Box>
-                  <Chip size="small" label="Your choices stay editable" variant="outlined" sx={{ fontWeight: 700 }} />
-                </Stack>
-                <LinearProgress
-                  variant="determinate"
-                  value={(stepNumber / STEPS.length) * 100}
-                  sx={{ mt: 2, height: 6, borderRadius: 5, bgcolor: "action.hover", "& .MuiLinearProgress-bar": { borderRadius: 5 } }}
-                />
-                <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 2 }}>
-                  {STEPS.map((item, index) => {
-                    const active = item.value === step;
-                    const completed = index < stepNumber - 1;
-                    const canRevisit = index < stepNumber;
-                    return (
-                      <Button
-                        key={item.value}
-                        size="small"
-                        disabled={!canRevisit}
-                        onClick={() => setStep(item.value)}
-                        startIcon={completed ? <CheckCircleRoundedIcon /> : <Box sx={{ width: 20, height: 20, display: "grid", placeItems: "center", borderRadius: "50%", bgcolor: active ? "primary.main" : "action.selected", color: active ? "#fff" : "text.secondary", fontSize: 11, fontWeight: 900 }}>{index + 1}</Box>}
-                        variant={active ? "contained" : "text"}
-                        color={active ? "primary" : "inherit"}
-                        sx={{ borderRadius: 2.5, px: 1.5, textTransform: "none", fontWeight: 800, opacity: active || completed ? 1 : .55 }}
-                      >
-                        {item.label}
-                      </Button>
-                    );
-                  })}
-                </Stack>
-              </Box>
-
-              <Divider />
-
-              {step === "INDUSTRY" && (
-                <Stack spacing={2}>
-                  <Box>
-                    <Typography fontWeight={800}>Choose the closest match</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>We'll tailor the playbooks to the way customers discover and choose businesses in this space.</Typography>
-                  </Box>
-                  <Box sx={optionGridSx}>
-                    {CAMPAIGN_TEMPLATE_INDUSTRIES.map((item) => {
-                      const Icon = INDUSTRY_ICONS[item.value];
-                      const count = getCampaignTemplates({ industry: item.value }).length;
-                      const unavailable = count === 0;
-                      const selected = industry === item.value;
-                      return (
-                        <Card key={item.value} variant="outlined" sx={optionCardSx(selected, unavailable)}>
-                          <CardActionArea disabled={unavailable} onClick={() => { setIndustry(item.value); setGoal(null); }} sx={{ height: "100%", borderRadius: 3 }}>
-                            <CardContent sx={{ p: 2.5 }}>
-                              <Stack spacing={2}>
-                                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                  <Box sx={{ width: 48, height: 48, display: "grid", placeItems: "center", borderRadius: 2.5, bgcolor: selected ? "primary.main" : "action.selected", color: selected ? "#fff" : "primary.main", transition: "all 180ms ease" }}>
-                                    <Icon />
-                                  </Box>
-                                  {selected ? <CheckCircleRoundedIcon color="primary" /> : <Box sx={{ width: 22, height: 22, borderRadius: "50%", border: 1.5, borderColor: "divider" }} />}
-                                </Stack>
-                                <Box>
-                                  <Typography fontWeight={850} variant="subtitle1">{item.label}</Typography>
-                                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, minHeight: 44, lineHeight: 1.6 }}>{item.description}</Typography>
-                                </Box>
-                                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                  <Typography variant="caption" color="text.secondary" fontWeight={700}>{count ? count + " focused playbook" + (count === 1 ? "" : "s") : "Coming soon"}</Typography>
-                                  <ArrowForwardRoundedIcon sx={{ fontSize: 18, color: selected ? "primary.main" : "text.disabled" }} />
-                                </Stack>
-                              </Stack>
-                            </CardContent>
-                          </CardActionArea>
-                        </Card>
-                      );
-                    })}
-                  </Box>
-                </Stack>
-              )}
-
-              {step === "GOAL" && (
-                <Stack spacing={2}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-                    <Chip icon={<CheckCircleRoundedIcon />} color="success" label={selectedIndustry?.label ?? industry} variant="outlined" sx={{ fontWeight: 750 }} />
-                    <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep("INDUSTRY")} sx={{ textTransform: "none", fontWeight: 750 }}>Change business type</Button>
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary">Choose the outcome you care about most. Each goal filters the playbooks to a different campaign approach.</Typography>
-                  <Box sx={optionGridSx}>
-                    {goalOptions.map(({ value, label, description, Icon, count }) => {
-                      const selected = goal === value;
-                      return (
-                        <Card key={value} variant="outlined" sx={optionCardSx(selected, count === 0)}>
-                          <CardActionArea disabled={count === 0} onClick={() => setGoal(value)} sx={{ height: "100%", borderRadius: 3 }}>
-                            <CardContent sx={{ p: 2.5 }}>
-                              <Stack spacing={2}>
-                                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                  <Box sx={{ width: 48, height: 48, display: "grid", placeItems: "center", borderRadius: 2.5, bgcolor: selected ? "primary.main" : "action.selected", color: selected ? "#fff" : "primary.main" }}>
-                                    <Icon />
-                                  </Box>
-                                  {selected ? <CheckCircleRoundedIcon color="primary" /> : <Box sx={{ width: 22, height: 22, borderRadius: "50%", border: 1.5, borderColor: "divider" }} />}
-                                </Stack>
-                                <Box>
-                                  <Typography fontWeight={850}>{label}</Typography>
-                                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, minHeight: 44, lineHeight: 1.6 }}>{description}</Typography>
-                                </Box>
-                                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                  <Typography variant="caption" color="text.secondary" fontWeight={700}>{count ? count + " matching playbook" + (count === 1 ? "" : "s") : "Coming soon"}</Typography>
-                                  <ArrowForwardRoundedIcon sx={{ fontSize: 18, color: selected ? "primary.main" : "text.disabled" }} />
-                                </Stack>
-                              </Stack>
-                            </CardContent>
-                          </CardActionArea>
-                        </Card>
-                      );
-                    })}
-                  </Box>
-                </Stack>
-              )}
-
-              {step === "PLATFORM" && (
-                <Stack spacing={2}>
-                  <Box sx={{ p: 2, borderRadius: 3, bgcolor: "action.hover" }}>
-                    <Stack direction="row" flexWrap="wrap" gap={0.75} alignItems="center">
-                      <Chip size="small" color="primary" label={selectedIndustry?.label ?? industry} />
-                      <Chip size="small" label={GOALS.find((item) => item.value === goal)?.label ?? goal} variant="outlined" />
-                    </Stack>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Select where you want to advertise. AdSyntra will keep each provider's campaign structure separate.</Typography>
-                  </Box>
-                  <Box sx={providerGridSx}>
-                    {PROVIDERS.map(({ value, label, description, Icon, note }) => {
-                      const selected = providerChoice === value;
-                      const isPartial = value !== "googleAds";
-                      const unavailable = providerCounts[value] === 0;
-                      return (
-                        <Card key={value} variant="outlined" sx={optionCardSx(selected, unavailable)}>
-                          <CardActionArea disabled={unavailable} onClick={() => setProviderChoice(value)} sx={{ height: "100%", borderRadius: 3 }}>
-                            <CardContent sx={{ p: 2.75 }}>
-                              <Stack spacing={2}>
-                                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                  <Box sx={{ width: 52, height: 52, display: "grid", placeItems: "center", borderRadius: 2.5, bgcolor: selected ? "primary.main" : "action.selected", color: selected ? "#fff" : "primary.main" }}>
-                                    <Icon sx={{ fontSize: 27 }} />
-                                  </Box>
-                                  {selected ? <CheckCircleRoundedIcon color="primary" /> : <Box sx={{ width: 22, height: 22, borderRadius: "50%", border: 1.5, borderColor: "divider" }} />}
-                                </Stack>
-                                <Box>
-                                  <Typography variant="h6" fontWeight={850}>{label}</Typography>
-                                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, minHeight: 74, lineHeight: 1.65 }}>{description}</Typography>
-                                </Box>
-                                <Chip size="small" color={unavailable ? "default" : isPartial ? "warning" : "success"} variant="outlined" label={unavailable ? "No playbook for this platform yet" : note} sx={{ alignSelf: "flex-start", fontWeight: 750 }} />
-                              </Stack>
-                            </CardContent>
-                          </CardActionArea>
-                        </Card>
-                      );
-                    })}
-                  </Box>
-                  {providerChoice !== "googleAds" && (
-                    <Alert severity="warning">
-                      Meta campaign creation is partial in the current source registry. Meta playbooks are strategy and creative references only until runtime capability checks and provider validation explicitly allow the setup.
-                    </Alert>
-                  )}
-                </Stack>
-              )}
-
-              {step === "GALLERY" && (
-                <Stack spacing={2.5}>
-                  <Stack
-                    direction={{ xs: "column", lg: "row" }}
-                    justifyContent="space-between"
-                    alignItems={{ xs: "stretch", lg: "center" }}
-                    gap={1.5}
-                    sx={{ "@container campaignTemplates (max-width: 760px)": { flexDirection: "column", alignItems: "stretch" } }}
-                  >
-                    <Box>
-                      <Stack direction="row" flexWrap="wrap" gap={0.75}>
-                        <Chip size="small" color="primary" label={selectedIndustry?.label ?? industry} />
-                        <Chip size="small" variant="outlined" label={GOALS.find((item) => item.value === goal)?.label ?? goal} />
-                        <Chip size="small" variant="outlined" label={PROVIDERS.find((item) => item.value === providerChoice)?.label} />
-                      </Stack>
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Explore the plan before using it. Search by a customer need, product type or campaign situation.</Typography>
-                    </Box>
-                    <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep("PLATFORM")} sx={{ alignSelf: { xs: "flex-start", lg: "center" }, textTransform: "none", fontWeight: 750 }}>Change platform</Button>
-                  </Stack>
-
-                  {providerChoice !== "googleAds" && (
-                    <Alert severity="warning">
-                      Meta playbooks are strategy/creative previews only. The existing capability registry marks Meta campaign creation as partial; this screen does not imply that a campaign can be launched.
-                    </Alert>
-                  )}
-
-                  <Stack
-                    direction="row"
-                    spacing={1.25}
-                    alignItems="center"
-                    sx={{
-                      minWidth: 0,
-                      "@container campaignTemplates (max-width: 720px)": {
-                        flexDirection: "column",
-                        alignItems: "stretch",
-                      },
-                    }}
-                  >
-                    <TextField
-                      value={galleryQuery}
-                      onChange={(event) => setGalleryQuery(event.target.value)}
-                      size="small"
-                      fullWidth
-                      placeholder="Search playbooks, intent or use cases..."
-                      inputProps={{ "aria-label": "Search campaign playbooks" }}
-                      InputProps={{
-                        startAdornment: <InputAdornment position="start"><SearchRoundedIcon color="action" /></InputAdornment>,
-                      }}
-                      sx={{ minWidth: 0, "& .MuiOutlinedInput-root": { borderRadius: 2.5, bgcolor: "background.paper" } }}
-                    />
-                    <FormControl
-                      size="small"
-                      sx={{
-                        minWidth: 185,
-                        "@container campaignTemplates (max-width: 720px)": {
-                          width: "100%",
-                          minWidth: 0,
-                        },
-                      }}
+                  {completed ? (
+                    <CheckCircleRoundedIcon color="success" sx={{ fontSize: 21, flexShrink: 0 }} />
+                  ) : (
+                    <span
+                      className={[
+                        "grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold transition-colors",
+                        active ? "bg-blue-600 text-white shadow-sm" : "bg-slate-200/80 text-slate-600",
+                      ].join(" ")}
                     >
-                      <Select
-                        value={sortBy}
-                        onChange={(event) => setSortBy(event.target.value as SortBy)}
-                        displayEmpty
-                        startAdornment={<InputAdornment position="start"><FilterListRoundedIcon fontSize="small" /></InputAdornment>}
-                        sx={{ borderRadius: 2.5 }}
-                        inputProps={{ "aria-label": "Sort playbooks" }}
+                      {index + 1}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <span
+                      className={[
+                        "block text-[11px] font-semibold leading-tight",
+                        active ? "text-blue-600" : "text-slate-500",
+                      ].join(" ")}
+                    >
+                      Step {index + 1}
+                    </span>
+                    <span
+                      className={[
+                        "block truncate text-sm leading-tight",
+                        active ? "font-bold text-slate-900" : "font-semibold text-slate-700",
+                      ].join(" ")}
+                    >
+                      {item.label}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Step Body */}
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+            <div className="mb-6">
+              <Typography variant="h5" fontWeight={700} className="text-slate-900" sx={{ letterSpacing: "-0.02em" }}>
+                {stepTitle[step]}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {stepSubtitle[step]}
+              </Typography>
+            </div>
+
+            {/* Step 1: Industry */}
+            {step === "INDUSTRY" && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {CAMPAIGN_TEMPLATE_INDUSTRIES.map((item) => {
+                  const Icon = INDUSTRY_ICONS[item.value];
+                  const accent = INDUSTRY_ACCENTS[item.value];
+                  const count = industryCounts[item.value] ?? 0;
+                  const unavailable = count === 0;
+                  const selected = industry === item.value;
+                  return (
+                    <Card
+                      key={item.value}
+                      elevation={0}
+                      className={optionCardClassName(selected, unavailable)}
+                      sx={{ border: "none", bgcolor: "transparent" }}
+                    >
+                      <CardActionArea
+                        disabled={unavailable}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          if (item.value !== industry) {
+                            setIndustry(item.value);
+                            setGoal(null);
+                          }
+                        }}
+                        sx={cardActionAreaSx}
                       >
-                        <MenuItem value="recommended">Recommended</MenuItem>
-                        <MenuItem value="az">Name: A to Z</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Stack>
+                        <CardContent sx={{ p: 2.5, width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 1.75 }}>
+                          <div className="flex w-full items-center justify-between">
+                            <Box
+                              className="transition-transform duration-200 group-hover:scale-105"
+                              sx={{
+                                width: 42,
+                                height: 42,
+                                display: "grid",
+                                placeItems: "center",
+                                borderRadius: 2,
+                                bgcolor: selected ? "primary.main" : alpha(accent, 0.1),
+                                color: selected ? "#fff" : accent,
+                              }}
+                            >
+                              <Icon fontSize="small" />
+                            </Box>
+                            {selected ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-blue-100/80 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                <CheckCircleRoundedIcon sx={{ fontSize: 14 }} />
+                                Selected
+                              </span>
+                            ) : (
+                              <span className="h-5 w-5 rounded-full border border-slate-300 transition-colors group-hover:border-blue-400" />
+                            )}
+                          </div>
 
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-                    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
-                      <Typography variant="body2" fontWeight={850}>{visibleTemplates.length} {visibleTemplates.length === 1 ? "playbook" : "playbooks"}</Typography>
-                      <Typography variant="caption" color="text.secondary">matched to your choices</Typography>
-                    </Stack>
-                    {galleryQuery && <Button size="small" onClick={() => setGalleryQuery("")} sx={{ textTransform: "none", fontWeight: 750 }}>Clear search</Button>}
-                  </Stack>
+                          <div className="flex-1">
+                            <Typography fontWeight={700} variant="subtitle1" className="text-slate-900" sx={{ lineHeight: 1.3 }}>
+                              {item.label}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.55 }}>
+                              {item.description}
+                            </Typography>
+                          </div>
 
-                  {visibleTemplates.length ? (
-                    <Box sx={galleryGridSx}>
-                      {visibleTemplates.map((template) => {
-                        const Icon = INDUSTRY_ICONS[template.industry];
-                        return (
-                          <Card
-                            key={template.id}
-                            variant="outlined"
-                            sx={{
-                              borderRadius: 3.5,
-                              overflow: "hidden",
-                              height: "100%",
-                              display: "flex",
-                              flexDirection: "column",
-                              borderColor: "divider",
-                              transition: "transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease",
-                              "&:hover": { transform: "translateY(-4px)", borderColor: "primary.light", boxShadow: "0 16px 34px rgba(15,23,42,.09)" },
-                            }}
-                          >
-                            <Box sx={{ height: 5, bgcolor: INDUSTRY_ACCENTS[template.industry] }} />
-                            <CardContent sx={{ p: { xs: 2.25, sm: 2.75 }, height: "100%", display: "flex", flexDirection: "column", gap: 1.75 }}>
-                              <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
-                                <Box sx={{ minWidth: 0 }}>
-                                  <Stack direction="row" flexWrap="wrap" gap={0.65} sx={{ mb: 1 }}>
-                                    {template.tags.slice(0, 2).map((tag) => <Chip key={tag} size="small" label={tag} sx={{ bgcolor: "action.hover", fontWeight: 650 }} />)}
-                                  </Stack>
-                                  <Typography variant="h6" fontWeight={900} sx={{ lineHeight: 1.25, letterSpacing: "-.02em" }}>{template.name}</Typography>
-                                </Box>
-                                <Box sx={{ width: 42, height: 42, flexShrink: 0, display: "grid", placeItems: "center", borderRadius: 2.5, bgcolor: "action.selected", color: "primary.main" }}>
-                                  <Icon />
-                                </Box>
-                              </Stack>
+                          <div className="flex w-full items-center justify-between border-t border-slate-100 pt-3">
+                            <Typography variant="caption" color={selected ? "primary.main" : "text.secondary"} fontWeight={600}>
+                              {count ? `${count} ${count === 1 ? "playbook" : "playbooks"}` : "Coming soon"}
+                            </Typography>
+                            <ArrowForwardRoundedIcon
+                              className="transition-transform duration-200 group-hover:translate-x-1"
+                              sx={{ fontSize: 16, color: selected ? "primary.main" : "text.disabled" }}
+                            />
+                          </div>
+                        </CardContent>
+                      </CardActionArea>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
 
-                              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>{template.description}</Typography>
+            {/* Step 2: Goal */}
+            {step === "GOAL" && (
+              <Stack spacing={2}>
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <Chip icon={<CheckCircleRoundedIcon />} color="primary" label={selectedIndustry?.label ?? industry} variant="outlined" sx={{ fontWeight: 600 }} />
+                  <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep("INDUSTRY")} sx={{ textTransform: "none", fontWeight: 600 }}>
+                    Change business type
+                  </Button>
+                </div>
 
-                              <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: "action.hover", border: 1, borderColor: "divider" }}>
-                                <Typography variant="caption" fontWeight={900} color="primary.main" letterSpacing=".07em">BEST FOR</Typography>
-                                <Typography variant="body2" fontWeight={650} sx={{ mt: 0.5, lineHeight: 1.65 }}>{template.playbook.bestFor}</Typography>
-                              </Box>
-
-                              <Stack direction="row" flexWrap="wrap" gap={0.75}>
-                                <Chip size="small" icon={<HubRoundedIcon />} label={template.playbook.intentSegments.length + " intent segments"} variant="outlined" />
-                                <Chip size="small" icon={<ChecklistRoundedIcon />} label={template.playbook.landingPageChecklist.length + " landing checks"} variant="outlined" />
-                                <Chip size="small" icon={<LightbulbOutlinedIcon />} label={template.playbook.experiments.length + " tests"} variant="outlined" />
-                              </Stack>
-
-                              <Divider sx={{ mt: 0.25 }} />
-                              <Stack
-                                direction={{ xs: "column", sm: "row" }}
-                                justifyContent="space-between"
-                                alignItems={{ xs: "stretch", sm: "center" }}
-                                gap={1.25}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {goalOptions.map(({ value, label, description, Icon, count }) => {
+                    const selected = goal === value;
+                    return (
+                      <Card
+                        key={value}
+                        elevation={0}
+                        className={optionCardClassName(selected, count === 0)}
+                        sx={{ border: "none", bgcolor: "transparent" }}
+                      >
+                        <CardActionArea
+                          disabled={count === 0}
+                          aria-pressed={selected}
+                          onClick={() => setGoal(value)}
+                          sx={cardActionAreaSx}
+                        >
+                          <CardContent sx={{ p: 2.5, width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 1.75 }}>
+                            <div className="flex w-full items-center justify-between">
+                              <Box
+                                className="transition-transform duration-200 group-hover:scale-105"
                                 sx={{
-                                  mt: "auto",
-                                  "@container campaignTemplates (max-width: 560px)": {
-                                    flexDirection: "column",
-                                    alignItems: "stretch",
-                                  },
+                                  width: 42,
+                                  height: 42,
+                                  display: "grid",
+                                  placeItems: "center",
+                                  borderRadius: 2,
+                                  bgcolor: selected ? "primary.main" : (theme) => alpha(theme.palette.primary.main, 0.1),
+                                  color: selected ? "#fff" : "primary.main",
                                 }}
                               >
-                                <Stack direction="row" flexWrap="wrap" gap={0.75}>
-                                  {providerFilter(providerChoice).map((provider) => {
-                                    const recipe = template.providers[provider];
-                                    if (!recipe) return null;
-                                    return <CoverageChip key={provider} status={recipe.sourceCoverage} />;
-                                  })}
-                                </Stack>
-                                <Button variant="contained" disableElevation endIcon={<ArrowForwardRoundedIcon />} onClick={() => setPreviewTemplate(template)} sx={{ borderRadius: 2.5, px: 2, textTransform: "none", fontWeight: 850 }}>
-                                  Explore playbook
-                                </Button>
-                              </Stack>
-                            </CardContent>
-                          </Card>
-                        );
-                      })}
-                    </Box>
-                  ) : (
-                    <Box sx={{ py: 5, px: 2, textAlign: "center", border: 1, borderStyle: "dashed", borderColor: "divider", borderRadius: 3 }}>
-                      <SearchRoundedIcon sx={{ fontSize: 38, color: "text.disabled" }} />
-                      <Typography variant="h6" fontWeight={850} sx={{ mt: 1 }}>{matchingTemplates.length === 0 ? "No reviewed playbook for this combination yet" : "No playbooks found"}</Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{matchingTemplates.length === 0 ? "We only publish playbooks that have been reviewed. Try a different goal or platform, or start from scratch." : "Try another search term or clear your search to see all matching playbooks."}</Typography>
-                      {matchingTemplates.length === 0 ? (
-                        <Stack direction="row" justifyContent="center" flexWrap="wrap" gap={1} sx={{ mt: 1.5 }}>
-                          <Button onClick={() => setStep("GOAL")} sx={{ textTransform: "none", fontWeight: 800 }}>Change goal</Button>
-                          <Button onClick={() => setStep("PLATFORM")} sx={{ textTransform: "none", fontWeight: 800 }}>Change platform</Button>
-                          <Button component={Link} href="/dashboard/campaigns/new" sx={{ textTransform: "none", fontWeight: 800 }}>Start from scratch</Button>
-                        </Stack>
-                      ) : (
-                        <Button onClick={() => setGalleryQuery("")} sx={{ mt: 1.5, textTransform: "none", fontWeight: 800 }}>Clear search</Button>
-                      )}
-                    </Box>
-                  )}
-                </Stack>
-              )}
+                                <Icon fontSize="small" />
+                              </Box>
+                              {selected ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-blue-100/80 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                  <CheckCircleRoundedIcon sx={{ fontSize: 14 }} />
+                                  Selected
+                                </span>
+                              ) : (
+                                <span className="h-5 w-5 rounded-full border border-slate-300 transition-colors group-hover:border-blue-400" />
+                              )}
+                            </div>
 
-              <Divider />
-              <Stack
-                direction={{ xs: "column-reverse", sm: "row" }}
-                justifyContent="space-between"
-                alignItems={{ xs: "stretch", sm: "center" }}
-                gap={1.5}
-                sx={{ "@container campaignTemplates (max-width: 620px)": { flexDirection: "column-reverse", alignItems: "stretch" } }}
-              >
-                <Button component={Link} href="/dashboard/campaigns/new" variant="text" color="inherit" sx={{ textTransform: "none", fontWeight: 750 }}>
-                  Start from scratch instead
-                </Button>
-                <Stack direction="row" justifyContent="flex-end" gap={1} flexWrap="wrap">
-                  {step !== "INDUSTRY" && (
-                    <Button variant="outlined" color="inherit" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep(backStep[step])} sx={{ borderRadius: 2.5, px: 2, textTransform: "none", fontWeight: 800 }}>
-                      Back
-                    </Button>
-                  )}
-                  {step === "INDUSTRY" && (
-                    <Button variant="contained" disabled={!industry} endIcon={<ArrowForwardRoundedIcon />} onClick={() => setStep("GOAL")} sx={{ borderRadius: 2.5, px: 2.5, textTransform: "none", fontWeight: 850 }}>
-                      Continue
-                    </Button>
-                  )}
-                  {step === "GOAL" && (
-                    <Button variant="contained" disabled={!goal} endIcon={<ArrowForwardRoundedIcon />} onClick={() => setStep("PLATFORM")} sx={{ borderRadius: 2.5, px: 2.5, textTransform: "none", fontWeight: 850 }}>
-                      Choose platform
-                    </Button>
-                  )}
-                  {step === "PLATFORM" && (
-                    <Button variant="contained" disabled={providerCounts[providerChoice] === 0} endIcon={<ArrowForwardRoundedIcon />} onClick={() => { setGalleryQuery(""); setSortBy("recommended"); setStep("GALLERY"); }} sx={{ borderRadius: 2.5, px: 2.5, textTransform: "none", fontWeight: 850 }}>
-                      Show playbooks
-                    </Button>
-                  )}
-                </Stack>
+                            <div className="flex-1">
+                              <Typography fontWeight={700} variant="subtitle1" className="text-slate-900" sx={{ lineHeight: 1.3 }}>
+                                {label}
+                              </Typography>
+                              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.55 }}>
+                                {description}
+                              </Typography>
+                            </div>
+
+                            <div className="flex w-full items-center justify-between border-t border-slate-100 pt-3">
+                              <Typography variant="caption" color={selected ? "primary.main" : "text.secondary"} fontWeight={600}>
+                                {count ? `${count} matching ${count === 1 ? "playbook" : "playbooks"}` : "Coming soon"}
+                              </Typography>
+                              <ArrowForwardRoundedIcon
+                                className="transition-transform duration-200 group-hover:translate-x-1"
+                                sx={{ fontSize: 16, color: selected ? "primary.main" : "text.disabled" }}
+                              />
+                            </div>
+                          </CardContent>
+                        </CardActionArea>
+                      </Card>
+                    );
+                  })}
+                </div>
               </Stack>
-            </Stack>
+            )}
+
+            {/* Step 3: Platform */}
+            {step === "PLATFORM" && (
+              <Stack spacing={2}>
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Chip size="small" color="primary" variant="outlined" label={selectedIndustry?.label ?? industry} sx={{ fontWeight: 600 }} />
+                    <Chip size="small" label={goal ? GOAL_LABEL_MAP[goal] : ""} variant="outlined" sx={{ fontWeight: 600 }} />
+                  </div>
+                  <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep("GOAL")} sx={{ textTransform: "none", fontWeight: 600 }}>
+                    Change goal
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  {PROVIDERS.map(({ value, label, description, Icon, note }) => {
+                    const selected = providerChoice === value;
+                    const isPartial = value !== "googleAds";
+                    const unavailable = providerCounts[value] === 0;
+                    return (
+                      <Card
+                        key={value}
+                        elevation={0}
+                        className={optionCardClassName(selected, unavailable)}
+                        sx={{ border: "none", bgcolor: "transparent" }}
+                      >
+                        <CardActionArea
+                          disabled={unavailable}
+                          aria-pressed={selected}
+                          onClick={() => setProviderChoice(value)}
+                          sx={cardActionAreaSx}
+                        >
+                          <CardContent sx={{ p: 2.5, width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 1.75 }}>
+                            <div className="flex w-full items-center justify-between">
+                              <Box
+                                className="transition-transform duration-200 group-hover:scale-105"
+                                sx={{
+                                  width: 44,
+                                  height: 44,
+                                  display: "grid",
+                                  placeItems: "center",
+                                  borderRadius: 2,
+                                  bgcolor: selected ? "primary.main" : (theme) => alpha(theme.palette.primary.main, 0.1),
+                                  color: selected ? "#fff" : "primary.main",
+                                }}
+                              >
+                                <Icon />
+                              </Box>
+                              {selected ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-blue-100/80 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                  <CheckCircleRoundedIcon sx={{ fontSize: 14 }} />
+                                  Selected
+                                </span>
+                              ) : (
+                                <span className="h-5 w-5 rounded-full border border-slate-300 transition-colors group-hover:border-blue-400" />
+                              )}
+                            </div>
+
+                            <div className="flex-1">
+                              <Typography variant="subtitle1" fontWeight={700} className="text-slate-900">{label}</Typography>
+                              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
+                                {description}
+                              </Typography>
+                            </div>
+
+                            <div className="w-full border-t border-slate-100 pt-3">
+                              <Chip
+                                size="small"
+                                color={unavailable ? "default" : isPartial ? "warning" : "success"}
+                                variant="outlined"
+                                label={unavailable ? "No playbook for this platform yet" : note}
+                                sx={{ fontWeight: 600 }}
+                              />
+                            </div>
+                          </CardContent>
+                        </CardActionArea>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                {providerChoice !== "googleAds" && (
+                  <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                    Meta campaign launch is currently in preview. You can explore the full strategy, creative angles, and copy ideas here before setting up your campaign.
+                  </Alert>
+                )}
+              </Stack>
+            )}
+
+            {/* Step 4: Gallery */}
+            {step === "GALLERY" && (
+              <Stack spacing={2.5}>
+                <div className="flex w-full flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Chip size="small" color="primary" variant="outlined" label={selectedIndustry?.label ?? industry} sx={{ fontWeight: 600 }} />
+                    <Chip size="small" variant="outlined" label={goal ? GOAL_LABEL_MAP[goal] : ""} sx={{ fontWeight: 600 }} />
+                    <Chip size="small" variant="outlined" label={PROVIDER_LABEL_MAP[providerChoice]} sx={{ fontWeight: 600 }} />
+                  </div>
+                  <Button
+                    size="small"
+                    startIcon={<ArrowBackRoundedIcon />}
+                    onClick={() => setStep("PLATFORM")}
+                    sx={{ textTransform: "none", fontWeight: 600 }}
+                  >
+                    Change platform
+                  </Button>
+                </div>
+
+                {providerChoice !== "googleAds" && (
+                  <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                    Meta playbooks are strategy and creative previews only—selecting one here will not launch a live Meta campaign.
+                  </Alert>
+                )}
+
+                {/* Search & Sort Toolbar */}
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
+                  <TextField
+                    value={galleryQuery}
+                    onChange={(event) => setGalleryQuery(event.target.value)}
+                    size="small"
+                    fullWidth
+                    placeholder="Search playbooks, intent, or use cases..."
+                    slotProps={{
+                      htmlInput: { "aria-label": "Search campaign playbooks" },
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchRoundedIcon color="action" />
+                          </InputAdornment>
+                        ),
+                        endAdornment: galleryQuery ? (
+                          <InputAdornment position="end">
+                            <IconButton size="small" aria-label="Clear search" onClick={() => setGalleryQuery("")}>
+                              <CloseRoundedIcon fontSize="small" />
+                            </IconButton>
+                          </InputAdornment>
+                        ) : null,
+                      },
+                    }}
+                    sx={{ minWidth: 0, "& .MuiOutlinedInput-root": { borderRadius: 2, bgcolor: "background.paper" } }}
+                  />
+                  <FormControl size="small" className="w-full sm:w-52 shrink-0">
+                    <Select
+                      value={sortBy}
+                      onChange={(event) => setSortBy(event.target.value as SortBy)}
+                      displayEmpty
+                      startAdornment={<InputAdornment position="start"><FilterListRoundedIcon fontSize="small" /></InputAdornment>}
+                      sx={{ borderRadius: 2 }}
+                      inputProps={{ "aria-label": "Sort playbooks" }}
+                    >
+                      <MenuItem value="recommended">Recommended</MenuItem>
+                      <MenuItem value="az">Name: A to Z</MenuItem>
+                    </Select>
+                  </FormControl>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Typography variant="body2" fontWeight={700}>
+                    {visibleTemplates.length} {visibleTemplates.length === 1 ? "playbook" : "playbooks"}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    matched to your choices
+                  </Typography>
+                </div>
+
+                {visibleTemplates.length ? (
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    {visibleTemplates.map((template) => {
+                      const Icon = INDUSTRY_ICONS[template.industry];
+                      const accent = INDUSTRY_ACCENTS[template.industry];
+                      return (
+                        <Card
+                          key={template.id}
+                          elevation={0}
+                          className="group flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-md"
+                          sx={{ border: "none", bgcolor: "transparent" }}
+                        >
+                          <div className="h-1 w-full" style={{ backgroundColor: accent }} />
+                          <CardContent sx={{ p: 2.5, height: "100%", display: "flex", flexDirection: "column", gap: 1.75 }}>
+                            <div className="flex w-full items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="mb-2 flex flex-wrap gap-1.5">
+                                  {template.tags.slice(0, 2).map((tag) => (
+                                    <Chip key={tag} size="small" label={tag} sx={{ bgcolor: "action.hover", fontWeight: 600 }} />
+                                  ))}
+                                </div>
+                                <Typography variant="h6" fontWeight={700} className="text-slate-900" sx={{ lineHeight: 1.3, letterSpacing: "-0.015em" }}>
+                                  {template.name}
+                                </Typography>
+                              </div>
+                              <Box
+                                className="transition-transform duration-200 group-hover:scale-105"
+                                sx={{
+                                  width: 40,
+                                  height: 40,
+                                  flexShrink: 0,
+                                  display: "grid",
+                                  placeItems: "center",
+                                  borderRadius: 2,
+                                  bgcolor: alpha(accent, 0.1),
+                                  color: accent,
+                                }}
+                              >
+                                <Icon fontSize="small" />
+                              </Box>
+                            </div>
+
+                            <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
+                              {template.description}
+                            </Typography>
+
+                            <div
+                              className="flex-1 rounded-lg bg-slate-50 p-3.5"
+                              style={{ borderLeft: `3px solid ${accent}` }}
+                            >
+                              <Typography variant="caption" fontWeight={700} sx={{ color: accent, letterSpacing: "0.06em" }}>
+                                BEST FOR
+                              </Typography>
+                              <Typography variant="body2" fontWeight={500} sx={{ mt: 0.35, lineHeight: 1.6 }}>
+                                {template.playbook.bestFor}
+                              </Typography>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              <Chip size="small" icon={<HubRoundedIcon />} label={`${template.playbook.intentSegments.length} intent segments`} variant="outlined" />
+                              <Chip size="small" icon={<ChecklistRoundedIcon />} label={`${template.playbook.landingPageChecklist.length} landing checks`} variant="outlined" />
+                              <Chip size="small" icon={<LightbulbOutlinedIcon />} label={`${template.playbook.experiments.length} tests`} variant="outlined" />
+                            </div>
+
+                            <Divider />
+
+                            <div className="mt-auto flex w-full flex-wrap items-center justify-between gap-3">
+                              <div className="flex flex-wrap gap-1.5">
+                                {providerFilter(providerChoice).map((provider) => {
+                                  const recipe = template.providers[provider];
+                                  if (!recipe) return null;
+                                  return <CoverageChip key={provider} status={recipe.sourceCoverage} />;
+                                })}
+                              </div>
+                              <Button
+                                variant="contained"
+                                disableElevation
+                                endIcon={<ArrowForwardRoundedIcon className="transition-transform duration-200 group-hover:translate-x-0.5" />}
+                                onClick={() => setPreviewTemplate(template)}
+                                sx={{ borderRadius: 2, px: 2, textTransform: "none", fontWeight: 600 }}
+                              >
+                                Explore playbook
+                              </Button>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-10 text-center">
+                    <SearchRoundedIcon sx={{ fontSize: 38, color: "text.disabled" }} />
+                    <Typography variant="h6" fontWeight={700} sx={{ mt: 1 }}>
+                      {matchingTemplates.length === 0 ? "No reviewed playbook for this combination yet" : "No playbooks found"}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: 460, mx: "auto" }}>
+                      {matchingTemplates.length === 0
+                        ? "We only publish playbooks that have been reviewed. Try a different goal or platform, or start from scratch."
+                        : "Try another search term or clear your search to see all matching playbooks."}
+                    </Typography>
+                    {matchingTemplates.length === 0 ? (
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        <Button variant="outlined" onClick={() => setStep("GOAL")} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}>
+                          Change goal
+                        </Button>
+                        <Button variant="outlined" onClick={() => setStep("PLATFORM")} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}>
+                          Change platform
+                        </Button>
+                        <Button component={Link} href="/dashboard/campaigns/new" variant="contained" disableElevation sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}>
+                          Start from scratch
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button onClick={() => setGalleryQuery("")} sx={{ mt: 1.5, textTransform: "none", fontWeight: 600 }}>
+                        Clear search
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </Stack>
+            )}
           </CardContent>
+
+          {/* Clean Production Wizard Footer Bar */}
+          <div className="flex w-full flex-col-reverse items-stretch justify-between gap-3 border-t border-slate-200 bg-slate-50/90 px-5 py-4 sm:flex-row sm:items-center sm:px-7">
+            <Button
+              component={Link}
+              href="/dashboard/campaigns/new"
+              variant="text"
+              color="inherit"
+              sx={{ textTransform: "none", fontWeight: 600, color: "text.secondary" }}
+            >
+              Start from scratch instead
+            </Button>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {step !== "INDUSTRY" && (
+                <Button
+                  variant="outlined"
+                  color="inherit"
+                  startIcon={<ArrowBackRoundedIcon />}
+                  onClick={() => setStep(backStep[step])}
+                  sx={{ borderRadius: 2, px: 2, textTransform: "none", fontWeight: 600, bgcolor: "background.paper" }}
+                >
+                  Back
+                </Button>
+              )}
+              {step === "INDUSTRY" && (
+                <Button
+                  variant="contained"
+                  disableElevation
+                  disabled={!industry}
+                  endIcon={<ArrowForwardRoundedIcon />}
+                  onClick={() => setStep("GOAL")}
+                  sx={{ borderRadius: 2, px: 2.5, textTransform: "none", fontWeight: 600 }}
+                >
+                  Continue
+                </Button>
+              )}
+              {step === "GOAL" && (
+                <Button
+                  variant="contained"
+                  disableElevation
+                  disabled={!goal}
+                  endIcon={<ArrowForwardRoundedIcon />}
+                  onClick={() => setStep("PLATFORM")}
+                  sx={{ borderRadius: 2, px: 2.5, textTransform: "none", fontWeight: 600 }}
+                >
+                  Choose platform
+                </Button>
+              )}
+              {step === "PLATFORM" && (
+                <Button
+                  variant="contained"
+                  disableElevation
+                  disabled={providerCounts[providerChoice] === 0}
+                  endIcon={<ArrowForwardRoundedIcon />}
+                  onClick={() => {
+                    setGalleryQuery("");
+                    setSortBy("recommended");
+                    setStep("GALLERY");
+                  }}
+                  sx={{ borderRadius: 2, px: 2.5, textTransform: "none", fontWeight: 600 }}
+                >
+                  Show playbooks
+                </Button>
+              )}
+            </div>
+          </div>
         </Card>
 
-        <Stack direction="row" spacing={1} alignItems="flex-start" color="text.secondary" sx={{ px: 0.5 }}>
-          <CampaignOutlinedIcon fontSize="small" sx={{ mt: 0.2 }} />
-          <Typography variant="caption" sx={{ lineHeight: 1.6 }}>
-            Playbooks are strategy guidance, not guaranteed results. Budgets, schedules, account IDs, targeting resources and launch decisions remain with the user and the existing validation flow.
+        <div className="flex items-center gap-2 px-1 text-slate-500">
+          <CampaignOutlinedIcon fontSize="small" />
+          <Typography variant="caption" sx={{ lineHeight: 1.5 }}>
+            Playbooks provide strategy guidance, not guaranteed results. Budgets, schedules, targeting, and launch decisions remain under your control.
           </Typography>
-        </Stack>
-      </Stack>
+        </div>
+      </div>
 
-      <TemplatePreview template={previewTemplate} providerChoice={providerChoice} onClose={() => setPreviewTemplate(null)} />
+      {previewTemplate && (
+        <TemplatePreview
+          key={previewTemplate.id}
+          template={previewTemplate}
+          providerChoice={providerChoice}
+          onClose={() => setPreviewTemplate(null)}
+        />
+      )}
     </Container>
   );
 }

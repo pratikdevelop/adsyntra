@@ -1638,8 +1638,7 @@ export default function CampaignsPage({
               No campaigns were returned by the connected advertising accounts.
             </Typography>
             <Button
-              component={Link}
-              href="/dashboard/campaigns/new"
+              onClick={() => setCreateCampaignDialogOpen(true)}
               className="!rounded-xl !bg-indigo-600 !px-4 !py-2 !font-semibold !normal-case !shadow-sm hover:!bg-indigo-700"
               variant="contained"
               disableElevation

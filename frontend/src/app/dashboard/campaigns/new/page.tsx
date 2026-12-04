@@ -11571,6 +11571,7 @@ export default function CreateCampaignPage() {
     setCampaignAssetErrors([]);
     setCampaignGeneratedAssets([]);
     setGeneratedCapabilityCopies([]);
+    setAppliedCapabilityCopyKeys({});
     setCreativeBrandIdentity(null);
     setCreativeVariations([]);
     setSelectedCreativeId(null);

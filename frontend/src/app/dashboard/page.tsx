@@ -1777,7 +1777,7 @@ export default function DashboardPage() {
             {overview?.dateRange && <span className="overview-date-range">Reporting period <b>{dateLabel(overview.dateRange.since, true)} – {dateLabel(overview.dateRange.until, true)}</b></span>}
           </div>
           <div className="overview-hero-cta">
-            <Button component={Link} href="/dashboard/campaigns/new" variant="contained" disableElevation endIcon={<span aria-hidden="true">↗</span>}
+            <Button component={Link} href="/dashboard/campaigns?create=1" variant="contained" disableElevation endIcon={<span aria-hidden="true">↗</span>}
               sx={{ borderRadius: 2.5, px: 2.2, py: 1.05, textTransform: "none", fontWeight: 750 }}>Create campaign</Button>
             <Button component={Link} href="/dashboard/provider" variant="text" color="inherit"
               sx={{ borderRadius: 2.5, px: 1.5, textTransform: "none", fontWeight: 700 }}>Manage connections</Button>

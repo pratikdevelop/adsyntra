@@ -609,7 +609,7 @@ export class MetaBusinessClaimError extends Error {
 }
 
 export type MetaAdAccountClaimResult = {
-  status: "CONFIRMED" | "PENDING" | "UNVERIFIED" | "ALREADY_ACCESSIBLE" | "PENDING_OR_ALREADY_SUBMITTED";
+  status: "CONFIRMED" | "PENDING" | "UNVERIFIED" | "ALREADY_ACCESSIBLE" | "PENDING_OR_ALREADY_SUBMITTED" | "NOT_ELIGIBLE_FOR_MIGRATION";
   businessId: string;
   adAccountId: string;
   message: string;
@@ -711,6 +711,17 @@ export async function claimMetaAdAccountForBusiness(
       { adaccount_id: accountNodeId },
     );
   } catch (error) {
+    // Meta rejects personal ad accounts with no activity history from migration.
+    // This is a permanent eligibility result for this account/claim path, not a
+    // transient failure. Return a distinct result so the UI can stop retries.
+    if (error instanceof MetaGraphRequestError && error.code === 3994 && error.subcode === 1690113) {
+      return {
+        status: "NOT_ELIGIBLE_FOR_MIGRATION",
+        businessId: targetBusinessId,
+        adAccountId: accountNodeId,
+        message: "Meta does not allow this personal Ad Account to be migrated because it has no advertising activity history. You can keep using it in AdSyntra if your Meta permissions allow. If you specifically need a Business-owned account, create a new Ad Account inside the selected Business Portfolio, then refresh your Meta accounts and select it.",
+      };
+    }
     // Meta documents this as an existing claim attempt. Never automatically retry it.
     if (error instanceof MetaGraphRequestError && error.code === 3936) {
       return {

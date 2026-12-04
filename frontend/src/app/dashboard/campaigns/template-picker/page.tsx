@@ -46,6 +46,163 @@ const OBJECTIVE_LABELS: Record<string, string> = {
   APP_PROMOTION: "App promotion",
 };
 
+function TemplateCreativeArtwork({
+  template,
+  businessName,
+  compact = false,
+}: {
+  template: CampaignStarterTemplate;
+  businessName?: string;
+  compact?: boolean;
+}) {
+  const creative = template.creative;
+  const brand = businessName?.trim() || "[Brand Name]";
+
+  return (
+    <Box sx={{ borderRadius: 2.5, overflow: "hidden", border: "1px solid", borderColor: "divider" }}>
+      <Box
+        sx={{
+          position: "relative",
+          aspectRatio: "4 / 5",
+          minHeight: compact ? 156 : 260,
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          p: compact ? 1.75 : 2.5,
+          background: `linear-gradient(145deg, ${creative.backgroundColor} 0%, #ffffff 100%)`,
+          color: creative.textColor,
+        }}
+      >
+        <Box
+          sx={{
+            position: "absolute",
+            width: compact ? "70%" : "74%",
+            aspectRatio: "1",
+            borderRadius: creative.layout === "PROPERTY_SHOWCASE" ? "28%" : "50%",
+            right: compact ? "-20%" : "-13%",
+            top: compact ? "12%" : "8%",
+            background: `linear-gradient(135deg, ${creative.accentColor}55, ${creative.accentColor}18)`,
+            transform: "rotate(-14deg)",
+          }}
+        />
+        <Box
+          sx={{
+            position: "absolute",
+            width: "48%",
+            height: "34%",
+            right: "13%",
+            top: "24%",
+            borderRadius: creative.layout === "PRODUCT_HERO" ? "18px" : "48% 48% 18px 18px",
+            border: "1px solid",
+            borderColor: `${creative.accentColor}70`,
+            background: `linear-gradient(155deg, #ffffffbb, ${creative.accentColor}35)`,
+            boxShadow: "0 18px 40px rgba(20,30,40,.10)",
+            transform: "rotate(7deg)",
+          }}
+        />
+        <Box sx={{ position: "relative", zIndex: 1 }}>
+          <Typography sx={{ fontSize: compact ? 9 : 10, fontWeight: 900, letterSpacing: ".16em", textTransform: "uppercase" }}>
+            {brand}
+          </Typography>
+          <Typography sx={{ mt: compact ? 1.6 : 2.5, maxWidth: "76%", fontSize: compact ? 18 : 27, lineHeight: 1.04, fontWeight: 900, letterSpacing: "-.04em" }}>
+            {creative.overlayHeadline}
+          </Typography>
+          <Typography sx={{ mt: 0.8, maxWidth: "68%", fontSize: compact ? 9 : 12, lineHeight: 1.45, opacity: 0.78 }}>
+            {creative.overlaySupport}
+          </Typography>
+        </Box>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ position: "relative", zIndex: 1 }}>
+          <Chip
+            size="small"
+            label={creative.cta}
+            sx={{
+              height: compact ? 22 : 28,
+              borderRadius: 1.5,
+              fontWeight: 800,
+              fontSize: compact ? 9 : 11,
+              color: "#fff",
+              backgroundColor: creative.accentColor,
+            }}
+          />
+          <Typography sx={{ fontSize: compact ? 8 : 9, fontWeight: 800, letterSpacing: ".12em", opacity: 0.7 }}>
+            IMAGE CONCEPT
+          </Typography>
+        </Stack>
+      </Box>
+      <Box sx={{ px: 1.5, py: 1, backgroundColor: "background.paper" }}>
+        <Typography variant="caption" fontWeight={800} display="block">
+          {creative.formatLabel}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          {creative.aspectRatio} · {creative.style}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+function MetaFeedAdPreview({
+  template,
+  businessName,
+}: {
+  template: CampaignStarterTemplate;
+  businessName?: string;
+}) {
+  return (
+    <Box sx={{ width: "100%", maxWidth: 360, mx: "auto", border: "1px solid", borderColor: "divider", borderRadius: 3, overflow: "hidden", backgroundColor: "background.paper" }}>
+      <Box sx={{ p: 1.75 }}>
+        <Typography variant="caption" color="text.secondary" fontWeight={700}>
+          META FEED AD PREVIEW
+        </Typography>
+        <Typography variant="body2" fontWeight={800} sx={{ mt: 0.5 }}>
+          {businessName?.trim() || "[Brand Name]"}
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.55 }}>
+          {template.metaPrimaryText}
+        </Typography>
+      </Box>
+      <Box sx={{ px: 1.5 }}>
+        <TemplateCreativeArtwork template={template} businessName={businessName} compact />
+      </Box>
+      <Box sx={{ p: 1.75 }}>
+        <Typography variant="caption" color="text.secondary">
+          {template.metaDescription}
+        </Typography>
+        <Typography variant="body2" fontWeight={900} sx={{ mt: 0.25 }}>
+          {template.metaHeadline}
+        </Typography>
+        <Box sx={{ mt: 1.25, py: 1, px: 1.5, borderRadius: 1.5, backgroundColor: "action.hover", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <Typography variant="caption" color="text.secondary">Sponsored</Typography>
+          <Typography variant="caption" fontWeight={900}>{template.creative.cta}</Typography>
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+function GoogleSearchAdPreview({ template }: { template: CampaignStarterTemplate }) {
+  return (
+    <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 3, p: 2 }}>
+      <Typography variant="caption" color="text.secondary" fontWeight={800}>
+        GOOGLE SEARCH AD PREVIEW
+      </Typography>
+      <Typography variant="caption" display="block" sx={{ mt: 1, color: "success.dark", fontWeight: 800 }}>
+        Ad · {template.googleCampaignType.replace(/_/g, " ")}
+      </Typography>
+      <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17 }}>
+        {template.googleHeadlines.slice(0, 3).join(" | ")}
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
+        {template.googleDescriptions.join(" ")}
+      </Typography>
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+        Destination URL will be added in the campaign builder.
+      </Typography>
+    </Box>
+  );
+}
+
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
   const [businessName, setBusinessName] = useState("");
@@ -112,6 +269,12 @@ export default function CampaignTemplatePickerPage() {
     params.set("metaPrimaryText", item.metaPrimaryText);
     params.set("metaHeadline", item.metaHeadline);
     params.set("metaDescription", item.metaDescription);
+    params.set("metaCreativeFormat", item.creative.format);
+    params.set("metaCallToAction", item.creative.metaCallToAction);
+    params.set("creativePrompt", item.creative.imagePrompt);
+    params.set("creativeStyle", item.creative.style);
+    params.set("creativeAspectRatio", item.creative.aspectRatio);
+    params.set("googleCreativeAspectRatio", item.creative.googleAspectRatio);
     router.push("/dashboard/campaigns/new?" + params.toString());
   };
 
@@ -259,6 +422,9 @@ export default function CampaignTemplatePickerPage() {
           <Box className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {templates.map((item) => (
               <Card key={item.id} variant="outlined" sx={{ borderRadius: 3, height: "100%", display: "flex", flexDirection: "column" }}>
+                <Box sx={{ px: 2, pt: 2 }}>
+                  <TemplateCreativeArtwork template={item} businessName={businessName} compact />
+                </Box>
                 <CardContent sx={{ p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
                   <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
                     <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective]} />
@@ -270,9 +436,10 @@ export default function CampaignTemplatePickerPage() {
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.65, flex: 1 }}>
                     {item.description}
                   </Typography>
-                  <Stack direction="row" spacing={1} sx={{ mt: 1.75, mb: 2 }}>
+                  <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1.75, mb: 2 }}>
                     {item.providers.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
                     {item.providers.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
+                    <Chip size="small" label={item.creative.formatLabel} variant="outlined" />
                   </Stack>
                   <Divider sx={{ mb: 1.75 }} />
                   <Stack direction="row" spacing={1}>
@@ -312,25 +479,43 @@ export default function CampaignTemplatePickerPage() {
               </Typography>
             </DialogTitle>
             <DialogContent dividers>
-              <Stack spacing={2}>
+              <Stack spacing={2.5}>
                 <Typography>{preview.description}</Typography>
                 <Box>
-                  <Typography variant="subtitle2" fontWeight={800}>Included starting details</Typography>
-                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                    <Chip size="small" label={preview.googleCampaignType.replace(/_/g, " ")} />
-                    {preview.providers.map((provider) => (
-                      <Chip key={provider} size="small" variant="outlined" label={provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
-                    ))}
+                  <Typography variant="subtitle2" fontWeight={800}>Creative concept preview</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5 }}>
+                    This is the layout and copy direction included in the template. The final image is generated or selected by you in the campaign builder.
+                  </Typography>
+                  <MetaFeedAdPreview template={preview} businessName={businessName} />
+                </Box>
+                {preview.providers.includes("googleAds") && preview.googleCampaignType === "SEARCH" && (
+                  <GoogleSearchAdPreview template={preview} />
+                )}
+                <Box>
+                  <Typography variant="subtitle2" fontWeight={800}>Creative production brief</Typography>
+                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1, mb: 1 }}>
+                    <Chip size="small" label={preview.creative.formatLabel} />
+                    <Chip size="small" label={`Aspect ratio ${preview.creative.aspectRatio}`} />
+                    <Chip size="small" label={preview.creative.style} />
+                    <Chip size="small" label={preview.creative.layout.replace(/_/g, " ")} />
                   </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
+                    {preview.creative.visualDirection}
+                  </Typography>
                 </Box>
                 <Box>
-                  <Typography variant="subtitle2" fontWeight={800}>Sample editable headlines</Typography>
+                  <Typography variant="subtitle2" fontWeight={800}>Included ad copy</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>META PRIMARY TEXT</Typography>
+                  <Typography variant="body2">{preview.metaPrimaryText}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>META HEADLINE</Typography>
+                  <Typography variant="body2">{preview.metaHeadline}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>GOOGLE HEADLINES</Typography>
                   {preview.googleHeadlines.map((headline) => (
                     <Typography key={headline} variant="body2" color="text.secondary">• {headline}</Typography>
                   ))}
                 </Box>
                 <Alert severity="info">
-                  This template fills in a suggested objective, campaign type and editable draft ad copy. Budgets, dates, connected accounts and tracking resources are selected in the campaign builder, where provider capability and account readiness are checked.
+                  When you use this template, the campaign builder receives the editable ad copy, creative brief, visual style and image ratio. In AI Creative Studio you can generate image variations, save and attach a chosen asset, or select your own media from Asset Library. Budgets, schedules, accounts and tracking resources are not prefilled.
                 </Alert>
               </Stack>
             </DialogContent>

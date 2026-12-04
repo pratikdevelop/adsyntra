@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -28,14 +28,23 @@ import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import GoogleIcon from "@mui/icons-material/Google";
 import FacebookRoundedIcon from "@mui/icons-material/FacebookRounded";
 import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
+import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import {
-  detectBusinessIndustry,
-  getTemplatesForIndustry,
-  INDUSTRY_LABELS,
-  OBJECTIVE_OPTIONS,
+  CAMPAIGN_TEMPLATE_INDUSTRY_LABELS,
   type CampaignStarterTemplate,
   type CampaignTemplateIndustry,
-} from "@/features/campaign-template-picker/campaign-template-picker.data";
+  type CampaignTemplateObjective,
+} from "@/features/campaign-template-picker/campaign-template-picker.types";
+
+const OBJECTIVE_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
+  { value: "ALL", label: "All objectives" },
+  { value: "LEADS", label: "Leads" },
+  { value: "SALES", label: "Sales" },
+  { value: "WEBSITE_TRAFFIC", label: "Website traffic" },
+  { value: "AWARENESS", label: "Awareness" },
+  { value: "ENGAGEMENT", label: "Engagement" },
+  { value: "APP_PROMOTION", label: "App promotion" },
+];
 
 const OBJECTIVE_LABELS: Record<string, string> = {
   SALES: "Sales",
@@ -211,28 +220,29 @@ export default function CampaignTemplatePickerPage() {
   const [descriptionError, setDescriptionError] = useState("");
   const [urlError, setUrlError] = useState("");
   const [industry, setIndustry] = useState<CampaignTemplateIndustry | null>(null);
-  const [objectiveFilter, setObjectiveFilter] = useState<string>("ALL");
+  const [industryLabel, setIndustryLabel] = useState("");
+  const [objectiveFilter, setObjectiveFilter] = useState<CampaignTemplateObjective | "ALL">("ALL");
   const [query, setQuery] = useState("");
+  const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
+  const lastLoadedQueryKey = useRef("");
 
-  const templates = useMemo(() => {
-    if (!industry) return [];
-    return getTemplatesForIndustry(industry)
-      .filter((item) => objectiveFilter === "ALL" || item.objective === objectiveFilter)
-      .filter((item) => {
-        const haystack = [item.name, item.description, ...item.tags].join(" ").toLowerCase();
-        return haystack.includes(query.trim().toLowerCase());
-      })
-      .sort((a, b) => {
-        const aExact = a.industry === industry ? 0 : 1;
-        const bExact = b.industry === industry ? 0 : 1;
-        return aExact - bExact || a.name.localeCompare(b.name);
-      });
-  }, [industry, objectiveFilter, query]);
+  const createQueryKey = (
+    objective: CampaignTemplateObjective | "ALL",
+    search: string,
+  ) => JSON.stringify({
+    businessName: businessName.trim(),
+    businessDescription: businessDescription.trim(),
+    objective,
+    search: search.trim(),
+  });
 
-  const startBrowsing = () => {
+  const startBrowsing = async () => {
     setDescriptionError("");
     setUrlError("");
+    setCatalogError("");
     if (businessDescription.trim().length < 20) {
       setDescriptionError("Add a short description of what your business offers and who it serves.");
       return;
@@ -246,8 +256,65 @@ export default function CampaignTemplatePickerPage() {
         return;
       }
     }
-    setIndustry(detectBusinessIndustry(businessDescription));
+
+    setLoadingTemplates(true);
+    try {
+      const result = await fetchCampaignTemplates({
+        businessName: businessName.trim(),
+        businessDescription: businessDescription.trim(),
+      });
+      lastLoadedQueryKey.current = createQueryKey("ALL", "");
+      setIndustry(result.matching.industry);
+      setIndustryLabel(result.matching.industryLabel);
+      setTemplates(result.templates);
+    } catch (error) {
+      setCatalogError(
+        error instanceof Error ? error.message : "Unable to load campaign templates.",
+      );
+    } finally {
+      setLoadingTemplates(false);
+    }
   };
+
+  useEffect(() => {
+    if (!industry) return;
+
+    const requestKey = createQueryKey(objectiveFilter, query);
+    if (lastLoadedQueryKey.current === requestKey) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLoadingTemplates(true);
+      setCatalogError("");
+      try {
+        const result = await fetchCampaignTemplates({
+          businessName: businessName.trim(),
+          businessDescription: businessDescription.trim(),
+          objective: objectiveFilter,
+          query,
+        }, controller.signal);
+
+        if (!controller.signal.aborted) {
+          lastLoadedQueryKey.current = requestKey;
+          setIndustryLabel(result.matching.industryLabel);
+          setTemplates(result.templates);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setCatalogError(
+            error instanceof Error ? error.message : "Unable to refresh campaign templates.",
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoadingTemplates(false);
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [industry, businessName, businessDescription, objectiveFilter, query]);
 
   const useTemplate = (item: CampaignStarterTemplate) => {
     const params = new URLSearchParams();
@@ -345,17 +412,18 @@ export default function CampaignTemplatePickerPage() {
                 InputProps={{ startAdornment: <InputAdornment position="start"><LanguageRoundedIcon color="action" fontSize="small" /></InputAdornment> }}
               />
               <Alert severity="info">
-                Your description is used to rank relevant templates. You can change the objective and platform while browsing.
+                Your description is matched by the AdSyntra API against its business-industry catalog. You can change the objective and search the catalog while browsing.
               </Alert>
+              {catalogError && <Alert severity="error">{catalogError}</Alert>}
               <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
                 <Button
                   variant="contained"
                   size="large"
                   endIcon={<ArrowForwardRoundedIcon />}
-                  onClick={startBrowsing}
-                  disabled={businessDescription.trim().length < 20}
+                  onClick={() => void startBrowsing()}
+                  disabled={businessDescription.trim().length < 20 || loadingTemplates}
                 >
-                  Find templates
+                  {loadingTemplates ? "Finding templates…" : "Find templates"}
                 </Button>
               </Box>
             </Stack>
@@ -374,7 +442,13 @@ export default function CampaignTemplatePickerPage() {
               color="inherit"
               size="small"
               startIcon={<ArrowBackRoundedIcon />}
-              onClick={() => setIndustry(null)}
+              onClick={() => {
+                setIndustry(null);
+                setTemplates([]);
+                setCatalogError("");
+                setObjectiveFilter("ALL");
+                setQuery("");
+              }}
               sx={{ mb: 1 }}
             >
               Edit business description
@@ -383,10 +457,10 @@ export default function CampaignTemplatePickerPage() {
               Choose a campaign starting point
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-              Templates matched to {businessName.trim() || "your business"} · {INDUSTRY_LABELS[industry]}
+              Templates matched to {businessName.trim() || "your business"} · {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
             </Typography>
           </Box>
-          <Chip icon={<BusinessRoundedIcon />} label={INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
+          <Chip icon={<BusinessRoundedIcon />} label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
         </Box>
 
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
@@ -417,11 +491,14 @@ export default function CampaignTemplatePickerPage() {
           }}
         />
 
+        {catalogError && <Alert severity="error">{catalogError}</Alert>}
+        {loadingTemplates && <Alert severity="info">Updating matches from the template catalog…</Alert>}
+
         <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
           <Typography variant="body2" fontWeight={700}>
             {templates.length} {templates.length === 1 ? "template" : "templates"}
           </Typography>
-          <Button color="inherit" size="small" onClick={() => setObjectiveFilter("ALL")}>
+          <Button color="inherit" size="small" onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }}>
             Clear filters
           </Button>
         </Box>

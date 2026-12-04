@@ -2806,6 +2806,8 @@ export default function CreateCampaignPage() {
 
   const [googleCreativeAspectRatio, setGoogleCreativeAspectRatio] =
     useState<CreativeAspectRatio>("1.91:1");
+  const [campaignTemplateName, setCampaignTemplateName] = useState("");
+  const [creativeBriefFromTemplate, setCreativeBriefFromTemplate] = useState(false);
   const [aiCreativePrompt, setAiCreativePrompt] = useState(description);
   const [aiCreativeStyle, setAiCreativeStyle] = useState("Premium lifestyle");
   const [aiCreativeAspectRatio, setAiCreativeAspectRatio] =
@@ -4605,6 +4607,54 @@ export default function CreateCampaignPage() {
       setMetaCallToAction("LEARN_MORE");
     }
 
+    const templateMetaFormat = params.get("metaCreativeFormat");
+    if (templateMetaFormat === "SINGLE_IMAGE" || templateMetaFormat === "SINGLE_VIDEO") {
+      setMetaCreativeFormat(templateMetaFormat);
+    }
+
+    const templateMetaCallToAction = params.get("metaCallToAction");
+    if (
+      templateMetaCallToAction &&
+      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP"].includes(templateMetaCallToAction)
+    ) {
+      setMetaCallToAction(templateMetaCallToAction);
+    }
+
+    const creativePrompt = params.get("creativePrompt")?.trim() ?? "";
+    const creativeStyle = params.get("creativeStyle") ?? "";
+    const creativeAspectRatio = params.get("creativeAspectRatio") ?? "";
+    const googleAspectRatio = params.get("googleCreativeAspectRatio") ?? "";
+    const validCreativeStyles = [
+      "Premium lifestyle",
+      "Minimal product focus",
+      "Bold promotional",
+      "Editorial / magazine",
+      "Playful and energetic",
+    ];
+    const validCreativeRatios: CreativeAspectRatio[] = [
+      "1:1",
+      "4:5",
+      "9:16",
+      "16:9",
+      "1.91:1",
+    ];
+    if (creativePrompt) {
+      setAiCreativePrompt(creativePrompt.slice(0, 2000));
+      setCreativeBriefFromTemplate(true);
+      setCampaignTemplateName(templateName);
+      setAiCreativeTextOnly(false);
+      setAiCreativeVariationCount(2);
+    }
+    if (validCreativeStyles.includes(creativeStyle)) {
+      setAiCreativeStyle(creativeStyle);
+    }
+    if (validCreativeRatios.includes(creativeAspectRatio as CreativeAspectRatio)) {
+      setAiCreativeAspectRatio(creativeAspectRatio as CreativeAspectRatio);
+    }
+    if (validCreativeRatios.includes(googleAspectRatio as CreativeAspectRatio)) {
+      setGoogleCreativeAspectRatio(googleAspectRatio as CreativeAspectRatio);
+    }
+
     const suggestedHeadlines = params.get("googleHeadlines") ?? "";
     const suggestedDescriptions = params.get("googleDescriptions") ?? "";
     setMetaPrimaryText(params.get("metaPrimaryText") ?? "");
@@ -4619,8 +4669,8 @@ export default function CreateCampaignPage() {
     setGoogleDisplayBusinessName(businessNameFromTemplate);
     setGoogleAppHeadlines(suggestedHeadlines);
     setGoogleAppDescriptions(suggestedDescriptions);
-    setGoogleDemandGenProductHeadline(suggestedHeadlines.split("\\n")[0] ?? "");
-    setGoogleDemandGenProductDescription(suggestedDescriptions.split("\\n")[0] ?? "");
+    setGoogleDemandGenProductHeadline(suggestedHeadlines.split("\n")[0]?.trim() ?? "");
+    setGoogleDemandGenProductDescription(suggestedDescriptions.split("\n")[0]?.trim() ?? "");
 
     // A template must never carry sample media URLs, mock video IDs or demo assets.
     setGoogleDisplayImageUrl("");
@@ -16233,6 +16283,16 @@ export default function CreateCampaignPage() {
                   formats.
                 </p>
               </div>
+              {creativeBriefFromTemplate && (
+                <div className="w-full rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm leading-6 text-violet-950">
+                  <p className="font-bold">
+                    “{campaignTemplateName}” creative direction loaded
+                  </p>
+                  <p className="mt-1 text-xs text-violet-800">
+                    The template has prefilled the visual brief, style and image ratio. Generate image variations below, then save and attach the version you want, or choose your own media from Asset Library. The preview in Template Finder is a layout concept—not a ready-to-publish image.
+                  </p>
+                </div>
+              )}
               <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
                 {selectedPlatforms
                   .map((p) => (p === "googleAds" ? "Google Ads" : "Meta Ads"))

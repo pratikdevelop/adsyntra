@@ -68,6 +68,14 @@ Each recipe identifies:
 
 The backend Campaign Capability Registry remains authoritative for create readiness. The frontend creative registry remains authoritative for media and text requirements. Source status is not live account verification.
 
+## Current implementation status (4 December 2026)
+
+- **Phase 1 — Catalog and types:** implemented on `feature/default-campaign-template-catalog`.
+- **Phase 2 — Industry and goal selection UI:** implemented as `/dashboard/campaigns/templates` and linked from dashboard navigation.
+- The selection UI presents industry first, then all six shared AdSyntra business goals. It shows how many curated templates match the selected industry/goal and provides a manual “Start from scratch” path.
+- **Not yet implemented:** provider selection, full template gallery, detailed preview, template-to-builder mapping and apply behavior.
+- **Verification:** repository changes have been reviewed via branch diff; local lint/typecheck/build and browser walkthrough are still pending.
+
 ## 6. Phase plan
 
 ### Phase 0 — source audit and contract freeze

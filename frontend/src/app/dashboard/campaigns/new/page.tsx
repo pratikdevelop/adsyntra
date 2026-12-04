@@ -4605,11 +4605,32 @@ export default function CreateCampaignPage() {
       setMetaCallToAction("LEARN_MORE");
     }
 
+    const suggestedHeadlines = params.get("googleHeadlines") ?? "";
+    const suggestedDescriptions = params.get("googleDescriptions") ?? "";
     setMetaPrimaryText(params.get("metaPrimaryText") ?? "");
     setMetaAdHeadline(params.get("metaHeadline") ?? "");
     setMetaAdDescription(params.get("metaDescription") ?? "");
-    setGoogleSearchHeadlines(params.get("googleHeadlines") ?? "");
-    setGoogleSearchDescriptions(params.get("googleDescriptions") ?? "");
+
+    // Reuse editable text suggestions in the appropriate Google campaign formats.
+    setGoogleSearchHeadlines(suggestedHeadlines);
+    setGoogleSearchDescriptions(suggestedDescriptions);
+    setGoogleDisplayHeadlines(suggestedHeadlines);
+    setGoogleDisplayDescriptions(suggestedDescriptions);
+    setGoogleDisplayBusinessName(businessNameFromTemplate);
+    setGoogleAppHeadlines(suggestedHeadlines);
+    setGoogleAppDescriptions(suggestedDescriptions);
+    setGoogleDemandGenProductHeadline(suggestedHeadlines.split("\\n")[0] ?? "");
+    setGoogleDemandGenProductDescription(suggestedDescriptions.split("\\n")[0] ?? "");
+
+    // A template must never carry sample media URLs, mock video IDs or demo assets.
+    setGoogleDisplayImageUrl("");
+    setGoogleDisplaySquareImageUrl("");
+    setGoogleDemandGenProductLogoUrl("");
+    setGoogleDemandGenLogoUrl("");
+    setGoogleDemandGenVideoIds("");
+    setGoogleDemandGenCarouselCards("");
+    setGoogleAppImageUrls("");
+    setGoogleAppYoutubeVideoIds("");
 
     if (websiteFromTemplate) {
       setGoogleSearchFinalUrl(websiteFromTemplate);
@@ -4626,10 +4647,14 @@ export default function CreateCampaignPage() {
     setGoogleCampaignTotalBudget("");
     setGoogleStartDate("");
     setGoogleEndDate("");
+    setGoogleAppTargetCost("");
+    setGoogleAppTargetRoas("");
     setMetaDailyBudget("");
     setMetaLifetimeBudget("");
     setMetaStartTime("");
     setMetaEndTime("");
+    setMetaBidAmount("");
+    setMetaMinimumRoas("");
   }, []);
 
   useEffect(() => {

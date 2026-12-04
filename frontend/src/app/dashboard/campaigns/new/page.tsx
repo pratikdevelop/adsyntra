@@ -2843,6 +2843,9 @@ export default function CreateCampaignPage() {
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] = useState<
     NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>
   >([]);
+  const [appliedCapabilityCopyKeys, setAppliedCapabilityCopyKeys] = useState<
+    Record<string, true>
+  >({});
   const [creativeBrandIdentity, setCreativeBrandIdentity] = useState<
     GenerateCreativeResponse["brandIdentity"] | null
   >(null);
@@ -11076,6 +11079,175 @@ export default function CreateCampaignPage() {
     }
   };
 
+  const getCapabilityCopyKey = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => `${copy.capabilityId}:${item.requirementId}:${item.textIndex}`;
+
+  const getCapabilityCopyActionLabel = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => {
+    if (copy.platform === "metaAds") {
+      if (!selectedPlatforms.includes("metaAds")) return null;
+      if (["PRIMARY_TEXT", "HEADLINE", "DESCRIPTION", "CALL_TO_ACTION"].includes(item.field)) {
+        return "Use in Meta ad";
+      }
+      return null;
+    }
+
+    if (!selectedPlatforms.includes("googleAds")) return null;
+    if (item.field === "HEADLINE") return "Use as Google headline";
+    if (item.field === "LONG_HEADLINE") return "Use as Google long headline";
+    if (item.field === "DESCRIPTION") return "Use as Google description";
+    if (item.field === "BUSINESS_NAME" && googleCampaignType === "DISPLAY") {
+      return "Use as business name";
+    }
+    return null;
+  };
+
+  const applyCapabilitySpecificCopy = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => {
+    const key = getCapabilityCopyKey(copy, item);
+    const value = item.text.trim();
+    if (!value) return;
+
+    if (copy.platform === "metaAds") {
+      if (!selectedPlatforms.includes("metaAds")) {
+        setAiCreativeError("Select Meta Ads in Campaign Basics before applying this copy.");
+        return;
+      }
+
+      switch (item.field) {
+        case "PRIMARY_TEXT":
+          setMetaPrimaryText(value);
+          break;
+        case "HEADLINE":
+          setMetaAdHeadline(value);
+          break;
+        case "DESCRIPTION":
+          setMetaAdDescription(value);
+          break;
+        case "CALL_TO_ACTION": {
+          const nativeCta = value.toUpperCase().replace(/[\\s-]+/g, "_");
+          const supportedCtas = [
+            "APPLY_NOW",
+            "DOWNLOAD",
+            "GET_QUOTE",
+            "LEARN_MORE",
+            "SIGN_UP",
+            "SUBSCRIBE",
+            "SHOP_NOW",
+            "CONTACT_US",
+          ];
+          if (!supportedCtas.includes(nativeCta)) {
+            setAiCreativeError(
+              `“${value}” is not a supported selectable Meta call to action. Choose one of the available CTA options in Ad Creation.`,
+            );
+            return;
+          }
+          if (metaDestinationType === "APP" || metaDestinationType === "MESSAGING" || metaCatalogCreativeEnabled) {
+            setAiCreativeError(
+              "The selected Meta destination uses a fixed call to action. The generated CTA cannot override it.",
+            );
+            return;
+          }
+          setMetaCallToAction(nativeCta);
+          break;
+        }
+        default:
+          setAiCreativeError("This generated text field is not editable in the current Meta ad form.");
+          return;
+      }
+
+      setAiCreativeError("");
+      setAiCreativeNotice(
+        `${item.field.replaceAll("_", " ")} applied to the Meta Ad Creation fields. Review or edit it before preparing the campaign.`,
+      );
+      setAppliedCapabilityCopyKeys((current) => ({ ...current, [key]: true }));
+      return;
+    }
+
+    if (!selectedPlatforms.includes("googleAds")) {
+      setAiCreativeError("Select Google Ads in Campaign Basics before applying this copy.");
+      return;
+    }
+    if (copy.campaignType !== googleCampaignType) {
+      setAiCreativeError(
+        `This copy was generated for Google ${copy.campaignType.replaceAll("_", " ")}. Switch the Google campaign type to match before applying it.`,
+      );
+      return;
+    }
+
+    let appliedLabel = "";
+    switch (item.field) {
+      case "HEADLINE":
+        if (googleCampaignType === "SEARCH") {
+          setGoogleSearchHeadlines((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          setPmaxHeadlines((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "DISPLAY" ||
+          (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) {
+          setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "APP") {
+          setGoogleAppHeadlines((current) => appendLibraryText(current, value));
+        } else {
+          setAiCreativeError("The selected Google format has no headline field in this builder step.");
+          return;
+        }
+        appliedLabel = "Google headlines";
+        break;
+      case "LONG_HEADLINE":
+        if (googleCampaignType === "PERFORMANCE_MAX") {
+          setPmaxLongHeadline((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "DISPLAY") {
+          setGoogleDisplayLongHeadline(value);
+        } else {
+          setAiCreativeError("Long headlines are not available for the selected Google campaign type in this builder.");
+          return;
+        }
+        appliedLabel = "Google long headline";
+        break;
+      case "DESCRIPTION":
+        if (googleCampaignType === "SEARCH") {
+          setGoogleSearchDescriptions((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          setPmaxDescriptions((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "DISPLAY" ||
+          (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) {
+          setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "APP") {
+          setGoogleAppDescriptions((current) => appendLibraryText(current, value));
+        } else {
+          setAiCreativeError("The selected Google format has no description field in this builder step.");
+          return;
+        }
+        appliedLabel = "Google descriptions";
+        break;
+      case "BUSINESS_NAME":
+        if (googleCampaignType !== "DISPLAY") {
+          setAiCreativeError("Business name copy can only be applied to the current Google Display form.");
+          return;
+        }
+        setGoogleDisplayBusinessName(value);
+        appliedLabel = "Google Display business name";
+        break;
+      default:
+        setAiCreativeError(
+          `${item.field.replaceAll("_", " ")} cannot currently be applied to a Google field in this builder.`,
+        );
+        return;
+    }
+
+    setAiCreativeError("");
+    setAiCreativeNotice(
+      `${item.field.replaceAll("_", " ")} added to ${appliedLabel}. Existing Google text was preserved and duplicate lines were skipped. Review or edit it before preparing the campaign.`,
+    );
+    setAppliedCapabilityCopyKeys((current) => ({ ...current, [key]: true }));
+  };
+
   const GOOGLE_PMAX_CAPABILITY_ID = "google-performance-max-asset-group";
   const GOOGLE_PMAX_REQUIREMENTS = {
     LOGO: "google-pmax-logo-images",
@@ -16718,7 +16890,7 @@ export default function CreateCampaignPage() {
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Generated from the selected campaign format's registered text requirements.
+                    Generated from the selected campaign format's registered text requirements. Choose a “Use” action on a text card to fill the matching ad field below; the text stays editable and is not published automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (
@@ -16740,13 +16912,30 @@ export default function CreateCampaignPage() {
                       <span className="text-[10px] text-slate-400">{copy.capabilityId}</span>
                     </div>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {copy.texts.map((item) => (
-                        <div key={`${item.requirementId}-${item.textIndex}`} className="rounded-lg bg-slate-50 p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                          <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{item.text}</p>
-                          <p className="mt-1 text-[10px] text-slate-400">{item.text.length} characters</p>
-                        </div>
-                      ))}
+                      {copy.texts.map((item) => {
+                        const copyKey = getCapabilityCopyKey(copy, item);
+                        const actionLabel = getCapabilityCopyActionLabel(copy, item);
+                        const isApplied = Boolean(appliedCapabilityCopyKeys[copyKey]);
+                        return (
+                          <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
+                            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
+                            <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{item.text}</p>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
+                              {actionLabel && (
+                                <Button
+                                  size="small"
+                                  variant={isApplied ? "contained" : "outlined"}
+                                  color={isApplied ? "success" : "primary"}
+                                  onClick={() => applyCapabilitySpecificCopy(copy, item)}
+                                >
+                                  {isApplied ? "Applied to ad" : actionLabel}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}

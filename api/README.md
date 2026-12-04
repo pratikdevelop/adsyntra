@@ -1541,3 +1541,42 @@ This is the foundation for the future SaaS platform.
 ## License
 
 This is a personal learning project. Add your preferred license here before publishing the repository.
+
+---
+
+# AdSyntra application API: campaign templates
+
+The curated default campaign and ad-creative catalog is served by the authenticated Express API.
+
+## Endpoint
+
+`GET /api/campaign-templates`
+
+Required query parameter:
+
+- `businessDescription`: 20–500 characters describing the advertiser's business.
+
+Optional query parameters:
+
+- `businessName`: up to 120 characters; included in deterministic industry matching.
+- `objective`: `SALES`, `LEADS`, `WEBSITE_TRAFFIC`, `AWARENESS`, `ENGAGEMENT` or `APP_PROMOTION`.
+- `q`: up to 100 characters; filters template name, description, objective, campaign type and tags.
+- `provider`: `googleAds` or `metaAds`.
+
+The endpoint requires a valid Clerk session. The frontend calls it through the authenticated Next.js proxy at `/api/campaign-templates`.
+
+## Response
+
+The response includes the catalog version, detected business industry, matching method, applied filters, result count and matching templates. Every template includes editable provider ad copy and a creative blueprint (format, image ratios, visual direction, overlay copy, CTA, colors and an image-generation prompt).
+
+Industry matching is currently deterministic keyword matching, not an AI-generated business analysis. The result exposes `matching.method = "KEYWORD_RULES"` so the UI can describe it accurately.
+
+The catalog is application-owned configuration in `src/campaign-templates/campaign-template.catalog.ts`; it is intentionally not stored in MongoDB because these are curated system defaults, not advertiser-created records. User campaign settings, budgets, account IDs, schedules, tracking resources and actual media are not stored in the catalog.
+
+## Tests
+
+Run the focused catalog and matching tests from the `api` directory:
+
+```bash
+npm run test:campaign-templates
+```

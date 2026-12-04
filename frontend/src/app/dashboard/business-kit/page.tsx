@@ -15,7 +15,6 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";

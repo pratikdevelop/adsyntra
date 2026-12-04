@@ -5,7 +5,7 @@ import type {
   CampaignTemplateCreativeSuggestions,
 } from "./campaign-template.types";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "2.0.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "2.0.1";
 
 function googleSearchRecipe(
   providerObjective: string,
@@ -119,13 +119,13 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
         {
           headlines: [
             "Shop [Product Category] Online",
-            "[Product/Model] at [Brand Name]",
-            "Explore [Verified Product Range]",
+            "[Product] at [Brand Name]",
+            "Explore [Verified Range]",
             "Compare [Product Type] Options",
           ],
           descriptions: [
-            "Explore [Brand Name]'s [product category] range. Review product details and choose the right option for your needs.",
-            "See specifications, current availability and purchase details for [product/model] on our official store.",
+            "Explore [Brand Name]'s [product category] range and review product details first.",
+            "See specifications and current availability for [product/model] on our official store.",
           ],
           keywordThemes: [
             "buy [product category] online",
@@ -228,12 +228,12 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
         {
           headlines: [
             "Explore the [Collection Name]",
-            "Find [Product Type] for [Use Case]",
+            "[Product Type] for [Use Case]",
             "Discover [Brand Name]'s Range",
-            "Compare [Product Category] Options",
+            "Compare [Category] Options",
           ],
           descriptions: [
-            "Browse the [Collection Name] from [Brand Name]. Compare styles, details and options in one place.",
+            "Browse the [Collection Name] from [Brand Name] and compare styles and details.",
             "Explore products for [use case] and open the product details that match your needs.",
           ],
           keywordThemes: [
@@ -348,8 +348,8 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
             "Service for [Locality]",
           ],
           descriptions: [
-            "Need [service] in [area]? Review the service details and tell [Business Name] what work you need.",
-            "Request information about [service]. Share your location and requirements so the team can assess the job.",
+            "Need [service] in [area]? Share what you need and [Business Name] will review it.",
+            "Ask about [service]. Share your location and needs so the team can assess the job.",
           ],
           keywordThemes: [
             "[service] in [city]",
@@ -464,8 +464,8 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
             "Ask About the [Intake] Intake",
           ],
           descriptions: [
-            "Review the [course name] curriculum, duration and eligibility at [Institute Name]. Request verified course information.",
-            "Considering [course name]? See the course details and ask the admissions team about the current intake.",
+            "See the [course name] curriculum and eligibility at [Institute Name]. Ask for details.",
+            "Considering [course name]? Review the details and ask admissions about the intake.",
           ],
           keywordThemes: [
             "[course name] admission",
@@ -478,7 +478,7 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
       ),
       metaAds: metaImageRecipe("OUTCOME_LEADS", {
         primaryTexts: [
-          "Considering [Course Name]? Explore the curriculum, learning format and verified eligibility information from [Institute Name].",
+          "Considering [Course Name]? Explore the curriculum, format and verified eligibility from [Institute Name].",
           "Need details about the [Intake] intake? Review the course information and contact the admissions team.",
         ],
         headlines: ["Explore [Course Name]", "Request Course Information"],
@@ -581,8 +581,8 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
             "Ask About a Site Visit",
           ],
           descriptions: [
-            "Review verified details for [Project Name]. Request current information from [Agency/Developer Name].",
-            "Explore the [property type] listing in [area] and contact the team about availability or a visit.",
+            "See verified details for [Project Name]. Request current info from [Agency/Developer].",
+            "Explore the [property type] listing in [area] and ask about availability or a visit.",
           ],
           keywordThemes: [
             "[project name] details",
@@ -595,7 +595,7 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
       ),
       metaAds: metaImageRecipe("OUTCOME_LEADS", {
         primaryTexts: [
-          "Explore the verified details for [Project Name] in [Locality]. Contact [Agency/Developer Name] to ask about current availability.",
+          "Explore verified details for [Project Name] in [Locality]. Ask [Agency/Developer Name] about availability.",
           "Looking for [Property Type] in [Area]? Review the listing information and request a conversation with the team.",
         ],
         headlines: ["Explore [Project Name]", "Request Listing Details"],
@@ -695,12 +695,12 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
           headlines: [
             "[Workflow] Software for [Team]",
             "See [Product Name] in Action",
-            "Explore [Product Category] Tools",
+            "Explore [Category] Tools",
             "Request a Workflow Demo",
           ],
           descriptions: [
-            "See how [Product Name] supports [verified workflow]. Explore the product and request a focused demo.",
-            "Review the features, supported integrations and product details for [workflow] before speaking with the team.",
+            "See how [Product Name] supports [verified workflow] and request a focused demo.",
+            "Review features and integrations for [workflow] before you talk to the team.",
           ],
           keywordThemes: [
             "[software category] software",
@@ -713,7 +713,7 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
       ),
       metaAds: metaImageRecipe("OUTCOME_LEADS", {
         primaryTexts: [
-          "Still managing [workflow] across disconnected tools? Explore how [Product Name] handles [verified capability] and request a focused demo.",
+          "Managing [workflow] across disconnected tools? See how [Product Name] handles [verified capability].",
           "See [Product Name] in context. Review the workflow, supported features and what the product demo covers.",
         ],
         headlines: ["See [Product Name] in Action", "Request a Product Demo"],
@@ -747,13 +747,13 @@ export const CAMPAIGN_TEMPLATE_INDUSTRIES: Array<{
   label: string;
   description: string;
 }> = [
-  { value: "ECOMMERCE", label: "E-commerce & Retail", description: "Online stores and product brands." },
-  { value: "LOCAL_SERVICES", label: "Local Services", description: "Service businesses that quote or book work." },
-  { value: "EDUCATION", label: "Education", description: "Institutes, courses and training providers." },
-  { value: "REAL_ESTATE", label: "Real Estate", description: "Developers, property and real-estate agencies." },
-  { value: "SAAS", label: "SaaS & Software", description: "Software teams selling a defined workflow solution." },
-  { value: "HOSPITALITY", label: "Hospitality & Travel", description: "Hotels, stays and travel businesses." },
-];
+    { value: "ECOMMERCE", label: "E-commerce & Retail", description: "Online stores and product brands." },
+    { value: "LOCAL_SERVICES", label: "Local Services", description: "Service businesses that quote or book work." },
+    { value: "EDUCATION", label: "Education", description: "Institutes, courses and training providers." },
+    { value: "REAL_ESTATE", label: "Real Estate", description: "Developers, property and real-estate agencies." },
+    { value: "SAAS", label: "SaaS & Software", description: "Software teams selling a defined workflow solution." },
+    { value: "HOSPITALITY", label: "Hospitality & Travel", description: "Hotels, stays and travel businesses." },
+  ];
 
 export function getCampaignTemplates(
   filter: CampaignTemplateFilter = {},

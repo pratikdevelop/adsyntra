@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Alert, Box, Button, Card, CardActionArea, CardContent, Chip, Container,
@@ -88,7 +88,7 @@ function providerFilter(choice: ProviderChoice): CampaignTemplateProvider[] {
   return choice === "BOTH" ? ["googleAds", "metaAds"] : [choice];
 }
 
-function optionCardSx(selected: boolean) {
+function baseOptionCardSx(selected: boolean) {
   return {
     height: "100%",
     borderRadius: 3,
@@ -103,6 +103,18 @@ function optionCardSx(selected: boolean) {
       boxShadow: "0 14px 30px rgba(15, 23, 42, 0.09)",
     },
     "&:focus-within": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
+  };
+}
+
+/** Cards for choices that have no reviewed playbook are dimmed and carry no hover effect. */
+function optionCardSx(selected: boolean, disabled = false) {
+  const base = baseOptionCardSx(selected);
+  if (!disabled) return base;
+  return {
+    ...base,
+    opacity: 0.55,
+    boxShadow: "none",
+    "&:hover": { transform: "none", borderColor: "divider", boxShadow: "none" },
   };
 }
 
@@ -401,6 +413,36 @@ export default function CampaignTemplateStartPage() {
     return [...filtered].sort((a, b) => sortBy === "az" ? a.name.localeCompare(b.name) : 0);
   }, [matchingTemplates, galleryQuery, sortBy]);
 
+  const goalOptions = useMemo(
+    () => GOALS
+      .map((item) => ({
+        ...item,
+        count: industry ? getCampaignTemplates({ industry, businessGoal: item.value }).length : 0,
+      }))
+      // Goals with a reviewed playbook come first; the rest are shown as "Coming soon".
+      .sort((a, b) => Number(b.count > 0) - Number(a.count > 0)),
+    [industry],
+  );
+
+  const providerCounts = useMemo(() => {
+    const countFor = (choice: ProviderChoice) =>
+      industry && goal
+        ? getCampaignTemplates({ industry, businessGoal: goal, providers: providerFilter(choice) }).length
+        : 0;
+    return {
+      googleAds: countFor("googleAds"),
+      metaAds: countFor("metaAds"),
+      BOTH: countFor("BOTH"),
+    } satisfies Record<ProviderChoice, number>;
+  }, [industry, goal]);
+
+  // Never leave a platform selected that has no playbook for this business and goal.
+  useEffect(() => {
+    if (step !== "PLATFORM" || providerCounts[providerChoice] > 0) return;
+    const fallback = PROVIDERS.find((item) => providerCounts[item.value] > 0);
+    if (fallback) setProviderChoice(fallback.value);
+  }, [step, providerChoice, providerCounts]);
+
   const selectedIndustry = CAMPAIGN_TEMPLATE_INDUSTRIES.find((item) => item.value === industry);
   const stepNumber = STEPS.findIndex((item) => item.value === step) + 1;
   const backStep: Record<FlowStep, FlowStep> = {
@@ -504,10 +546,11 @@ export default function CampaignTemplateStartPage() {
                     {CAMPAIGN_TEMPLATE_INDUSTRIES.map((item) => {
                       const Icon = INDUSTRY_ICONS[item.value];
                       const count = getCampaignTemplates({ industry: item.value }).length;
+                      const unavailable = count === 0;
                       const selected = industry === item.value;
                       return (
-                        <Card key={item.value} variant="outlined" sx={optionCardSx(selected)}>
-                          <CardActionArea onClick={() => { setIndustry(item.value); setGoal(null); }} sx={{ height: "100%", borderRadius: 3 }}>
+                        <Card key={item.value} variant="outlined" sx={optionCardSx(selected, unavailable)}>
+                          <CardActionArea disabled={unavailable} onClick={() => { setIndustry(item.value); setGoal(null); }} sx={{ height: "100%", borderRadius: 3 }}>
                             <CardContent sx={{ p: 2.5 }}>
                               <Stack spacing={2}>
                                 <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -542,12 +585,11 @@ export default function CampaignTemplateStartPage() {
                   </Stack>
                   <Typography variant="body2" color="text.secondary">Choose the outcome you care about most. Each goal filters the playbooks to a different campaign approach.</Typography>
                   <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 2 }}>
-                    {GOALS.map(({ value, label, description, Icon }) => {
+                    {goalOptions.map(({ value, label, description, Icon, count }) => {
                       const selected = goal === value;
-                      const count = getCampaignTemplates({ industry: industry!, businessGoal: value }).length;
                       return (
-                        <Card key={value} variant="outlined" sx={optionCardSx(selected)}>
-                          <CardActionArea onClick={() => setGoal(value)} sx={{ height: "100%", borderRadius: 3 }}>
+                        <Card key={value} variant="outlined" sx={optionCardSx(selected, count === 0)}>
+                          <CardActionArea disabled={count === 0} onClick={() => setGoal(value)} sx={{ height: "100%", borderRadius: 3 }}>
                             <CardContent sx={{ p: 2.5 }}>
                               <Stack spacing={2}>
                                 <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -561,7 +603,7 @@ export default function CampaignTemplateStartPage() {
                                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, minHeight: 44, lineHeight: 1.6 }}>{description}</Typography>
                                 </Box>
                                 <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                  <Typography variant="caption" color="text.secondary" fontWeight={700}>{count ? count + " matching playbook" + (count === 1 ? "" : "s") : "No reviewed playbook yet"}</Typography>
+                                  <Typography variant="caption" color="text.secondary" fontWeight={700}>{count ? count + " matching playbook" + (count === 1 ? "" : "s") : "Coming soon"}</Typography>
                                   <ArrowForwardRoundedIcon sx={{ fontSize: 18, color: selected ? "primary.main" : "text.disabled" }} />
                                 </Stack>
                               </Stack>
@@ -587,9 +629,10 @@ export default function CampaignTemplateStartPage() {
                     {PROVIDERS.map(({ value, label, description, Icon, note }) => {
                       const selected = providerChoice === value;
                       const isPartial = value !== "googleAds";
+                      const unavailable = providerCounts[value] === 0;
                       return (
-                        <Card key={value} variant="outlined" sx={optionCardSx(selected)}>
-                          <CardActionArea onClick={() => setProviderChoice(value)} sx={{ height: "100%", borderRadius: 3 }}>
+                        <Card key={value} variant="outlined" sx={optionCardSx(selected, unavailable)}>
+                          <CardActionArea disabled={unavailable} onClick={() => setProviderChoice(value)} sx={{ height: "100%", borderRadius: 3 }}>
                             <CardContent sx={{ p: 2.75 }}>
                               <Stack spacing={2}>
                                 <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -602,7 +645,7 @@ export default function CampaignTemplateStartPage() {
                                   <Typography variant="h6" fontWeight={850}>{label}</Typography>
                                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, minHeight: 74, lineHeight: 1.65 }}>{description}</Typography>
                                 </Box>
-                                <Chip size="small" color={isPartial ? "warning" : "success"} variant="outlined" label={note} sx={{ alignSelf: "flex-start", fontWeight: 750 }} />
+                                <Chip size="small" color={unavailable ? "default" : isPartial ? "warning" : "success"} variant="outlined" label={unavailable ? "No playbook for this platform yet" : note} sx={{ alignSelf: "flex-start", fontWeight: 750 }} />
                               </Stack>
                             </CardContent>
                           </CardActionArea>
@@ -741,9 +784,17 @@ export default function CampaignTemplateStartPage() {
                   ) : (
                     <Box sx={{ py: 5, px: 2, textAlign: "center", border: 1, borderStyle: "dashed", borderColor: "divider", borderRadius: 3 }}>
                       <SearchRoundedIcon sx={{ fontSize: 38, color: "text.disabled" }} />
-                      <Typography variant="h6" fontWeight={850} sx={{ mt: 1 }}>No playbooks found</Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Try another search term or clear your search to see all matching playbooks.</Typography>
-                      <Button onClick={() => setGalleryQuery("")} sx={{ mt: 1.5, textTransform: "none", fontWeight: 800 }}>Clear search</Button>
+                      <Typography variant="h6" fontWeight={850} sx={{ mt: 1 }}>{matchingTemplates.length === 0 ? "No reviewed playbook for this combination yet" : "No playbooks found"}</Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{matchingTemplates.length === 0 ? "We only publish playbooks that have been reviewed. Try a different goal or platform, or start from scratch." : "Try another search term or clear your search to see all matching playbooks."}</Typography>
+                      {matchingTemplates.length === 0 ? (
+                        <Stack direction="row" justifyContent="center" flexWrap="wrap" gap={1} sx={{ mt: 1.5 }}>
+                          <Button onClick={() => setStep("GOAL")} sx={{ textTransform: "none", fontWeight: 800 }}>Change goal</Button>
+                          <Button onClick={() => setStep("PLATFORM")} sx={{ textTransform: "none", fontWeight: 800 }}>Change platform</Button>
+                          <Button component={Link} href="/dashboard/campaigns/new" sx={{ textTransform: "none", fontWeight: 800 }}>Start from scratch</Button>
+                        </Stack>
+                      ) : (
+                        <Button onClick={() => setGalleryQuery("")} sx={{ mt: 1.5, textTransform: "none", fontWeight: 800 }}>Clear search</Button>
+                      )}
                     </Box>
                   )}
                 </Stack>
@@ -771,7 +822,7 @@ export default function CampaignTemplateStartPage() {
                     </Button>
                   )}
                   {step === "PLATFORM" && (
-                    <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => { setGalleryQuery(""); setSortBy("recommended"); setStep("GALLERY"); }} sx={{ borderRadius: 2.5, px: 2.5, textTransform: "none", fontWeight: 850 }}>
+                    <Button variant="contained" disabled={providerCounts[providerChoice] === 0} endIcon={<ArrowForwardRoundedIcon />} onClick={() => { setGalleryQuery(""); setSortBy("recommended"); setStep("GALLERY"); }} sx={{ borderRadius: 2.5, px: 2.5, textTransform: "none", fontWeight: 850 }}>
                       Show playbooks
                     </Button>
                   )}

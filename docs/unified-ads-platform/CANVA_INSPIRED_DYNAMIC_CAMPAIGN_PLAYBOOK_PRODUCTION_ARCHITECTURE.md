@@ -21,15 +21,19 @@ Build a **Dynamic Campaign Playbook & Plan Engine** with three distinct layers:
 
 Add a separate, optional **Creative Design Integration** boundary. A user may create a visual ad asset from a creative direction or connect Canva and autofill an eligible Canva Brand Template. A Canva design template is not the same thing as an AdSyntra campaign playbook; keep those entities separate.
 
-The product experience should follow this pattern:
+The product should have two connected stages:
 
-**Describe the work → discover relevant playbooks → understand why they fit → preview the plan → personalize it → resolve provider readiness → review a campaign draft → explicitly create.**
+**One-time Business Setup:** Describe the business → confirm a business snapshot → generate a small Business Starter Kit → edit and save reusable starter configurations.
 
-This takes inspiration from Canva's user-facing workflow without copying Canva's editor or making Canva a required dependency.
+**Repeatable Campaign Creation:** Choose a saved starter (or browse/start blank) → add campaign-specific context → discover and preview a detailed playbook → personalize a Campaign Plan → resolve provider readiness → apply to the existing builder → explicitly create.
+
+The Business Starter Kit is a quick-start layer, not the detailed playbook catalogue and not a provider campaign. It gives the user immediately useful, editable defaults for their business. The detailed playbook and builder flow begins when the user chooses to create a particular campaign.
+
+This takes inspiration from Canva's discovery and customization workflow without copying Canva's editor or making Canva a required dependency.
 
 ### Key decision
 
-A dynamic database catalogue is necessary, but it is only the content-management foundation. The main product improvement is the personalized plan layer between a reusable playbook and the existing campaign builder.
+A dynamic database catalogue is necessary, but a database alone is not the product improvement. AdSyntra should first create reusable business context and starter configurations, then use the playbook and plan engine to guide each actual campaign.
 
 ---
 
@@ -41,23 +45,24 @@ This section is based on Canva's published Help Centre and Developers SDK docume
 
 Canva lets users discover templates from the homepage or editor, browse by design type/category, and search with keywords. Users can preview a template before choosing to customize it. Canva also documents an AI-assisted route when a user cannot find a suitable template, using a multi-keyword prompt and optional context such as uploads, existing designs and brand assets.
 
-**AdSyntra lesson:** Do not make users navigate only through Industry → Business Goal → Platform. Many users know the work they want done but may not know the correct campaign objective or provider setup. Start with the job-to-be-done in plain language, then let the user refine by industry, objective, channel, funnel stage and destination.
+**AdSyntra lesson:** Separate one-time business onboarding from campaign-specific discovery. First ask the user to describe the business in ordinary language, optionally add a website, and review the business snapshot. Use this context to suggest a small Business Starter Kit with basic campaign configurations that the user can edit and save. Do not ask the user to know the advertising objective or provider hierarchy during onboarding.
 
-Examples:
-- Launch a new product or collection.
-- Generate qualified enquiries for a local service.
-- Promote one course or admission intake.
-- Get property enquiries or property visits.
-- Increase demo requests for a specific SaaS workflow.
-- Bring relevant visitors to a particular product or service page.
+When the user later starts a campaign, ask what they want that particular campaign to achieve. Then refine through industry, objective, channel, funnel stage and destination, and show detailed playbooks.
 
-Keep search and browse available for experienced marketers. The guided flow should assist, not trap users in a rigid wizard.
+Example business description: “We provide home cleaning and deep-cleaning services for homes and small offices. Customers can request a quote through our website.”
+
+Possible business-specific starter configurations:
+- Generate qualified service enquiries — Leads, a suggested Search channel, quote/contact destination and quote-request conversion idea.
+- Promote the service locally — Awareness, a suggested visual channel, service overview destination and engagement/visit measurement idea.
+- Bring relevant visitors to a service page — Website Traffic, channel alternatives and a service-page destination.
+
+These are editable starting points, not launch-ready campaigns. Keep search and browse available later for experienced marketers.
 
 ### 2.2 Preview first, then customize a working copy
 
 Canva's documented template workflow lets users inspect a result and then choose to customize it in the editor. The important distinction is that the template is a starting point, not a finished artifact that should be used without context.
 
-**AdSyntra lesson:** Keep a full playbook preview, but replace a simple “use template” hand-off with “Use and customize.” This should create a user-owned Campaign Plan. Show exactly which values came from the playbook, which came from the business profile or website evidence, which are AI suggestions, and which still require the user. Preserve user edits when the profile, evidence or recommendation is refreshed.
+**AdSyntra lesson:** There are two customization moments. During Business Setup, users can edit the basic goal, suggested channel, destination type, conversion idea and creative direction for each starter configuration, then save the Business Starter Kit for later. When they choose a starter to create a specific campaign, “Use and customize” opens the detailed playbook and creates a user-owned Campaign Plan. Show the source and status of each value. Preserve user edits when the profile, evidence or recommendation is refreshed.
 
 ### 2.3 Brand context and guardrails are first-class
 
@@ -143,108 +148,160 @@ Do not replace the current campaign builder, provider orchestration or capabilit
 
 ## 4. Proposed product experience
 
-### Step 1 — Ask what the user wants to accomplish
+The experience has two stages. Business Setup happens once per business profile (and can be revisited). Campaign Creation happens each time the user wants to launch a new campaign.
 
-Use a task-first entry screen with a plain-language prompt and common jobs-to-be-done. Examples can be shown as starter cards. The user may type a request such as:
+### Stage A — One-time Business Setup
 
-“I run a local dental clinic and want more appointment enquiries for a specific treatment.”
+#### Step 1 — Describe the business
 
-The user can optionally select an existing Business Profile or provide a minimal business brief. Do not require the user to know provider campaign terminology at this point.
+Show one plain-language text area:
 
-### Step 2 — Gather only context that changes the recommendation
+“What does your business do?”
 
-Ask for or prefill:
-- Business profile and website.
-- Product/service, offer or campaign subject.
-- Desired outcome and conversion event, if known.
-- Destination page or preferred customer action.
-- Selected providers/accounts, if the user already knows them.
-- Market/service area only when the user confirms it or it is supported by business evidence.
+The user can describe what they sell, who they serve, what services they provide and what customers can do next. A website URL is optional. If a Business Profile already exists, use it as prefilled context instead of asking the user to re-enter the same information.
 
-Show where profile data came from and when it was last reviewed. Let the user skip unknown details; unknown facts should become explicit questions later, not guessed values.
+Keep the first screen lightweight. Do not start with campaign objectives, Google/Meta account selection, budgets or technical provider settings.
 
-### Step 3 — Recommend relevant playbooks
+#### Step 2 — Build and confirm the Business Snapshot
 
-Return a ranked set of published playbooks with:
-- Match label such as “Strong fit” or “Explore this approach.”
-- A short “Why this fits your task” explanation.
-- The customer situation and intent it addresses.
-- Suitable provider recipes, with limitations visible.
-- Required business inputs and account prerequisites.
-- Confidence and evidence notes when a recommendation used website research or AI.
+Reuse the existing Business Profile and website-research foundation. Extract candidate fields such as:
+- Business name, business type and business model.
+- Products/services and their descriptions.
+- Customer needs and business value proposition.
+- Website pages that may be useful as destinations.
+- Markets or service areas only when the user supplied or confirmed them.
 
-Provide browse/search and filters for industry, goal, channel, funnel stage, destination, campaign type, language/market and content format. Keep a path to show all playbooks.
+Show the source of each value: existing approved profile, user description, website evidence or AI suggestion. Let the user edit and confirm. Unknown fields are allowed and must not be guessed.
 
-The recommendation system should be understandable and deterministic for its core ranking. AI may parse a free-text task into candidate filters or help explain matches, but it must not silently invent a campaign objective or provider capability.
+The confirmed snapshot becomes reusable Business Context for later campaigns. It does not yet become a campaign plan.
 
-### Step 4 — Preview the playbook before using it
+#### Step 3 — Generate a Business Starter Kit
 
-The preview should explain the real strategy, not only show ad text:
+After the snapshot is confirmed, recommend a small set (normally two to four) of useful starter configurations for this specific business. Avoid generating a full Cartesian matrix of every industry, goal and provider combination.
+
+Each starter configuration may include:
+- A user-friendly starter name and job-to-be-done.
+- Suggested AdSyntra business goal.
+- Suggested channel/provider options, with source capability caveats.
+- A destination type or evidence-backed website page suggestion.
+- A primary conversion idea.
+- A short customer-intent summary.
+- A creative/message direction.
+- The main user inputs still needed before a real campaign can be built.
+
+Example for a local home-services business:
+- Generate qualified service enquiries — Leads; suggested Search channel; quote/contact destination; quote-request conversion idea.
+- Promote services locally — Awareness; suggested visual channel; service overview destination; engaged visit/interaction measurement idea.
+- Bring relevant visitors to a service page — Website Traffic; channel alternatives; service-page destination.
+
+These starter configurations are business-specific starting points. They are not the full strategy playbooks and not final provider payloads.
+
+#### Step 4 — Edit and save the starter configuration
+
+Allow the user to edit the basic values immediately:
+- Starter name.
+- Goal/objective suggestion.
+- Suggested channel or provider preference.
+- Destination type and optional destination URL.
+- Conversion idea.
+- Customer-intent summary.
+- Creative direction or starter message.
+
+The user can save the whole Business Starter Kit and return to edit any starter later from the Business Kit area. The user may skip a suggestion, remove it, add a manually created starter or browse the full playbook catalogue.
+
+Do not prefill or generate numeric spend, assumed currency, start/end dates, budgets or budget splits, account/customer IDs, Meta Page IDs, Pixel/Dataset IDs, conversion IDs, location IDs, audience IDs or other provider-owned resources. The starter kit does not create or modify campaigns.
+
+### Stage B — Repeatable Campaign Creation
+
+#### Step 5 — Start a campaign from a saved starter (or choose another path)
+
+When the user chooses “Create campaign,” offer:
+- Use one of the saved Business Starter Kit configurations.
+- Describe a different campaign task in plain language.
+- Browse all detailed campaign playbooks.
+- Start from scratch using the existing builder.
+
+The saved Business Snapshot and starter configuration should be prefilled. Do not ask the user to describe the business again unless a key business fact is missing or stale.
+
+#### Step 6 — Add only campaign-specific context
+
+Ask for the subject of this particular campaign, such as one product, service, collection, course, property project or SaaS workflow. Collect the chosen outcome, destination and conversion event only when the starter does not already contain a reviewed suggestion or when the user wants to override it.
+
+Separate reusable business facts from campaign-specific values. The selected offer, launch period or promoted product may change from campaign to campaign.
+
+#### Step 7 — Recommend detailed playbooks
+
+Return published playbooks ranked against:
+- The user's actual campaign task.
+- Confirmed business type and model.
+- The specific product/service or campaign subject.
+- Desired outcome, destination and customer intent.
+- Selected provider options and known source capability.
+- Required inputs the user can reasonably supply.
+
+Show a match label, a short reason, relevant limitations, required inputs and manual filters. The recommendation engine must remain explainable and deterministic for its core ranking. AI may parse the task or explain matches, but cannot silently invent objectives or provider capabilities.
+
+#### Step 8 — Preview the playbook
+
+The preview explains the complete strategy:
 - Business problem and “best for” fit.
 - Customer journey and intent segments.
 - Suggested channel role and why.
 - Destination-page checklist.
 - Conversion event and quality signals.
 - Provider-specific recipes and creative format.
-- What needs to be supplied, confirmed or connected.
-- Known limitations and policy warnings.
+- Required user inputs, account resources and policy warnings.
 
-A combined Google + Meta selection should show two independent provider plans, not one generic recipe copied into both platforms.
+A Google + Meta selection must show independent provider plans rather than copying one generic recipe to both platforms.
 
-### Step 5 — Create a personalized Campaign Plan
+#### Step 9 — Create the personalized Campaign Plan
 
-When the user chooses “Use and customize,” create a saved working copy. Resolve each playbook slot using the following source order, subject to the field's policy:
-
+“Use and customize” creates a campaign-specific working copy. Resolve each field using its allowed source policy:
 1. Explicit user input for this plan.
 2. User-approved Business/Brand Context.
 3. Trusted website research evidence.
-4. A clearly labelled strategic suggestion.
+4. Clearly labelled strategic suggestion.
 5. Unresolved input requiring the user.
 
-This is not a blind precedence rule: a user's confirmed plan-specific value must not be overwritten by a refreshed profile or AI run. Each value should retain its source and confirmation status.
+A user-confirmed value in this Campaign Plan must not be overwritten by a profile refresh or AI regeneration. Save field-level source and confirmation status.
 
-### Step 6 — Review and fill gaps
+#### Step 10 — Review and fill remaining gaps
 
-Show a structured editor grouped by:
-- Business facts and offer.
+Group the editor into:
+- Business facts and campaign subject.
 - Customer intent and strategy.
 - Destination and conversion measurement.
-- Provider-specific campaign configuration.
+- Provider-specific configuration.
 - Creative copy and asset requirements.
 - Account-owned resources and prerequisites.
 
-Allow users to accept, edit, reject or leave suggested fields unresolved. Highlight required fields and unsupported provider combinations. Do not hide missing values behind generated defaults.
+Users may accept, edit, reject or leave suggestions unresolved. Required fields and unsupported provider combinations remain visible.
 
-### Step 7 — Run provider readiness and validation
+#### Step 11 — Run provider readiness and validation
 
-Resolve the selected provider recipe against:
+Resolve each provider plan against:
 - Current Campaign Capability Registry version and API target.
 - Current source implementation status.
-- Selected account and its live access/eligibility.
+- Selected account and live access/eligibility.
 - Provider-native objective and optimization options.
 - Required account resources.
 - Creative capability and media/text constraints.
-- Campaign request validation and any relevant policy constraints.
+- Existing campaign request validation and relevant policy constraints.
 
-Show separate blockers and warnings per provider. A plan can be ready for Google and still require review or be unsupported for Meta.
+Show blockers and warnings independently. A plan may be ready for Google while Meta still requires review or is unsupported.
 
-### Step 8 — Apply to the existing campaign builder
+#### Step 12 — Apply to the existing campaign builder and create
 
-Present a field-level change summary. Applying must:
-- Populate only approved fields supported by the existing builder.
-- Preserve fields the user already edited in the builder.
-- Ask before overwriting a conflicting value.
-- Leave missing/account-owned resources unresolved for the user.
-- Keep the existing Start from scratch path unchanged.
-- Never submit a provider mutation.
+Present a field-level diff. Apply only supported, reviewed fields; preserve existing user edits; ask before overwriting conflicts; and leave missing account-owned resources unresolved. Applying a plan only populates a draft.
 
-### Step 9 — Existing review and create flow
+The existing builder and validate-only flow remain authoritative. The user checks the selected accounts and configuration, runs validation and explicitly confirms creation. Only then may the existing campaign services call provider APIs.
 
-The user reviews the populated builder, runs the existing validate-only logic, checks selected accounts and required resources, and explicitly confirms creation. The existing campaign services continue to own provider resource creation and resulting campaign state.
+#### Step 13 — Learn from outcomes carefully
 
-### Step 10 — Learn from outcomes, carefully
+Record appropriately scoped events such as business setup completion, starter-kit generation, starter edits, campaign search, recommendation impression, preview, plan edits, readiness results, builder application and campaign creation.
 
-Record anonymous or appropriately scoped product events such as search, recommendation impression, preview, apply, field edits, validation outcome and campaign creation. Later, if performance metrics are used to improve recommendations, use explicitly linked campaign outcomes and adequate sample sizes. Do not market a playbook as a performance guarantee or claim that recommendation rank proves better results.
+If performance metrics later influence recommendations, use explicitly linked outcomes and adequate sample sizes. Do not market a starter or playbook as a performance guarantee.
+
 
 ---
 
@@ -256,7 +313,8 @@ Record anonymous or appropriately scoped product events such as search, recommen
 |---|---|---|
 | Playbook Catalog API | Search, browse, facets, versioned playbook detail | Create a provider campaign |
 | Playbook Admin API | Draft, validate, review, publish, archive and audit content | Allow arbitrary client-side publishing |
-| Recommendation Service | Rank published playbooks for a job and business context; return reasons | Bypass capability or account checks |
+| Business Starter Kit Service | Generate a small business-specific set of editable basic configurations and persist user edits | Create campaigns, invent budgets or fabricate provider resources |
+| Recommendation Service | Rank published detailed playbooks for a campaign task and business context; return reasons | Bypass capability or account checks |
 | Business Context Service | Read approved Business Profile and future Brand Context data | Treat scraped website content as verified truth |
 | Website Research Adapter | Reuse the existing safe research pipeline and persist evidence references | Crawl unrestricted URLs or infer sensitive targeting |
 | Plan Orchestrator | Create/update a user-owned Campaign Plan from a selected playbook | Mutate Google/Meta resources |
@@ -268,8 +326,12 @@ Record anonymous or appropriately scoped product events such as search, recommen
 
 ### 5.2 High-level request path
 
-User task and business context  
-→ Playbook search and recommendation  
+One-time business description  
+→ Business Snapshot and user confirmation  
+→ Business Starter Kit generation, editing and save  
+→ User starts a specific campaign and chooses a saved starter (or another path)  
+→ Campaign-specific brief  
+→ Detailed playbook search and recommendation  
 → Playbook detail and preview  
 → Personalized Campaign Plan  
 → Evidence-aware field resolution and user edits  
@@ -289,10 +351,11 @@ Campaign Plan creative brief
 
 ### 5.3 Boundaries and source of truth
 
-- The Playbook Catalog owns reusable strategy content and taxonomy.
-- Business Profile / Brand Context owns user-approved business information.
+- Business Profile / Brand Context owns reusable, user-approved business information.
+- Business Starter Kit owns the user's editable business-specific basic campaign starting configurations. It is not a published global playbook and does not contain provider execution payloads.
+- The Playbook Catalog owns reusable, reviewed strategy content and taxonomy.
 - Website Research owns source records and extracted evidence, not the truth of unverified claims.
-- Campaign Plan owns the user-specific, reviewable snapshot and field provenance.
+- Campaign Plan owns the user-specific, campaign-level, reviewable snapshot and field provenance.
 - Campaign Capability Registry owns provider source capability and supported builder options.
 - Account readiness services own connection and account-resource eligibility.
 - Existing campaign validation owns request correctness.
@@ -341,7 +404,29 @@ Suggested fields:
 
 The CampaignPlan must not store access tokens or duplicate provider credentials. Reuse existing connection and resource lookups.
 
-### 6.3 BrandContext (incremental extension)
+### 6.3 BusinessStarterKit
+
+One Business Starter Kit belongs to a Business Profile and contains a small set of editable starting configurations for that business. It is generated from the confirmed business snapshot and can be edited later from the Business Kit area.
+
+Suggested fields:
+- Ownership: ownerUserId, businessProfileId, createdAt, updatedAt.
+- Versioning: schemaVersion, starterKitRevision, sourceBusinessProfileUpdatedAt, generationRunId.
+- Lifecycle: DRAFT, READY, NEEDS_REVIEW, ARCHIVED.
+- Starters: starterId, name, jobToBeDone, suggestedGoal, suggestedProviders, destinationType, destinationUrl (optional), conversionIdea, intentSummary, creativeDirection, linkedPlaybookSlugs (optional), source/provenance and user-edited fields.
+- User preferences: enabled/disabled, sort order, lastUsedAt, lastEditedAt.
+- Provenance: business snapshot version, website evidence IDs, prompt/model version when AI was involved, and user confirmation status.
+
+Recommended starter values are suggestions. Persist user edits separately from generated suggestions so regeneration can refresh unedited suggestions without losing user work.
+
+Hard exclusions:
+- No numeric budget, currency assumption, dates or schedule.
+- No provider account/customer IDs, Meta Page IDs, Pixel/Dataset IDs, conversion IDs, location IDs, audience IDs or tokens.
+- No direct provider API configuration payloads or activation flags.
+- No claims, discounts, prices, service areas or performance promises without user-approved evidence.
+
+Starter configurations should reference stable playbook slugs when they are related to detailed strategies, but they must remain usable as lightweight quick starts without forcing the user through the full playbook flow.
+
+### 6.4 BrandContext (incremental extension)
 
 The current Business Profile model is one default profile per user and contains basic business/contact details. Do not duplicate those fields in a new parallel profile model.
 
@@ -357,7 +442,7 @@ Extend the current profile incrementally or add a companion BrandContext documen
 
 Keep the MVP's current one-default-profile-per-user model. Add explicit workspace/agency ownership only when that broader product capability is approved; include a future scope boundary in the data model without implementing multi-workspace UI now.
 
-### 6.4 TemplateUsageEvent and audit records
+### 6.5 TemplateUsageEvent and audit records
 
 Use a dedicated event/audit path for:
 - Search and filter usage.
@@ -688,15 +773,16 @@ The work should be delivered in small phases. Do not start a later phase until t
 
 **Gate:** User approval of this architecture.
 
-### Phase 1 — Contract and migration design
+### Phase 1 — Business setup and contract design
+- Define the Business Snapshot input/output contract and field provenance.
+- Define Business Starter Kit and starter-configuration schemas.
 - Define versioned playbook and typed slot schemas.
 - Define Campaign Plan lifecycle, provenance and version snapshots.
-- Finalize taxonomy and ranking inputs.
-- Map all six existing playbooks into the new contract.
-- Define API DTOs and migration/rollback approach.
-- Define admin role source and authorization policy.
+- Finalize starter-generation rules, playbook taxonomy and recommendation inputs.
+- Map all six existing playbooks into the new contract and decide which basic starter configurations can reference them.
+- Define API DTOs, migration/rollback approach, and admin role source.
 
-**Gate:** Approve data contracts and migration plan before creating models or routes.
+**Gate:** Approve Business Snapshot, Business Starter Kit and campaign data contracts before creating models or routes.
 
 ### Phase 2 — Dynamic catalogue backend
 - Add Mongoose playbook model and indexes.
@@ -758,6 +844,16 @@ The work should be delivered in small phases. Do not start a later phase until t
 
 The architecture should be considered implemented only when the relevant phase meets its criteria.
 
+### Business setup and starter kit
+- A user can describe a business in plain language and optionally provide a website.
+- Existing Business Profile data is reused rather than requested again.
+- Candidate business facts carry a source and confirmation status.
+- The user reviews and confirms the Business Snapshot before starter generation.
+- A small, relevant Business Starter Kit is generated for the business.
+- Every starter exposes basic editable configuration and can be saved for later.
+- Regenerating suggestions does not overwrite user-edited or user-confirmed starter fields.
+- No budgets, dates, provider account IDs or provider-owned resources are invented.
+
 ### Catalogue
 - Published playbooks load from the API, not a frontend hardcoded catalogue.
 - Search, filtering, pagination and facets work for published revisions.
@@ -805,8 +901,10 @@ The architecture should be considered implemented only when the relevant phase m
 ## 18. What is in scope now and what is not
 
 ### In scope for the proposed core product
+- One-time Business Snapshot confirmation.
+- Business-specific, editable and reusable Business Starter Kit.
 - Dynamic published playbook catalogue.
-- Task-first search and recommendations.
+- Task-first campaign discovery, search and recommendations.
 - Admin content lifecycle and versioning.
 - Personalized Campaign Plan with field provenance.
 - Provider capability/account readiness.
@@ -827,14 +925,15 @@ The architecture should be considered implemented only when the relevant phase m
 
 ## 19. Decisions to resolve during architecture review
 
-1. Approve the three-layer model: Campaign Playbook → Personalized Campaign Plan → existing Builder Draft.
-2. Confirm task-first discovery while retaining industry, goal and provider filters.
-3. Confirm MongoDB/Mongoose as the catalogue and plan persistence layer.
-4. Confirm Business/Brand Context as an incremental extension of the current Business Profile, not a duplicate business model.
-5. Confirm the first release remains Google Ads + Meta Ads with separate provider readiness.
-6. Confirm Canva integration is a later optional creative connector.
-7. Confirm admin publishing roles and reviewer ownership before Phase 2.
-8. Confirm no provider mutation is permitted until the user reaches the existing campaign creation confirmation.
+1. Approve the two-stage experience: one-time Business Setup followed by repeatable Campaign Creation.
+2. Approve the Business Snapshot → editable Business Starter Kit → detailed playbook → Campaign Plan → existing Builder Draft relationship.
+3. Confirm task-first discovery for each campaign while retaining industry, goal and provider filters.
+4. Confirm MongoDB/Mongoose as the persistence layer for the Business Starter Kit, catalogue and Campaign Plan.
+5. Confirm Business/Brand Context as an incremental extension of the current Business Profile, not a duplicate business model.
+6. Confirm the first release remains Google Ads + Meta Ads with separate provider readiness.
+7. Confirm Canva integration is a later optional creative connector.
+8. Confirm admin publishing roles and reviewer ownership before catalogue publishing work.
+9. Confirm no provider mutation is permitted until the user reaches the existing campaign creation confirmation.
 
 **Implementation boundary:** This document is a proposal only. Do not implement models, routes, UI, migrations, Canva OAuth or provider execution until the architecture and the relevant phase scope have been reviewed and approved. Keep work on the current feature branch; do not merge to main or create a PR unless explicitly requested.
 

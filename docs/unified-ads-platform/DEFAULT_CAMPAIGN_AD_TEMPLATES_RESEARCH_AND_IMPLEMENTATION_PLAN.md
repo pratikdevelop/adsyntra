@@ -4,7 +4,7 @@
 
 **Prepared:** 4 December 2026  
 **Implementation branch:** `feature/default-campaign-template-catalog`  
-**Current status:** Phases 1–3 implemented; builder application and runtime readiness remain  
+**Current status:** Phases 1–3 and responsive follow-up implemented; builder application and runtime readiness remain  
 **Platforms:** Google Ads and Meta Ads  
 **Product direction:** industry-specific campaign playbooks, not generic ad-copy presets
 
@@ -121,6 +121,14 @@ Use placeholders such as `[Business Name]`, `[City]`, `[Product]`, `[Course Name
 - Added strategy-led playbook cards with the scenario, best-fit summary and planning detail counts.
 - Added a full preview with intent segments, example searches, landing-page checklist, conversion and quality signals, creative angles, test ideas, provider recipes and required inputs.
 - Meta partial status is surfaced in the flow and preview.
+
+### Phase 3.5 — responsive layout follow-up: implemented
+- Switched industry, goal, provider and gallery grids to container-width rules so the dashboard sidebar and page gutters are included in layout decisions.
+- Kept provider cards in one or two columns until the available content width can comfortably support three.
+- Reflowed the hero, wizard headings, gallery controls and card footers based on the campaign page's actual content width.
+- Tightened the playbook preview dialog on small screens and prevented horizontal overflow in its content.
+- Added `min-width: 0` to the dashboard main content flex child so nested layouts can shrink correctly.
+- Source-level responsive rules are updated; real-device/browser walkthrough and lint/build verification remain part of Phase 6.
 
 ### Remaining phases
 - **Phase 4 — Apply-to-builder adapter:** map only approved fields into existing wizard state; preserve user edits and ask before overwriting.

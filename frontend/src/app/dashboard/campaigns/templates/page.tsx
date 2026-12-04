@@ -69,6 +69,40 @@ const INDUSTRY_ACCENTS: Record<CampaignTemplateIndustry, string> = {
   HOSPITALITY: "#e11d48",
 };
 
+/** Grid columns follow the width left after dashboard navigation and page gutters. */
+const optionGridSx = {
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: 2,
+  "@container campaignTemplates (max-width: 680px)": {
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  },
+  "@container campaignTemplates (max-width: 520px)": {
+    gridTemplateColumns: "minmax(0, 1fr)",
+  },
+} as const;
+
+const providerGridSx = {
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: 2,
+  "@container campaignTemplates (max-width: 960px)": {
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  },
+  "@container campaignTemplates (max-width: 620px)": {
+    gridTemplateColumns: "minmax(0, 1fr)",
+  },
+} as const;
+
+const galleryGridSx = {
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: 2,
+  "@container campaignTemplates (max-width: 760px)": {
+    gridTemplateColumns: "minmax(0, 1fr)",
+  },
+} as const;
+
 const GOALS: Array<{ value: Objective; label: string; description: string; Icon: typeof TrendingUpRoundedIcon }> = [
   { value: "SALES", label: "Sell products", description: "Reach people ready to compare options and make a purchase.", Icon: TrendingUpRoundedIcon },
   { value: "LEADS", label: "Get enquiries", description: "Generate quote requests, admissions, property visits or demos.", Icon: PersonAddAltRoundedIcon },
@@ -165,10 +199,34 @@ function TemplatePreview({ template, providerChoice, onClose }: {
   const providers = providerFilter(providerChoice);
 
   return (
-    <Dialog open fullWidth maxWidth="lg" onClose={onClose} scroll="paper">
+    <Dialog
+      open
+      fullWidth
+      maxWidth="lg"
+      onClose={onClose}
+      scroll="paper"
+      slotProps={{
+        paper: {
+          sx: {
+            width: "calc(100% - 16px)",
+            maxHeight: "calc(100% - 16px)",
+            m: 1,
+            borderRadius: { xs: 2, sm: 3 },
+            containerType: "inline-size",
+            containerName: "templatePreview",
+          },
+        },
+      }}
+    >
       <DialogTitle sx={{ p: 0 }}>
         <Box sx={{ p: { xs: 2.5, sm: 3.5 }, color: "#fff", background: "linear-gradient(115deg, #111b3d 0%, #293a83 58%, #6854c8 100%)" }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={2}>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="flex-start"
+            gap={2}
+            sx={{ "@container templatePreview (max-width: 620px)": { flexDirection: "column" } }}
+          >
             <Box sx={{ maxWidth: 760 }}>
               <Stack direction="row" flexWrap="wrap" gap={0.75} sx={{ mb: 1.5 }}>
                 <Chip size="small" label={template.industry.replace(/_/g, " ")} sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.15)", fontWeight: 700 }} />
@@ -182,7 +240,7 @@ function TemplatePreview({ template, providerChoice, onClose }: {
           </Stack>
         </Box>
       </DialogTitle>
-      <DialogContent sx={{ p: { xs: 2, sm: 3 } }}>
+      <DialogContent sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0, overflowX: "hidden" }}>
         <Tabs
           value={tab}
           onChange={(_, next: PreviewTab) => setTab(next)}
@@ -459,7 +517,18 @@ export default function CampaignTemplateStartPage() {
   };
 
   return (
-    <Container maxWidth="xl" sx={{ py: { xs: 2.5, md: 4.5 } }}>
+    <Container
+      maxWidth="xl"
+      sx={{
+        width: "100%",
+        minWidth: 0,
+        boxSizing: "border-box",
+        containerType: "inline-size",
+        containerName: "campaignTemplates",
+        py: { xs: 2, md: 4.5 },
+        px: { xs: 1, sm: 2 },
+      }}
+    >
       <Stack spacing={{ xs: 2.5, md: 3 }}>
         <Box
           sx={{
@@ -475,20 +544,53 @@ export default function CampaignTemplateStartPage() {
         >
           <Box aria-hidden="true" sx={{ position: "absolute", width: 280, height: 280, borderRadius: "50%", right: { xs: -130, md: 70 }, top: -150, border: "1px solid rgba(255,255,255,.16)", boxShadow: "0 0 0 34px rgba(255,255,255,.035), 0 0 0 72px rgba(255,255,255,.025)" }} />
           <Box aria-hidden="true" sx={{ position: "absolute", width: 180, height: 180, borderRadius: "50%", right: { xs: 10, md: 290 }, bottom: -145, bgcolor: "rgba(255,255,255,.06)" }} />
-          <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", md: "center" }} gap={3} sx={{ position: "relative" }}>
+          <Stack
+            direction="row"
+            useFlexGap
+            justifyContent="space-between"
+            alignItems="center"
+            gap={3}
+            sx={{
+              position: "relative",
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr) auto",
+              "@container campaignTemplates (max-width: 760px)": {
+                gridTemplateColumns: "minmax(0, 1fr)",
+                gap: 2,
+              },
+            }}
+          >
             <Box sx={{ maxWidth: 760 }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
                 <AutoAwesomeRoundedIcon sx={{ color: "#c4b5fd" }} />
                 <Typography variant="overline" sx={{ color: "#ddd6fe", fontWeight: 850, letterSpacing: ".12em" }}>ADSYNTRA · CAMPAIGN PLAYBOOKS</Typography>
               </Stack>
-              <Typography variant="h3" fontWeight={900} sx={{ fontSize: { xs: "1.85rem", sm: "2.35rem", md: "2.75rem" }, lineHeight: 1.1, letterSpacing: "-.045em" }}>
+              <Typography
+                variant="h3"
+                fontWeight={900}
+                sx={{
+                  fontSize: "2.75rem",
+                  lineHeight: 1.1,
+                  letterSpacing: "-.045em",
+                  "@container campaignTemplates (max-width: 760px)": { fontSize: "2.25rem" },
+                  "@container campaignTemplates (max-width: 520px)": { fontSize: "1.85rem" },
+                }}
+              >
                 Better campaigns start with a better plan.
               </Typography>
               <Typography sx={{ mt: 1.5, maxWidth: 650, color: "rgba(255,255,255,.76)", lineHeight: 1.75, fontSize: { xs: ".92rem", md: "1rem" } }}>
                 Pick your business, choose the outcome and explore practical playbooks with customer intent, landing-page guidance, measurement and platform-specific ad ideas.
               </Typography>
             </Box>
-            <Stack direction="row" flexWrap="wrap" gap={1} sx={{ alignSelf: { xs: "stretch", md: "flex-end" } }}>
+            <Stack
+              direction="row"
+              flexWrap="wrap"
+              gap={1}
+              sx={{
+                justifySelf: "end",
+                "@container campaignTemplates (max-width: 760px)": { justifySelf: "start" },
+              }}
+            >
               <Chip icon={<AutoAwesomeRoundedIcon sx={{ color: "#fff !important" }} />} label="6 curated playbooks" sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.13)", border: "1px solid rgba(255,255,255,.18)", fontWeight: 750 }} />
               <Chip icon={<HubRoundedIcon sx={{ color: "#fff !important" }} />} label="2 ad platforms" sx={{ color: "#fff", bgcolor: "rgba(255,255,255,.13)", border: "1px solid rgba(255,255,255,.18)", fontWeight: 750 }} />
             </Stack>
@@ -499,7 +601,13 @@ export default function CampaignTemplateStartPage() {
           <CardContent sx={{ p: { xs: 2, sm: 3, md: 3.5 } }}>
             <Stack spacing={2.5}>
               <Box>
-                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} gap={1.5}>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  justifyContent="space-between"
+                  alignItems={{ xs: "flex-start", sm: "center" }}
+                  gap={1.5}
+                  sx={{ "@container campaignTemplates (max-width: 600px)": { flexDirection: "column", alignItems: "flex-start" } }}
+                >
                   <Box>
                     <Typography variant="overline" color="primary.main" fontWeight={850} letterSpacing=".1em">STEP {stepNumber} OF 4</Typography>
                     <Typography variant="h5" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>{stepTitle[step]}</Typography>
@@ -542,7 +650,7 @@ export default function CampaignTemplateStartPage() {
                     <Typography fontWeight={800}>Choose the closest match</Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>We'll tailor the playbooks to the way customers discover and choose businesses in this space.</Typography>
                   </Box>
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 2 }}>
+                  <Box sx={optionGridSx}>
                     {CAMPAIGN_TEMPLATE_INDUSTRIES.map((item) => {
                       const Icon = INDUSTRY_ICONS[item.value];
                       const count = getCampaignTemplates({ industry: item.value }).length;
@@ -584,7 +692,7 @@ export default function CampaignTemplateStartPage() {
                     <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep("INDUSTRY")} sx={{ textTransform: "none", fontWeight: 750 }}>Change business type</Button>
                   </Stack>
                   <Typography variant="body2" color="text.secondary">Choose the outcome you care about most. Each goal filters the playbooks to a different campaign approach.</Typography>
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 2 }}>
+                  <Box sx={optionGridSx}>
                     {goalOptions.map(({ value, label, description, Icon, count }) => {
                       const selected = goal === value;
                       return (
@@ -625,7 +733,7 @@ export default function CampaignTemplateStartPage() {
                     </Stack>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Select where you want to advertise. AdSyntra will keep each provider's campaign structure separate.</Typography>
                   </Box>
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: 2 }}>
+                  <Box sx={providerGridSx}>
                     {PROVIDERS.map(({ value, label, description, Icon, note }) => {
                       const selected = providerChoice === value;
                       const isPartial = value !== "googleAds";
@@ -663,7 +771,13 @@ export default function CampaignTemplateStartPage() {
 
               {step === "GALLERY" && (
                 <Stack spacing={2.5}>
-                  <Stack direction={{ xs: "column", lg: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", lg: "center" }} gap={1.5}>
+                  <Stack
+                    direction={{ xs: "column", lg: "row" }}
+                    justifyContent="space-between"
+                    alignItems={{ xs: "stretch", lg: "center" }}
+                    gap={1.5}
+                    sx={{ "@container campaignTemplates (max-width: 760px)": { flexDirection: "column", alignItems: "stretch" } }}
+                  >
                     <Box>
                       <Stack direction="row" flexWrap="wrap" gap={0.75}>
                         <Chip size="small" color="primary" label={selectedIndustry?.label ?? industry} />
@@ -681,7 +795,18 @@ export default function CampaignTemplateStartPage() {
                     </Alert>
                   )}
 
-                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} alignItems={{ xs: "stretch", sm: "center" }}>
+                  <Stack
+                    direction="row"
+                    spacing={1.25}
+                    alignItems="center"
+                    sx={{
+                      minWidth: 0,
+                      "@container campaignTemplates (max-width: 720px)": {
+                        flexDirection: "column",
+                        alignItems: "stretch",
+                      },
+                    }}
+                  >
                     <TextField
                       value={galleryQuery}
                       onChange={(event) => setGalleryQuery(event.target.value)}
@@ -692,9 +817,18 @@ export default function CampaignTemplateStartPage() {
                       InputProps={{
                         startAdornment: <InputAdornment position="start"><SearchRoundedIcon color="action" /></InputAdornment>,
                       }}
-                      sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2.5, bgcolor: "background.paper" } }}
+                      sx={{ minWidth: 0, "& .MuiOutlinedInput-root": { borderRadius: 2.5, bgcolor: "background.paper" } }}
                     />
-                    <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 185 } }}>
+                    <FormControl
+                      size="small"
+                      sx={{
+                        minWidth: 185,
+                        "@container campaignTemplates (max-width: 720px)": {
+                          width: "100%",
+                          minWidth: 0,
+                        },
+                      }}
+                    >
                       <Select
                         value={sortBy}
                         onChange={(event) => setSortBy(event.target.value as SortBy)}
@@ -709,8 +843,8 @@ export default function CampaignTemplateStartPage() {
                     </FormControl>
                   </Stack>
 
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Stack direction="row" spacing={0.75} alignItems="center">
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
                       <Typography variant="body2" fontWeight={850}>{visibleTemplates.length} {visibleTemplates.length === 1 ? "playbook" : "playbooks"}</Typography>
                       <Typography variant="caption" color="text.secondary">matched to your choices</Typography>
                     </Stack>
@@ -718,7 +852,7 @@ export default function CampaignTemplateStartPage() {
                   </Stack>
 
                   {visibleTemplates.length ? (
-                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+                    <Box sx={galleryGridSx}>
                       {visibleTemplates.map((template) => {
                         const Icon = INDUSTRY_ICONS[template.industry];
                         return (
@@ -764,7 +898,19 @@ export default function CampaignTemplateStartPage() {
                               </Stack>
 
                               <Divider sx={{ mt: 0.25 }} />
-                              <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", sm: "center" }} gap={1.25} sx={{ mt: "auto" }}>
+                              <Stack
+                                direction={{ xs: "column", sm: "row" }}
+                                justifyContent="space-between"
+                                alignItems={{ xs: "stretch", sm: "center" }}
+                                gap={1.25}
+                                sx={{
+                                  mt: "auto",
+                                  "@container campaignTemplates (max-width: 560px)": {
+                                    flexDirection: "column",
+                                    alignItems: "stretch",
+                                  },
+                                }}
+                              >
                                 <Stack direction="row" flexWrap="wrap" gap={0.75}>
                                   {providerFilter(providerChoice).map((provider) => {
                                     const recipe = template.providers[provider];
@@ -801,11 +947,17 @@ export default function CampaignTemplateStartPage() {
               )}
 
               <Divider />
-              <Stack direction={{ xs: "column-reverse", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", sm: "center" }} gap={1.5}>
+              <Stack
+                direction={{ xs: "column-reverse", sm: "row" }}
+                justifyContent="space-between"
+                alignItems={{ xs: "stretch", sm: "center" }}
+                gap={1.5}
+                sx={{ "@container campaignTemplates (max-width: 620px)": { flexDirection: "column-reverse", alignItems: "stretch" } }}
+              >
                 <Button component={Link} href="/dashboard/campaigns/new" variant="text" color="inherit" sx={{ textTransform: "none", fontWeight: 750 }}>
                   Start from scratch instead
                 </Button>
-                <Stack direction="row" justifyContent="flex-end" gap={1}>
+                <Stack direction="row" justifyContent="flex-end" gap={1} flexWrap="wrap">
                   {step !== "INDUSTRY" && (
                     <Button variant="outlined" color="inherit" startIcon={<ArrowBackRoundedIcon />} onClick={() => setStep(backStep[step])} sx={{ borderRadius: 2.5, px: 2, textTransform: "none", fontWeight: 800 }}>
                       Back

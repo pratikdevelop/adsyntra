@@ -819,7 +819,7 @@ export default function DashboardLayout({
         <ThemePreferenceSync />
 
         {/* Current Page */}
-        <main className="flex-1 p-4 text-sm sm:p-6 sm:text-[15px] lg:p-8 lg:text-base">
+        <main className="w-full min-w-0 flex-1 p-4 text-sm sm:p-6 sm:text-[15px] lg:p-8 lg:text-base">
           {children}
         </main>
       </div>

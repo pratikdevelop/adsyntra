@@ -243,8 +243,6 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #475569; border-
 .overview-metric-card:hover {transform:translateY(-3px);}
 .overview-metric-top {display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .overview-metric-icon {display:inline-flex;width:42px;height:42px;align-items:center;justify-content:center;flex:0 0 auto;border-radius:14px;font-size:17px;font-weight:800;}
-.overview-metric-foot {height:3px;overflow:hidden;margin-top:19px;border-radius:99px;background:#f0f2f8;}
-.overview-metric-foot span {display:block;width:38%;height:100%;border-radius:99px;background:linear-gradient(90deg,#818cf8,#38bdf8);opacity:.8;}
 .overview-provider-card {position:relative;overflow:hidden;}
 .overview-provider-card::before {content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#4285f4;opacity:.85;}
 .overview-provider-card.is-meta::before {background:linear-gradient(180deg,#6366f1,#c084fc);}
@@ -260,7 +258,6 @@ html[data-theme="dark"] .overview-hero-panel-heading,html[data-theme="dark"] .ov
 html[data-theme="dark"] .overview-date-range,html[data-theme="dark"] .overview-hero-panel-footer {color:#94a3b8;}
 html[data-theme="dark"] .overview-date-range b,html[data-theme="dark"] .overview-platform-name {color:#dbe4f0;}
 html[data-theme="dark"] .overview-hero-toolbar {border-color:#2a3850;}
-html[data-theme="dark"] .overview-metric-foot {background:#27354c;}
 html[data-theme="dark"] .adsyntra-overview .MuiTableHead-root .MuiTableCell-root {background:#172337;}
 @media(max-width:900px) {.overview-hero{grid-template-columns:minmax(0,1fr);padding:24px;}.overview-hero-panel{max-width:none;}}
 @media(max-width:560px) {
@@ -273,3 +270,13 @@ html[data-theme="dark"] .adsyntra-overview .MuiTableHead-root .MuiTableCell-root
   .overview-date-range{width:100%;}
 }
 @media(prefers-reduced-motion:reduce) {.overview-status-indicator.is-loading{animation:none;}}
+
+html[data-theme="dark"] .overview-hero .MuiToggleButtonGroup-root {background:rgba(15,23,42,.72)!important;}
+html[data-theme="dark"] .overview-hero .MuiToggleButton-root {color:#cbd5e1;border-color:#34425d;}
+html[data-theme="dark"] .overview-hero .MuiToggleButton-root.Mui-selected {color:#fff;background:rgba(99,102,241,.3);}
+html[data-theme="dark"] .overview-hero .MuiToggleButton-root.Mui-selected:hover {background:rgba(99,102,241,.4);}
+html[data-theme="dark"] .overview-metric-icon.bg-blue-50 {background:#172d4c;color:#93c5fd;}
+html[data-theme="dark"] .overview-metric-icon.bg-violet-50 {background:#29234d;color:#c4b5fd;}
+html[data-theme="dark"] .overview-metric-icon.bg-cyan-50 {background:#123746;color:#67e8f9;}
+html[data-theme="dark"] .overview-metric-icon.bg-emerald-50 {background:#123a32;color:#6ee7b7;}
+html[data-theme="dark"] .overview-metric-icon.bg-amber-50 {background:#40321d;color:#fcd34d;}

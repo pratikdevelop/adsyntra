@@ -912,7 +912,7 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
 
 ---
 
-## Google Ads platform MCC OAuth — 1 December 2026
+## 12. Google Ads platform MCC OAuth — 1 December 2026
 
 **Status: IMPLEMENTED IN SOURCE; external authorization/validation pending.** The existing customer Google OAuth connection remains unchanged. Provider Settings now shows separate MCC controls only to Clerk IDs allowlisted in `GOOGLE_ADS_PLATFORM_OPERATOR_CLERK_USER_IDS`.
 
@@ -928,7 +928,7 @@ Implemented source slices: `safe-url.ts`, `safe-http-client.ts`, `robots-parser.
 
 No OAuth token was generated or real MCC validation performed during repository implementation. Backend test/typecheck/build execution is still pending.
 
-## Provider account creation eligibility — 1 December 2026
+## 13. Provider account creation eligibility — 1 December 2026
 
 **Current phase:** Phase 3 — Business Asset Discovery, Access and Eligibility. The implementation below is a read-only eligibility assessment; it does not create provider accounts or business assets.
 
@@ -973,7 +973,7 @@ No OAuth token was generated or real MCC validation performed during repository 
 
 ---
 
-## Final cross-provider account provisioning architecture (1 December 2026)
+## 14. Final cross-provider account provisioning architecture — 1 December 2026
 
 The approved architecture for beginner onboarding across Google Ads and Meta Ads is documented in:
 
@@ -992,7 +992,7 @@ This architecture is the reference for implementation. Do not redesign the owner
 
 ---
 
-## Cross-provider account provisioning implementation tracker — 1 December 2026
+## 15. Cross-provider account provisioning implementation tracker — 1 December 2026
 
 The frozen implementation reference remains [Unified Google Ads + Meta Ads Account Provisioning Architecture](./unified-provider-account-provisioning-architecture.md). Update both this tracker and that architecture document after each phase changes status. Do not mark a phase complete until its exit criteria and validation are satisfied.
 
@@ -1010,7 +1010,7 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 
 **Commit policy:** each agreed implementation slice is accumulated and pushed as one logical commit after its source and documentation updates are complete; do not create intermediate commits for partial work.
 
-## Google Ads beginner onboarding and access checkpoint — 2 December 2026
+## 16. Google Ads beginner onboarding and access checkpoint — 2 December 2026
 
 **Purpose:** Preserve the current Google Ads onboarding decision and the external-access blockers so future implementation does not promise unsupported account creation or accidentally block beginners.
 
@@ -1067,7 +1067,7 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 - [Google OAuth brand-verification policy](https://developers.google.com/identity/verification/authentication-policy-compliance)
 - [Google OAuth app homepage requirements and ownership findings](https://support.google.com/cloud/answer/13807376?hl=en)
 
-## Google Ads Explorer access guard — 2 December 2026
+## 17. Google Ads Explorer access guard — 2 December 2026
 
 **Implementation status:** SOURCE UPDATED — validation pending.
 
@@ -1083,7 +1083,9 @@ The frozen implementation reference remains [Unified Google Ads + Meta Ads Accou
 
 
 
-## Google beginner setup guide UI — implementation update (2 December 2026)
+## 18. Guided beginner setup UI updates — 2 December 2026
+
+### 18.1 Google beginner setup guide UI — implementation update (2 December 2026)
 
 The existing `ProviderAccountCreationEligibilityPanel` has been extended rather than creating a duplicate onboarding route.
 
@@ -1100,7 +1102,7 @@ The existing `ProviderAccountCreationEligibilityPanel` has been extended rather 
 **Validation:** source and documentation were updated in GitHub. Local frontend lint/typecheck/build and live Google OAuth/discovery handoff were not run in this implementation session. Do not treat this slice as production-verified.
 
 
-## Meta beginner setup guide UI — implementation update (2 December 2026)
+### 18.2 Meta beginner setup guide UI — implementation update (2 December 2026)
 
 The existing `ProviderAccountCreationEligibilityPanel` has been extended to give Meta beginners a guided, server-derived setup path alongside the Google Ads guide.
 
@@ -1114,7 +1116,7 @@ The existing `ProviderAccountCreationEligibilityPanel` has been extended to give
 **Validation:** source and roadmap documentation were updated in GitHub. Frontend lint/typecheck/build and end-to-end Meta provider validation were not run; the user's consolidated QA remains deferred to the final product-readiness gate.
 
 
-## Google Ads beginner setup guide — detailed signup handoff (2 December 2026)
+### 18.3 Google Ads beginner setup guide — detailed signup handoff (2 December 2026)
 
 The existing beginner eligibility panel now contains a provider-specific Google Ads first-account guide, in addition to the existing Meta guide.
 
@@ -1130,7 +1132,7 @@ The existing beginner eligibility panel now contains a provider-specific Google 
 **Validation:** source and documentation were updated in GitHub. Frontend lint/typecheck/build and end-to-end Google OAuth/signup/discovery validation were not run; the consolidated QA remains deferred to the final product-readiness gate.
 
 
-## Google Ads platform MCC validation hardening — 2 December 2026
+## 19. Google Ads platform MCC validation hardening — 2 December 2026
 
 - The operator-only, read-only Google platform validation now checks two independent conditions: the configured customer must appear in `ListAccessibleCustomers` for the platform OAuth identity, and a Google Ads API customer query must confirm `customer.manager=true` and `customer.status=ENABLED`.
 - A directly accessible advertiser account can no longer be mistakenly accepted as the configured AdSyntra MCC.
@@ -1139,7 +1141,7 @@ The existing beginner eligibility panel now contains a provider-specific Google 
 - This is source-level hardening only. It does not prove that the real platform identity can access the actual MCC, that the Cloud project has the required API access, or that account creation is permitted. Those remain Phase 0 external checks. No account or advertising asset was created or modified.
 
 
-## Shared provisioning foundation — first development slice — 2 December 2026
+## 20. Shared provisioning foundation — first development slice — 2 December 2026
 
 - Added `provider_provisioning_operations` as a dedicated MongoDB collection, separate from onboarding run progress and provider connections.
 - The model records provider + operation kind, onboarding run ownership, a non-secret setup snapshot, ordered step states, customer confirmation time, attempt count, provider resource IDs, and a sanitized last-error shape.
@@ -1149,7 +1151,7 @@ The existing beginner eligibility panel now contains a provider-specific Google 
 - Validation remains deferred to the consolidated final product-readiness gate, consistent with the project working rule.
 
 
-## Shared provisioning foundation — authenticated preview API — 2 December 2026
+## 21. Shared provisioning foundation — authenticated preview API — 2 December 2026
 
 - Added authenticated routes under `/api/onboarding`:
   - `POST /runs/:runId/provisioning-operations` persists a setup preview after checking that the run belongs to the caller, is in beginner mode, includes the provider, and has completed that provider's connection and discovery steps.
@@ -1162,7 +1164,7 @@ The existing beginner eligibility panel now contains a provider-specific Google 
 - Validation is deferred to the consolidated final product-readiness gate. No provider API creation calls were introduced.
 
 
-## Consolidated shared account provisioning implementation — PR #7 — 2 December 2026
+## 22. Consolidated shared account provisioning implementation — PR #7 — 2 December 2026
 
 PR #7 carries the complete interactive provisioning workflow across the shared engine, Google and Meta adapters, and the existing beginner onboarding panel. It is intentionally one review/testing unit; no separate follow-up PR was created for the coordinator, adapters, recovery or UI.
 

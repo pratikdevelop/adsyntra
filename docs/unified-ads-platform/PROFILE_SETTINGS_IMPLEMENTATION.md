@@ -34,4 +34,4 @@ The project already has a `User` model and a `users` collection with a unique `c
 
 ## Route registration
 
-Add `userSettingsRouter` to the current API server before the 404 handler. The supplied patch contains only the import and mount so that newer routes in an active local `server.ts` are not overwritten.
+`userSettingsRouter` (`api/src/routes/user-settings.routes.ts`) is mounted in `api/src/server.ts` at `/api/user-settings` before the 404 handler.

@@ -1567,7 +1567,7 @@ The endpoint requires a valid Clerk session. The frontend calls it through the a
 
 ## Response
 
-The response includes the catalog version, detected business industry, matching method, applied filters, result count and matching templates. Every template includes editable provider ad copy and a creative blueprint (format, image ratios, visual direction, overlay copy, CTA, colors and an image-generation prompt). Each template also includes a typed `hierarchy.campaign` blueprint: shared campaign objective, Google Ads ad groups and ads, and Meta Ads ad sets and ads. Ads carry provider-appropriate creative requirements and reuse the existing creative brief without attaching live media. This hierarchy intentionally omits advertiser-selected budgets, schedules, account IDs and tracking resources.
+The response includes the catalog version, detected business industry, matching method, applied filters, result count and matching templates. Every template includes editable provider ad copy and a creative blueprint (format, image ratios, visual direction, overlay copy, CTA, colors and an image-generation prompt). Each template also includes a typed `hierarchy.campaign` blueprint: shared campaign name, description and objective, Google Ads ad groups and ads, and Meta Ads ad sets and ads. Ads carry provider-appropriate creative requirements and reuse the existing creative brief without attaching live media. This hierarchy intentionally omits advertiser-selected budgets, schedules, account IDs and tracking resources.
 
 Industry matching is currently deterministic keyword matching, not an AI-generated business analysis. The result exposes `matching.method = "KEYWORD_RULES"` so the UI can describe it accurately.
 

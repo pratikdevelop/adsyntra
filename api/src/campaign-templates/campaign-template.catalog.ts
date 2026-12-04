@@ -230,6 +230,8 @@ function buildCampaignTemplateHierarchy(
 
   return {
     campaign: {
+      name: item.name,
+      description: item.description,
       objective: item.objective,
       ...(googleAds ? { googleAds } : {}),
       ...(metaAds ? { metaAds } : {}),

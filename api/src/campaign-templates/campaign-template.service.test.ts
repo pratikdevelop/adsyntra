@@ -102,6 +102,8 @@ test("template providers are limited to the connected catalog providers", () => 
 test("templates expose a full provider-specific campaign hierarchy", () => {
   for (const template of CAMPAIGN_STARTER_TEMPLATES) {
     const campaign = template.hierarchy.campaign;
+    assert.equal(campaign.name, template.name);
+    assert.equal(campaign.description, template.description);
     assert.equal(campaign.objective, template.objective);
 
     if (template.providers.includes("googleAds")) {
@@ -153,6 +155,8 @@ test("expanded hierarchy preserves the legacy copy and creative brief fields", (
   assert.ok(template.googleDescriptions.length > 0);
   assert.ok(template.metaPrimaryText.length > 0);
   assert.ok(template.creative.imagePrompt.length > 100);
+  assert.equal(template.hierarchy.campaign.name, template.name);
+  assert.equal(template.hierarchy.campaign.description, template.description);
   assert.equal(template.hierarchy.campaign.objective, template.objective);
 });
 

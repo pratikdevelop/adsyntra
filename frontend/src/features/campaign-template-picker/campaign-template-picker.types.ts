@@ -137,6 +137,8 @@ export interface MetaAdsCampaignTemplate {
  */
 export interface CampaignTemplateHierarchy {
   campaign: {
+    name: string;
+    description: string;
     objective: CampaignTemplateObjective;
     googleAds?: GoogleAdsCampaignTemplate;
     metaAds?: MetaAdsCampaignTemplate;

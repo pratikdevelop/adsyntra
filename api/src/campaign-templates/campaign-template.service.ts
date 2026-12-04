@@ -134,6 +134,12 @@ export function validateCampaignTemplateHierarchy(
   const campaign = template.hierarchy?.campaign;
 
   if (!campaign) return [`Template "${template.id}" has no campaign hierarchy.`];
+  if (!campaign.name.trim() || !campaign.description.trim()) {
+    issues.push(`Template "${template.id}" campaign hierarchy needs a name and description.`);
+  }
+  if (campaign.name !== template.name || campaign.description !== template.description) {
+    issues.push(`Template "${template.id}" campaign hierarchy name/description do not match the legacy fields.`);
+  }
   if (campaign.objective !== template.objective) {
     issues.push(`Template "${template.id}" hierarchy objective does not match its legacy objective.`);
   }

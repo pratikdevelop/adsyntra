@@ -240,8 +240,9 @@ function template(
 }
 
 /**
- * Lightweight campaign starters: business-fit, objective, provider suggestions and
- * editable draft copy. No budgets, schedules, account IDs, audience IDs or tracking IDs.
+ * Creative-first campaign starters: business fit, objective, provider suggestions,
+ * editable ad copy and an image-production blueprint. No budgets, schedules, account IDs,
+ * audience IDs, tracking IDs or publishable media placeholders.
  */
 export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   template({

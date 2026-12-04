@@ -229,16 +229,6 @@ export default function CampaignTemplatePickerPage() {
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
   const lastLoadedQueryKey = useRef("");
 
-  const createQueryKey = (
-    objective: CampaignTemplateObjective | "ALL",
-    search: string,
-  ) => JSON.stringify({
-    businessName: businessName.trim(),
-    businessDescription: businessDescription.trim(),
-    objective,
-    search: search.trim(),
-  });
-
   const startBrowsing = async () => {
     setDescriptionError("");
     setUrlError("");
@@ -263,7 +253,7 @@ export default function CampaignTemplatePickerPage() {
         businessName: businessName.trim(),
         businessDescription: businessDescription.trim(),
       });
-      lastLoadedQueryKey.current = createQueryKey("ALL", "");
+      lastLoadedQueryKey.current = JSON.stringify({ businessName: businessName.trim(), businessDescription: businessDescription.trim(), objective: "ALL", search: "" });
       setIndustry(result.matching.industry);
       setIndustryLabel(result.matching.industryLabel);
       setTemplates(result.templates);
@@ -279,7 +269,7 @@ export default function CampaignTemplatePickerPage() {
   useEffect(() => {
     if (!industry) return;
 
-    const requestKey = createQueryKey(objectiveFilter, query);
+    const requestKey = JSON.stringify({ businessName: businessName.trim(), businessDescription: businessDescription.trim(), objective: objectiveFilter, search: query.trim() });
     if (lastLoadedQueryKey.current === requestKey) return;
 
     const controller = new AbortController();

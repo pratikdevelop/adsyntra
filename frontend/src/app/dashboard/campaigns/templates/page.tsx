@@ -510,6 +510,28 @@ export default function CampaignTemplateStartPage() {
   const [previewTemplate, setPreviewTemplate] = useState<CampaignTemplate | null>(null);
   const [galleryQuery, setGalleryQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("recommended");
+  const [starterContext, setStarterContext] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const starterId = params.get("starterId");
+    const starterName = params.get("starterName");
+    if (!starterId || !starterName) return;
+
+    const selectedIndustry = CAMPAIGN_TEMPLATE_INDUSTRIES.find((item) => item.value === params.get("industry"));
+    const selectedGoal = GOALS.find((item) => item.value === params.get("goal"));
+    const selectedProvider = params.get("provider");
+
+    if (selectedIndustry) setIndustry(selectedIndustry.value);
+    if (selectedGoal) setGoal(selectedGoal.value);
+    if (selectedProvider === "googleAds" || selectedProvider === "metaAds" || selectedProvider === "BOTH") {
+      setProviderChoice(selectedProvider);
+    }
+    if (selectedIndustry && selectedGoal) {
+      setStarterContext({ id: starterId, name: starterName });
+      setStep("PLATFORM");
+    }
+  }, []);
 
   const totalPlaybooks = useMemo(() => getCampaignTemplates({}).length, []);
 
@@ -644,6 +666,26 @@ export default function CampaignTemplateStartPage() {
             </div>
           </div>
         </div>
+
+        {starterContext && (
+          <Alert
+            severity="info"
+            variant="outlined"
+            action={
+              <Button
+                component={Link}
+                href="/dashboard/business-kit"
+                color="inherit"
+                size="small"
+                sx={{ whiteSpace: "nowrap" }}
+              >
+                Business Kit
+              </Button>
+            }
+          >
+            <strong>Starting from {starterContext.name}.</strong> We have carried your business type, goal and preferred platform into this playbook flow. Review the platform choice, then choose a detailed strategy.
+          </Alert>
+        )}
 
         {/* Main Wizard Card */}
         <Card

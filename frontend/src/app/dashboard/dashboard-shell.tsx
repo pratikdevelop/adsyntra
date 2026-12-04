@@ -43,6 +43,8 @@ import { authenticatedApiRequest } from "@/lib/api";
 // ── Static maps ─────────────────────────────────────────
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard/campaigns/new": "Create campaign",
+  "/dashboard/business-kit": "Business Starter Kit",
+  "/dashboard/business-kit/setup": "Set up your business",
   "/dashboard/profile": "My profile",
 };
 
@@ -329,6 +331,12 @@ const navigationGroups = [
         href: "/dashboard",
         icon: DashboardOutlinedIcon,
         description: "Workspace summary & KPIs",
+      },
+      {
+        label: "Business Starter Kit",
+        href: "/dashboard/business-kit",
+        icon: AutoAwesomeOutlinedIcon,
+        description: "Set up your business and save campaign starting points",
       },
     ],
   },

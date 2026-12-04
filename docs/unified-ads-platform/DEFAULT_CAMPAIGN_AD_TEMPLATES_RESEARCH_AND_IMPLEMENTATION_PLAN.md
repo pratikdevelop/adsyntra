@@ -1,199 +1,157 @@
 # AdSyntra — Default Campaign & Ad Templates
 
-## Research, feasibility, requirements and implementation plan
+## Product direction, research and implementation plan
 
 **Prepared:** 4 December 2026  
 **Implementation branch:** `feature/default-campaign-template-catalog`  
-**Status:** Phase 1 — static template catalog implementation in progress  
+**Current status:** Phases 1–3 implemented; builder application and runtime readiness remain  
 **Platforms:** Google Ads and Meta Ads  
-**Organization:** Industry first, then business goal  
-**Product decision:** curated templates; reuse existing Campaign Creation wizard
-
----
+**Product direction:** industry-specific campaign playbooks, not generic ad-copy presets
 
 ## 1. Product objective
 
-Create a beginner-friendly, curated catalog of default campaign/ad templates. A user selects an industry first, then a business goal, then Google Ads, Meta Ads or both. Later phases will add the gallery, preview and a safe adapter into the existing Campaign Creation wizard.
+The original starter templates were too generic: several entries mainly changed industry words in otherwise similar ad copy. That does not provide enough value to a business owner or marketer.
 
-The template system is **not** a second campaign builder and does not create provider campaigns directly.
+The revised product is a **campaign playbook library**. Each playbook should help the user decide how to approach one specific business situation before opening the existing campaign builder.
+
+A useful playbook explains:
+- The exact business scenario it is designed for and who it is best suited to.
+- The customer's journey and distinct intent segments.
+- Example searches and message angles for those segments.
+- The landing-page content and conversion setup needed.
+- What quality signals to monitor, not just clicks.
+- Creative angles and practical experiments.
+- Common mistakes, unsupported claims and policy considerations.
+- Separate Google Ads and Meta Ads recipes, each with its own readiness status.
+
+The catalog is curated guidance, not a performance guarantee, campaign download or replacement for the campaign builder.
 
 ## 2. Existing project foundations
 
 The current Campaign Creation flow already contains:
-- A shared AdSyntra business objective: `SALES`, `LEADS`, `WEBSITE_TRAFFIC`, `AWARENESS`, `ENGAGEMENT`, `APP_PROMOTION`.
+- Shared AdSyntra business objectives: `SALES`, `LEADS`, `WEBSITE_TRAFFIC`, `AWARENESS`, `ENGAGEMENT`, `APP_PROMOTION`.
 - Separate Google Ads and Meta Ads provider configuration.
 - A frontend creative capability registry for format-specific copy/media requirements.
 - A backend Campaign Capability Registry for campaign type, provider hierarchy, prerequisites and source implementation status.
 - Existing account-specific lookups and provider execution/validation services.
 
-Keep these responsibilities separate. The template catalog references existing capability IDs; it must not copy or replace the capability registries.
+Keep these responsibilities separate. The playbook catalog references existing capability IDs; it must not copy or replace the capability registries.
 
-## 3. User journey (later UI phase)
+## 3. Product flow
 
-1. Select industry.
-2. Select business goal.
+1. Select industry/business type.
+2. Select business outcome.
 3. Select Google Ads, Meta Ads or both.
-4. Browse templates and inspect a preview.
-5. Apply the selected template to the existing Campaign Creation wizard.
-6. Complete account-specific fields, validate and review.
-7. Create only after the user explicitly confirms.
+4. Browse specific campaign playbooks.
+5. Preview the full plan: intent segments, example searches, landing page, measurement, creative angles, tests, and provider-specific recipe.
+6. In the next implementation phase, apply approved fields to the existing Campaign Creation wizard.
+7. Complete account-specific fields, validate and review.
+8. Create only after the user explicitly confirms.
 
-The current milestone implements the **catalog data and contracts only**. It does not yet add UI, template application, campaign mapping, backend endpoints or provider mutations.
+“Both” means one shared business brief with independent provider recipes. It does not mean identical settings are sent to both platforms.
 
-## 4. Template safety rules
+## 4. Revised curated playbook set
 
-Templates contain editable suggestions, not business facts or spend decisions.
+The first six playbooks now solve narrower, more practical scenarios:
 
-Never store or prefill:
-- Numeric budget amounts or an assumed currency.
-- Account/customer IDs, Meta Page IDs, Pixel/Dataset IDs, conversion action IDs.
-- Location IDs, audience IDs, saved audience IDs or other account-owned resources.
-- Invented business names, offers, discounts, prices, claims, guarantees, ratings or performance promises.
+| Industry | Playbook | Business outcome | Practical distinction |
+|---|---|---|---|
+| E-commerce | Capture shoppers ready to buy | Sales | Separates category, specific product/model and brand search intent; focuses on product pages and purchase quality |
+| E-commerce | Introduce a new collection | Website traffic | Focuses on discovery and collection exploration, not immediate high-intent purchase |
+| Local services | Turn local service searches into quote requests | Leads | Splits service + location, quote intent and specific service needs |
+| Education | Generate enquiries for one course or intake | Leads | Separates course, admission/eligibility and curriculum comparison intent |
+| Real estate | Turn project searches into property visits | Leads | Separates project-name, property/locality and visit-information intent; includes housing-ad restrictions |
+| SaaS | Attract demo requests for one workflow | Leads | Separates category, workflow-problem and product/demo intent; emphasizes qualified pipeline over raw form volume |
+
+The catalog is intentionally small and reviewed. It should expand based on actual use cases, not by generating every industry × objective combination.
+
+## 5. Playbook data contract
+
+The versioned static catalog includes:
+- Industry, shared business objective, name, description and tags.
+- `playbook.bestFor` and `playbook.businessScenario`.
+- Customer journey.
+- Intent segments with purpose, example searches and message angles.
+- Landing-page checklist.
+- Primary conversion and quality signals.
+- Creative angles, experiments and avoid/caution guidance.
+- Separate provider recipes referencing existing backend campaign capability and frontend creative capability IDs.
+- Explicit user inputs, account-owned resources and warnings.
+
+These fields provide planning value even before an adapter is available. They are not automatically mapped into provider API payloads.
+
+## 6. Provider-specific design and current caveats
+
+- Google Search references `googleAds.search` and the existing responsive search creative capability. The source workflow is marked `IMPLEMENTED_IN_SOURCE`; this does not guarantee live account eligibility or campaign success.
+- Meta recipes reference `metaAds.campaign` and the existing single-image creative capability. Campaign creation remains `PARTIAL` in the source registry. The UI must label Meta as partial/review-only and must not imply that a live Meta campaign can be launched.
+- The selected provider filter controls which recipes are shown. A combined selection shows separate recipes and preserves each provider's readiness.
+- The backend Campaign Capability Registry remains authoritative for create readiness. The frontend creative registry remains authoritative for media and text requirements.
+- Do not change Google Ads or Meta Graph API versions as part of this feature.
+
+## 7. Safety and user-owned inputs
+
+Do not store or prefill:
+- Numeric budget amounts, assumed currency or campaign schedules.
+- Account/customer IDs, Meta Page IDs, Pixel/Dataset IDs or conversion action IDs.
+- Location IDs, audience IDs, saved audiences or other account-owned resources.
+- Invented business names, offers, discounts, prices, claims, guarantees, ratings, certifications or performance promises.
 - A default activation state that publishes or activates provider resources.
 
-Use placeholders such as `[Business Name]`, `[City]`, `[Product]` and `[Verified Benefit]`. Budget, dates, location, audience and provider resources must be supplied/selected by the user and validated by existing flows.
+Use placeholders such as `[Business Name]`, `[City]`, `[Product]`, `[Course Name]` and `[Verified Benefit]`. The user must supply and verify business facts and select account-owned resources. Intent segments and example searches are guidance, not hard-coded audience targeting.
 
-## 5. Provider-specific design
+## 8. Implementation status (4 December 2026)
 
-A “Both” selection means one shared business brief with two independent provider recipes. It does not mean one identical configuration is sent to both providers.
+### Phase 1 — catalog and types: implemented
+- Added strongly typed campaign template and playbook contracts.
+- Replaced generic preset content with six distinct industry playbooks.
+- Added customer-intent segments, landing-page guidance, measurement ideas, quality signals, creative angles, experiments and caution notes.
+- Kept Google and Meta recipes independent and tied them to existing capability IDs.
+- Bumped catalog version to `2.0.0`.
 
-Each recipe identifies:
-- Provider.
-- Backend campaign capability ID.
-- Frontend creative capability ID.
-- Builder campaign type and provider-native objective.
-- Ad format and optional performance-goal suggestion.
-- Source-coverage label and a human-readable readiness note.
-- Editable creative copy/keyword/CTA suggestions.
-
-The backend Campaign Capability Registry remains authoritative for create readiness. The frontend creative registry remains authoritative for media and text requirements. Source status is not live account verification.
-
-## Current implementation status (4 December 2026)
-
-- **Phase 1 — Catalog and types:** implemented on `feature/default-campaign-template-catalog`.
-- **Phase 2 — Industry and goal selection UI:** implemented as `/dashboard/campaigns/templates` and linked from dashboard navigation.
-- The selection UI presents industry first, then all six shared AdSyntra business goals. It shows how many curated templates match the selected industry/goal and provides a manual “Start from scratch” path.
-- **Not yet implemented:** provider selection, full template gallery, detailed preview, template-to-builder mapping and apply behavior.
-- **Verification:** repository changes have been reviewed via branch diff; local lint/typecheck/build and browser walkthrough are still pending.
-
-## 6. Phase plan
-
-### Phase 0 — source audit and contract freeze
-- Inspect the latest `main` branch and existing campaign/capability contracts.
-- Preserve current provider-specific campaign execution.
-- Confirm the static catalog is the lowest-risk first milestone.
-
-### Phase 1 — template catalog and types (current)
-- Add strongly typed template contracts.
-- Add a versioned static TypeScript catalog.
-- Seed a small curated starter set across E-commerce, Local Services, Education, Real Estate and SaaS.
-- Include Google Search and Meta single-image recipes as independent provider recipes.
-- Reference existing campaign and creative capability IDs.
-- Add filtering helpers for industry, goal and selected provider set.
-- Do not change the Campaign Creation page or create provider API calls.
-
-**Phase 1 implementation files**
-- `frontend/src/features/campaign-templates/campaign-template.types.ts`
-- `frontend/src/features/campaign-templates/campaign-template.catalog.ts`
-
-### Phase 2 — industry and goal selection UI
+### Phase 2 — industry and goal selection: implemented
 - Industry selection comes before business goal.
-- Show only goals with relevant catalog entries.
-- Preserve “Start from scratch”.
+- “Start from scratch” remains available.
 
-### Phase 3 — provider selection, template gallery and preview
-- Filter by Google, Meta or Both.
-- Show each provider recipe separately.
-- Clearly mark partial/preview-only recipes.
-- Explain what the user must supply.
+### Phase 3 — platform selection, gallery and preview: implemented
+- Added Google Ads, Meta Ads and Both selection.
+- Added strategy-led playbook cards with the scenario, best-fit summary and planning detail counts.
+- Added a full preview with intent segments, example searches, landing-page checklist, conversion and quality signals, creative angles, test ideas, provider recipes and required inputs.
+- Meta partial status is surfaced in the flow and preview.
 
-### Phase 4 — template-to-existing-builder mapper
-- Map only approved fields into existing wizard state.
-- Preserve user edits and ask before overwriting.
-- Re-resolve account resources when selected accounts change.
-- Reuse current validators; never bypass them.
+### Remaining phases
+- **Phase 4 — Apply-to-builder adapter:** map only approved fields into existing wizard state; preserve user edits and ask before overwriting.
+- **Phase 5 — Runtime readiness:** resolve playbook recipes against live backend capability response and selected account resources; gate unsupported, partial and account-ineligible combinations.
+- **Phase 6 — Regression and product readiness:** frontend lint, typecheck, build, browser walkthrough, existing manual campaign flow regression, filtering/preview/apply checks, and provider validate-only tests.
 
-### Phase 5 — capability-aware readiness
-- Resolve recipes against the live backend capability response.
-- Gate unsupported, partial, blocked and account-ineligible combinations.
-- Never infer provider readiness from the static template catalog alone.
+**Verification note:** The current changes have been committed to the feature branch through GitHub. Local lint, typecheck, build and browser walkthrough have not been run in this environment. Do not report the feature as provider-verified or production-ready.
 
-### Phase 6 — regression and product-readiness checks
-- Frontend lint, typecheck and build.
-- API tests/typecheck if API changes are introduced.
-- Existing manual campaign flow regression.
-- Template filtering, preview and apply walkthrough.
-- Provider validate-only tests for enabled recipes.
-- Live provider tests only with explicit approval and safe test accounts.
+## 9. Future expansion criteria
 
-The repository roadmap currently defers consolidated testing until the feature set is ready. Do not report code as provider-verified or production-ready before the final checks.
+Add a new playbook only when it contains a meaningfully different business scenario and can answer:
+1. What specific customer need or intent does it solve?
+2. How should the campaign be segmented?
+3. What should the destination page contain?
+4. What is the primary business conversion?
+5. How will lead or sales quality be judged?
+6. What provider capabilities and policy limits apply?
 
-## 7. Initial curated template set
+Avoid creating superficial variants that only rename headlines or swap industry placeholders.
 
-Phase 1 includes these starter presets:
-- E-commerce + Sales — Google Search and Meta single image.
-- E-commerce + Website Traffic — Google Search and Meta single image.
-- Local Services + Leads — Google Search and Meta single image.
-- Education + Leads — Google Search and Meta single image.
-- Real Estate + Leads — Google Search and Meta single image.
-- SaaS + Leads — Google Search and Meta single image.
-
-This is a deliberately small starter catalog, not every industry × goal × provider combination. Hospitality is listed as a future industry category; no template is included until its provider recipe is reviewed.
-
-## 8. Known capability caveats
-
-- Google Search is marked `IMPLEMENTED_IN_SOURCE` in the current backend capability registry; this does not guarantee account eligibility or live success.
-- Meta campaign creation is marked `PARTIAL` in the current backend capability registry. Meta recipes therefore carry a partial source-coverage label and must remain gated by runtime capability and validation checks in later UI/application phases.
-- The current frontend creative registry marks Meta single-image as `SUPPORTED`; this creative-format status does not override the backend campaign-level partial status.
-- Do not add Google Demand Gen, Shopping, App or other incomplete workflows to the initial usable template recipes.
-- Do not change Google Ads or Meta Graph API versions as part of template work.
-
-## 9. Acceptance criteria
-
-For Phase 1:
-- Template types are strongly typed and separate from campaign execution payloads.
-- Catalog is versioned and contains the six reviewed starter presets.
-- Every provider recipe references existing capability IDs.
-- Google and Meta settings are kept separate.
-- No account-specific identifiers, numeric budgets or schedule values are included.
-- Filtering works for industry, business goal and provider selection.
-- Existing Campaign Creation UI and provider execution paths remain unchanged.
-
-For the complete feature:
-- Users can choose industry before goal, then platform(s).
-- Preview describes suggestions and required user inputs.
-- Applying a template fills the existing wizard only.
-- Existing validators and provider-specific execution remain authoritative.
-- Unsupported combinations are clearly gated.
-- Manual “start from scratch” continues to work.
-
-## 10. Risks and mitigations
-
-| Risk | Mitigation |
-|---|---|
-| A preset appears live-ready when provider support is partial | Resolve against backend capability registry at runtime and gate incomplete recipes |
-| Google and Meta settings are treated as identical | Keep independent provider recipes |
-| Template invents business facts or budget | Use placeholders; require user entry and review |
-| Account changes leave stale resource IDs | Clear and re-resolve account-owned resources in mapper phase |
-| Template overwrites user edits | Track dirty state and ask before replacing |
-| Too many choices overwhelm beginners | Start with six curated presets and expand from usage |
-
-## 11. Official provider references
+## 10. Official provider references
 
 - Google Ads campaigns overview: https://developers.google.com/google-ads/api/docs/campaigns/overview
 - Google Ads create campaigns: https://developers.google.com/google-ads/api/docs/campaigns/create-campaigns
 - Google Ads Search campaign setup: https://developers.google.com/google-ads/api/docs/campaigns/search-campaigns/getting-started
-- Google Ads Responsive Search Ads: https://developers.google.com/google-ads/api/docs/ads/creating-responsive-search-ads
+- Google Responsive Search Ads: https://developers.google.com/google-ads/api/docs/ads/creating-responsive-search-ads
 - Meta Marketing API Campaign reference: https://developers.facebook.com/docs/marketing-api/reference/adcampaigngroup/
 - Meta Ad Set destination type: https://developers.facebook.com/docs/marketing-api/adset/destination_type/
 - Meta Marketing API reference: https://developers.facebook.com/docs/marketing-api/reference/
 
-Re-check the provider docs, account eligibility and repository capability registry before enabling a recipe. Do not upgrade API versions as part of this feature without separate review.
+Re-check provider docs, account eligibility and repository capability registry before enabling a recipe.
 
-## 12. Implementation boundaries for this branch
+## 11. Branch and implementation boundaries
 
 - Work only on `feature/default-campaign-template-catalog`, created from latest `main`.
-- Add this plan to `docs/unified-ads-platform/DEFAULT_CAMPAIGN_AD_TEMPLATES_RESEARCH_AND_IMPLEMENTATION_PLAN.md`.
-- Phase 1 catalog/types only; no UI, mapper, backend route, database or provider mutation.
-- Do not push or merge to `main` unless explicitly requested.
-- Keep the branch available for subsequent template phases and review.
+- Do not add a second campaign execution path; reuse the existing wizard and validators.
+- Do not create a backend route or database for the static curated catalog.
+- Do not push or merge to `main`, or create a PR, unless explicitly requested.

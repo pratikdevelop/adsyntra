@@ -261,6 +261,7 @@ export default function MetaAssetReadinessPanel({
   const [isClaiming, setIsClaiming] = useState(false);
   const [claimAttemptedBusinessId, setClaimAttemptedBusinessId] = useState("");
   const [claimFeedback, setClaimFeedback] = useState<{ status: string; message: string } | null>(null);
+  const [showAdvancedResources, setShowAdvancedResources] = useState(false);
 
   const load = useCallback(async () => {
     if (!enabled || !isSignedIn) return;
@@ -434,10 +435,10 @@ export default function MetaAssetReadinessPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Meta Ads</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-950">{showSetupGuides ? "Business Portfolios & connected assets" : "Business assets and permissions"}</h2>
+          <h2 className="mt-1 text-lg font-bold text-slate-950">{showSetupGuides ? "Finish your Meta Ads setup" : "Business assets and permissions"}</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
             {showSetupGuides
-              ? "View your Business Portfolios and their available Pages, Instagram identities and Pixels/Datasets. AdSyntra checks whether the selected Ad Account belongs to or has access through each Portfolio."
+              ? "Your Meta identity and Ad Account are connected. Check the basic ad identity and billing steps below. Business Portfolios and other assets are optional and can be configured later when a campaign needs them."
               : "When Meta Ads is connected, AdSyntra checks the permissions and assets visible to that identity. This is read-only; AdSyntra does not claim, create or link assets."}
           </p>
         </div>
@@ -447,7 +448,7 @@ export default function MetaAssetReadinessPanel({
           disabled={isLoading || !isSignedIn || !enabled}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isLoading ? "Checking…" : "Refresh Meta checks"}
+          {isLoading ? "Checking…" : showSetupGuides ? "Refresh status" : "Refresh Meta checks"}
         </button>
       </div>
 
@@ -461,33 +462,11 @@ export default function MetaAssetReadinessPanel({
       )}
 
       {enabled && isLoading && !result && !error && (
-        <p className="mt-4 text-sm text-slate-500">Checking Meta permissions and accessible business assets…</p>
+        <p className="mt-4 text-sm text-slate-500">{showSetupGuides ? "Checking your Meta account…" : "Checking Meta permissions and accessible business assets…"}</p>
       )}
 
       {displayResult && (
         <>
-          {result && (
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
-            <span>Graph API {result.apiVersion}</span>
-            {lastChecked && <span>Checked {lastChecked}</span>}
-            <span>{result.readOnly ? "Read-only check" : "Provider state check"}</span>
-          </div>
-          )}
-
-          {result && (
-          <div className="mt-5 rounded-xl border border-slate-200 p-4">
-            <h3 className="text-sm font-semibold text-slate-900">Granted Meta permissions</h3>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              These are permissions returned for the connected Meta user, not merely permissions requested in the app configuration.
-            </p>
-            <div className="mt-3 grid gap-2 md:grid-cols-2">
-              {result.permissions.map((permission) => (
-                <PermissionName key={permission.name} permission={permission} />
-              ))}
-            </div>
-          </div>
-          )}
-
           {result && (
           <div className="mt-4 rounded-xl border border-slate-200 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -515,7 +494,11 @@ export default function MetaAssetReadinessPanel({
                 ) : result.selectedAdAccount.readiness === "unable_to_verify" ? (
                   <p className="mt-1 text-xs text-amber-700">AdSyntra could not verify the owning Business Portfolio relationship for this Ad Account. This is unverified, not confirmation that no Business Portfolio is linked.</p>
                 ) : (
-                  <p className="mt-1 text-xs text-amber-700">Meta did not return an owning Business Portfolio for this selected Ad Account. The ad account can still be active; AdSyntra will not infer a Business Portfolio from Pages or Instagram identities visible elsewhere.</p>
+                  <p className={showSetupGuides ? "mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600" : "mt-1 text-xs text-amber-700"}>
+                    {showSetupGuides
+                      ? "Meta did not return an owning Business Portfolio. That is okay: Business Portfolio ownership is optional for basic AdSyntra use when your Ad Account and advertising permissions are active."
+                      : "Meta did not return an owning Business Portfolio for this selected Ad Account. The ad account can still be active; AdSyntra will not infer a Business Portfolio from Pages or Instagram identities visible elsewhere."}
+                  </p>
                 )}
                 {!showSetupGuides && result.selectedAdAccount.linkedInstagramAccounts.length > 0 && (
                   <p className="mt-2 text-xs text-slate-600">
@@ -527,6 +510,94 @@ export default function MetaAssetReadinessPanel({
           </div>
           )}
 
+          {showSetupGuides && (
+            <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">What to prepare before publishing</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-600">Your Ad Account is the starting point. Check the Page identity and payment method before publishing; you can leave the other assets until your campaign needs them.</p>
+              </div>
+              <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                <div className="rounded-lg border border-slate-200 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-slate-900">Facebook Page identity</h4>
+                    <StatusPill status={displayResult.pages.items.some((item) => item.canAdvertise === true) ? "ready" : displayResult.pages.items.some((item) => item.canAdvertise === false) ? "action_required" : displayResult.pages.status} />
+                  </div>
+                  {displayResult.pages.items.some((item) => item.canAdvertise === true) ? (
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      {displayResult.pages.items.find((item) => item.canAdvertise === true)?.name} has ADVERTISE or MANAGE access. Select the appropriate Page in the campaign's Ad Identity step.
+                    </p>
+                  ) : displayResult.pages.items.some((item) => item.canAdvertise === false) ? (
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      A Page was found, but Meta did not return ADVERTISE or MANAGE access for it. Ask the Page admin to grant the required advertising task.
+                    </p>
+                  ) : displayResult.pages.items.length === 0 ? (
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      No Page with advertising access was found. Most Page-based Facebook and Instagram ads need a Page; use an existing Page or ask its admin for access. The exact identity depends on the ad format.
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs leading-5 text-slate-600">{displayResult.pages.message}</p>
+                  )}
+                </div>
+                <div className="rounded-lg border border-slate-200 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-slate-900">Payment method</h4>
+                    <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-600">Check in Meta</span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-slate-600">Billing is managed by Meta. AdSyntra cannot verify your payment method yet, so check or add one in Meta Ads Manager before publishing ads.</p>
+                  <a href="https://adsmanager.facebook.com/" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-xs font-semibold text-blue-700 underline underline-offset-2">Open Meta Ads Manager</a>
+                </div>
+                <div className="rounded-lg border border-slate-200 p-3">
+                  <h4 className="text-xs font-semibold text-slate-900">Set up later when needed</h4>
+                  <p className="mt-2 text-xs leading-5 text-slate-600">Instagram identity, Pixel/Dataset and WhatsApp are campaign-dependent. AdSyntra will ask for the relevant asset when your selected placement, objective or measurement setup needs it.</p>
+                  <p className="mt-2 text-xs leading-5 text-slate-600">Business Portfolio ownership is optional. You do not need to claim your Ad Account just to use AdSyntra.</p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {showSetupGuides && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-900">Optional advanced Meta settings</p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Detailed permissions, Business Portfolios, ownership checks, Pages, Instagram identities and Pixels/Datasets.</p>
+              </div>
+              <button
+                type="button"
+                aria-expanded={showAdvancedResources}
+                aria-controls="meta-advanced-resources"
+                onClick={() => setShowAdvancedResources((current) => !current)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700"
+              >
+                {showAdvancedResources ? "Hide advanced settings" : "Show advanced settings"}
+              </button>
+            </div>
+          )}
+
+          <div id="meta-advanced-resources" hidden={showSetupGuides && !showAdvancedResources}>
+          {result && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+            <span>Graph API {result.apiVersion}</span>
+            {lastChecked && <span>Checked {lastChecked}</span>}
+            <span>{result.readOnly ? "Read-only check" : "Provider state check"}</span>
+          </div>
+          )}
+
+
+          {result && (
+          <div className="mt-5 rounded-xl border border-slate-200 p-4">
+            <h3 className="text-sm font-semibold text-slate-900">Granted Meta permissions</h3>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              These are permissions returned for the connected Meta user, not merely permissions requested in the app configuration.
+            </p>
+            <div className="mt-3 grid gap-2 md:grid-cols-2">
+              {result.permissions.map((permission) => (
+                <PermissionName key={permission.name} permission={permission} />
+              ))}
+            </div>
+          </div>
+          )}
+
+
           {showSetupGuides && displayResult.businessPortfolios.items.length > 0 && (
             <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -536,7 +607,9 @@ export default function MetaAssetReadinessPanel({
                     Choose the Business Portfolio you want to work with. AdSyntra checks whether the selected Ad Account is owned by it, has agency access, or is not connected.
                   </p>
                 </div>
-                <StatusPill status={selectedBusinessPortfolio?.selectedAdAccountRelationship === "owned_by_selected_business" || selectedBusinessPortfolio?.selectedAdAccountRelationship === "agency_access" ? "ready" : selectedBusinessPortfolio?.selectedAdAccountRelationship === "unable_to_verify" ? "unable_to_verify" : "action_required"} />
+                {selectedBusinessPortfolio?.selectedAdAccountRelationship === "not_connected"
+                  ? <span className="inline-flex rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600">Optional</span>
+                  : <StatusPill status={selectedBusinessPortfolio?.selectedAdAccountRelationship === "owned_by_selected_business" || selectedBusinessPortfolio?.selectedAdAccountRelationship === "agency_access" ? "ready" : selectedBusinessPortfolio?.selectedAdAccountRelationship === "unable_to_verify" ? "unable_to_verify" : "action_required"} />}
               </div>
               <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="meta-business-portfolio-select">Business Portfolio</label>
               <select
@@ -927,10 +1000,11 @@ export default function MetaAssetReadinessPanel({
               </ul>
             </details>
           )}
+          </div>
         </>
       )}
 
-      <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
+      <div hidden={showSetupGuides && !showAdvancedResources} className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-900">How AdSyntra changes provider access</p>
         <p className="mt-1 text-xs leading-5 text-blue-800">
           Business Portfolio, Page, Instagram and Pixel/Dataset discovery is read-only. AdSyntra can submit a one-time Ad Account ownership claim only after you explicitly confirm the warning above. A Pending claim is not treated as connected; refresh the relationship check after the Business/Ad Account Admins complete the Meta approval flow.

@@ -203,3 +203,73 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #475569; border-
     transition-duration: .01ms !important;
   }
 }
+
+/* ── Dashboard overview: Horizon x Xintra, with optional Dashdark mode ── */
+.adsyntra-overview { color:#17213c; }
+.overview-hero {
+  position:relative; display:grid; grid-template-columns:minmax(0,1.3fr) minmax(290px,.7fr);
+  gap:24px 34px; overflow:hidden; padding:30px; border:1px solid #e4e8f4;
+  border-radius:26px; background:linear-gradient(118deg,#f5f6ff 0%,#fff 55%,#f1faff 100%);
+  box-shadow:0 12px 34px rgba(31,42,88,.055);
+}
+.overview-hero-glow { position:absolute; width:340px; height:340px; right:18%; top:-235px;
+  border-radius:50%; pointer-events:none; background:radial-gradient(circle,rgba(129,140,248,.20),rgba(129,140,248,0) 68%); }
+.overview-hero-copy,.overview-hero-panel,.overview-hero-toolbar {position:relative;z-index:1;min-width:0;}
+.overview-eyebrow {display:inline-flex;align-items:center;gap:9px;color:#5b62a7;font-size:10px;font-weight:850;letter-spacing:.16em;}
+.overview-eyebrow-mark {display:inline-flex;width:23px;height:23px;align-items:center;justify-content:center;border-radius:8px;color:#fff;background:linear-gradient(140deg,#6366f1,#8b5cf6);box-shadow:0 5px 12px rgba(99,102,241,.24);font-size:11px;letter-spacing:0;}
+.overview-hero-meta {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:17px;}
+.overview-date-range {color:#7b849a;font-size:11px;}
+.overview-date-range b {margin-left:4px;color:#4a5571;font-weight:750;}
+.overview-hero-cta {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:20px;}
+.overview-hero-panel {align-self:center;padding:19px 20px 14px;border:1px solid rgba(226,230,244,.95);border-radius:19px;background:rgba(255,255,255,.82);box-shadow:0 9px 26px rgba(39,48,91,.055);backdrop-filter:blur(12px);}
+.overview-hero-panel-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #edf0f7;}
+.overview-panel-kicker {color:#939bb0;font-size:9px;font-weight:850;letter-spacing:.14em;}
+.overview-status-indicator {width:9px;height:9px;border-radius:50%;background:#10b981;box-shadow:0 0 0 4px rgba(16,185,129,.12);}
+.overview-status-indicator.is-loading {background:#f59e0b;box-shadow:0 0 0 4px rgba(245,158,11,.14);animation:overview-pulse 1.2s ease-in-out infinite;}
+@keyframes overview-pulse {50%{opacity:.45;transform:scale(.82);}}
+.overview-platform-status {display:grid;gap:3px;padding:8px 0;}
+.overview-platform-row {display:flex;min-width:0;align-items:center;gap:10px;padding:8px 0;}
+.overview-platform-logo {display:inline-flex;width:30px;height:30px;align-items:center;justify-content:center;border-radius:10px;font-size:12px;font-weight:850;}
+.overview-platform-logo.google {color:#2563eb;background:#edf4ff;}
+.overview-platform-logo.meta {color:#6755d9;background:#f0efff;}
+.overview-platform-name {flex:1;color:#4c5670;font-size:12px;font-weight:750;}
+.overview-hero-panel-footer {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:12px;border-top:1px solid #edf0f7;color:#939bb0;font-size:10px;line-height:1.5;}
+.overview-hero-panel-footer a {color:#5b5bd6;font-weight:800;text-decoration:none;white-space:nowrap;}
+.overview-hero-toolbar {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding-top:18px;border-top:1px solid rgba(225,229,243,.9);}
+.overview-toolbar-left,.overview-toolbar-actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px;}
+.overview-toolbar-label {color:#8c94aa;font-size:9px;font-weight:850;letter-spacing:.15em;}
+.overview-metric-card {position:relative;overflow:hidden;}
+.overview-metric-card::before {content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#6366f1,#22c1dc);opacity:.85;}
+.overview-metric-card:hover {transform:translateY(-3px);}
+.overview-metric-top {display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.overview-metric-icon {display:inline-flex;width:42px;height:42px;align-items:center;justify-content:center;flex:0 0 auto;border-radius:14px;font-size:17px;font-weight:800;}
+.overview-metric-foot {height:3px;overflow:hidden;margin-top:19px;border-radius:99px;background:#f0f2f8;}
+.overview-metric-foot span {display:block;width:38%;height:100%;border-radius:99px;background:linear-gradient(90deg,#818cf8,#38bdf8);opacity:.8;}
+.overview-provider-card {position:relative;overflow:hidden;}
+.overview-provider-card::before {content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#4285f4;opacity:.85;}
+.overview-provider-card.is-meta::before {background:linear-gradient(180deg,#6366f1,#c084fc);}
+.adsyntra-overview .MuiCard-root {transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease;}
+.adsyntra-overview .MuiCard-root:hover {border-color:#d7dcf0;box-shadow:0 14px 34px rgba(38,48,92,.075);}
+.adsyntra-overview .MuiChip-root {font-weight:700;}
+.adsyntra-overview .MuiTableHead-root .MuiTableCell-root {background:#f7f8fc;}
+html[data-theme="dark"] .adsyntra-overview {color:#e2e8f0;}
+html[data-theme="dark"] .overview-hero {border-color:#2c3850;background:linear-gradient(118deg,#18213d 0%,#111c2e 56%,#12283a 100%);box-shadow:0 16px 44px rgba(0,0,0,.2);}
+html[data-theme="dark"] .overview-eyebrow {color:#b3b6ff;}
+html[data-theme="dark"] .overview-hero-panel {border-color:#34425d;background:rgba(15,23,42,.7);box-shadow:0 9px 26px rgba(0,0,0,.14);}
+html[data-theme="dark"] .overview-hero-panel-heading,html[data-theme="dark"] .overview-hero-panel-footer {border-color:#2a3850;}
+html[data-theme="dark"] .overview-date-range,html[data-theme="dark"] .overview-hero-panel-footer {color:#94a3b8;}
+html[data-theme="dark"] .overview-date-range b,html[data-theme="dark"] .overview-platform-name {color:#dbe4f0;}
+html[data-theme="dark"] .overview-hero-toolbar {border-color:#2a3850;}
+html[data-theme="dark"] .overview-metric-foot {background:#27354c;}
+html[data-theme="dark"] .adsyntra-overview .MuiTableHead-root .MuiTableCell-root {background:#172337;}
+@media(max-width:900px) {.overview-hero{grid-template-columns:minmax(0,1fr);padding:24px;}.overview-hero-panel{max-width:none;}}
+@media(max-width:560px) {
+  .overview-hero{padding:19px;border-radius:20px;gap:20px;}
+  .overview-hero-toolbar{align-items:stretch;}
+  .overview-toolbar-left,.overview-toolbar-actions{width:100%;}
+  .overview-toolbar-left{justify-content:space-between;}
+  .overview-toolbar-actions>*{flex:1 1 auto;}
+  .overview-hero-cta>*{flex:1 1 auto;}.overview-hero-cta .MuiButton-root{min-width:0;}
+  .overview-date-range{width:100%;}
+}
+@media(prefers-reduced-motion:reduce) {.overview-status-indicator.is-loading{animation:none;}}

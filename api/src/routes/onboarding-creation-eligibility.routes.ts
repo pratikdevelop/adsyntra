@@ -258,11 +258,16 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
         },
       });
 
-      // A failed Business Portfolio/Page inventory read must not override
-      // an already discovered Ad Account. Existing-account users can continue
-      // through the Ad Account-first workflow; campaign creation verifies the
-      // selected Page and any objective-specific assets separately.
-      if (metaConnection?.connected && !metaDiscovery && existingAccounts.length === 0) {
+      // A failed optional Business Portfolio/Page inventory read must not
+      // override an already discovered Ad Account. Authentication failures
+      // still require reconnecting because campaign API calls need a valid token.
+      // Campaign creation verifies the selected Page and objective-specific
+      // assets separately.
+      if (
+        metaConnection?.connected &&
+        !metaDiscovery &&
+        (existingAccounts.length === 0 || metaDiscoveryErrorIsAuthenticationFailure)
+      ) {
         const reconnectRequired = metaDiscoveryErrorIsAuthenticationFailure;
         providers.meta = {
           ...emptyEligibility(

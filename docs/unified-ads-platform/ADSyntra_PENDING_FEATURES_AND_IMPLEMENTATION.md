@@ -837,14 +837,15 @@ This sequence reflects the current project source and the agreed product directi
 
 ## 7. Documentation that should be kept in sync
 
-The following documents predate some of the current code and should not be used as the only status source. The new Campaign Capability Registry is also a source-code status snapshot, not runtime certification:
+The following documents predate some of the current code or track specialized domains and should be read alongside the active roadmap ([plan.md](./plan.md)). The Campaign Capability Registry is a source-code status snapshot, not runtime certification:
 
-- `docs/ADSyntra_Campaign_Creation_Google_Meta_Unified_Field_Research.md` (20 November 2026) still describes several Meta selectors as disconnected, while the current 24 November campaign page now calls Page, Pixel, event, Custom Conversion, Instant Form, messaging, application, Custom/Saved Audience, location and detailed-targeting lookups.
-- `docs/unified_ads_platform_project_notes.md` contains the earlier prototype-first decision and V4 status. The current ZIP now has substantial API-backed product modules; update the project direction/status sections when the user confirms the current product milestone.
-- `docs/provider-api-mapping.v26-review.md` should remain a reference, but code version configuration must agree with the actual version policy.
-- `AdSyntra_Billing_Section_Final_Research.docx` should remain the billing requirements baseline; use this backlog for implementation and test status.
+- [plan.md](./plan.md) is the **primary live implementation roadmap** for December 2026+ changes (including Google/Meta onboarding, Explorer guard, and beginner setup guides).
+- [UNIFIED_BUSINESS_ONBOARDING_IMPLEMENTATION_SPEC.md](./UNIFIED_BUSINESS_ONBOARDING_IMPLEMENTATION_SPEC.md) and [unified-provider-account-provisioning-architecture.md](./unified-provider-account-provisioning-architecture.md) are the authoritative onboarding and account-provisioning specifications.
+- [ADSyntra_Campaign_Creation_Google_Meta_Unified_Field_Research.md](./ADSyntra_Campaign_Creation_Google_Meta_Unified_Field_Research.md) (20 November 2026) still describes several Meta selectors as disconnected, while the later campaign page now calls Page, Pixel, event, Custom Conversion, Instant Form, messaging, application, Custom/Saved Audience, location and detailed-targeting lookups.
+- [provider-api-mapping.v26-review.md](./provider-api-mapping.v26-review.md) remains the API v26 / v26.0 enum reference; code version configuration must agree with the active version policy.
+- [AdSyntra_Billing_Section_Final_Research.docx](./AdSyntra_Billing_Section_Final_Research.docx) remains the billing requirements baseline; use this backlog and `plan.md` for implementation and test status.
 
-Update this backlog when a feature is genuinely completed and tested. Record the test account context (without secrets), date, provider API version, test result and known limitations.
+Update this backlog (or `plan.md`) when a feature is genuinely completed and tested. Record the test account context (without secrets), date, provider API version, test result and known limitations.
 
 ---
 
@@ -872,7 +873,7 @@ For every new pass, update this document with:
 
 Do not mark a provider feature **DONE** just because the UI or route exists. Mark it DONE only after the intended workflow is tested against an authorized provider account and the result is checked in the provider's own interface.
 
-## 9. Latest feature continuation — 27 November 2026
+## 10. Latest feature continuation — 27 November 2026
 
 ### Campaign Capability Registry — Phase 2C2B3C3C: Meta App Install
 **STATUS: PREVIEW ONLY — LIVE PROVIDER VERIFICATION BLOCKED BY APP AVAILABILITY**
@@ -893,64 +894,35 @@ Do not mark a provider feature **DONE** just because the UI or route exists. Mar
 - **Prepared files:** campaign wizard page, global campaign route, Meta campaign creation service, `plan.md`, and this backlog. Local integration and provider verification are pending.
 - **Verification policy:** no tests, lint, typecheck, build or Meta provider calls were run. These remain deferred to final product-readiness.
 
+---
 
-## 10. Latest architecture decision — 30 November 2026
+## 11. AI-02 — AI-Powered Automated Campaign Setup (30 November 2026)
 
-### AI-02 — AI-Powered Automated Campaign Setup
+**Status:** IN PROGRESS — AI-02A contract/validation, AI-02B secure website research foundation, and initial AI-02D capability resolver are implemented in `api/src/ai-campaign-setup/` (not yet wired to HTTP routes, async jobs, AI model invocation, or frontend UI, and not production verified).
 
-- User proposed and approved planning for minimal business intake → autonomous business research → auto-configured campaign blueprint → editable review and safe launch.
-- Architecture and strict v1.0.0 JSON Schema are documented. AI-02A contract/validation and the initial AI-02D capability resolver have now been added to API source.
-- Existing AI Creative Studio is not treated as the new campaign research agent.
-- Manual Campaign Builder remains a supported path. AI output is business-level intent only; server-side capability resolution and account lookups produce exact form values.
-- Initial provider-created resources remain PAUSED; activation is a separate user-approved action.
-- Remaining implementation: secure website research and async jobs/model adapter; complete mapper and account-scoped resource resolution; frontend intake/progress/review; and safe create handoff.
+### Product decisions & workflow
+1. Minimal intake: business name, optional website, industry and primary goal.
+2. Safe read-only research of permitted public website pages (`NOT_PROVIDED`, `COMPLETE`, `PARTIAL`, `UNAVAILABLE`, `DISALLOWED`).
+3. AI blueprint generation (`schemas/ai-campaign-blueprint.v1.schema.json`) using only server-created evidence; existing AI Creative Studio remains separate.
+4. Deterministic resolution through `api/src/campaign-capabilities/` and account-owned lookups; manual Campaign Builder remains supported.
+5. Editable review and handoff to existing `PAUSED` campaign creation services; spend activation remains a separate explicit user action.
 
-
-## 12. AI Campaign Setup — implementation update (30 November 2026)
-
-### Implemented in source (not yet integrated/deployed)
-- Added `api/src/ai-campaign-setup/` as a separate feature module; AI Creative Studio remains separate.
-- Added strict minimal intake validation, URL scheme/credential/custom-port/local-address checks, and provider selection validation. DNS resolution, redirect re-validation and connection pinning are intentionally deferred to the secure fetcher phase.
-- Added the canonical `ai-campaign-blueprint.v1.schema.json` to the API runtime source tree and a JSON Schema validator for the schema features used by v1.
-- Added business-rule validation for trusted research source IDs, user-supplied business name/website/goal, budget/currency/date provenance and geo confirmation. Model-returned source metadata is replaced with the server-created source records after validation.
-- Added prompt version `1.0.0` and system/user prompt construction rules. No AI model is called yet.
-- Added deterministic Google/Meta capability resolution against `campaign-capabilities`; it returns registry options and flags partial/unsupported implementations without generating provider API payloads.
-- Added focused unit test files and `npm run test:ai-campaign-setup`. Ten tests passed in the isolated environment using the globally available TypeScript ESM loader; targeted strict TypeScript checking also passed for the new module and its registry dependencies. The full API build remains unverified because project dependencies are not installed in this working environment.
-
-### AI-02B — Secure website research foundation (30 November 2026)
-- Added HTTP(S)-only URL normalization and rejects credentials, custom ports, IP literals, local/non-public hostnames and unsupported URL schemes.
-- Added DNS A-record checks and connection pinning to a validated public IPv4 address; rejects mixed public/private DNS answers and revalidates each redirect.
-- Redirects are capped, limited to the original host or its `www` variant, cannot downgrade HTTPS to HTTP, and page/sitemap redirect targets are checked against the active robots policy before the next request.
-- Added bounded response bytes, request timeouts, no automatic compressed-body decoding, and HTML/XML content negotiation.
-- Added robots.txt group/rule parsing for the AdSyntra bot and wildcard fallback; longest matching rule wins and Allow wins equal-length ties. Missing robots files (404/410) are treated as no published restriction; other retrieval errors/denials fail closed.
-- Added capped sitemap discovery and prioritisation of product, service, pricing, about, FAQ and contact pages.
-- Added title/meta/headings/visible-text/same-host-link extraction and limited public JSON-LD Product/Service/Organization/Offer extraction.
-- Added first-party evidence records compatible with AI Blueprint v1.0.0, plus no-website, partial, unavailable and disallowed outcomes.
-- Added focused test files with fake HTTP fixtures. The user's final QA commands are intentionally not run during feature development.
-- **Not included:** route, persistent job, worker/queue, model invocation, frontend, or campaign creation. IPv6-only websites are reported unavailable in v1; production egress firewalling remains required.
+### Implemented in source (`api/src/ai-campaign-setup/`)
+- **AI-02A (Contract, validation & prompt):** typed intake/blueprint contracts, strict v1.0.0 JSON Schema (`ai-campaign-blueprint.v1.schema.json`), URL scheme/credential/custom-port/local-address checks, runtime & business-rule validation (trusted research source IDs, budget/currency/date provenance, geo confirmation), prompt version `1.0.0`, and deterministic Google/Meta capability resolver against `campaign-capabilities`.
+- **AI-02B (Secure website research foundation):** HTTP(S)-only URL normalization, public IPv4 DNS validation & connection pinning (rejects mixed public/private answers; IPv6-only domains report `UNAVAILABLE` in v1), capped same-host/`www` redirects without HTTPS→HTTP downgrade, robots-aware redirect enforcement, `robots.txt` group/rule parsing (404/410 = no restriction; other retrieval errors fail closed), bounded response bytes/timeouts, capped sitemap discovery, HTML/metadata/link extraction, limited JSON-LD extraction, and blueprint-compatible evidence records.
 
 ### Still pending
-- AI-02C: persisted MongoDB job model, idempotent job creation, worker/queue, provider-specific structured-output adapter, retry/refusal/timeout handling.
-- AI-02D: complete deterministic mapper into the existing campaign builder request/form-state contracts and account-scoped resource resolution.
-- AI-02E/AI-02F: frontend intake/progress/retry and editable blueprint review UI.
-- AI-02G: reviewed create handoff through existing campaign orchestration, with PAUSED resources and explicit separate activation approval.
-
-**Verification note:** Phase 1 + Phase 2 AI module source passed an isolated strict TypeScript check, and all 24 focused tests across the contract/validation, capability resolver and website-research modules passed in the delivery workspace. The user's full test script, full API typecheck/build, lint, integration and provider tests remain intentionally deferred until final product readiness and integration into the live repository.
-
-
-## 10. AI-02 — AI-Powered Automated Campaign Setup (30 November 2026)
-
-**Status:** IN PROGRESS — AI-02A contract/validation, AI-02B secure website research foundation and initial AI-02D capability resolver are included in the combined implementation overlay. The overlay is prepared for user integration; it is not confirmed integrated into the user's local working tree or production-verified.
-
-### Implemented in source
-- Phase 1: typed intake/blueprint contracts, strict v1.0.0 JSON Schema, runtime/business validation, prompt versioning, trusted evidence provenance and initial Google/Meta capability resolver.
-- Phase 2: safe public HTTP(S) fetcher, IPv4 DNS validation and connection pinning, bounded same-host/www redirects, robots-aware redirect enforcement, robots.txt parsing, bounded sitemap/page discovery, HTML and selected JSON-LD extraction, and server-generated evidence records.
-- No website returns `NOT_PROVIDED` without a network request. Research outcomes include `COMPLETE`, `PARTIAL`, `UNAVAILABLE` and `DISALLOWED`.
+- **AI-02C:** persisted MongoDB job model, idempotent job creation, worker/queue, provider-specific structured-output adapter, retry/refusal/timeout handling.
+- **AI-02D:** complete deterministic mapper into existing campaign builder contracts and account-scoped resource resolution.
+- **AI-02E / AI-02F:** frontend intake, research-progress/retry, and editable blueprint review UI.
+- **AI-02G:** reviewed create handoff through existing campaign orchestration (`PAUSED` resources + separate activation approval).
 
 ### Verification / boundaries
-- Isolated strict TypeScript compilation passed. The combined Phase 1 + Phase 2 focused suite passed 24/24 tests using deterministic fixtures. No live crawl or full project validation was performed.
-- IPv6-only domains are not supported in v1. No JavaScript execution, authenticated page access, media download, browser rendering, job persistence, worker/queue, AI model invocation, HTTP route or campaign creation is included yet.
-- Production still requires network-level egress controls in addition to application SSRF checks.
-- The user has deferred `npm run test:ai-campaign-setup`, `npm run typecheck` and `npm run build` until the final release-readiness stage.
+- Isolated strict TypeScript compilation and 24 focused fixture tests passed in the delivery workspace; full project checks (`npm run test:ai-campaign-setup`, `npm run typecheck`, `npm run build`) remain deferred until release validation.
+- Production deployment still requires network-level outbound egress controls in addition to application SSRF checks.
 
-**Next:** AI-02C — owner-scoped MongoDB jobs, idempotent state transitions, worker/queue and a separate model adapter. Preserve the manual Campaign Builder and AI Creative Studio.
+---
+
+## 12. December 2026+ Updates
+
+For onboarding, Google Ads Platform MCC OAuth, provider account-creation eligibility, Explorer access guards, and guided beginner setup updates from **1–2 December 2026 onward**, see [plan.md](./plan.md) (§12–§18) and [UNIFIED_BUSINESS_ONBOARDING_IMPLEMENTATION_SPEC.md](./UNIFIED_BUSINESS_ONBOARDING_IMPLEMENTATION_SPEC.md).

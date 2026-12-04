@@ -1,22 +1,22 @@
 # Ads Management Platform — Database ERD and Collection Indexes
 
-**Status:** Proposed target schema for the MongoDB/Mongoose application  
-**Database:** One shared MongoDB database; tenant isolation is enforced in the application with `userId` / `ownerUserId` filters.  
+**Status:** Core unified `campaigns` schema implemented (`api/src/models/`); `campaign_operations` remains a planned addition alongside seven additional implemented collections (`assets`, `ai_creative_instructions`, `business_profiles`, `onboarding_runs`, `provider_provisioning_operations`, `google_ads_platform_oauth_credentials`, `provider_oauth_states`).  
+**Database:** One shared MongoDB database (`api/src/config/db.ts`); tenant isolation is enforced in the application with `userId` / `ownerUserId` / `clerkUserId` filters.  
 **Providers currently in scope:** `googleAds`, `metaAds`
 
 ---
 
 ## 1. Important modeling decisions
 
-1. **Only five MongoDB collections are in the core design:** `users`, `provider_connections`, `ad_accounts`, `campaigns`, and `campaign_operations`.
-2. A logical campaign is **one document** in `campaigns`. Its Google Ads and Meta Ads execution data are embedded under `providers.googleAds` and `providers.metaAds`. They are **subdocuments, not collections and not separate ERD entities**.
-3. `campaign_operations` remains separate because request idempotency, retries, and provider-by-provider execution outcomes have a lifecycle distinct from the campaign's saved configuration and current provider state.
-4. Provider OAuth credentials remain in `provider_connections`, encrypted with the existing AES-256-GCM envelope. They must never be copied into campaign or account documents.
-5. `ad_accounts` stores the locally synchronized account record. Campaign provider data should keep both the local `adAccountId` reference and the provider's external `accountId` string. The latter is needed for provider API calls and for preserving the current campaign contract.
-6. Google/Meta campaign configuration is provider-specific. Keep it inside the corresponding provider subdocument; do not flatten it into a pretend universal provider configuration.
-7. Ad sets, ad groups, ads, creatives, assets, and reports are **not included as collections yet**. Fetch those from provider APIs for now. Add local collections only when the application needs durable local ownership, editing, history, or reporting snapshots for those objects.
+1. **Five-collection core campaign/account design + seven feature collections implemented in `api/src/models/`:** the original core ERD covers `users`, `provider_connections`, `ad_accounts`, `campaigns`, and planned `campaign_operations`. As the platform expanded into Asset Library, AI Creative Studio, Business Onboarding, Account Provisioning, and Operator Platform OAuth, seven additional models were added (see Section 7).
+2. A logical campaign is **one document** in `campaigns` (`api/src/models/campaign.model.ts`). Its Google Ads and Meta Ads execution data are embedded under `providers.googleAds` and `providers.metaAds`. They are **subdocuments, not collections and not separate ERD entities**.
+3. `campaign_operations` remains separate (and still pending implementation) because request idempotency, retries, and provider-by-provider execution outcomes have a lifecycle distinct from the campaign's saved configuration and current provider state.
+4. Provider OAuth credentials remain in `provider_connections` (and `google_ads_platform_oauth_credentials` for operator MCC credentials), encrypted with the AES-256-GCM envelope. They must never be copied into campaign or account documents.
+5. `ad_accounts` stores the locally synchronized account record. Campaign provider data stores the provider's external `accountId` string under `providers.<provider>.accountId`.
+6. Google/Meta campaign configuration is provider-specific. Keep it inside `providers.<provider>.configuration`; do not flatten it into a pretend universal provider configuration.
+7. Ad sets, ad groups, ads, and performance reports are **not stored as standalone collections yet**; fetch those from provider APIs until durable local editing or reporting snapshots are needed. (`assets` has since been promoted to its own collection to support local Asset Library ownership, AI creative packs, and review workflows.)
 
-> **Migration note:** The campaign repository/factory shared earlier currently creates one `CampaignRecord` per provider. This document describes the proposed unified target shape. Do not switch the campaign indexes or write path until the factory, repository, and any existing campaign records have been migrated together.
+> **Implementation status:** `api/src/models/campaign.model.ts` already implements the unified single-document-with-embedded-`providers` shape (keyed by MongoDB `_id`, without `initiativeId`). See [CAMPAIGN_PERSISTENCE.md](./CAMPAIGN_PERSISTENCE.md) for the exact implemented `campaigns` fields and indexes.
 
 ---
 
@@ -386,15 +386,22 @@ Do not create empty collections for these concepts just because routes may exist
 
 ---
 
-## 7. Current implementation versus this target ERD
+## 7. Implemented collections (`api/src/models/`) versus this ERD
 
-| Area | Current state known from the shared code | Target described here |
-|---|---|---|
-| User identity | `users` model keyed by `clerkUserId` | Same |
-| OAuth connections | `provider_connections`, encrypted credentials | Same |
-| Ad accounts | `ad_accounts`, each linked to `connectionId` | Same; document local account reference in campaign provider state |
-| Campaigns | Repository/factory create one record per selected provider, linked by `initiativeId` | One `campaigns` document per initiative, with embedded Google/Meta subdocuments |
-| Operations | Separate `campaign_operations`, keyed by user + idempotency key, provider statuses nested | Same collection and core idempotency pattern; align provider state with unified campaign |
+The repository (`api/src/models/`) currently defines **11 Mongoose models/collections**; `campaign_operations` from the target ERD is not implemented yet.
 
-The user/account migration was reported as successful earlier. That does not mean the campaign repository/factory has already been migrated to the unified target. Treat campaign changes as a separate migration and deploy them only after dry-run, backup, duplicate checks, and API tests.
+| Collection | Model file | Status vs ERD | Key scope / unique indexes |
+|---|---|---|---|
+| `users` | `user.model.ts` | Implemented | `{ clerkUserId: 1 }` unique; includes `preferences` for Profile & Settings. |
+| `provider_connections` | `provider-connection.model.ts` | Implemented | Encrypted customer OAuth credentials (`select: false`). |
+| `ad_accounts` | `ad-account.model.ts` | Implemented | Linked to `userId` and `connectionId`; tracks `isSelected` and status. |
+| `campaigns` | `campaign.model.ts` | Implemented (unified) | Single document per cross-channel campaign (`_id` is app ID; no `initiativeId`); embedded `providers.googleAds` & `providers.metaAds`; `optimisticConcurrency: true`. |
+| `assets` | `asset.model.ts` | Implemented (beyond original 5) | Local Asset Library, AI creative packs, review status, and imported provider asset deduplication (`ownerUserId`, `providerAsset.*`). |
+| `ai_creative_instructions` | `ai-creative-instruction.model.ts` | Implemented (beyond original 5) | Reusable prompt rules matched by `platform`, `campaignType`, `providerObjective`, `adFormat`, `capabilityId`, `requirementId`; unique `key`. |
+| `business_profiles` | `business-profile.model.ts` | Implemented (beyond original 5) | One onboarding profile per user (`clerkUserId` unique): business info, industry, address, service areas, timezone, currency. |
+| `onboarding_runs` | `onboarding-run.model.ts` | Implemented (beyond original 5) | Tracks onboarding mode, `businessProfileId`, selected/connected/discovered providers, `currentStep`; unique `(clerkUserId, idempotencyKey)`. |
+| `provider_provisioning_operations` | `provisioning-operation.model.ts` | Implemented (beyond original 5) | Durable account-provisioning previews, explicit confirmation, lease/heartbeat state, step logs, and reconciliation; unique `(clerkUserId, provider, idempotencyKey)` and partial unique single-active-operation index on `clerkUserId`. |
+| `google_ads_platform_oauth_credentials` | `google-ads-platform-oauth-credential.model.ts` | Implemented (beyond original 5) | Operator-only encrypted MCC refresh token (`credentialKey: "googleAdsPlatform"` unique). |
+| `provider_oauth_states` | `provider-oauth-state.model.ts` | Implemented (beyond original 5) | One-time OAuth CSRF state (`nonceHash` unique, TTL index on `expiresAt`). |
+| `campaign_operations` | — | **Planned (not yet implemented)** | Target idempotency and async retry/reconciliation ledger for campaign mutations. |
 

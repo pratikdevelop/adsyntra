@@ -1,41 +1,46 @@
-# Campaign persistence foundation
+# Campaign persistence (`campaigns`)
 
-This foundation follows the existing frontend `campaign-builder.v1` payload. That payload is normalized provider intent, not a raw Google Ads or Meta Marketing API request body.
+`CampaignModel` (`api/src/models/campaign.model.ts`) stores unified cross-channel campaign records in MongoDB under the `campaigns` collection, served by `/api/campaigns` (`api/src/routes/campaign.routes.ts`).
 
-## Collections
+## Collection: `campaigns`
 
-### `campaigns`
+**One document represents one logical, cross-channel campaign**; MongoDB `_id` is its application ID.
 
-One document per selected provider. A Google Ads campaign and a Meta Ads campaign created from the same form share an `initiativeId`, but remain separate records with their own:
+Top-level fields (`Campaign`):
 
-- provider and advertising account ID;
-- full normalized provider configuration from `providerConfigurations[provider]`;
-- provider campaign ID/resource name;
-- provider resource references (budget, ad group, asset group, ad set, ad/creative, etc.);
-- creation state, delivery state, provider status and last error;
-- owner Clerk user ID and timestamps.
+- `ownerUserId` (immutable Clerk user ID; all queries must scope by this field)
+- `contractVersion` (immutable payload/contract version)
+- Shared campaign brief: `name`, `businessName`, `websiteUrl`, `description`, `objective`
+- `platforms`: non-empty unique array of `"googleAds"` / `"metaAds"`
+- `providers`: embedded object containing `providers.googleAds` and/or `providers.metaAds` (`ProviderCampaignData`)
+- `createdAt`, `updatedAt` (Mongoose `timestamps: true`, `optimisticConcurrency: true`, `strict: "throw"`)
 
-The `configuration` field intentionally retains the complete provider object so edit forms can be restored even when a provider read response omits settings originally supplied by the builder.
+Each embedded `ProviderCampaignData` subdocument stores:
 
-### `campaign_operations`
+- `accountId`, `providerObjective`, `providerCampaignType`, `requestedProviderApiTarget`
+- `configuration` (`Mixed`): full provider-specific configuration object (retained intact so edit/review flows never lose provider fields omitted by read APIs)
+- Provider execution state: `providerCampaignId`, `providerCampaignResourceName`, `providerStatus`, `creationStatus` (default `"pending"`), `deliveryStatus` (default `"PAUSED"`), `resources` (`unknown[]`), `lastError`, `lastSyncedAt`
 
-One document per creation attempt, keyed by an `Idempotency-Key` scoped to the Clerk user. It records the shared `initiativeId`, a request fingerprint, overall status and independent provider results/attempt counts. A reused key with a different request fingerprint must be rejected by the future API layer.
+### Indexes
 
-## Important rules
+- `campaigns_owner_updated`: `{ ownerUserId: 1, updatedAt: -1 }`
+- `campaigns_google_external_id_unique`: unique partial index on `{ ownerUserId: 1, "providers.googleAds.accountId": 1, "providers.googleAds.providerCampaignId": 1 }` (where `providerCampaignId` is a string)
+- `campaigns_meta_external_id_unique`: unique partial index on `{ ownerUserId: 1, "providers.metaAds.accountId": 1, "providers.metaAds.providerCampaignId": 1 }` (where `providerCampaignId` is a string)
+- Account-filtered list indexes: `{ ownerUserId: 1, "providers.googleAds.accountId": 1, updatedAt: -1 }` and `{ ownerUserId: 1, "providers.metaAds.accountId": 1, updatedAt: -1 }`
 
-- Never merge the Google and Meta campaign configurations into one provider configuration.
-- `apiExecutionPlan` from the frontend is descriptive metadata only; backend services must decide and validate the actual API calls.
-- Frontend API-version labels are stored only for diagnostics. Backend configuration controls which API version is used.
-- Store provider IDs/resource names and sanitized errors, never access tokens or refresh tokens in campaign documents.
-- New campaigns start with `deliveryStatus: "PAUSED"` for review.
-- External provider calls are not part of a MongoDB transaction. Partial provider success and timeout/unknown outcomes must be tracked and reconciled independently.
+## Planned addition: `campaign_operations`
+
+A separate `campaign_operations` idempotency/retry ledger (keyed by `(ownerUserId, idempotencyKey)` with request fingerprinting and per-provider attempt logs) is specified in [ads-platform-database-erd.md](./ads-platform-database-erd.md), and is **not yet implemented** as a Mongoose model in `api/src/models/`.
+
+## Persistence and safety rules
+
+- Never flatten Google Ads and Meta Ads configurations into a single shared provider object; keep provider settings isolated under `providers.googleAds` and `providers.metaAds`.
+- Keep provider-native `deliveryStatus` as a string (defaulting to `"PAUSED"` for review); do not coerce Google and Meta statuses into one artificial enum.
+- Never store OAuth access tokens or refresh tokens in campaign documents (provider tokens belong in `provider_connections` / `google_ads_platform_oauth_credentials`).
+- External provider mutations cannot participate in a MongoDB transaction; persist sanitized errors and resource references per provider independently.
 
 ## MongoDB configuration
 
-Set `MONGO_URI` in the backend environment. `MONGODB_DB_NAME` is optional; when omitted, the database name is read from the URI path, falling back to `ads_management`.
-
-MongoDB is connected during API startup and the campaign collection indexes are ensured before Express begins listening. If MongoDB is unavailable or `MONGO_URI` is missing, the API does not start.
-
-## Scope of this change
-
-This adds the typed contract, request validation/document factory, repository helpers and MongoDB startup/index initialization. It does not yet expose the unified campaign HTTP endpoint or call Google Ads/Meta APIs. Those are the next integration phase. Existing provider routes and JSON-based encrypted connection-token storage are otherwise left in place.
+- Configure `MONGO_URI` in `api/.env` (`api/src/config/db.ts`).
+- `MONGODB_DB_NAME` is optional and defaults to the URI database path or `ads_management`.
+- MongoDB is connected during API startup; if `MONGO_URI` is missing or the connection fails, the server does not start.

@@ -608,7 +608,7 @@ All provider behavior should be rechecked against the live docs during implement
 5. Add any newly discovered provider limitation to this document and the roadmap before changing code behavior.
 6. Accumulate all changes for this feature, execute the agreed checks, then create **one single logical Git commit** when the feature's agreed implementation scope is complete. Do not commit each file/phase separately unless the product owner explicitly changes this instruction.
 
-## 8. Phase 2 API contract — preview and customer confirmation
+## 13. Phase 2 API contract — preview and customer confirmation
 
 The first shared provisioning API slice is mounted under the authenticated `/api/onboarding` router.
 
@@ -626,7 +626,7 @@ The operation response intentionally omits the Clerk user ID, raw idempotency ke
 **Execution boundary:** this API currently persists a preview and a customer-approval record only. It does not call provider create endpoints, automatically claim operations, start a background worker, or mutate a campaign, budget, payment method or advertising asset. The synchronous provider adapter re-checks the current OAuth token, actual granted permissions, app access, asset ownership/roles, existing inventory, eligibility and provider limits immediately before every create call. It persists each returned provider resource ID atomically with the completed create step, then re-discovers the resource before marking that step complete.
 
 
-## 9. Shared execution coordinator and recovery lifecycle
+## 14. Shared execution coordinator and recovery lifecycle
 
 The authenticated operation lifecycle is implemented as a synchronous, user-triggered workflow. It does not depend on a detached background job for the MVP setup flow.
 
@@ -649,7 +649,7 @@ The authenticated operation lifecycle is implemented as a synchronous, user-trig
 - If an execution lease expires during a preflight, invitation or verification step, the non-create step is atomically reset and safely rerun under a new lease. If the interrupted step is a create request, the next action is read-only provider reconciliation. The operation is not automatically reclaimed for another create execution.
 - Cancellation is atomic against the execution claim and is allowed only before a provider create call can have started or succeeded. An operation with a resource ID, completed create step, active lease or ambiguous create result cannot be discarded.
 
-## 10. Provider adapter behavior and current feature gates
+## 15. Provider adapter behavior and current feature gates
 
 ### Google Ads
 - The adapter uses the separately encrypted platform MCC OAuth credential, not a customer's Google token, to create a client account under the AdSyntra MCC.

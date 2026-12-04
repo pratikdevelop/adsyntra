@@ -447,10 +447,10 @@ export default function CampaignTemplatePickerPage() {
               Choose a campaign starting point
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-              Templates matched to {businessName.trim() || "your business"} · {industryLabel || CAMPAIGN_TEMPLATE_CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
+              Templates matched to {businessName.trim() || "your business"} · {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
             </Typography>
           </Box>
-          <Chip icon={<BusinessRoundedIcon />} label={industryLabel || CAMPAIGN_TEMPLATE_CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
+          <Chip icon={<BusinessRoundedIcon />} label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
         </Box>
 
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">

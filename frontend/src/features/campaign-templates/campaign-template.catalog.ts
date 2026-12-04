@@ -645,7 +645,7 @@ export const CAMPAIGN_TEMPLATE_CATALOG: CampaignTemplate[] = [
           intent: "Buyers looking for a solution category rather than a particular vendor.",
           exampleSearches: ["[software category] software", "[workflow] management platform", "tools for [workflow]"],
           messageAngle: "Explain the workflow the product supports and the team it is designed for.",
-          negativeKeywordThemes: ["jobs", "free course", "definition", "open source" if not relevant],
+          negativeKeywordThemes: ["jobs", "free course", "definition", "open source"],
         },
         {
           name: "Problem or workflow",

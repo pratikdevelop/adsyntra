@@ -1076,7 +1076,6 @@ function MetricCard({
           {loading ? <span className="text-slate-300">•••</span> : value}
         </Typography>
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.8, minHeight: 18, lineHeight: 1.5 }}>{helper}</Typography>
-        <div className="overview-metric-foot"><span /></div>
       </CardContent>
     </Card>
   );
@@ -1104,15 +1103,16 @@ function ProviderCard({
 
   return (
     <Card
+      className={`overview-provider-card ${google ? "is-google" : "is-meta"}`}
       variant="outlined"
       sx={{
         height: "100%",
-        borderRadius: 3,
-        borderColor: "#e2e8f0",
-        boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
+        borderRadius: 3.5,
+        borderColor: "#e6e9f2",
+        boxShadow: "0 5px 18px rgba(23, 32, 68, 0.035)",
       }}
     >
-      <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
+      <CardContent sx={{ p: 2.75, "&:last-child": { pb: 2.75 } }}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span

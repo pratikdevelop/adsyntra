@@ -35,7 +35,7 @@ export default function CreateCampaignChoiceDialog({
       <DialogTitle sx={{ pb: 1 }}>
         How would you like to start?
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          Start with a ready-made campaign template or build everything yourself.
+          Start with a ready-made campaign and ad creative template, or build everything yourself.
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ pb: 3 }}>

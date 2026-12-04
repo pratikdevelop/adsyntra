@@ -182,3 +182,17 @@ For Meta:
 A Business Portfolio is an optional organization layer for AdSyntra's basic Meta Ads workflow. The essential connection is an accessible Meta Ad Account with the required advertising permissions. Do not block campaign workflows solely because the selected Ad Account is not owned by a Business Portfolio or has not been claimed. The Portfolio inventory and relationship panel are useful for asset organization, ownership visibility and optional account-management workflows.
 
 Ownership claims remain explicit and optional. If Meta returns Graph API error `3994` with subcode `1690113`, classify the account as `NOT_ELIGIBLE_FOR_MIGRATION`. This means Meta will not migrate that personal Ad Account because it has no advertising activity history. Do not automatically retry the same Ad Account/Business Portfolio claim. Explain that the user may continue using the existing Ad Account in AdSyntra when their Meta permissions allow. Only if they specifically want a Business-owned account should they create a new Ad Account inside the selected Business Portfolio (Meta Business Settings → Accounts → Ad Accounts → Add → Create a new ad account), then refresh available Meta accounts and select that new account. Keep this eligibility result separate from transient, permission, authentication, pending and ambiguous claim errors.
+
+
+## 9. Beginner onboarding: Ad Account first, Business Portfolio optional
+
+The beginner Meta setup path must prioritize reuse of an accessible active Ad Account. If one is found, mark the provider account as available even when Business Portfolio discovery is unavailable or returns an incomplete inventory. Do not require `business_management`, Business Portfolio ownership, or an ownership claim to continue with an existing Ad Account. The campaign builder separately checks the selected Facebook Page and campaign-specific resources through its server-side prerequisite validation.
+
+If no active Ad Account is found, the beginner guide should:
+- Verify `pages_show_list` and `ads_management` permissions, and discover a Page with `ADVERTISE` or `MANAGE` access.
+- If there is no Page with known advertising access, ask the user to create a Page or request the appropriate Page permissions.
+- Otherwise, direct the user to Meta Ads Manager using the same Facebook identity to finish setting up a personal Ad Account or request access to an existing account.
+- Ask the user to return and refresh account discovery, then select the account.
+- Explain that payment setup is completed with Meta before ads can run, while Instagram identity, Pixel/Dataset and WhatsApp are needed only for campaign choices that use them.
+
+Business Portfolio creation, Business-owned Ad Account creation, and Ad Account ownership claims remain optional advanced workflows. A failure in Business Portfolio asset discovery must not override the ready state of an already-discovered active Ad Account. Google Ads onboarding remains unchanged.

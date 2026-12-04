@@ -27,6 +27,7 @@ import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import GoogleIcon from "@mui/icons-material/Google";
 import FacebookRoundedIcon from "@mui/icons-material/FacebookRounded";
+import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
 import {
   detectBusinessIndustry,
   getTemplatesForIndustry,
@@ -170,7 +171,7 @@ export default function CampaignTemplatePickerPage() {
                 placeholder="https://yourbusiness.com"
                 error={Boolean(urlError)}
                 helperText={urlError || "Used as a suggested destination in the campaign builder."}
-                InputProps={{ startAdornment: <InputAdornment position="start">https://</InputAdornment> }}
+                InputProps={{ startAdornment: <InputAdornment position="start"><LanguageRoundedIcon color="action" fontSize="small" /></InputAdornment> }}
               />
               <Alert severity="info">
                 Your description is used to rank relevant templates. You can change the objective and platform while browsing.

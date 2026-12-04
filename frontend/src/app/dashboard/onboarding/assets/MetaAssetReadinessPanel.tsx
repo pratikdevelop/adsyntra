@@ -438,7 +438,7 @@ export default function MetaAssetReadinessPanel({
           <h2 className="mt-1 text-lg font-bold text-slate-950">{showSetupGuides ? "Finish your Meta Ads setup" : "Business assets and permissions"}</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
             {showSetupGuides
-              ? "Your Meta identity and Ad Account are connected. Check the basic ad identity and billing steps below. Business Portfolios and other assets are optional and can be configured later when a campaign needs them."
+              ? "Your Meta identity is connected. Confirm the selected Ad Account, then check the basic ad identity and billing steps below. Business Portfolios and other assets are optional and can be configured later when a campaign needs them."
               : "When Meta Ads is connected, AdSyntra checks the permissions and assets visible to that identity. This is read-only; AdSyntra does not claim, create or link assets."}
           </p>
         </div>
@@ -513,8 +513,8 @@ export default function MetaAssetReadinessPanel({
           {showSetupGuides && (
             <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">What to prepare before publishing</h3>
-                <p className="mt-1 text-xs leading-5 text-slate-600">Your Ad Account is the starting point. Check the Page identity and payment method before publishing; you can leave the other assets until your campaign needs them.</p>
+                <h3 className="text-sm font-semibold text-slate-900">What you need for a first campaign</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-600">Your Ad Account is the starting point. Choose a Page identity during campaign setup for most Page-based ads, and check the payment method before publishing. Other assets can wait until your campaign needs them.</p>
               </div>
               <div className="mt-3 grid gap-3 lg:grid-cols-3">
                 <div className="rounded-lg border border-slate-200 p-3">

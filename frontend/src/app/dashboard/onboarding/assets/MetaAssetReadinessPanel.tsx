@@ -656,9 +656,16 @@ export default function MetaAssetReadinessPanel({
                 </div>
               )}
               {claimFeedback && (
-                <div className={`mt-3 rounded-lg border p-3 text-xs leading-5 ${claimFeedback.status === "CONFIRMED" || claimFeedback.status === "ALREADY_ACCESSIBLE" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
-                  <p className="font-semibold">{claimFeedback.status === "CONFIRMED" ? "Ownership confirmed" : claimFeedback.status === "PENDING" ? "Claim pending" : claimFeedback.status === "ALREADY_ACCESSIBLE" ? "Already accessible" : "Check Meta claim status"}</p>
+                <div className={`mt-3 rounded-lg border p-3 text-xs leading-5 ${claimFeedback.status === "CONFIRMED" || claimFeedback.status === "ALREADY_ACCESSIBLE" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : claimFeedback.status === "NOT_ELIGIBLE_FOR_MIGRATION" ? "border-amber-200 bg-amber-50 text-amber-950" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                  <p className="font-semibold">{claimFeedback.status === "CONFIRMED" ? "Ownership confirmed" : claimFeedback.status === "PENDING" ? "Claim pending" : claimFeedback.status === "ALREADY_ACCESSIBLE" ? "Already accessible" : claimFeedback.status === "NOT_ELIGIBLE_FOR_MIGRATION" ? "This Ad Account is not eligible for migration" : "Check Meta claim status"}</p>
                   <p className="mt-1">{claimFeedback.message}</p>
+                  {claimFeedback.status === "NOT_ELIGIBLE_FOR_MIGRATION" && (
+                    <div className="mt-2 space-y-1">
+                      <p>You do not need to claim this account just to use AdSyntra. Keep using it if your Meta account permissions allow.</p>
+                      <p>If you want a Business-owned account: in Meta Business Settings, open Accounts → Ad Accounts → Add → Create a new ad account. Then refresh Meta accounts in AdSyntra and select the new account.</p>
+                      <a href="https://business.facebook.com/settings" target="_blank" rel="noopener noreferrer" className="inline-flex font-semibold underline underline-offset-2">Open Meta Business Settings</a>
+                    </div>
+                  )}
                 </div>
               )}
             </section>

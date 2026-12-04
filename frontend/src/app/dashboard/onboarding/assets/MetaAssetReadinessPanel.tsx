@@ -520,7 +520,7 @@ export default function MetaAssetReadinessPanel({
                 <div className="rounded-lg border border-slate-200 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-semibold text-slate-900">Facebook Page identity</h4>
-                    <StatusPill status={displayResult.pages.items.some((item) => item.canAdvertise === true) ? "ready" : displayResult.pages.items.some((item) => item.canAdvertise === false) ? "action_required" : displayResult.pages.status} />
+                    <StatusPill status={displayResult.pages.items.some((item) => item.canAdvertise === true) ? "ready" : displayResult.pages.items.some((item) => item.canAdvertise === false) ? "action_required" : displayResult.pages.items.length > 0 ? "unable_to_verify" : displayResult.pages.status} />
                   </div>
                   {displayResult.pages.items.some((item) => item.canAdvertise === true) ? (
                     <p className="mt-2 text-xs leading-5 text-slate-600">
@@ -602,9 +602,9 @@ export default function MetaAssetReadinessPanel({
             <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Business Portfolio connection check</h3>
+                  <h3 className="text-sm font-semibold text-slate-900">Optional Business Portfolio connection check</h3>
                   <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Choose the Business Portfolio you want to work with. AdSyntra checks whether the selected Ad Account is owned by it, has agency access, or is not connected.
+                    This check is optional. Choose a Business Portfolio only if you want to review ownership or agency access for the selected Ad Account.
                   </p>
                 </div>
                 {selectedBusinessPortfolio?.selectedAdAccountRelationship === "not_connected"

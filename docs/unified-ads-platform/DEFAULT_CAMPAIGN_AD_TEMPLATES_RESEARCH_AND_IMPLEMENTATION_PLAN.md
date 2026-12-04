@@ -113,6 +113,10 @@ Use placeholders such as `[Business Name]`, `[City]`, `[Product]`, `[Course Name
 - “Start from scratch” remains available.
 
 ### Phase 3 — platform selection, gallery and preview: implemented
+- Added a more visual selection experience with a campaign-playbook hero, progress bar, revisitable completed steps, selected/hover states and responsive option cards.
+- Added live gallery search across playbook names, descriptions, tags and intent segments, plus A–Z sorting and a no-results state.
+- Reworked the preview into four interactive tabs: Overview, Customer intent, Ad strategy and Launch checklist.
+- Kept the existing provider-readiness warnings and planning-only boundary visible.
 - Added Google Ads, Meta Ads and Both selection.
 - Added strategy-led playbook cards with the scenario, best-fit summary and planning detail counts.
 - Added a full preview with intent segments, example searches, landing-page checklist, conversion and quality signals, creative angles, test ideas, provider recipes and required inputs.

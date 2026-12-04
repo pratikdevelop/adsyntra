@@ -392,6 +392,7 @@ A plan is the user's working instance, not a new campaign-execution object.
 Suggested fields:
 - Owner: ownerUserId, businessProfileId, optional future workspace scope.
 - Source: playbook slug/revision and catalog schema version.
+- Optional source starter: starterKitId, starterId and starter configuration revision.
 - User brief: task text, selected job-to-be-done, industry/model, primary goal, product/service, destination and selected providers.
 - Context snapshot: business profile reference plus selected approved fields copied into the plan for auditability.
 - Evidence: website research run ID, evidence source IDs, fetched timestamps, trust levels and limitations.
@@ -637,6 +638,15 @@ Do not assume every Canva template is autofill-compatible. Do not assume every u
 
 These are proposed routes aligned with the current Express API prefix and Clerk-authenticated route conventions. Exact request/response contracts should be finalized during implementation.
 
+### User-facing Business Starter Kit
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | /api/business-starter-kits/generate | Generate suggested starter configurations from a confirmed Business Snapshot |
+| GET | /api/business-starter-kits | Fetch the authenticated user's saved Business Starter Kit |
+| PATCH | /api/business-starter-kits/:kitId | Save edits to starter configurations with optimistic concurrency |
+| POST | /api/business-starter-kits/:kitId/refresh-suggestions | Refresh unedited suggestions without overwriting user-confirmed or user-edited fields |
+
 ### User-facing catalogue and recommendation
 
 | Method | Route | Purpose |
@@ -693,6 +703,7 @@ Proposed indexes include:
 - CampaignPlan ownerUserId + updatedAt.
 - CampaignPlan ownerUserId + lifecycle status.
 - CampaignPlan source playbook slug + revision.
+- BusinessStarterKit ownerUserId + businessProfileId (unique for the current one-kit-per-profile model).
 - TemplateUsageEvent owner scope + event time; additional indexes only when queries require them.
 
 Validate index cardinality and actual query plans before adding many compound indexes.
@@ -766,14 +777,14 @@ A playbook must be meaningfully different from existing content. Use a content-r
 The work should be delivered in small phases. Do not start a later phase until the preceding scope is reviewed.
 
 ### Phase 0 — Architecture review (this document)
-- Confirm product boundaries and Canva-inspired interaction pattern.
-- Confirm the three layers: Playbook, Campaign Plan, Builder Draft.
+- Confirm the one-time Business Setup and repeatable Campaign Creation split.
+- Confirm Business Snapshot → Business Starter Kit → detailed Playbook → Campaign Plan → Builder Draft boundaries.
 - Confirm whether optional Canva integration remains deferred.
 - Confirm initial Google Ads + Meta Ads scope and no execution-path duplication.
 
 **Gate:** User approval of this architecture.
 
-### Phase 1 — Business setup and contract design
+### Phase 1 — Contract and migration design
 - Define the Business Snapshot input/output contract and field provenance.
 - Define Business Starter Kit and starter-configuration schemas.
 - Define versioned playbook and typed slot schemas.
@@ -784,7 +795,17 @@ The work should be delivered in small phases. Do not start a later phase until t
 
 **Gate:** Approve Business Snapshot, Business Starter Kit and campaign data contracts before creating models or routes.
 
-### Phase 2 — Dynamic catalogue backend
+### Phase 2 — Business Setup and Starter Kit backend
+- Add the Business Snapshot confirmation contract and service, reusing existing profile and safe website research.
+- Add BusinessStarterKit and starter-configuration Mongoose models and ownership indexes.
+- Generate a small set of suggested starters from confirmed business context.
+- Add get, edit, save and refresh-suggestions APIs.
+- Preserve user-edited and user-confirmed fields during regeneration.
+- Add provenance, ownership, idempotency and route tests.
+
+**Gate:** Starter-kit generation is useful, editable, owner-scoped and cannot create provider resources.
+
+### Phase 3 — Dynamic Playbook Catalogue backend
 - Add Mongoose playbook model and indexes.
 - Seed the six current playbooks idempotently.
 - Add browse, search, filters, facets and detail endpoints.
@@ -793,16 +814,18 @@ The work should be delivered in small phases. Do not start a later phase until t
 
 **Gate:** API parity and admin lifecycle tests pass.
 
-### Phase 3 — Dynamic discovery frontend
+### Phase 4 — Business Setup and campaign discovery frontend
+- Add the business-description entry and Business Snapshot review screens.
+- Show suggested Business Starter Kit configurations after profile confirmation.
+- Let users edit/save starters and revisit them from the Business Kit area.
 - Replace frontend source-of-truth catalogue reads with the API.
-- Add task-first guided entry, search and taxonomy facets.
+- Add campaign-task entry, playbook search and taxonomy facets after a starter is selected.
 - Keep preview, provider readiness notes and Start from scratch.
-- Add empty, loading, stale-data and error states.
-- Validate responsive layouts and accessibility.
+- Add empty, loading, stale-data and error states; test responsive layouts and accessibility.
 
-**Gate:** User journey and existing manual campaign flow regression pass.
+**Gate:** One-time business setup and repeatable campaign journeys work end-to-end; existing manual campaign flow regression passes.
 
-### Phase 4 — Personalized Campaign Plan
+### Phase 5 — Personalized Campaign Plan
 - Add Business/Brand Context inputs and field provenance.
 - Integrate the existing website-research and AI blueprint foundations behind a bounded service.
 - Create save/edit/refresh flows with protected user edits.
@@ -820,17 +843,17 @@ The work should be delivered in small phases. Do not start a later phase until t
 
 **Gate:** Google and Meta test cases prove unsupported and account-ineligible states are blocked; builder regression passes; no duplicate execution path exists.
 
-### Phase 6 — Production hardening and measurement
+### Phase 7 — Production hardening and measurement
 - Add performance, pagination, caching, logs, audit events and monitoring.
 - Add ownership/admin authorization and concurrency tests.
 - Run frontend lint/typecheck/build and API build/test suites.
 - Run browser tests across desktop/tablet/mobile.
 - Add feature flags, staged rollout, fallback and rollback plan.
-- Measure discovery-to-preview, preview-to-plan, plan completion, apply, validation and campaign creation funnel.
+- Measure business-setup completion, starter-kit generation/edit/use, discovery-to-preview, preview-to-plan, plan completion, apply, validation and campaign creation funnel.
 
 **Gate:** Operational checklist and production rollout approval.
 
-### Phase 7 — Optional Canva connector
+### Phase 8 — Optional Canva connector
 - Confirm product value, plan entitlement handling and OAuth review requirements.
 - Implement Canva account connection, Brand Template discovery and dataset inspection.
 - Implement Autofill job handling, return-to-edit experience and asset import.

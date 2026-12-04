@@ -1171,6 +1171,15 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
           </div>
 
           <div className="mt-5 space-y-4">
+            <MetaAssetReadinessPanel
+              enabled={meta.connected}
+              showSetupGuides
+              availableAdAccounts={meta.accounts}
+              onSelectAdAccount={async (accountId) => {
+                await selectAccount("metaAds", accountId);
+              }}
+            />
+
             <details className="group rounded-xl border border-slate-200 bg-white shadow-sm">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-4 [&::-webkit-details-marker]:hidden">
                 <span className="text-sm font-semibold text-slate-900">Google Business Profile</span>
@@ -1192,15 +1201,6 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                 </a>
               </div>
             </details>
-
-            <MetaAssetReadinessPanel
-              enabled={meta.connected}
-              showSetupGuides
-              availableAdAccounts={meta.accounts}
-              onSelectAdAccount={async (accountId) => {
-                await selectAccount("metaAds", accountId);
-              }}
-            />
           </div>
         </section>
 

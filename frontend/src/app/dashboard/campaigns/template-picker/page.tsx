@@ -127,7 +127,7 @@ export default function CampaignTemplatePickerPage() {
         </Button>
         <Card variant="outlined" sx={{ borderRadius: 4 }}>
           <CardContent sx={{ p: { xs: 2.5, md: 4 } }}>
-            <Chip icon={<AutoAwesomeRoundedIcon />} label="CAMPAIGN TEMPLATES" color="primary" size="small" sx={{ mb: 2 }} />
+            <Chip icon={<AutoAwesomeRoundedIcon />} label="TEMPLATE FINDER" color="primary" size="small" sx={{ mb: 2 }} />
             <Typography variant="h4" fontWeight={800} sx={{ letterSpacing: "-.035em", lineHeight: 1.15 }}>
               What does your business do?
             </Typography>

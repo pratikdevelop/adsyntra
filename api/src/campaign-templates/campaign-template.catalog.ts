@@ -1,73 +1,12 @@
-import type { CampaignTemplateObjective as Objective } from "./campaign-template.types.js";
-
-export type CampaignTemplateIndustry =
-  | "ECOMMERCE"
-  | "LOCAL_SERVICES"
-  | "EDUCATION"
-  | "REAL_ESTATE"
-  | "SAAS"
-  | "HOSPITALITY"
-  | "GENERAL";
-
-export type CampaignTemplateProvider = "googleAds" | "metaAds";
-
-export type CampaignCreativeStyle =
-  | "Premium lifestyle"
-  | "Minimal product focus"
-  | "Bold promotional"
-  | "Editorial / magazine"
-  | "Playful and energetic";
-
-export type CampaignCreativeLayout =
-  | "PRODUCT_HERO"
-  | "SERVICE_IN_ACTION"
-  | "LEARNING_MOMENT"
-  | "PROPERTY_SHOWCASE"
-  | "SOFTWARE_WORKFLOW"
-  | "VENUE_EXPERIENCE"
-  | "BRAND_EDITORIAL";
-
-export interface CampaignCreativeBlueprint {
-  format: "SINGLE_IMAGE";
-  formatLabel: string;
-  aspectRatio: "4:5" | "1:1" | "9:16" | "16:9" | "1.91:1";
-  googleAspectRatio: "4:5" | "1:1" | "16:9" | "1.91:1";
-  style: CampaignCreativeStyle;
-  layout: CampaignCreativeLayout;
-  visualDirection: string;
-  overlayHeadline: string;
-  overlaySupport: string;
-  cta: string;
-  metaCallToAction:
-    | "SHOP_NOW"
-    | "LEARN_MORE"
-    | "GET_QUOTE"
-    | "SIGN_UP"
-    | "INSTALL_MOBILE_APP";
-  backgroundColor: string;
-  accentColor: string;
-  textColor: string;
-  imagePrompt: string;
-}
-
-export interface CampaignStarterTemplate {
-  id: string;
-  name: string;
-  description: string;
-  industry: CampaignTemplateIndustry;
-  objective: Objective;
-  providers: CampaignTemplateProvider[];
-  googleCampaignType: string;
-  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS";
-  metaOptimizationGoal: string;
-  tags: string[];
-  googleHeadlines: string[];
-  googleDescriptions: string[];
-  metaPrimaryText: string;
-  metaHeadline: string;
-  metaDescription: string;
-  creative: CampaignCreativeBlueprint;
-}
+import type {
+  CampaignTemplateObjective as Objective,
+  CampaignCreativeBlueprint,
+  CampaignCreativeLayout,
+  CampaignCreativeStyle,
+  CampaignStarterTemplate,
+  CampaignTemplateIndustry,
+  CampaignTemplateProvider,
+} from "./campaign-template.types.js";
 
 export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
   ECOMMERCE: "E-commerce",
@@ -78,29 +17,6 @@ export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
   HOSPITALITY: "Hospitality",
   GENERAL: "All businesses",
 };
-
-export const OBJECTIVE_OPTIONS: Array<{ value: Objective | "ALL"; label: string }> = [
-  { value: "ALL", label: "All objectives" },
-  { value: "LEADS", label: "Leads" },
-  { value: "SALES", label: "Sales" },
-  { value: "WEBSITE_TRAFFIC", label: "Website traffic" },
-  { value: "AWARENESS", label: "Awareness" },
-  { value: "ENGAGEMENT", label: "Engagement" },
-  { value: "APP_PROMOTION", label: "App promotion" },
-];
-
-export function detectBusinessIndustry(description: string): CampaignTemplateIndustry {
-  const value = description.toLowerCase();
-
-  if (/(e-commerce|ecommerce|online store|shop|sell products|product store|fashion|clothing|retail)/.test(value)) return "ECOMMERCE";
-  if (/(real estate|realty|property|properties|flats|apartments|plots|builder|broker)/.test(value)) return "REAL_ESTATE";
-  if (/(school|college|institute|education|course|training|coaching|academy|tuition)/.test(value)) return "EDUCATION";
-  if (/(saas|software|app|platform|subscription|demo request|cloud product)/.test(value)) return "SAAS";
-  if (/(hotel|restaurant|cafe|café|resort|homestay|hospitality|food service)/.test(value)) return "HOSPITALITY";
-  if (/(service|cleaning|plumb|electric|repair|maintenance|agency|salon|clinic|consult)/.test(value)) return "LOCAL_SERVICES";
-
-  return "GENERAL";
-}
 
 const BOTH = ["googleAds", "metaAds"] as CampaignTemplateProvider[];
 const META = ["metaAds"] as CampaignTemplateProvider[];
@@ -437,12 +353,3 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     tags: ["mobile app", "installs", "app promotion"],
   }),
 ];
-
-export function getTemplatesForIndustry(
-  industry: CampaignTemplateIndustry,
-): CampaignStarterTemplate[] {
-  if (industry === "GENERAL") return CAMPAIGN_STARTER_TEMPLATES;
-  return CAMPAIGN_STARTER_TEMPLATES.filter(
-    (item) => item.industry === industry || item.industry === "GENERAL",
-  );
-}

@@ -32,6 +32,7 @@ import {
 } from "@mui/material";
 
 import { getCampaigns } from "@/lib/campaign-api";
+import CreateCampaignChoiceDialog from "@/features/campaign-template-picker/create-campaign-choice-dialog";
 
 type ProviderKey = "googleAds" | "metaAds";
 type JsonRecord = Record<string, unknown>;
@@ -689,6 +690,7 @@ export default function CampaignsPage({
   pageDescription = DEFAULT_DESCRIPTION,
 }: CampaignsPageProps = {}) {
   const [campaigns, setCampaigns] = useState<GlobalCampaign[]>([]);
+  const [createCampaignDialogOpen, setCreateCampaignDialogOpen] = useState(false);
   const [providers, setProviders] = useState<
     Partial<Record<ProviderKey, ProviderResult>>
   >({});
@@ -969,6 +971,18 @@ export default function CampaignsPage({
     null,
   );
   const [renameError, setRenameError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") !== "1") return;
+
+    setCreateCampaignDialogOpen(true);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.hash,
+    );
+  }, []);
 
   useEffect(() => {
     void loadCampaigns();
@@ -1353,8 +1367,7 @@ export default function CampaignsPage({
           </Tooltip>
           <Button
             className="!h-10 !rounded-xl !bg-indigo-600 !px-4 !font-semibold !normal-case !shadow-sm transition hover:!bg-indigo-700 hover:!shadow-md"
-            component={Link}
-            href="/dashboard/campaigns/new"
+            onClick={() => setCreateCampaignDialogOpen(true)}
             variant="contained"
             size="medium"
             disableElevation
@@ -2456,6 +2469,11 @@ export default function CampaignsPage({
           </TableContainer>
         )}
       </Paper>
+
+      <CreateCampaignChoiceDialog
+        open={createCampaignDialogOpen}
+        onClose={() => setCreateCampaignDialogOpen(false)}
+      />
 
       <Snackbar
         open={toast.open}

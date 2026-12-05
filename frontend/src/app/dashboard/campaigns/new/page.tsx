@@ -8752,8 +8752,40 @@ export default function CreateCampaignPage() {
         };
       })
       .filter((assetReference) => assetReference.intendedPlatforms.length > 0);
+    const campaignRequestProviders = { ...executionPayload.providers };
+    if (templateCampaignHierarchy?.campaign.googleAds && campaignRequestProviders.googleAds) {
+      campaignRequestProviders.googleAds = {
+        ...campaignRequestProviders.googleAds,
+        configuration: {
+          ...campaignRequestProviders.googleAds.configuration,
+          templateCreativeDrafts: {
+            schemaVersion: "campaign-template-creative-drafts.v1",
+            campaignName: templateCampaignHierarchy.campaign.name,
+            hierarchy: templateCampaignHierarchy.campaign.googleAds,
+            generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "googleAds"),
+            assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("googleAds")),
+          },
+        },
+      };
+    }
+    if (templateCampaignHierarchy?.campaign.metaAds && campaignRequestProviders.metaAds) {
+      campaignRequestProviders.metaAds = {
+        ...campaignRequestProviders.metaAds,
+        configuration: {
+          ...campaignRequestProviders.metaAds.configuration,
+          templateCreativeDrafts: {
+            schemaVersion: "campaign-template-creative-drafts.v1",
+            campaignName: templateCampaignHierarchy.campaign.name,
+            hierarchy: templateCampaignHierarchy.campaign.metaAds,
+            generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "metaAds"),
+            assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("metaAds")),
+          },
+        },
+      };
+    }
     const campaignRequestPayload = {
       ...executionPayload,
+      providers: campaignRequestProviders,
       creativeAssetReferences: campaignAssetReferences,
     };
 
@@ -12285,11 +12317,14 @@ export default function CreateCampaignPage() {
 
       const variationErrors = (
         Array.isArray(data.errors) ? data.errors : []
-      ).map((item) =>
-        item.variationIndex
-          ? `Variation ${item.variationIndex}: ${item.message}`
-          : item.message,
-      );
+      ).map((item) => {
+        const details = item as typeof item & { platform?: string; capabilityId?: string };
+        const targetLabel = details.platform
+          ? `${details.platform === "googleAds" ? "Google Ads" : "Meta Ads"}${details.capabilityId ? ` · ${details.capabilityId}` : ""}`
+          : details.capabilityId || "";
+        const attemptLabel = details.variationIndex ? `Attempt ${details.variationIndex}` : "";
+        return [targetLabel, attemptLabel, details.message].filter(Boolean).join(" — ");
+      });
       if (variationErrors.length > 0) {
         setAiCreativeError(variationErrors.join("\n"));
       }
@@ -16841,7 +16876,7 @@ export default function CreateCampaignPage() {
                   )}
                   {templateCreativeFormats.length > 0 && (
                     <div className="mt-3 border-t border-violet-200 pt-3">
-                      <p className="text-xs font-bold text-violet-900">Template creative requirements</p>
+                      <p className="text-xs font-bold text-violet-900">Available template creative formats</p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {templateCreativeFormats.map((format, index) => (
                           <span key={`${format.provider}-${format.format}-${index}`} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800">
@@ -17122,12 +17157,12 @@ export default function CreateCampaignPage() {
                       {aiCreativeMeta.imageProvider || "Not reported"}
                     </p>
                     <p>
-                      <strong>Generated:</strong>{" "}
+                      <strong>Copy variations generated:</strong>{" "}
                       {aiCreativeMeta.generatedCount ??
                         creativeVariations.length}
                     </p>
                     <p>
-                      <strong>Failed variations:</strong>{" "}
+                      <strong>Failed copy attempts:</strong>{" "}
                       {aiCreativeMeta.failedCount ?? 0}
                     </p>
                     <p>
@@ -17303,7 +17338,7 @@ export default function CreateCampaignPage() {
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Each result is generated for its matching template ad and grouped by the original Google Ad Group or Meta Ad Set. “Use” applies the selected text to the current editable ad fields; it does not publish or create sibling ads automatically.
+                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. “Copy to shared editor” is a convenience for the legacy provider-level fields; the per-ad copy below is also carried in the template draft request. Nothing is published automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (
@@ -17342,7 +17377,7 @@ export default function CreateCampaignPage() {
                         return (
                           <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
                             <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                            <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{item.text}</p>
+                            <textarea rows={2} value={item.text} onChange={(event) => { setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
                               {actionLabel && (

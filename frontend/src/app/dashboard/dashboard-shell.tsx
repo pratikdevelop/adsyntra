@@ -426,8 +426,8 @@ export default function DashboardLayout({
   const createMenuItems = [
     {
       label: "Campaign",
-      description: "Open the campaign builder",
-      href: "/dashboard/campaigns/new",
+      description: "Choose a template or start from scratch",
+      href: "/dashboard/campaigns?create=1",
       icon: CampaignOutlinedIcon,
     },
     {

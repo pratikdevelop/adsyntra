@@ -5,14 +5,16 @@ import { Suspense } from "react";
 
 export const metadata = {
   title: {
+    absolute: "AdSyntra | Two Ad Platforms. One Command Center.",
     absolute: "AdSyntra | One Workspace for Google Ads & Meta Ads",
   },
   description:
     "Bring Google Ads and Meta Ads campaign workflows, performance reporting and creative assets together in one clear workspace.",
+    "Bring Google Ads and Meta Ads campaign workflows, performance reporting and creative assets together in one clear workspace.",
   openGraph: {
     type: "website",
     siteName: "AdSyntra",
-    title: "One workspace for every ad channel | AdSyntra",
+    title: "Two ad platforms. One command center. | AdSyntra",
     description:
       "Manage Google Ads and Meta Ads workflows, understand performance and organize creative work from one workspace.",
     locale: "en_US",
@@ -123,9 +125,9 @@ const PLATFORM_FEATURES = [
   {
     number: "01",
     eyebrow: "CAMPAIGN WORKFLOWS",
-    title: "One place to manage the work.",
+    title: "Bring both channels into one workflow.",
     description:
-      "Keep campaign planning, ad management and account context together instead of jumping between separate platform interfaces.",
+      "Keep campaigns, ads and account context close at hand as you work across Google Ads and Meta Ads.",
     items: ["Campaign workspaces", "Google Ads and Meta Ads", "Clear account context"],
     icon: "↗",
     tone: "blue",
@@ -133,9 +135,9 @@ const PLATFORM_FEATURES = [
   {
     number: "02",
     eyebrow: "CROSS-CHANNEL REPORTING",
-    title: "See the numbers with context.",
+    title: "Know what is working. See where.",
     description:
-      "Review performance across connected accounts while keeping each provider's currency and reporting details clear.",
+      "Read performance across connected accounts while keeping provider, account and currency context in view.",
     items: ["Spend and delivery metrics", "Performance trends", "Provider-level reporting"],
     icon: "⌁",
     tone: "violet",
@@ -143,9 +145,9 @@ const PLATFORM_FEATURES = [
   {
     number: "03",
     eyebrow: "CREATIVE WORKSPACE",
-    title: "Move from idea to ad creative.",
+    title: "Turn creative ideas into ad-ready assets.",
     description:
-      "Organize your advertising assets and use AI-assisted creative workflows to prepare content for your campaigns.",
+      "Build on your ideas with AI-assisted creative workflows, then keep campaign assets organized and ready to use.",
     items: ["AI creative generation", "Asset library", "Platform-aware formats"],
     icon: "✳",
     tone: "cyan",
@@ -201,10 +203,10 @@ export default async function Home() {
           <div className="marketing-hero-inner">
             <div className="marketing-hero-copy">
               <div className="marketing-kicker"><span className="marketing-kicker-pulse" /> GOOGLE ADS + META ADS, TOGETHER</div>
-              <h1>Every ad channel.<br /><span>One clear picture.</span></h1>
+              <h1>Two ad platforms.<br /><span>One command center.</span></h1>
               <p className="marketing-hero-description">
-                Bring your advertising workflows together. Manage campaigns, organize
-                creative work and understand performance from one connected workspace.
+                Plan campaigns, shape creatives and understand performance without
+                bouncing between Google Ads and Meta Ads.
               </p>
               <div className="marketing-hero-actions">
                 <SignUpButton mode="modal" forceRedirectUrl="/onboarding">
@@ -229,7 +231,7 @@ export default async function Home() {
           <div className="marketing-section-heading">
             <span className="marketing-section-kicker">THE AD SYNTRA WORKSPACE</span>
             <h2>Less switching.<br /><span>More momentum.</span></h2>
-            <p>The essential pieces of your advertising workflow, brought into one focused experience.</p>
+            <p>Campaign management, cross-channel reporting and creative workflows—working side by side.</p>
           </div>
           <div className="marketing-feature-grid">
             {PLATFORM_FEATURES.map((feature) => (
@@ -253,7 +255,7 @@ export default async function Home() {
           <div className="marketing-workflow-inner">
             <div className="marketing-workflow-intro">
               <span className="marketing-section-kicker">A CLEARER WAY TO WORK</span>
-              <h2>From connected accounts<br />to confident decisions.</h2>
+              <h2>Connect your channels.<br />Keep your focus.</h2>
               <p>AdSyntra gives your team a consistent place to manage advertising work across platforms—without hiding which provider each account or metric comes from.</p>
               <a href="#get-started" className="marketing-inline-link">Bring your workflow together <ArrowIcon /></a>
             </div>
@@ -274,8 +276,8 @@ export default async function Home() {
           <div className="marketing-cta-content">
             <BrandMark />
             <span className="marketing-section-kicker">ONE WORKSPACE FOR YOUR AD OPERATIONS</span>
-            <h2>Make every ad workflow<br />feel more connected.</h2>
-            <p>Start with the Google Ads and Meta Ads accounts you already manage.</p>
+            <h2>Make every campaign move<br />with more clarity.</h2>
+            <p>Bring the Google Ads and Meta Ads accounts you already manage into one focused workspace.</p>
             <SignUpButton mode="modal" forceRedirectUrl="/onboarding">
               <button className="marketing-cta-button">Create your AdSyntra account <ArrowIcon /></button>
             </SignUpButton>

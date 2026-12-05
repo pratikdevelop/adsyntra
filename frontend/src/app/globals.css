@@ -623,3 +623,46 @@ html[data-theme="dark"] .template-picker-page .template-artwork .MuiTypography-r
   .template-picker-page .template-format-card:hover,
   .template-picker-page .template-artwork:hover { transform: none !important; }
 }
+
+
+/* Page-only layout polish inspired by the referenced blue/white production dashboard. */
+.template-picker-page .template-finder-hero {
+  isolation: isolate;
+}
+.template-picker-page .template-finder-match-card {
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.template-picker-page .template-finder-match-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99,102,241,.36);
+}
+.template-picker-page .MuiOutlinedInput-root {
+  background: var(--mui-palette-background-paper);
+}
+.template-picker-page .MuiChip-clickable {
+  transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
+}
+.template-picker-page .MuiChip-clickable:hover {
+  transform: translateY(-1px);
+}
+html[data-theme="dark"] .template-picker-page .template-finder-match-card {
+  color: #e2e8f0;
+}
+@media (max-width: 640px) {
+  .template-picker-page .template-finder-hero {
+    border-radius: 18px;
+  }
+  .template-picker-page .template-finder-match-card {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .template-picker-page .template-finder-match-card,
+  .template-picker-page .MuiChip-clickable {
+    transition: none !important;
+  }
+  .template-picker-page .template-finder-match-card:hover,
+  .template-picker-page .MuiChip-clickable:hover {
+    transform: none !important;
+  }
+}

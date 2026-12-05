@@ -1171,8 +1171,45 @@ export default function CampaignTemplatePickerPage() {
     <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
         <Stack spacing={{ xs: 2, md: 3 }}>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
+          <Box
+            className="template-finder-hero"
+            sx={{
+              position: "relative",
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: { xs: "column", md: "row" },
+              alignItems: { xs: "stretch", md: "center" },
+              justifyContent: "space-between",
+              gap: 3,
+              p: { xs: 2.25, sm: 3, md: 3.5 },
+              border: "1px solid",
+              borderColor: theme.palette.mode === "dark" ? "rgba(129,140,248,.22)" : "rgba(99,102,241,.16)",
+              borderRadius: 4,
+              background: theme.palette.mode === "dark"
+                ? "linear-gradient(118deg, #111c34 0%, #172746 58%, #1c2750 100%)"
+                : "linear-gradient(118deg, #f1f5ff 0%, #ffffff 56%, #eef3ff 100%)",
+              boxShadow: theme.palette.mode === "dark"
+                ? "0 18px 42px rgba(2,6,23,.18)"
+                : "0 18px 42px rgba(49,70,130,.07)",
+            }}
+          >
+            <Box
+              sx={{
+                position: "absolute",
+                width: 250,
+                height: 250,
+                right: { xs: -150, md: 160 },
+                top: -165,
+                borderRadius: "50%",
+                border: "1px solid",
+                borderColor: theme.palette.mode === "dark" ? "rgba(165,180,252,.13)" : "rgba(99,102,241,.12)",
+                boxShadow: theme.palette.mode === "dark"
+                  ? "0 0 0 24px rgba(129,140,248,.035), 0 0 0 50px rgba(129,140,248,.025)"
+                  : "0 0 0 24px rgba(99,102,241,.035), 0 0 0 50px rgba(99,102,241,.025)",
+                pointerEvents: "none",
+              }}
+            />
+            <Box sx={{ position: "relative", zIndex: 1, minWidth: 0, maxWidth: 760 }}>
               <Button
                 color="inherit"
                 size="small"
@@ -1185,41 +1222,124 @@ export default function CampaignTemplatePickerPage() {
                   setQuery("");
                   lastLoadedQueryKey.current = "";
                 }}
-                sx={{ mb: 1, textTransform: "none" }}
+                sx={{
+                  mb: 1.5,
+                  textTransform: "none",
+                  fontWeight: 700,
+                  color: "text.secondary",
+                  "&:hover": { bgcolor: theme.palette.mode === "dark" ? "rgba(255,255,255,.06)" : "rgba(79,70,229,.06)" },
+                }}
               >
-                Edit business description
+                Edit business details
               </Button>
-              <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: "-.04em", fontSize: { xs: "1.5rem", sm: "2rem" } }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                <AutoAwesomeRoundedIcon sx={{ fontSize: 17, color: "primary.main" }} />
+                <Typography variant="overline" sx={{ letterSpacing: ".16em", fontWeight: 900, color: "primary.main", lineHeight: 1.5 }}>
+                  CAMPAIGN TEMPLATE STUDIO
+                </Typography>
+              </Stack>
+              <Typography
+                variant="h4"
+                fontWeight={900}
+                sx={{
+                  letterSpacing: "-.045em",
+                  lineHeight: 1.08,
+                  fontSize: { xs: "1.7rem", sm: "2.15rem", lg: "2.45rem" },
+                  maxWidth: 700,
+                }}
+              >
                 Choose a campaign starting point
               </Typography>
-              <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: { xs: ".85rem", sm: ".95rem" } }}>
-                Matched to <strong>{businessName.trim() || "your business"}</strong> · {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
+              <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 680, fontSize: { xs: ".9rem", sm: ".98rem" }, lineHeight: 1.7 }}>
+                Explore campaign ideas shaped around your business, then customize the platforms, creative and messaging.
               </Typography>
-            </div>
-            <Chip
-              icon={<BusinessRoundedIcon />}
-              label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
-              color="primary"
-              variant="outlined"
-              sx={{ bgcolor: "background.paper", fontWeight: 700 }}
-            />
-          </div>
+            </Box>
+            <Box
+              className="template-finder-match-card"
+              sx={{
+                position: "relative",
+                zIndex: 1,
+                flex: { md: "0 0 280px" },
+                minWidth: 0,
+                p: 2.25,
+                border: "1px solid",
+                borderColor: theme.palette.mode === "dark" ? "rgba(148,163,184,.2)" : "rgba(148,163,184,.28)",
+                borderRadius: 3,
+                bgcolor: theme.palette.mode === "dark" ? "rgba(15,23,42,.52)" : "rgba(255,255,255,.82)",
+                backdropFilter: "blur(10px)",
+                boxShadow: theme.palette.mode === "dark" ? "0 12px 28px rgba(2,6,23,.16)" : "0 12px 28px rgba(49,70,130,.06)",
+              }}
+            >
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: ".12em", fontWeight: 900 }}>
+                  BUSINESS MATCH
+                </Typography>
+                <Chip size="small" color="success" variant="outlined" label="Personalized" />
+              </Stack>
+              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mt: 1.25 }}>
+                <Box
+                  sx={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 2.5,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#fff",
+                    background: "linear-gradient(135deg,#315bdc,#6555d9)",
+                    boxShadow: "0 8px 18px rgba(79,70,229,.2)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <BusinessRoundedIcon/>
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle1" fontWeight={900} noWrap>
+                    {businessName.trim() || "Your business"}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
+                  </Typography>
+                </Box>
+              </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5, lineHeight: 1.55 }}>
+                Template suggestions use your business details. You can edit them at any time.
+              </Typography>
+            </Box>
+          </Box>
 
           <Box
             sx={{
               position: { md: "sticky" },
               top: { md: 72 },
               zIndex: 10,
-              borderRadius: 2.5,
-              p: { xs: 0, md: 2 },
-              bgcolor: { md: alpha(theme.palette.background.paper, 0.85) },
-              backdropFilter: { md: "blur(12px)" },
-              border: { md: "1px solid" },
-              borderColor: { md: "divider" },
-              boxShadow: { md: "0 8px 24px -12px rgba(20,30,40,.12)" },
+              borderRadius: 3,
+              p: { xs: 1.5, md: 2.25 },
+              bgcolor: alpha(theme.palette.background.paper, theme.palette.mode === "dark" ? 0.96 : 0.94),
+              backdropFilter: "blur(16px)",
+              border: "1px solid",
+              borderColor: theme.palette.mode === "dark" ? "rgba(148,163,184,.18)" : "rgba(148,163,184,.25)",
+              boxShadow: theme.palette.mode === "dark" ? "0 14px 34px rgba(2,6,23,.16)" : "0 14px 34px rgba(30,45,90,.055)",
             }}
           >
-            <Stack spacing={1.5}>
+            <Stack spacing={2}>
+              <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1}>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.02em" }}>
+                    Find the right campaign
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Filter by business goal or search a use case
+                  </Typography>
+                </Box>
+                <Chip
+                  size="small"
+                  icon={<TuneRoundedIcon />}
+                  label={loadingTemplates ? "Updating templates" : `${templates.length} templates available`}
+                  variant="outlined"
+                  sx={{ alignSelf: { xs: "flex-start", sm: "center" }, fontWeight: 750, bgcolor: "background.paper" }}
+                />
+              </Stack>
               <Box
                 sx={{
                   display: "flex",
@@ -1232,7 +1352,9 @@ export default function CampaignTemplatePickerPage() {
                   scrollbarWidth: "none",
                 }}
               >
-                <TuneRoundedIcon fontSize="small" color="action" sx={{ flexShrink: 0 }} />
+                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
+                  OBJECTIVE
+                </Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "nowrap" }}>
                   {OBJECTIVE_OPTIONS.map((option) => {
                     const active = objectiveFilter === option.value;
@@ -1299,16 +1421,21 @@ export default function CampaignTemplatePickerPage() {
             </Alert>
           )}
 
-          <div className="flex justify-between items-center flex-wrap gap-2">
-            <Typography variant="body2" fontWeight={700}>
-              {loadingTemplates ? <Skeleton width={120} /> : `${templates.length} ${templates.length === 1 ? "template" : "templates"} found`}
-            </Typography>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>
+                Campaign starters
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {loadingTemplates ? "Refreshing your recommendations…" : `${templates.length} ${templates.length === 1 ? "template" : "templates"} matched to your business`}
+              </Typography>
+            </div>
             {(objectiveFilter !== "ALL" || query) && (
               <Button
-                color="inherit"
+                color="primary"
                 size="small"
                 onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }}
-                sx={{ textTransform: "none" }}
+                sx={{ textTransform: "none", fontWeight: 800 }}
               >
                 Clear filters
               </Button>

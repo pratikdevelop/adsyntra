@@ -50,6 +50,8 @@ import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import {
   CAMPAIGN_TEMPLATE_INDUSTRY_LABELS,
   type CampaignStarterTemplate,
+  type CampaignCreativeFormatTemplate,
+  type CampaignCreativeFormatSummary,
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
@@ -374,6 +376,43 @@ function GoogleSearchAdPreview({ template, businessName }: { template: CampaignS
   );
 }
 
+function getTemplateCreativeFormats(
+  template: CampaignStarterTemplate,
+): CampaignCreativeFormatTemplate[] {
+  const campaign = template.hierarchy?.campaign;
+  const google = campaign?.googleAds?.adGroups.flatMap((group) =>
+    group.ads.flatMap((ad) => ad.creativeFormats ?? []),
+  ) ?? [];
+  const meta = campaign?.metaAds?.adSets.flatMap((adSet) =>
+    adSet.ads.flatMap((ad) => ad.creativeFormats ?? []),
+  ) ?? [];
+  const unique = new Map<string, CampaignCreativeFormatTemplate>();
+  for (const format of [...google, ...meta]) {
+    const key = `${format.provider}:${format.format}:${format.placements.join(",")}`;
+    if (!unique.has(key)) unique.set(key, format);
+  }
+  return [...unique.values()];
+}
+
+function getCreativeFormatSummaries(
+  template: CampaignStarterTemplate,
+): CampaignCreativeFormatSummary[] {
+  return getTemplateCreativeFormats(template).map((format) => ({
+    provider: format.provider,
+    format: format.format,
+    placements: format.placements,
+    aspectRatios: format.format === "CAROUSEL"
+      ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
+      : format.media.aspectRatios,
+    ...(format.format === "SINGLE_VIDEO"
+      ? { durationSeconds: format.media.durationSeconds }
+      : {}),
+    ...(format.format === "CAROUSEL"
+      ? { carouselCards: { min: format.media.minCards, max: format.media.maxCards } }
+      : {}),
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // Skeleton
 // ---------------------------------------------------------------------------
@@ -469,6 +508,7 @@ function PreviewDialog({
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const [tab, setTab] = useState(0);
+  const creativeFormats = template ? getTemplateCreativeFormats(template) : [];
 
   useEffect(() => {
     if (open) setTab(0);
@@ -531,9 +571,57 @@ function PreviewDialog({
                 <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
                   {template.creative?.visualDirection || "No visual direction provided."}
                 </Typography>
+                <Divider />
+                <Typography variant="subtitle2" fontWeight={800}>
+                  Provider and placement-aware creative formats
+                </Typography>
+                {creativeFormats.length === 0 ? (
+                  <Alert severity="info">This template has no visual media format for its provider campaign type.</Alert>
+                ) : (
+                  <Stack spacing={1}>
+                    {creativeFormats.map((format) => (
+                      <Box
+                        key={format.id}
+                        sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}
+                      >
+                        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
+                          <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
+                          <Chip size="small" variant="outlined" label={format.format.replace(/_/g, " ")} />
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                          Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
+                        </Typography>
+                        {format.format === "SINGLE_IMAGE" && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            Minimum {format.media.minAssets} image · Ratios {format.media.aspectRatios.join(", ")}
+                          </Typography>
+                        )}
+                        {format.format === "SINGLE_VIDEO" && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            Minimum {format.media.minAssets} video · {format.media.durationSeconds.min}–{format.media.durationSeconds.max} seconds · Ratios {format.media.aspectRatios.join(", ")}
+                          </Typography>
+                        )}
+                        {format.format === "CAROUSEL" && (
+                          <Box sx={{ mt: 0.75 }}>
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {format.media.minCards}–{format.media.maxCards} ordered cards
+                            </Typography>
+                            {format.media.cards.map((card) => (
+                              <Typography key={card.position} variant="caption" color="text.secondary" display="block">
+                                Card {card.position}: {card.media.kind.toLowerCase()} · {card.media.aspectRatios.join(", ")}
+                                {card.headline ? ` · ${card.headline}` : ""}
+                                {card.description ? ` — ${card.description}` : ""}
+                                {card.destinationUrl ? ` · ${card.destinationUrl}` : " · destination can be added"}
+                              </Typography>
+                            ))}
+                          </Box>
+                        )}
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
                 <Alert severity="info">
-                  When you use this template, the campaign builder receives editable ad copy, the creative brief,
-                  visual style and image ratio. Budgets, schedules and tracking resources are not prefilled.
+                  The campaign builder receives these format requirements as guidance. Media assets, budgets, schedules and tracking resources are not prefilled; final provider/account eligibility is checked separately.
                 </Alert>
               </Stack>
             )}
@@ -778,6 +866,7 @@ export default function CampaignTemplatePickerPage() {
     setParam("creativeStyle", item.creative?.style);
     setParam("creativeAspectRatio", item.creative?.aspectRatio);
     setParam("googleCreativeAspectRatio", item.creative?.googleAspectRatio);
+    setParam("creativeFormats", JSON.stringify(getCreativeFormatSummaries(item)), 900);
 
     const base = "/dashboard/campaigns/new?";
     if (base.length + params.toString().length > MAX_URL_LENGTH) params.set("creativePrompt", buildCreativePrompt(false));
@@ -1242,6 +1331,14 @@ export default function CampaignTemplatePickerPage() {
                         {item.creative?.formatLabel && (
                           <Chip size="small" label={item.creative.formatLabel} variant="outlined" />
                         )}
+                        {getCreativeFormatSummaries(item).map((format) => (
+                          <Chip
+                            key={`${format.provider}-${format.format}-${format.placements.join("-")}`}
+                            size="small"
+                            variant="outlined"
+                            label={`${format.provider === "googleAds" ? "Google" : "Meta"} · ${format.format.replace(/_/g, " ")}`}
+                          />
+                        ))}
                       </Stack>
 
                       <Divider sx={{ mb: 1.5 }} />

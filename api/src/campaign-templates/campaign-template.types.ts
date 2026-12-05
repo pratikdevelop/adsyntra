@@ -57,6 +57,88 @@ export interface CampaignCreativeBlueprint {
 }
 
 
+export type CampaignCreativeFormat = "SINGLE_IMAGE" | "SINGLE_VIDEO" | "CAROUSEL";
+
+export type CampaignCreativePlacement =
+  | "GOOGLE_DISPLAY"
+  | "GOOGLE_DEMAND_GEN"
+  | "GOOGLE_APP_CAMPAIGN"
+  | "META_FEED"
+  | "META_STORIES"
+  | "META_REELS"
+  | "META_MARKETPLACE";
+
+export interface CampaignCreativeCopyRequirements {
+  primaryTextRequired: boolean;
+  headlineRequired: boolean;
+  descriptionRequired: boolean;
+  callToActionRequired: boolean;
+  destinationUrlRequired: boolean;
+}
+
+export interface CampaignCarouselCardTemplate {
+  /** One-based display order; must be contiguous within a carousel. */
+  position: number;
+  media: {
+    kind: "IMAGE" | "VIDEO";
+    aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
+  };
+  headline?: string;
+  description?: string;
+  destinationUrl?: string;
+}
+
+interface CampaignCreativeFormatBase {
+  id: string;
+  provider: CampaignTemplateProvider;
+  placements: CampaignCreativePlacement[];
+  copyRequirements: CampaignCreativeCopyRequirements;
+}
+
+export interface SingleImageCreativeFormatTemplate extends CampaignCreativeFormatBase {
+  format: "SINGLE_IMAGE";
+  media: {
+    kind: "IMAGE";
+    minAssets: number;
+    aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
+  };
+}
+
+export interface SingleVideoCreativeFormatTemplate extends CampaignCreativeFormatBase {
+  format: "SINGLE_VIDEO";
+  media: {
+    kind: "VIDEO";
+    minAssets: number;
+    aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
+    durationSeconds: { min: number; max: number };
+    audioRecommended: boolean;
+  };
+}
+
+export interface CarouselCreativeFormatTemplate extends CampaignCreativeFormatBase {
+  format: "CAROUSEL";
+  media: {
+    kind: "CAROUSEL";
+    minCards: number;
+    maxCards: number;
+    cards: CampaignCarouselCardTemplate[];
+  };
+}
+
+export type CampaignCreativeFormatTemplate =
+  | SingleImageCreativeFormatTemplate
+  | SingleVideoCreativeFormatTemplate
+  | CarouselCreativeFormatTemplate;
+
+export interface CampaignCreativeFormatSummary {
+  provider: CampaignTemplateProvider;
+  format: CampaignCreativeFormat;
+  placements: CampaignCreativePlacement[];
+  aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
+  durationSeconds?: { min: number; max: number };
+  carouselCards?: { min: number; max: number };
+}
+
 export type GoogleCampaignAdFormat =
   | "RESPONSIVE_SEARCH_AD"
   | "RESPONSIVE_DISPLAY_AD"
@@ -91,6 +173,7 @@ export interface GoogleCampaignAdTemplate {
   headlines: string[];
   descriptions: string[];
   creativeRequirements: CampaignTemplateCreativeRequirement[];
+  creativeFormats: CampaignCreativeFormatTemplate[];
 }
 
 export interface GoogleAdGroupTemplate {
@@ -115,6 +198,7 @@ export interface MetaCampaignAdTemplate {
   description: string;
   callToAction: CampaignCreativeBlueprint["metaCallToAction"];
   creativeRequirements: ImageCreativeRequirement[];
+  creativeFormats: CampaignCreativeFormatTemplate[];
 }
 
 export interface MetaAdSetTemplate {

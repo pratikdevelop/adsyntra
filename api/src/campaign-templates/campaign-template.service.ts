@@ -8,6 +8,9 @@ import type {
   CampaignTemplateObjective,
   CampaignTemplateProvider,
   CampaignTemplateCreativeRequirement,
+  CampaignCreativeFormatTemplate,
+  CampaignCreativeFormat,
+  CampaignCreativePlacement,
 } from "./campaign-template.types.js";
 
 export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.0.0";
@@ -122,6 +125,81 @@ export function validateCampaignTemplateQuery(
 }
 
 
+const SUPPORTED_CREATIVE_PLACEMENTS: Record<
+  CampaignTemplateProvider,
+  Record<CampaignCreativeFormat, CampaignCreativePlacement[]>
+> = {
+  googleAds: {
+    SINGLE_IMAGE: ["GOOGLE_DISPLAY", "GOOGLE_DEMAND_GEN", "GOOGLE_APP_CAMPAIGN"],
+    SINGLE_VIDEO: ["GOOGLE_DEMAND_GEN", "GOOGLE_APP_CAMPAIGN"],
+    CAROUSEL: ["GOOGLE_DEMAND_GEN"],
+  },
+  metaAds: {
+    SINGLE_IMAGE: ["META_FEED", "META_MARKETPLACE"],
+    SINGLE_VIDEO: ["META_FEED", "META_STORIES", "META_REELS"],
+    CAROUSEL: ["META_FEED"],
+  },
+};
+
+function validateCreativeFormats(
+  formats: CampaignCreativeFormatTemplate[],
+  expectedProvider: CampaignTemplateProvider,
+  templateId: string,
+): string[] {
+  const issues: string[] = [];
+  const seenIds = new Set<string>();
+
+  for (const format of formats ?? []) {
+    if (!format.id.trim() || seenIds.has(format.id)) {
+      issues.push(`Template "${templateId}" has a creative format with a missing or duplicate ID.`);
+    }
+    seenIds.add(format.id);
+
+    if (format.provider !== expectedProvider) {
+      issues.push(`Template "${templateId}" has a creative format assigned to the wrong provider.`);
+    }
+    if (format.placements.length === 0 ||
+        format.placements.some((placement) => !SUPPORTED_CREATIVE_PLACEMENTS[expectedProvider][format.format].includes(placement))) {
+      issues.push(`Template "${templateId}" has an unsupported ${expectedProvider} placement for ${format.format}.`);
+    }
+
+    if (format.format === "SINGLE_IMAGE") {
+      if (format.media.minAssets < 1 || format.media.aspectRatios.length === 0) {
+        issues.push(`Template "${templateId}" image formats need at least one image and one aspect ratio.`);
+      }
+    } else if (format.format === "SINGLE_VIDEO") {
+      if (format.media.minAssets < 1 ||
+          format.media.aspectRatios.length === 0 ||
+          format.media.durationSeconds.min <= 0 ||
+          format.media.durationSeconds.max < format.media.durationSeconds.min) {
+        issues.push(`Template "${templateId}" video formats need valid media, aspect ratios and duration limits.`);
+      }
+    } else if (format.format === "CAROUSEL") {
+      const { minCards, maxCards, cards } = format.media;
+      if (minCards < 2 || maxCards < minCards || cards.length < minCards || cards.length > maxCards) {
+        issues.push(`Template "${templateId}" carousel card counts do not satisfy the configured limits.`);
+      }
+      cards.forEach((card, index) => {
+        if (card.position !== index + 1 || card.media.aspectRatios.length === 0) {
+          issues.push(`Template "${templateId}" carousel cards must be ordered and define media aspect ratios.`);
+        }
+        if (card.destinationUrl) {
+          try {
+            const destination = new URL(card.destinationUrl);
+            if (destination.protocol !== "http:" && destination.protocol !== "https:") {
+              issues.push(`Template "${templateId}" carousel card destinations must use HTTP or HTTPS.`);
+            }
+          } catch {
+            issues.push(`Template "${templateId}" carousel card destinations must be valid URLs.`);
+          }
+        }
+      });
+    }
+  }
+
+  return issues;
+}
+
 /**
  * Validates the nested catalog contract at the API boundary. Catalog entries are
  * static defaults today; validating them here prevents an incomplete hierarchy
@@ -173,6 +251,20 @@ export function validateCampaignTemplateHierarchy(
             !ad.creativeRequirements.some((requirement: CampaignTemplateCreativeRequirement) => requirement.kind === "IMAGE")) {
           issues.push(`Template "${template.id}" non-Search Google ads need an image creative requirement.`);
         }
+        issues.push(...validateCreativeFormats(ad.creativeFormats, "googleAds", template.id));
+        if (campaign.googleAds.campaignType === "SEARCH" && ad.creativeFormats.length > 0) {
+          issues.push(`Template "${template.id}" Search ads must not advertise image, video or carousel formats.`);
+        }
+        if (campaign.googleAds.campaignType === "DISPLAY" &&
+            !ad.creativeFormats.some((format) => format.format === "SINGLE_IMAGE")) {
+          issues.push(`Template "${template.id}" Display ads need a supported single-image format.`);
+        }
+        if (campaign.googleAds.campaignType === "DEMAND_GEN" &&
+            !["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].every((requiredFormat) =>
+              ad.creativeFormats.some((format) => format.format === requiredFormat),
+            )) {
+          issues.push(`Template "${template.id}" Demand Gen ads must expose image, video and carousel formats.`);
+        }
       }
     }
   }
@@ -198,6 +290,12 @@ export function validateCampaignTemplateHierarchy(
       for (const ad of adSet.ads) {
         if (!ad.id.trim() || !ad.creativeRequirements.some((requirement) => requirement.kind === "IMAGE")) {
           issues.push(`Template "${template.id}" Meta ads need an ID and image creative requirement.`);
+        }
+        issues.push(...validateCreativeFormats(ad.creativeFormats, "metaAds", template.id));
+        if (!["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].every((requiredFormat) =>
+          ad.creativeFormats.some((format) => format.format === requiredFormat),
+        )) {
+          issues.push(`Template "${template.id}" Meta ads must expose image, video and carousel formats.`);
         }
       }
     }

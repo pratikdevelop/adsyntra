@@ -180,6 +180,89 @@ test("campaign hierarchy validation accepts the default catalog and detects prov
   assert.ok(validateCampaignTemplateHierarchy(invalid).some((issue) => issue.includes("missing its Google Ads campaign configuration")));
 });
 
+
+test("creative format catalog is provider- and placement-aware", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    const campaign = template.hierarchy.campaign;
+    if (campaign.googleAds) {
+      for (const group of campaign.googleAds.adGroups) {
+        for (const ad of group.ads) {
+          const formats = ad.creativeFormats;
+          if (campaign.googleAds.campaignType === "SEARCH") {
+            assert.deepEqual(formats, []);
+          } else if (campaign.googleAds.campaignType === "DISPLAY") {
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE"]);
+            assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_DISPLAY")));
+          } else if (campaign.googleAds.campaignType === "DEMAND_GEN") {
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
+            assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_DEMAND_GEN")));
+          } else if (campaign.googleAds.campaignType === "APP") {
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO"]);
+            assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_APP_CAMPAIGN")));
+          }
+        }
+      }
+    }
+    if (campaign.metaAds) {
+      for (const adSet of campaign.metaAds.adSets) {
+        for (const ad of adSet.ads) {
+          assert.deepEqual(ad.creativeFormats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
+          const carousel = ad.creativeFormats.find((format) => format.format === "CAROUSEL");
+          assert.ok(carousel && carousel.format === "CAROUSEL");
+          assert.ok(carousel.media.cards.length >= carousel.media.minCards);
+          assert.deepEqual(carousel.media.cards.map((card) => card.position), [1, 2, 3]);
+          assert.ok(carousel.media.cards.every((card) => card.media.aspectRatios.length > 0));
+          const video = ad.creativeFormats.find((format) => format.format === "SINGLE_VIDEO");
+          assert.ok(video && video.format === "SINGLE_VIDEO");
+          assert.ok(video.media.durationSeconds.max >= video.media.durationSeconds.min);
+        }
+      }
+    }
+  }
+});
+
+test("creative format validation rejects provider-placement mismatches and unordered carousel cards", () => {
+  const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("metaAds"));
+  assert.ok(template?.hierarchy.campaign.metaAds);
+  const invalid = {
+    ...template,
+    hierarchy: {
+      ...template.hierarchy,
+      campaign: {
+        ...template.hierarchy.campaign,
+        metaAds: {
+          ...template.hierarchy.campaign.metaAds,
+          adSets: template.hierarchy.campaign.metaAds.adSets.map((adSet, index) => index === 0
+            ? {
+                ...adSet,
+                ads: adSet.ads.map((ad, adIndex) => adIndex === 0
+                  ? {
+                      ...ad,
+                      creativeFormats: ad.creativeFormats.map((format) => format.format === "CAROUSEL"
+                        ? {
+                            ...format,
+                            placements: ["META_REELS"],
+                            media: {
+                              ...format.media,
+                              cards: format.media.cards.map((card, cardIndex) => ({
+                                ...card,
+                                position: cardIndex + 2,
+                              })),
+                            },
+                          }
+                        : format),
+                    }
+                  : ad),
+              }
+            : adSet),
+        },
+      },
+    },
+  } as typeof template;
+  const issues = validateCampaignTemplateHierarchy(invalid);
+  assert.ok(issues.some((issue) => issue.includes("unsupported metaAds placement")));
+  assert.ok(issues.some((issue) => issue.includes("carousel cards must be ordered")));
+});
 test("industry keyword matching avoids substring collisions while preserving valid terms", () => {
   assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
   assert.equal(detectBusinessIndustry("We offer workshops and courses for professionals."), "EDUCATION");

@@ -98,6 +98,7 @@ import {
 import Popper from "@mui/material/Popper";
 import Fade from "@mui/material/Fade";
 import { useRef, useState } from "react";
+import type { CampaignCreativeFormatSummary } from "@/features/campaign-template-picker/campaign-template-picker.types";
 import AddIcon from "@mui/icons-material/Add";
 import LanguageIcon from "@mui/icons-material/Language";
 
@@ -2808,6 +2809,7 @@ export default function CreateCampaignPage() {
     useState<CreativeAspectRatio>("1.91:1");
   const [campaignTemplateName, setCampaignTemplateName] = useState("");
   const [creativeBriefFromTemplate, setCreativeBriefFromTemplate] = useState(false);
+  const [templateCreativeFormats, setTemplateCreativeFormats] = useState<CampaignCreativeFormatSummary[]>([]);
   const [aiCreativePrompt, setAiCreativePrompt] = useState(description);
   const [aiCreativeStyle, setAiCreativeStyle] = useState("Premium lifestyle");
   const [aiCreativeAspectRatio, setAiCreativeAspectRatio] =
@@ -4554,6 +4556,29 @@ export default function CreateCampaignPage() {
     const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
     const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
     const businessDescription = params.get("businessDescription")?.trim() ?? "";
+    const rawCreativeFormats = params.get("creativeFormats");
+    if (rawCreativeFormats) {
+      try {
+        const parsed: unknown = JSON.parse(rawCreativeFormats);
+        if (Array.isArray(parsed)) {
+          const summaries = parsed.filter((entry): entry is CampaignCreativeFormatSummary => {
+            if (!entry || typeof entry !== "object") return false;
+            const value = entry as Partial<CampaignCreativeFormatSummary>;
+            return (
+              (value.provider === "googleAds" || value.provider === "metaAds") &&
+              (value.format === "SINGLE_IMAGE" || value.format === "SINGLE_VIDEO" || value.format === "CAROUSEL") &&
+              Array.isArray(value.placements) &&
+              value.placements.every((placement) => typeof placement === "string") &&
+              Array.isArray(value.aspectRatios) &&
+              value.aspectRatios.every((ratio) => typeof ratio === "string")
+            );
+          });
+          setTemplateCreativeFormats(summaries);
+        }
+      } catch {
+        setTemplateCreativeFormats([]);
+      }
+    }
     const objectiveValue = params.get("objective") ?? "";
     const validObjectives: Objective[] = [
       "SALES",
@@ -16464,6 +16489,26 @@ export default function CreateCampaignPage() {
                   <p className="mt-1 text-xs text-violet-800">
                     The template has prefilled the visual brief, style and image ratio. Generate image variations below, then save and attach the version you want, or choose your own media from Asset Library. The preview in Template Finder is a layout concept—not a ready-to-publish image.
                   </p>
+                  {templateCreativeFormats.length > 0 && (
+                    <div className="mt-3 border-t border-violet-200 pt-3">
+                      <p className="text-xs font-bold text-violet-900">Template creative requirements</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {templateCreativeFormats.map((format, index) => (
+                          <span key={`${format.provider}-${format.format}-${index}`} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800">
+                            {format.provider === "googleAds" ? "Google" : "Meta"} · {format.format.replace(/_/g, " ")}
+                          </span>
+                        ))}
+                      </div>
+                      {templateCreativeFormats.map((format, index) => (
+                        <p key={`${format.provider}-${format.format}-details-${index}`} className="mt-1 text-xs text-violet-800">
+                          {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")} · {format.placements.join(", ")} · {format.aspectRatios.join(", ")}
+                          {format.durationSeconds ? ` · ${format.durationSeconds.min}–${format.durationSeconds.max}s` : ""}
+                          {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
+                        </p>
+                      ))}
+                      <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
+                    </div>
+                  )}
                 </div>
               )}
               <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">

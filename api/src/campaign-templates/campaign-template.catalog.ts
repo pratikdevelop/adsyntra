@@ -5,6 +5,7 @@ import type {
   CampaignCreativeStyle,
   CampaignStarterTemplate,
   CampaignTemplateCreativeRequirement,
+  CampaignCreativeFormatTemplate,
   CampaignTemplateHierarchy,
   GoogleCampaignAdTemplate,
   MetaCampaignAdTemplate,
@@ -148,6 +149,135 @@ function googleAdFormat(campaignType: string): GoogleCampaignAdTemplate["format"
   }
 }
 
+function buildGoogleCreativeFormats(
+  item: Omit<CampaignStarterTemplate, "hierarchy">,
+  adId: string,
+): CampaignCreativeFormatTemplate[] {
+  const copyRequirements = {
+    primaryTextRequired: false,
+    headlineRequired: true,
+    descriptionRequired: true,
+    callToActionRequired: false,
+    destinationUrlRequired: true,
+  };
+  const image: CampaignCreativeFormatTemplate = {
+    id: `${adId}-single-image`,
+    provider: "googleAds",
+    format: "SINGLE_IMAGE",
+    placements: item.googleCampaignType === "DISPLAY"
+      ? ["GOOGLE_DISPLAY"]
+      : item.googleCampaignType === "APP"
+        ? ["GOOGLE_APP_CAMPAIGN"]
+        : ["GOOGLE_DEMAND_GEN"],
+    media: {
+      kind: "IMAGE",
+      minAssets: 1,
+      aspectRatios: [item.creative.googleAspectRatio],
+    },
+    copyRequirements,
+  };
+  const video: CampaignCreativeFormatTemplate = {
+    id: `${adId}-single-video`,
+    provider: "googleAds",
+    format: "SINGLE_VIDEO",
+    placements: item.googleCampaignType === "APP"
+      ? ["GOOGLE_APP_CAMPAIGN"]
+      : ["GOOGLE_DEMAND_GEN"],
+    media: {
+      kind: "VIDEO",
+      minAssets: 1,
+      aspectRatios: ["16:9", "1:1", "9:16"],
+      durationSeconds: { min: 5, max: 60 },
+      audioRecommended: true,
+    },
+    copyRequirements,
+  };
+  const carousel: CampaignCreativeFormatTemplate = {
+    id: `${adId}-carousel`,
+    provider: "googleAds",
+    format: "CAROUSEL",
+    placements: ["GOOGLE_DEMAND_GEN"],
+    media: {
+      kind: "CAROUSEL",
+      minCards: 2,
+      maxCards: 10,
+      cards: [
+        { position: 1, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Introduce the offer" },
+        { position: 2, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Show the key benefit", description: "Explain why it matters" },
+        { position: 3, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Explore the next step" },
+      ],
+    },
+    copyRequirements,
+  };
+
+  switch (item.googleCampaignType) {
+    case "DISPLAY":
+      return [image];
+    case "DEMAND_GEN":
+      return [image, video, carousel];
+    case "APP":
+      return [image, video];
+    case "SEARCH":
+    default:
+      return [];
+  }
+}
+
+function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[] {
+  const copyRequirements = {
+    primaryTextRequired: true,
+    headlineRequired: true,
+    descriptionRequired: false,
+    callToActionRequired: true,
+    destinationUrlRequired: true,
+  };
+  return [
+    {
+      id: `${adId}-single-image`,
+      provider: "metaAds",
+      format: "SINGLE_IMAGE",
+      placements: ["META_FEED", "META_MARKETPLACE"],
+      media: {
+        kind: "IMAGE",
+        minAssets: 1,
+        aspectRatios: ["1:1", "4:5"],
+      },
+      copyRequirements,
+    },
+    {
+      id: `${adId}-single-video`,
+      provider: "metaAds",
+      format: "SINGLE_VIDEO",
+      placements: ["META_FEED", "META_STORIES", "META_REELS"],
+      media: {
+        kind: "VIDEO",
+        minAssets: 1,
+        aspectRatios: ["9:16", "4:5", "1:1"],
+        durationSeconds: { min: 5, max: 60 },
+        audioRecommended: true,
+      },
+      copyRequirements,
+    },
+    {
+      id: `${adId}-carousel`,
+      provider: "metaAds",
+      format: "CAROUSEL",
+      placements: ["META_FEED"],
+      media: {
+        kind: "CAROUSEL",
+        minCards: 2,
+        maxCards: 10,
+        cards: [
+          { position: 1, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Introduce the offer" },
+          { position: 2, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Highlight a key feature", description: "Add a short supporting detail" },
+          { position: 3, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Show the next option" },
+        ],
+      },
+      copyRequirements,
+    },
+  ];
+}
+
 function buildCampaignTemplateHierarchy(
   item: Omit<CampaignStarterTemplate, "hierarchy">,
 ): CampaignTemplateHierarchy {
@@ -181,6 +311,10 @@ function buildCampaignTemplateHierarchy(
               headlines: variant === "primary" ? [...item.googleHeadlines] : [...item.googleHeadlines].reverse(),
               descriptions: variant === "primary" ? [...item.googleDescriptions] : [...item.googleDescriptions].reverse(),
               creativeRequirements: requirements,
+              creativeFormats: buildGoogleCreativeFormats(
+                item,
+                `${item.id}-google-${groupKey}-${variant}`,
+              ),
             };
           };
           return {
@@ -215,6 +349,9 @@ function buildCampaignTemplateHierarchy(
               aspectRatios: [item.creative.aspectRatio],
               creativeBrief: item.creative,
             }],
+            creativeFormats: buildMetaCreativeFormats(
+              `${item.id}-meta-${setKey}-${variant}`,
+            ),
           });
           return {
             id: `${item.id}-meta-${setKey}`,

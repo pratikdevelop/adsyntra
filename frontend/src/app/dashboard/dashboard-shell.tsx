@@ -426,8 +426,8 @@ export default function DashboardLayout({
   const createMenuItems = [
     {
       label: "Campaign",
-      description: "Open the campaign builder",
-      href: "/dashboard/campaigns/new",
+      description: "Choose a template or start from scratch",
+      href: "/dashboard/campaigns?create=1",
       icon: CampaignOutlinedIcon,
     },
     {
@@ -494,7 +494,7 @@ export default function DashboardLayout({
   const sidebarContent = (
     <>
       {/* Brand + close button (close only visible on mobile) */}
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-5 dark:border-slate-800">
+      <div className="adsyntra-sidebar-brand flex items-center justify-between border-b border-slate-200 px-5 py-5 dark:border-slate-800">
         <Link href="/dashboard" className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-sm font-bold text-white shadow-md shadow-blue-500/20">
             AS
@@ -602,11 +602,11 @@ export default function DashboardLayout({
   );
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="adsyntra-app-shell flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* ── Desktop Sidebar ─────────────────────────────── */}
       <aside
         aria-label="Main navigation"
-        className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950 md:flex lg:w-64"
+        className="adsyntra-sidebar sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950 md:flex lg:w-64"
       >
         {sidebarContent}
       </aside>
@@ -630,7 +630,7 @@ export default function DashboardLayout({
       {/* ── Main column ─────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Header */}
-        <div className="sticky top-0 z-40 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85 md:hidden">
+        <div className="adsyntra-topbar sticky top-0 z-40 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85 md:hidden">
           <div className="flex items-center gap-2">
             <IconButton
               size="small"
@@ -679,7 +679,7 @@ export default function DashboardLayout({
         </div>
 
         {/* Desktop Topbar */}
-        <header className="sticky top-0 z-40 hidden h-16 items-center justify-between border-b border-slate-200 bg-white/80 px-8 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85 md:flex">
+        <header className="adsyntra-topbar sticky top-0 z-40 hidden h-16 items-center justify-between border-b border-slate-200 bg-white/80 px-8 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85 md:flex">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
               Workspace
@@ -813,7 +813,7 @@ export default function DashboardLayout({
         <ThemePreferenceSync />
 
         {/* Current Page */}
-        <main className="flex-1 p-4 text-sm sm:p-6 sm:text-[15px] lg:p-8 lg:text-base">
+        <main className="adsyntra-main-content flex-1 p-4 text-sm sm:p-6 sm:text-[15px] lg:p-8 lg:text-base">
           {children}
         </main>
       </div>

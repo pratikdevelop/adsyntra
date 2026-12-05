@@ -142,6 +142,7 @@ export interface CampaignCreativeFormatSummary {
   format: CampaignCreativeFormat;
   placements: CampaignCreativePlacement[];
   placementRequirements: Array<{ placement: CampaignCreativePlacement; aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>; minAssets?: number }>;
+  copyRequirements: CampaignCreativeCopyRequirements;
   deliveryModel: "AD_FORMAT" | "ASSET_INPUT";
   aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
   recommendedDurationSeconds?: { min: number; max: number };

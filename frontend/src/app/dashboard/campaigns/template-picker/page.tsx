@@ -464,6 +464,7 @@ function getCreativeFormatSummaries(
     format: format.format,
     placements: format.placements,
     placementRequirements: format.placementRequirements,
+    copyRequirements: format.copyRequirements,
     deliveryModel: format.deliveryModel,
     aspectRatios: format.format === "CAROUSEL"
       ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
@@ -737,6 +738,9 @@ function PreviewDialog({
                         </Stack>
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25, lineHeight: 1.6, overflowWrap: "anywhere" }}>
                           Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75, lineHeight: 1.6 }}>
+                          Copy fields: {[`Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`, `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`, `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`, `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`, `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`].join(" · ")}
                         </Typography>
                         {format.format === "SINGLE_IMAGE" && <Box sx={{ mt: 1, display: "grid", gap: 0.75 }}>{format.placementRequirements.map((requirement) => <Typography key={requirement.placement} variant="body2" sx={{ fontSize: 12.5 }}>{requirement.placement.replace(/_/g, " ")} · Minimum {requirement.minAssets ?? format.media.minAssets} image · Recommended {requirement.aspectRatios.join(", ")}</Typography>)}</Box>}
                         {format.format === "SINGLE_VIDEO" && (

@@ -188,6 +188,23 @@ test("creative format catalog is provider- and placement-aware", () => {
       for (const group of campaign.googleAds.adGroups) {
         for (const ad of group.ads) {
           const formats = ad.creativeFormats;
+          for (const format of formats) {
+            assert.deepEqual(format.copyRequirements, format.provider === "googleAds"
+              ? {
+                  primaryTextRequired: false,
+                  headlineRequired: true,
+                  descriptionRequired: true,
+                  callToActionRequired: false,
+                  destinationUrlRequired: true,
+                }
+              : {
+                  primaryTextRequired: true,
+                  headlineRequired: true,
+                  descriptionRequired: false,
+                  callToActionRequired: true,
+                  destinationUrlRequired: true,
+                });
+          }
           if (campaign.googleAds.campaignType === "SEARCH") {
             assert.deepEqual(formats, []);
           } else if (campaign.googleAds.campaignType === "DISPLAY") {

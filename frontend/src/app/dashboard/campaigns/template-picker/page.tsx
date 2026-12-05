@@ -507,6 +507,34 @@ function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
   }));
 }
 
+function TemplateFlowProgress({ activeStep }: { activeStep: 1 | 2 }) {
+  return (
+    <nav className="template-flow-progress" aria-label="Campaign template steps">
+      <div
+        className={`template-flow-step ${activeStep === 1 ? "is-active" : "is-complete"}`}
+        aria-current={activeStep === 1 ? "step" : undefined}
+      >
+        <span className="template-flow-step-number">{activeStep === 1 ? "01" : "✓"}</span>
+        <span className="template-flow-step-copy">
+          <strong>Business details</strong>
+          <small>Tell us what you offer</small>
+        </span>
+      </div>
+      <span className={`template-flow-connector ${activeStep === 2 ? "is-complete" : ""}`} aria-hidden="true" />
+      <div
+        className={`template-flow-step ${activeStep === 2 ? "is-active" : "is-upcoming"}`}
+        aria-current={activeStep === 2 ? "step" : undefined}
+      >
+        <span className="template-flow-step-number">02</span>
+        <span className="template-flow-step-copy">
+          <strong>Choose a template</strong>
+          <small>Explore campaign starters</small>
+        </span>
+      </div>
+    </nav>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Skeleton
 // ---------------------------------------------------------------------------
@@ -514,7 +542,7 @@ function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
 function TemplateCardSkeleton() {
   return (
     <Card variant="outlined" sx={{ borderRadius: 3, height: "100%" }}>
-      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, aspectRatio: "4/5", height: "auto" }} />
+      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, height: 210, minHeight: 210 }} />
       <CardContent sx={{ p: 2.5 }}>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
           <Skeleton variant="rounded" width={60} height={24} />
@@ -1046,6 +1074,8 @@ export default function CampaignTemplatePickerPage() {
             Back to campaigns
           </Button>
 
+          <TemplateFlowProgress activeStep={1} />
+
           <Card
             variant="outlined"
             sx={{
@@ -1224,6 +1254,7 @@ export default function CampaignTemplatePickerPage() {
   return (
     <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
+        <TemplateFlowProgress activeStep={2} />
         <Stack spacing={{ xs: 2, md: 3 }}>
           <Box
             className="template-finder-hero"
@@ -1363,6 +1394,7 @@ export default function CampaignTemplatePickerPage() {
           </Box>
 
           <Box
+            className="template-filter-panel"
             sx={{
               position: { md: "sticky" },
               top: { md: 72 },
@@ -1502,14 +1534,15 @@ export default function CampaignTemplatePickerPage() {
             sx={{
               display: "grid",
               gap: 2.5,
-              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
+              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))", xl: "repeat(3, minmax(0, 1fr))" },
             }}
           >
             {loadingTemplates
               ? Array.from({ length: 6 }).map((_, i) => <TemplateCardSkeleton key={i} />)
-              : templates.map((item, idx) => (
+              : templates.map((item) => (
                   <Card
                     key={item.id}
+                    className="template-result-card"
                     variant="outlined"
                     sx={{
                       borderRadius: 4,
@@ -1518,8 +1551,10 @@ export default function CampaignTemplatePickerPage() {
                       flexDirection: "column",
                       position: "relative",
                       overflow: "hidden",
-                      borderColor: "rgba(148,163,184,.28)",
-                      background: "linear-gradient(180deg, #ffffff 0%, #fcfdff 100%)",
+                      borderColor: theme.palette.mode === "dark" ? "rgba(71,85,105,.68)" : "rgba(148,163,184,.28)",
+                      background: theme.palette.mode === "dark"
+                        ? "linear-gradient(180deg, #111c2e 0%, #0f172a 100%)"
+                        : "linear-gradient(180deg, #ffffff 0%, #fcfdff 100%)",
                       boxShadow: "0 8px 28px rgba(15,23,42,.045)",
                       transition: "transform .22s ease, box-shadow .22s ease, border-color .22s ease",
                       "&:hover": {
@@ -1532,28 +1567,6 @@ export default function CampaignTemplatePickerPage() {
                       },
                     }}
                   >
-                    {idx === 0 && (
-                      <Box
-                        sx={{
-                          position: "absolute",
-                          top: 12,
-                          right: -34,
-                          transform: "rotate(45deg)",
-                          background: "linear-gradient(135deg,#f59e0b,#ef4444)",
-                          color: "#fff",
-                          fontSize: 10,
-                          fontWeight: 800,
-                          px: 5,
-                          py: 0.5,
-                          zIndex: 5,
-                          boxShadow: "0 4px 12px rgba(239,68,68,.35)",
-                        }}
-                        aria-hidden="true"
-                      >
-                        Popular
-                      </Box>
-                    )}
-
                     <Box sx={{ p: 1.5, pb: 0 }}>
                       <TemplateCreativeArtwork
                         template={item}
@@ -1591,17 +1604,17 @@ export default function CampaignTemplatePickerPage() {
 
                       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {getProviderCreativeFormatGroups(item).map((group) => (
-                          <div key={group.provider} className="min-w-0 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${group.provider === "googleAds" ? "bg-blue-100 text-blue-700" : "bg-indigo-100 text-indigo-700"}`}>
+                          <div key={group.provider} className={`template-provider-format is-${group.provider === "googleAds" ? "google" : "meta"}`}>
+                            <div className="template-provider-format-heading">
+                              <span className="template-provider-format-icon">
                                 {group.provider === "googleAds" ? <GoogleIcon sx={{ fontSize: 16 }} /> : <FacebookRoundedIcon sx={{ fontSize: 16 }} />}
                               </span>
-                              <span className="truncate text-xs font-extrabold text-slate-800">{group.provider === "googleAds" ? "Google Ads" : "Meta Ads"}</span>
+                              <span className="template-provider-format-name">{group.provider === "googleAds" ? "Google Ads" : "Meta Ads"}</span>
                             </div>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {group.formats.map((format) => <span key={format} className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">{format}</span>)}
+                            <div className="template-provider-format-tags">
+                              {group.formats.map((format) => <span key={format} className="template-provider-format-tag">{format}</span>)}
                             </div>
-                            <p className="mt-2 break-words text-[10px] leading-4 text-slate-500">{group.placements.join(" · ")}</p>
+                            <p className="template-provider-format-placement">{group.placements.join(" · ") || "Campaign setup"}</p>
                           </div>
                         ))}
                       </div>

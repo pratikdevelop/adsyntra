@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Alert, Box, Chip, Paper, Stack, Typography } from "@mui/material";
 import type {
   CampaignCreativeFormatTemplate,
@@ -15,8 +16,7 @@ interface AdPreviewRecord {
   hierarchyLabel: string;
   adName: string;
   adFormat: string;
-  creativeFormat?: CampaignCreativeFormatTemplate;
-  placement?: CampaignCreativePlacement;
+  creativeFormats?: CampaignCreativeFormatTemplate[];
   headline: string;
   supportingText: string;
   primaryText: string;
@@ -146,26 +146,29 @@ function buildPreviewRecords(
             continue;
           }
 
-          for (const format of creativeFormats) {
-            const placements = safeList(format.placements).filter((placement) => placement.startsWith("GOOGLE_"));
-            if (placements.length === 0) {
-              records.push(makeUnsupportedRecord({
-                ...common,
-                key: `google-${group.id}-${ad.id}-${format.id}-unsupported`,
-                creativeFormat: format,
-              }, "This creative format does not declare a supported Google placement."));
-              continue;
-            }
-            for (const placement of placements) {
-              records.push({
-                ...common,
-                key: `google-${group.id}-${ad.id}-${format.id}-${placement}`,
-                kind: "CREATIVE",
-                creativeFormat: format,
-                placement,
-              });
-            }
+          const expectedGooglePlacement =
+            google.campaignType === "DISPLAY" ? "GOOGLE_DISPLAY"
+              : google.campaignType === "APP" ? "GOOGLE_APP_CAMPAIGN"
+                : "GOOGLE_DEMAND_GEN";
+          const availableFormats = creativeFormats.filter((format) =>
+            safeList(format.placements).includes(expectedGooglePlacement as CampaignCreativePlacement)
+            && safeList(format.placementRequirements).some((item) =>
+              item.placement === expectedGooglePlacement && safeList(item.aspectRatios).length > 0
+            ),
+          );
+          if (availableFormats.length === 0) {
+            records.push(makeUnsupportedRecord({
+              ...common,
+              key: `google-${group.id}-${ad.id}-unsupported`,
+            }, `${label(ad.format)} has no supported ${label(expectedGooglePlacement)} preview definition in this template.`));
+            continue;
           }
+          records.push({
+            ...common,
+            key: `google-${group.id}-${ad.id}`,
+            kind: "CREATIVE",
+            creativeFormats: availableFormats,
+          });
         }
       }
     }
@@ -238,26 +241,25 @@ function buildPreviewRecords(
             continue;
           }
 
-          for (const format of creativeFormats) {
-            const placements = safeList(format.placements).filter((placement) => placement.startsWith("META_"));
-            if (placements.length === 0) {
-              records.push(makeUnsupportedRecord({
-                ...common,
-                key: `meta-${adSet.id}-${ad.id}-${format.id}-unsupported`,
-                creativeFormat: format,
-              }, "This creative format does not declare a supported Meta placement."));
-              continue;
-            }
-            for (const placement of placements) {
-              records.push({
-                ...common,
-                key: `meta-${adSet.id}-${ad.id}-${format.id}-${placement}`,
-                kind: "CREATIVE",
-                creativeFormat: format,
-                placement,
-              });
-            }
+          const availableFormats = creativeFormats.filter((format) =>
+            safeList(format.placements).some((placement) => placement.startsWith("META_"))
+            && safeList(format.placementRequirements).some((item) =>
+              item.placement.startsWith("META_") && safeList(item.aspectRatios).length > 0
+            ),
+          );
+          if (availableFormats.length === 0) {
+            records.push(makeUnsupportedRecord({
+              ...common,
+              key: `meta-${adSet.id}-${ad.id}-unsupported`,
+            }, `${label(ad.format)} has no provider-compatible placement requirements in this template.`));
+            continue;
           }
+          records.push({
+            ...common,
+            key: `meta-${adSet.id}-${ad.id}`,
+            kind: "CREATIVE",
+            creativeFormats: availableFormats,
+          });
         }
       }
     }
@@ -276,10 +278,17 @@ function getPlacementAspectRatio(
   return format.media.aspectRatios[0] ?? "4:5";
 }
 
-function CreativeMediaSlot({ record, businessName }: { record: AdPreviewRecord; businessName?: string }) {
-  const format = record.creativeFormat;
-  if (!format) return null;
-
+function CreativeMediaSlot({
+  format,
+  placement,
+  headline,
+  businessName,
+}: {
+  format: CampaignCreativeFormatTemplate;
+  placement: CampaignCreativePlacement;
+  headline: string;
+  businessName?: string;
+}) {
   if (format.format === "CAROUSEL") {
     return (
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(118px, 1fr))", gap: 1 }}>
@@ -307,13 +316,14 @@ function CreativeMediaSlot({ record, businessName }: { record: AdPreviewRecord; 
     );
   }
 
-  const aspectRatio = getPlacementAspectRatio(format, record.placement).replace(":", " / ");
+  const aspectRatio = getPlacementAspectRatio(format, placement).replace(":", " / ");
   const mediaKind = format.media.kind;
+  const isVertical = placement === "META_STORIES" || placement === "META_REELS";
   return (
     <Box sx={{
       aspectRatio,
       width: "100%",
-      maxHeight: record.placement === "META_STORIES" || record.placement === "META_REELS" ? 420 : 260,
+      maxHeight: isVertical ? 420 : 260,
       minHeight: 150,
       display: "flex",
       flexDirection: "column",
@@ -331,8 +341,8 @@ function CreativeMediaSlot({ record, businessName }: { record: AdPreviewRecord; 
       textAlign: "center",
     }}>
       <Typography variant="overline" fontWeight={900}>{mediaKind} ASSET SLOT</Typography>
-      <Typography variant="body2" fontWeight={800}>{personalize(record.headline, businessName) || "Creative headline"}</Typography>
-      <Typography variant="caption">No selected media · {getPlacementAspectRatio(format, record.placement)}</Typography>
+      <Typography variant="body2" fontWeight={800}>{personalize(headline, businessName) || "Creative headline"}</Typography>
+      <Typography variant="caption">No selected media · {getPlacementAspectRatio(format, placement)}</Typography>
     </Box>
   );
 }
@@ -357,29 +367,37 @@ function GoogleSearchPreview({ record, businessName }: { record: AdPreviewRecord
   );
 }
 
-function PlacementPreview({ record, businessName }: { record: AdPreviewRecord; businessName?: string }) {
-  const format = record.creativeFormat;
-  if (!format || !record.placement) return null;
+function PlacementPreview({
+  record,
+  format,
+  placement,
+  businessName,
+}: {
+  record: AdPreviewRecord;
+  format: CampaignCreativeFormatTemplate;
+  placement: CampaignCreativePlacement;
+  businessName?: string;
+}) {
   const isMeta = record.provider === "metaAds";
-  const isVertical = record.placement === "META_STORIES" || record.placement === "META_REELS";
+  const isVertical = placement === "META_STORIES" || placement === "META_REELS";
   const isAssetInput = format.deliveryModel === "ASSET_INPUT";
-  const placementRatio = getPlacementAspectRatio(format, record.placement);
+  const placementRatio = getPlacementAspectRatio(format, placement);
 
   return (
     <Paper variant="outlined" sx={{ borderRadius: 2.5, p: 1.5, bgcolor: "background.paper" }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.25 }}>
-        <Typography variant="caption" fontWeight={900}>{label(record.placement)}</Typography>
+        <Typography variant="caption" fontWeight={900}>{label(placement)}</Typography>
         <Chip size="small" variant="outlined" label={isAssetInput ? "Asset input" : label(format.format)} />
       </Stack>
       {isMeta && (
         <Box sx={{ mb: 1.25 }}>
           <Typography variant="body2" fontWeight={850}>{businessName?.trim() || "[Brand Name]"}</Typography>
-          <Typography variant="caption" color="text.secondary">Sponsored · {label(record.placement)}</Typography>
+          <Typography variant="caption" color="text.secondary">Sponsored · {label(placement)}</Typography>
           {record.primaryText && <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.55 }}>{record.primaryText}</Typography>}
         </Box>
       )}
       <Box sx={{ maxWidth: isVertical ? 245 : "100%", mx: "auto" }}>
-        <CreativeMediaSlot record={record} businessName={businessName} />
+        <CreativeMediaSlot format={format} placement={placement} headline={record.headline} businessName={businessName} />
       </Box>
       <Box sx={{ mt: 1.25 }}>
         {record.headline && <Typography variant="body2" fontWeight={850}>{record.headline}</Typography>}
@@ -405,6 +423,21 @@ function PlacementPreview({ record, businessName }: { record: AdPreviewRecord; b
 function PreviewCard({ record, businessName }: { record: AdPreviewRecord; businessName?: string }) {
   const isGoogle = record.provider === "googleAds";
   const providerLabel = isGoogle ? "Google Ads" : "Meta Ads";
+  const formats = safeList(record.creativeFormats);
+  const defaultFormat = formats.find((format) => format.format === record.adFormat)
+    ?? formats.find((format) => format.format === "SINGLE_IMAGE")
+    ?? formats[0];
+  const [selectedFormatId, setSelectedFormatId] = useState(defaultFormat?.id ?? "");
+  const selectedFormat = formats.find((format) => format.id === selectedFormatId) ?? defaultFormat;
+  const placements = selectedFormat
+    ? safeList(selectedFormat.placements).filter((placement) =>
+        selectedFormat.placementRequirements.some((requirement) => requirement.placement === placement),
+      )
+    : [];
+  const [selectedPlacement, setSelectedPlacement] = useState<CampaignCreativePlacement | "">(placements[0] ?? "");
+  const activePlacement = placements.includes(selectedPlacement as CampaignCreativePlacement)
+    ? selectedPlacement as CampaignCreativePlacement
+    : placements[0];
 
   return (
     <Paper variant="outlined" sx={{ borderRadius: 3, p: 2, minWidth: 0, bgcolor: "background.paper" }}>
@@ -413,8 +446,14 @@ function PreviewCard({ record, businessName }: { record: AdPreviewRecord; busine
           <Typography variant="overline" color="text.secondary" fontWeight={900}>{providerLabel} · {label(record.campaignType)}</Typography>
           <Typography variant="subtitle2" fontWeight={900} sx={{ mt: 0.25 }}>{record.adName}</Typography>
           <Typography variant="caption" color="text.secondary">{record.hierarchyLabel}</Typography>
+          {record.kind === "CREATIVE" && <Typography variant="caption" color="text.secondary" display="block">Provider ad type · {label(record.adFormat)}</Typography>}
         </Box>
-        <Chip size="small" color={record.kind === "UNSUPPORTED" ? "warning" : "default"} variant="outlined" label={record.kind === "UNSUPPORTED" ? "Not previewable" : label(record.adFormat)} />
+        <Chip
+          size="small"
+          color={record.kind === "UNSUPPORTED" ? "warning" : "default"}
+          variant="outlined"
+          label={record.kind === "UNSUPPORTED" ? "Not previewable" : record.kind === "GOOGLE_SEARCH" ? label(record.adFormat) : label(selectedFormat?.format ?? record.adFormat)}
+        />
       </Stack>
 
       <Box sx={{ mt: 1.5 }}>
@@ -422,8 +461,58 @@ function PreviewCard({ record, businessName }: { record: AdPreviewRecord; busine
           <Alert severity="warning" variant="outlined">{record.unsupportedReason}</Alert>
         ) : record.kind === "GOOGLE_SEARCH" ? (
           <GoogleSearchPreview record={record} businessName={businessName} />
+        ) : selectedFormat && activePlacement ? (
+          <Stack spacing={1.5}>
+            <Box>
+              <Typography variant="caption" color="text.secondary" fontWeight={800}>PREVIEW FORMAT</Typography>
+              <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75 }}>
+                {formats.map((format) => (
+                  <Chip
+                    key={format.id}
+                    size="small"
+                    clickable
+                    color={format.id === selectedFormat.id ? "primary" : "default"}
+                    variant={format.id === selectedFormat.id ? "filled" : "outlined"}
+                    label={label(format.format)}
+                    onClick={() => {
+                      setSelectedFormatId(format.id);
+                      const nextPlacement = format.placements.find((placement) =>
+                        format.placementRequirements.some((requirement) => requirement.placement === placement),
+                      );
+                      if (nextPlacement) setSelectedPlacement(nextPlacement);
+                    }}
+                  />
+                ))}
+              </Stack>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                Other formats are supported alternatives for this ad, not additional ads in the template.
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary" fontWeight={800}>PLACEMENT</Typography>
+              <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75 }}>
+                {placements.map((placement) => (
+                  <Chip
+                    key={placement}
+                    size="small"
+                    clickable
+                    color={placement === activePlacement ? "primary" : "default"}
+                    variant={placement === activePlacement ? "filled" : "outlined"}
+                    label={label(placement)}
+                    onClick={() => setSelectedPlacement(placement)}
+                  />
+                ))}
+              </Stack>
+            </Box>
+            <PlacementPreview
+              record={record}
+              format={selectedFormat}
+              placement={activePlacement}
+              businessName={businessName}
+            />
+          </Stack>
         ) : (
-          <PlacementPreview record={record} businessName={businessName} />
+          <Alert severity="warning" variant="outlined">No valid placement preview is declared for this creative format.</Alert>
         )}
       </Box>
     </Paper>

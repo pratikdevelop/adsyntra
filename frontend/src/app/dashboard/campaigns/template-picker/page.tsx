@@ -936,14 +936,15 @@ export default function CampaignTemplatePickerPage() {
       if (!s.trim()) return;
       params.set(k, truncateSafe(s, max));
     };
-    const buildCreativePrompt = (withContext: boolean) =>
+    const buildCreativePrompt = () =>
       [
         truncateSafe(item.creative?.imagePrompt ?? "", 500),
         brandName ? `Brand name: ${brandName}.` : "",
-        withContext ? `Business description and saved onboarding context: ${truncateSafe(businessDescription.trim(), 600)}` : "",
+        `Campaign objective: ${item.objective.replace(/_/g, " ").toLowerCase()}.`,
         `Suggested artwork headline: ${truncateSafe(personalize(item.creative?.overlayHeadline ?? ""), 150)}`,
         `Suggested artwork supporting text: ${truncateSafe(personalize(item.creative?.overlaySupport ?? ""), 150)}`,
-        "Keep the actual product or service accurate to this business. Do not invent prices, discounts, guarantees, awards or customer claims.",
+        "Use only the supplied brief and selected template's ad-level descriptions. Treat missing service, industry and location details as unknown. Do not guess or invent them.",
+        "Do not invent prices, free offers, discounts, guarantees, awards or customer claims.",
       ].filter(Boolean).join("\n");
 
     params.set("fromTemplate", "1");
@@ -966,7 +967,7 @@ export default function CampaignTemplatePickerPage() {
     setParam("metaDescription", personalize(item.metaDescription), 500);
     setParam("metaCreativeFormat", item.creative?.format);
     setParam("metaCallToAction", item.creative?.metaCallToAction);
-    setParam("creativePrompt", buildCreativePrompt(true), 2000);
+    setParam("creativePrompt", buildCreativePrompt(), 2000);
     setParam("creativeStyle", item.creative?.style);
     setParam("creativeAspectRatio", item.creative?.aspectRatio);
     setParam("googleCreativeAspectRatio", item.creative?.googleAspectRatio);
@@ -1004,7 +1005,7 @@ export default function CampaignTemplatePickerPage() {
     }
 
     const base = "/dashboard/campaigns/new?";
-    if (base.length + params.toString().length > MAX_URL_LENGTH) params.set("creativePrompt", buildCreativePrompt(false));
+    if (base.length + params.toString().length > MAX_URL_LENGTH) params.set("creativePrompt", buildCreativePrompt());
     if (base.length + params.toString().length > MAX_URL_LENGTH) params.delete("googleDescriptions");
     if (base.length + params.toString().length > MAX_URL_LENGTH) {
       window.sessionStorage.removeItem(handoffStorageKey);

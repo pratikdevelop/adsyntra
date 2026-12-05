@@ -174,8 +174,21 @@ export interface GeneratedCapabilityText {
     text: string;
 }
 
+export interface CreativeTemplateAdContext {
+    campaignName?: string;
+    groupType: "GOOGLE_AD_GROUP" | "META_AD_SET";
+    groupId: string;
+    groupName: string;
+    adId: string;
+    adName: string;
+    adDescription?: string;
+    seedCopy?: string[];
+}
+
 export interface GeneratedCapabilityCopy {
     capabilityId: string;
+    targetId?: string;
+    templateAd?: CreativeTemplateAdContext;
     platform: AdPlatform;
     campaignType: string;
     adFormat: string;
@@ -282,6 +295,8 @@ export interface GeneratedCreativeAsset {
     id: string;
     generationId: string;
     capabilityId: string;
+    targetId?: string;
+    templateAd?: CreativeTemplateAdContext;
     requirementId: string;
     role: CreativeAssetRole | "SQUARE_LOGO" | "LANDSCAPE_LOGO";
     assetIndex: number;
@@ -418,6 +433,8 @@ export interface ConnectionResponse {
  */
 export interface CreativeStudioTarget {
     capabilityId: string;
+    targetId?: string;
+    templateAd?: CreativeTemplateAdContext;
     platform: AdPlatform;
     campaignType: string;
     providerObjective?: string;
@@ -444,6 +461,7 @@ export interface CreativeStudioCampaignContext {
  */
 export interface CreativeStudioAssetRequest {
     capabilityId: string;
+    targetId?: string;
     requirementId: string;
     requestedCount: number;
     aspectRatio?: CreativeAspectRatio;
@@ -477,6 +495,7 @@ export interface GenerateCreativeRequest {
     creativeTargets: CreativeStudioTarget[];
     assetRequests: Array<{
         capabilityId: string;
+        targetId?: string;
         requirementId: string;
         requestedCount: number;
         mediaType: "IMAGE";

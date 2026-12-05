@@ -201,7 +201,7 @@ export interface GoogleAdsCampaignTemplate {
 export interface MetaCampaignAdTemplate {
   id: string;
   name: string;
-  format: "SINGLE_IMAGE";
+  format: "SINGLE_IMAGE" | "SINGLE_VIDEO" | "CAROUSEL";
   primaryText: string;
   headline: string;
   description: string;

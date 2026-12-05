@@ -38,6 +38,7 @@ import {
   GenerateCreativeRequest,
   GeneratedCreativeAsset,
   CreativeAssetGenerationError,
+  CreativeTemplateAdContext,
 } from "@/interfaces/campaign-creation.interface";
 import {
   ProviderName,
@@ -4764,11 +4765,9 @@ export default function CreateCampaignPage() {
     );
     setBusinessName(businessNameFromTemplate);
     setWebsiteUrl(websiteFromTemplate);
-    setDescription(
-      businessDescription
-        ? templateName + ". Business context: " + businessDescription
-        : templateName,
-    );
+    // Saved onboarding industry and service-area strings may be incomplete or unverified.
+    // Template objective and ad descriptions are passed to AI Creative Studio separately.
+    setDescription(templateName);
 
     if (validObjectives.includes(objectiveValue as Objective)) {
       const selectedObjective = objectiveValue as Objective;
@@ -11274,7 +11273,7 @@ export default function CreateCampaignPage() {
   const getCapabilityCopyKey = (
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
     item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
-  ) => `${copy.capabilityId}:${item.requirementId}:${item.textIndex}`;
+  ) => `${copy.targetId ?? copy.capabilityId}:${item.requirementId}:${item.textIndex}`;
 
   const getCapabilityCopyActionLabel = (
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
@@ -11813,14 +11812,23 @@ export default function CreateCampaignPage() {
       const contextualPrompt = [
         brief,
         `Business: ${businessName.trim() || "Advertiser"}`,
-        `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
-        `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
-        "The visual must directly represent the product or service described above. Do not introduce unrelated products, objects, industries, or stock-photo subjects.",
+        ...(creativeBriefFromTemplate
+          ? [
+              `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
+              "Use the selected template's group and ad descriptions as the ad-level intent. Saved onboarding industry and service-area fields are not verified creative facts.",
+              "Do not infer or include an industry, service category, city, location, free offer, price or discount unless explicitly supplied in the creative brief or that exact ad's seed copy.",
+            ]
+          : [
+              `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
+              `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
+            ]),
+        "The visual must directly represent the product or service described in the brief. Do not introduce unrelated products, objects, industries, locations or stock-photo subjects.",
         "Create a polished commercial advertising image. Do not render text, logos, fake UI, watermarks, or unrelated objects inside the image.",
       ].join(". ");
 
       const creativeTargets: GenerateCreativeRequest["creativeTargets"] = [];
       const assetRequests: GenerateCreativeRequest["assetRequests"] = [];
+      const templateGenerationNotes: string[] = [];
 
       const addTarget = (
         capabilityId: string,
@@ -11828,9 +11836,15 @@ export default function CreateCampaignPage() {
         campaignType: string,
         adFormat: string,
         providerObjective?: string,
+        templateAd?: CreativeTemplateAdContext,
       ) => {
+        const targetId = templateAd
+          ? `${templateAd.groupType}:${templateAd.groupId}:${templateAd.adId}`
+          : undefined;
         creativeTargets.push({
           capabilityId,
+          ...(targetId ? { targetId } : {}),
+          ...(templateAd ? { templateAd } : {}),
           platform,
           campaignType,
           adFormat,
@@ -11843,9 +11857,11 @@ export default function CreateCampaignPage() {
         requirementId: string,
         requestedCount: number,
         aspectRatio: CreativeAspectRatio,
+        targetId?: string,
       ) => {
         assetRequests.push({
           capabilityId,
+          ...(targetId ? { targetId } : {}),
           requirementId,
           requestedCount,
           mediaType: "IMAGE",
@@ -11853,6 +11869,103 @@ export default function CreateCampaignPage() {
         });
       };
 
+      if (templateCampaignHierarchy) {
+        const templateCampaign = templateCampaignHierarchy.campaign;
+
+        if (selectedPlatforms.includes("googleAds") && templateCampaign.googleAds) {
+          for (const group of templateCampaign.googleAds.adGroups) {
+            for (const ad of group.ads) {
+              const templateAd: CreativeTemplateAdContext = {
+                campaignName: templateCampaign.name,
+                groupType: "GOOGLE_AD_GROUP",
+                groupId: group.id,
+                groupName: group.name,
+                adId: ad.id,
+                adName: ad.name,
+                adDescription: [group.description, ...ad.descriptions.slice(0, 1)].filter(Boolean).join(" "),
+                seedCopy: [...ad.headlines, ...ad.descriptions].slice(0, 12),
+              };
+              const targetId = `GOOGLE_AD_GROUP:${group.id}:${ad.id}`;
+
+              if (ad.format === "RESPONSIVE_SEARCH_AD") {
+                addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH", googleMarketingObjective, templateAd);
+              } else if (ad.format === "RESPONSIVE_DISPLAY_AD") {
+                const capabilityId = "google-display-responsive-display";
+                addTarget(capabilityId, "googleAds", "DISPLAY", "RESPONSIVE_DISPLAY", googleMarketingObjective, templateAd);
+                if (!aiCreativeTextOnly) {
+                  addImageRequest(capabilityId, "google-display-landscape-images", 1, "1.91:1", targetId);
+                  addImageRequest(capabilityId, "google-display-square-images", 1, "1:1", targetId);
+                }
+              } else if (ad.format === "DEMAND_GEN_AD") {
+                if (googleDemandGenFormat === "CAROUSEL") {
+                  const capabilityId = "google-demand-gen-carousel";
+                  addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL", googleMarketingObjective, templateAd);
+                  if (!aiCreativeTextOnly) {
+                    addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
+                  }
+                } else if (googleDemandGenFormat === "MULTI_ASSET") {
+                  const capabilityId = "google-demand-gen-single-image";
+                  addTarget(capabilityId, "googleAds", "DEMAND_GEN", "SINGLE_IMAGE", googleMarketingObjective, templateAd);
+                  if (!aiCreativeTextOnly) {
+                    addImageRequest(capabilityId, "google-demand-gen-landscape-images", 1, "1.91:1", targetId);
+                    addImageRequest(capabilityId, "google-demand-gen-square-images", 1, "1:1", targetId);
+                    addImageRequest(capabilityId, "google-demand-gen-portrait-images", 1, "4:5", targetId);
+                  }
+                } else {
+                  templateGenerationNotes.push(`Google ad “${ad.name}” requires the ${googleDemandGenFormat} format, which does not have an image-generation capability enabled yet.`);
+                }
+              } else {
+                templateGenerationNotes.push(`Google ad “${ad.name}” uses ${ad.format}; AI generation for this format is not available yet.`);
+              }
+            }
+          }
+        }
+
+        if (selectedPlatforms.includes("metaAds") && templateCampaign.metaAds) {
+          const metaObjective = objective ? metaObjectiveMap[objective] : undefined;
+          for (const adSet of templateCampaign.metaAds.adSets) {
+            for (const ad of adSet.ads) {
+              const templateAd: CreativeTemplateAdContext = {
+                campaignName: templateCampaign.name,
+                groupType: "META_AD_SET",
+                groupId: adSet.id,
+                groupName: adSet.name,
+                adId: ad.id,
+                adName: ad.name,
+                adDescription: [adSet.description, ad.description].filter(Boolean).join(" "),
+                seedCopy: [ad.primaryText, ad.headline, ad.description, ad.callToAction].filter(Boolean),
+              };
+              const targetId = `META_AD_SET:${adSet.id}:${ad.id}`;
+
+              if (ad.format === "SINGLE_IMAGE") {
+                const capabilityId = "meta-single-image";
+                addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE", metaObjective, templateAd);
+                if (!aiCreativeTextOnly) {
+                  const ratios: CreativeAspectRatio[] = ["1:1", "4:5", "1.91:1", "9:16"];
+                  const ratio = ratios.includes(aiCreativeAspectRatio) ? aiCreativeAspectRatio : "1:1";
+                  addImageRequest(capabilityId, "meta-single-primary-image", 1, ratio, targetId);
+                }
+              } else if (ad.format === "CAROUSEL") {
+                const capabilityId = "meta-carousel";
+                addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "CAROUSEL", metaObjective, templateAd);
+                if (!aiCreativeTextOnly) {
+                  addImageRequest(capabilityId, "meta-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
+                }
+              } else {
+                templateGenerationNotes.push(`Meta ad “${ad.name}” uses ${ad.format}; video generation is not available in AI Creative Studio yet.`);
+              }
+            }
+          }
+        }
+
+        if (creativeTargets.length === 0) {
+          throw new Error(
+            templateGenerationNotes.length
+              ? templateGenerationNotes.join(" ")
+              : "No selected template ads have a supported AI generation format.",
+          );
+        }
+      } else {
       // Capability targets are always sent so text-only requests still receive
       // copy that matches the selected ad format. Only media requests are gated
       // by text-only mode.
@@ -12032,6 +12145,7 @@ export default function CreateCampaignPage() {
         }
         // SINGLE_VIDEO is intentionally excluded until a real video provider exists.
       }
+      }
 
       const requestBody: GenerateCreativeRequest = {
         prompt: contextualPrompt,
@@ -12051,7 +12165,7 @@ export default function CreateCampaignPage() {
         textOnly: aiCreativeTextOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
-          productHint: description.trim() || undefined,
+          productHint: creativeBriefFromTemplate ? undefined : description.trim() || undefined,
           websiteUrl: websiteUrl.trim() || undefined,
         },
         creativeTargets,
@@ -12162,10 +12276,10 @@ export default function CreateCampaignPage() {
         generationId: data.generationId,
       });
 
-      setAiCreativeNotice(
-        data.message ||
-        `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`,
-      );
+      setAiCreativeNotice([
+        data.message || `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`,
+        ...templateGenerationNotes,
+      ].filter(Boolean).join(" "));
 
       const variationErrors = (
         Array.isArray(data.errors) ? data.errors : []
@@ -17066,6 +17180,11 @@ export default function CreateCampaignPage() {
                         <p className="text-sm font-semibold text-slate-900">
                           {asset.name}
                         </p>
+                        {asset.templateAd && (
+                          <p className="text-[11px] font-medium text-blue-800">
+                            {asset.templateAd.groupName} → {asset.templateAd.adName}
+                          </p>
+                        )}
                         <p className="text-xs text-slate-600">
                           {asset.role.replaceAll("_", " ")} ·{" "}
                           {asset.media.aspectRatio}
@@ -17175,7 +17294,7 @@ export default function CreateCampaignPage() {
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Generated from the selected campaign format's registered text requirements. Choose a “Use” action on a text card to fill the matching ad field below; the text stays editable and is not published automatically.
+                    Each result is generated for its matching template ad and grouped by the original Google Ad Group or Meta Ad Set. “Use” applies the selected text to the current editable ad fields; it does not publish or create sibling ads automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (
@@ -17189,13 +17308,23 @@ export default function CreateCampaignPage() {
                   </div>
                 )}
                 {generatedCapabilityCopies.map((copy) => (
-                  <div key={copy.capabilityId} className="rounded-lg border border-slate-200 p-3">
+                  <div key={copy.targetId ?? copy.capabilityId} className="rounded-lg border border-slate-200 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-900">
                         {copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}
                       </p>
                       <span className="text-[10px] text-slate-400">{copy.capabilityId}</span>
                     </div>
+                    {copy.templateAd && (
+                      <div className="mt-2 rounded-md bg-blue-50 px-3 py-2">
+                        <p className="text-xs font-semibold text-blue-900">
+                          {copy.templateAd.groupName} → {copy.templateAd.adName}
+                        </p>
+                        {copy.templateAd.adDescription && (
+                          <p className="mt-1 text-[11px] text-blue-800">{copy.templateAd.adDescription}</p>
+                        )}
+                      </div>
+                    )}
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
                       {copy.texts.map((item) => {
                         const copyKey = getCapabilityCopyKey(copy, item);

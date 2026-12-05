@@ -16961,17 +16961,17 @@ export default function CreateCampaignPage() {
                               </span>
                             ))}
                           </div>
+                          <p className="mt-2 text-[10px] leading-5 text-slate-600">
+                            Copy fields: {[
+                              `Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`,
+                              `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`,
+                              `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`,
+                              `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`,
+                              `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`,
+                            ].join(" · ")}
+                          </p>
                         </div>
                       ))}
-                      <p className="mt-2 text-[10px] leading-5 text-slate-600">
-                        Copy fields: {[
-                          `Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`,
-                          `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`,
-                          `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`,
-                          `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`,
-                          `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`,
-                        ].join(" · ")}
-                      </p>
                       <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
                     </div>
                   )}

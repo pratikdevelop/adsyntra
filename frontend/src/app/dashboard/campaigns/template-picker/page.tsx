@@ -443,6 +443,7 @@ function getCreativeFormatSummaries(
     provider: format.provider,
     format: format.format,
     placements: format.placements,
+    placementRequirements: format.placementRequirements,
     deliveryModel: format.deliveryModel,
     aspectRatios: format.format === "CAROUSEL"
       ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
@@ -689,17 +690,15 @@ function PreviewDialog({
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25, lineHeight: 1.6, overflowWrap: "anywhere" }}>
                           Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
                         </Typography>
-                        {format.format === "SINGLE_IMAGE" && <Typography variant="body2" sx={{ mt: 1, fontSize: 12.5 }}>Minimum {format.media.minAssets} image · Ratios {format.media.aspectRatios.join(", ")}</Typography>}
+                        {format.format === "SINGLE_IMAGE" && <Box sx={{ mt: 1, display: "grid", gap: 0.75 }}>{format.placementRequirements.map((requirement) => <Typography key={requirement.placement} variant="body2" sx={{ fontSize: 12.5 }}>{requirement.placement.replace(/_/g, " ")} · Minimum {requirement.minAssets ?? format.media.minAssets} image · Recommended {requirement.aspectRatios.join(", ")}</Typography>)}</Box>}
                         {format.format === "SINGLE_VIDEO" && (
                           <Typography variant="body2" sx={{ mt: 1, fontSize: 12.5 }}>
-                            Minimum {format.media.minAssets} video · Ratios {format.media.aspectRatios.join(", ")}
+                            {format.media.minAssets === 0 ? "Optional video asset" : `Minimum ${format.media.minAssets} video`}{format.placementRequirements.map((requirement) => ` · ${requirement.placement.replace(/_/g, " ")}: ${requirement.aspectRatios.join(", ")}`).join("")}
                             {format.media.recommendedDurationSeconds
                               ? ` · Recommended duration ${format.media.recommendedDurationSeconds.min}–${format.media.recommendedDurationSeconds.max} seconds`
                               : format.provider === "metaAds"
                                 ? " · Duration depends on selected Meta placement and objective"
-                                : format.provider === "googleAds" && format.placements.includes("GOOGLE_DISPLAY")
-                                  ? " · Any duration; 30 seconds preferred"
-                                  : ""}
+                                : ""}
                           </Typography>
                         )}
                         {format.format === "CAROUSEL" && (

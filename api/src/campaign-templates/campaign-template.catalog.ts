@@ -181,6 +181,7 @@ function buildGoogleCreativeFormats(
             ? ["1.91:1", "1:1"]
             : [item.creative.googleAspectRatio],
     },
+    placementRequirements: [{ placement: item.googleCampaignType === "DISPLAY" ? "GOOGLE_DISPLAY" : item.googleCampaignType === "APP" ? "GOOGLE_APP_CAMPAIGN" : "GOOGLE_DEMAND_GEN", aspectRatios: item.googleCampaignType === "APP" ? ["1:1", "1.91:1", "4:5"] : item.googleCampaignType === "DEMAND_GEN" ? ["1.91:1", "1:1", "4:5"] : ["1.91:1", "1:1"], minAssets: 1 }],
     copyRequirements,
   };
   const video: CampaignCreativeFormatTemplate = {
@@ -195,9 +196,9 @@ function buildGoogleCreativeFormats(
         : ["GOOGLE_DEMAND_GEN"],
     media: {
       kind: "VIDEO",
-      minAssets: 1,
+      minAssets: item.googleCampaignType === "DISPLAY" ? 0 : 1,
       aspectRatios: item.googleCampaignType === "DISPLAY"
-        ? ["16:9", "1:1", "2:3"]
+        ? ["16:9", "1:1", "9:16"]
         : item.googleCampaignType === "APP"
           ? ["16:9", "9:16", "1:1"]
           : ["16:9", "9:16", "4:5", "1:1"],
@@ -206,6 +207,7 @@ function buildGoogleCreativeFormats(
         : {}),
       audioRecommended: true,
     },
+    placementRequirements: [{ placement: item.googleCampaignType === "APP" ? "GOOGLE_APP_CAMPAIGN" : item.googleCampaignType === "DISPLAY" ? "GOOGLE_DISPLAY" : "GOOGLE_DEMAND_GEN", aspectRatios: item.googleCampaignType === "DISPLAY" ? ["16:9", "1:1", "9:16"] : item.googleCampaignType === "APP" ? ["16:9", "9:16", "1:1"] : ["16:9", "9:16", "4:5", "1:1"], minAssets: item.googleCampaignType === "DISPLAY" ? 0 : 1 }],
     copyRequirements,
   };
   const carousel: CampaignCreativeFormatTemplate = {
@@ -224,6 +226,7 @@ function buildGoogleCreativeFormats(
         { position: 3, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Explore the next step" },
       ],
     },
+    placementRequirements: [{ placement: "GOOGLE_DEMAND_GEN", aspectRatios: ["1:1"], minAssets: 2 }],
     copyRequirements,
   };
 
@@ -260,6 +263,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
         minAssets: 1,
         aspectRatios: ["1:1", "4:5"],
       },
+      placementRequirements: [{ placement: "META_FEED", aspectRatios: ["1:1", "4:5"], minAssets: 1 }, { placement: "META_MARKETPLACE", aspectRatios: ["1:1"], minAssets: 1 }],
       copyRequirements,
     },
     {
@@ -274,6 +278,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
         aspectRatios: ["9:16", "4:5", "1:1"],
         audioRecommended: true,
       },
+      placementRequirements: [{ placement: "META_FEED", aspectRatios: ["4:5"], minAssets: 1 }, { placement: "META_STORIES", aspectRatios: ["9:16"], minAssets: 1 }, { placement: "META_REELS", aspectRatios: ["9:16"], minAssets: 1 }],
       copyRequirements,
     },
     {
@@ -293,6 +298,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
           { position: 3, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Show the next option" },
         ],
       },
+      placementRequirements: [{ placement: "META_FEED", aspectRatios: ["1:1"], minAssets: 2 }],
       copyRequirements,
     },
   ];

@@ -199,7 +199,9 @@ test("creative format catalog is provider- and placement-aware", () => {
             assert.deepEqual(image.media.aspectRatios, ["1.91:1", "1:1"]);
             const video = formats.find((format) => format.format === "SINGLE_VIDEO");
             assert.ok(video && video.format === "SINGLE_VIDEO");
-            assert.deepEqual(video.media.aspectRatios, ["16:9", "1:1", "2:3"]);
+            assert.deepEqual(video.media.aspectRatios, ["16:9", "1:1", "9:16"]);
+            assert.equal(video.media.minAssets, 0);
+            assert.deepEqual(video.placementRequirements, [{ placement: "GOOGLE_DISPLAY", aspectRatios: ["16:9", "1:1", "9:16"], minAssets: 0 }]);
             assert.equal(video.media.recommendedDurationSeconds, undefined);
           } else if (campaign.googleAds.campaignType === "DEMAND_GEN") {
             assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
@@ -238,6 +240,11 @@ test("creative format catalog is provider- and placement-aware", () => {
           const video = ad.creativeFormats.find((format) => format.format === "SINGLE_VIDEO");
           assert.ok(video && video.format === "SINGLE_VIDEO");
           assert.equal(video.media.recommendedDurationSeconds, undefined);
+          const image = ad.creativeFormats.find((format) => format.format === "SINGLE_IMAGE");
+          assert.ok(image && image.format === "SINGLE_IMAGE");
+          assert.deepEqual(image.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["1:1", "4:5"], minAssets: 1 }, { placement: "META_MARKETPLACE", aspectRatios: ["1:1"], minAssets: 1 }]);
+          assert.deepEqual(video.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["4:5"], minAssets: 1 }, { placement: "META_STORIES", aspectRatios: ["9:16"], minAssets: 1 }, { placement: "META_REELS", aspectRatios: ["9:16"], minAssets: 1 }]);
+          assert.deepEqual(carousel.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["1:1"], minAssets: 2 }]);
         }
       }
     }

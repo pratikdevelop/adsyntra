@@ -94,6 +94,7 @@ interface CampaignCreativeFormatBase {
   /** APP campaigns combine supplied assets into ads rather than exposing one final ad unit per asset. */
   deliveryModel: "AD_FORMAT" | "ASSET_INPUT";
   placements: CampaignCreativePlacement[];
+  placementRequirements: Array<{ placement: CampaignCreativePlacement; aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>; minAssets?: number }>;
   copyRequirements: CampaignCreativeCopyRequirements;
 }
 
@@ -140,6 +141,7 @@ export interface CampaignCreativeFormatSummary {
   provider: CampaignTemplateProvider;
   format: CampaignCreativeFormat;
   placements: CampaignCreativePlacement[];
+  placementRequirements: Array<{ placement: CampaignCreativePlacement; aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>; minAssets?: number }>;
   deliveryModel: "AD_FORMAT" | "ASSET_INPUT";
   aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
   recommendedDurationSeconds?: { min: number; max: number };

@@ -162,13 +162,21 @@ function validateCreativeFormats(
         format.placements.some((placement) => !SUPPORTED_CREATIVE_PLACEMENTS[expectedProvider][format.format].includes(placement))) {
       issues.push(`Template "${templateId}" has an unsupported ${expectedProvider} placement for ${format.format}.`);
     }
+    const placementIds = new Set<string>();
+    for (const requirement of format.placementRequirements ?? []) {
+      if (!format.placements.includes(requirement.placement) || placementIds.has(requirement.placement) || requirement.aspectRatios.length === 0 || (requirement.minAssets !== undefined && requirement.minAssets < 0)) {
+        issues.push(`Template "${templateId}" has invalid placement-specific requirements for ${format.format}.`);
+      }
+      placementIds.add(requirement.placement);
+    }
+    if (placementIds.size !== format.placements.length) issues.push(`Template "${templateId}" must define requirements for every placement.`);
 
     if (format.format === "SINGLE_IMAGE") {
       if (format.media.minAssets < 1 || format.media.aspectRatios.length === 0) {
         issues.push(`Template "${templateId}" image formats need at least one image and one aspect ratio.`);
       }
     } else if (format.format === "SINGLE_VIDEO") {
-      if (format.media.minAssets < 1 ||
+      if (format.media.minAssets < 0 ||
           format.media.aspectRatios.length === 0 ||
           (format.media.recommendedDurationSeconds !== undefined &&
             (format.media.recommendedDurationSeconds.min <= 0 ||

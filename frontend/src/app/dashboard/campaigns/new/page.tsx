@@ -98,7 +98,11 @@ import {
 import Popper from "@mui/material/Popper";
 import Fade from "@mui/material/Fade";
 import { useRef, useState } from "react";
-import type { CampaignCreativeFormatSummary } from "@/features/campaign-template-picker/campaign-template-picker.types";
+import type {
+  CampaignCreativeFormatSummary,
+  CampaignTemplateHandoffPayload,
+  CampaignTemplateHierarchy,
+} from "@/features/campaign-template-picker/campaign-template-picker.types";
 import AddIcon from "@mui/icons-material/Add";
 import LanguageIcon from "@mui/icons-material/Language";
 
@@ -276,6 +280,148 @@ function getLibraryAssetAspectRatio(asset: LibraryAsset): number | null {
     return asset.width / asset.height;
   }
   return null;
+}
+
+const TEMPLATE_HANDOFF_STORAGE_PREFIX = "adsyntra:campaign-template-handoff:";
+const TEMPLATE_OBJECTIVES = [
+  "SALES",
+  "LEADS",
+  "WEBSITE_TRAFFIC",
+  "AWARENESS",
+  "ENGAGEMENT",
+  "APP_PROMOTION",
+] as const;
+const TEMPLATE_PLACEMENTS = [
+  "GOOGLE_DISPLAY",
+  "GOOGLE_DEMAND_GEN",
+  "GOOGLE_APP_CAMPAIGN",
+  "META_FEED",
+  "META_STORIES",
+  "META_REELS",
+  "META_MARKETPLACE",
+] as const;
+const TEMPLATE_ASPECT_RATIOS = ["1:1", "4:5", "9:16", "16:9", "1.91:1", "2:3"] as const;
+
+function isTemplateRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateHierarchy {
+  if (!isTemplateRecord(value) || !isTemplateRecord(value.campaign)) return false;
+  const campaign = value.campaign;
+  if (
+    typeof campaign.name !== "string" ||
+    typeof campaign.description !== "string" ||
+    typeof campaign.objective !== "string" ||
+    !TEMPLATE_OBJECTIVES.includes(campaign.objective as (typeof TEMPLATE_OBJECTIVES)[number])
+  ) return false;
+
+  const validGroups = (providerValue: unknown, collectionKey: "adGroups" | "adSets") => {
+    if (!isTemplateRecord(providerValue)) return false;
+    const groups = providerValue[collectionKey];
+    if (!Array.isArray(groups)) return false;
+    return groups.every((group: unknown) => {
+      if (!isTemplateRecord(group) || typeof group.name !== "string" ||
+          typeof group.description !== "string" || !Array.isArray(group.ads)) return false;
+      return group.ads.every((ad: unknown) =>
+        isTemplateRecord(ad) && typeof ad.id === "string" &&
+        typeof ad.name === "string" && typeof ad.format === "string"
+      );
+    });
+  };
+
+  const hasGoogle = campaign.googleAds === undefined ||
+    (isTemplateRecord(campaign.googleAds) &&
+      typeof campaign.googleAds.campaignType === "string" &&
+      validGroups(campaign.googleAds, "adGroups"));
+  const hasMeta = campaign.metaAds === undefined ||
+    (isTemplateRecord(campaign.metaAds) &&
+      typeof campaign.metaAds.optimizationGoal === "string" &&
+      validGroups(campaign.metaAds, "adSets"));
+
+  return hasGoogle && hasMeta &&
+    (campaign.googleAds !== undefined || campaign.metaAds !== undefined);
+}
+
+function parseTemplateCreativeFormatSummaries(value: unknown): CampaignCreativeFormatSummary[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((candidate): CampaignCreativeFormatSummary[] => {
+    if (!isTemplateRecord(candidate)) return [];
+    if (
+      (candidate.provider !== "googleAds" && candidate.provider !== "metaAds") ||
+      (candidate.format !== "SINGLE_IMAGE" &&
+        candidate.format !== "SINGLE_VIDEO" && candidate.format !== "CAROUSEL") ||
+      (candidate.deliveryModel !== "AD_FORMAT" && candidate.deliveryModel !== "ASSET_INPUT")
+    ) return [];
+
+    const placements = Array.isArray(candidate.placements)
+      ? candidate.placements.filter((placement): placement is CampaignCreativeFormatSummary["placements"][number] =>
+          typeof placement === "string" &&
+          TEMPLATE_PLACEMENTS.includes(placement as (typeof TEMPLATE_PLACEMENTS)[number])
+        )
+      : [];
+    const aspectRatios = Array.isArray(candidate.aspectRatios)
+      ? candidate.aspectRatios.filter((ratio): ratio is CampaignCreativeFormatSummary["aspectRatios"][number] =>
+          typeof ratio === "string" &&
+          TEMPLATE_ASPECT_RATIOS.includes(ratio as (typeof TEMPLATE_ASPECT_RATIOS)[number])
+        )
+      : [];
+    if (!placements.length || !aspectRatios.length) return [];
+
+    const rawRequirements = Array.isArray(candidate.placementRequirements)
+      ? candidate.placementRequirements
+      : placements.map((placement) => ({ placement, aspectRatios }));
+    const placementRequirements = rawRequirements.flatMap((requirement) => {
+      if (!isTemplateRecord(requirement) ||
+          !placements.includes(requirement.placement as CampaignCreativeFormatSummary["placements"][number]) ||
+          !Array.isArray(requirement.aspectRatios)) return [];
+      const ratios = requirement.aspectRatios.filter((ratio): ratio is CampaignCreativeFormatSummary["aspectRatios"][number] =>
+        typeof ratio === "string" &&
+        TEMPLATE_ASPECT_RATIOS.includes(ratio as (typeof TEMPLATE_ASPECT_RATIOS)[number])
+      );
+      if (!ratios.length) return [];
+      if (requirement.minAssets !== undefined &&
+          (typeof requirement.minAssets !== "number" || requirement.minAssets < 0)) return [];
+      return [{
+        placement: requirement.placement as CampaignCreativeFormatSummary["placements"][number],
+        aspectRatios: ratios,
+        ...(typeof requirement.minAssets === "number" ? { minAssets: requirement.minAssets } : {}),
+      }];
+    });
+    if (placementRequirements.length !== placements.length) return [];
+
+    const recommendedDuration = isTemplateRecord(candidate.recommendedDurationSeconds) &&
+      typeof candidate.recommendedDurationSeconds.min === "number" &&
+      typeof candidate.recommendedDurationSeconds.max === "number"
+      ? {
+          min: candidate.recommendedDurationSeconds.min,
+          max: candidate.recommendedDurationSeconds.max,
+        }
+      : undefined;
+    const carouselCards = isTemplateRecord(candidate.carouselCards) &&
+      typeof candidate.carouselCards.min === "number" &&
+      typeof candidate.carouselCards.max === "number"
+      ? {
+          min: candidate.carouselCards.min,
+          max: candidate.carouselCards.max,
+          ...(typeof candidate.carouselCards.maxWithMultiShareOptimization === "number"
+            ? { maxWithMultiShareOptimization: candidate.carouselCards.maxWithMultiShareOptimization }
+            : {}),
+        }
+      : undefined;
+
+    return [{
+      provider: candidate.provider,
+      format: candidate.format,
+      placements,
+      placementRequirements,
+      deliveryModel: candidate.deliveryModel,
+      aspectRatios,
+      ...(recommendedDuration ? { recommendedDurationSeconds: recommendedDuration } : {}),
+      ...(carouselCards ? { carouselCards } : {}),
+    }];
+  });
 }
 
 type LiveCampaignResource = {
@@ -2810,6 +2956,8 @@ export default function CreateCampaignPage() {
   const [campaignTemplateName, setCampaignTemplateName] = useState("");
   const [creativeBriefFromTemplate, setCreativeBriefFromTemplate] = useState(false);
   const [templateCreativeFormats, setTemplateCreativeFormats] = useState<CampaignCreativeFormatSummary[]>([]);
+  const [templateCampaignHierarchy, setTemplateCampaignHierarchy] = useState<CampaignTemplateHierarchy | null>(null);
+  const [templateHandoffError, setTemplateHandoffError] = useState("");
   const [aiCreativePrompt, setAiCreativePrompt] = useState(description);
   const [aiCreativeStyle, setAiCreativeStyle] = useState("Premium lifestyle");
   const [aiCreativeAspectRatio, setAiCreativeAspectRatio] =
@@ -4556,28 +4704,52 @@ export default function CreateCampaignPage() {
     const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
     const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
     const businessDescription = params.get("businessDescription")?.trim() ?? "";
-    const rawCreativeFormats = params.get("creativeFormats");
-    if (rawCreativeFormats) {
+    const handoffId = params.get("templateHandoffId")?.trim() ?? "";
+    let loadedStructuredHandoff = false;
+    if (handoffId) {
+      const storageKey = `${TEMPLATE_HANDOFF_STORAGE_PREFIX}${handoffId}`;
       try {
-        const parsed: unknown = JSON.parse(rawCreativeFormats);
-        if (Array.isArray(parsed)) {
-          const summaries = parsed.filter((entry): entry is CampaignCreativeFormatSummary => {
-            if (!entry || typeof entry !== "object") return false;
-            const value = entry as Partial<CampaignCreativeFormatSummary>;
-            return (
-              (value.provider === "googleAds" || value.provider === "metaAds") &&
-              (value.format === "SINGLE_IMAGE" || value.format === "SINGLE_VIDEO" || value.format === "CAROUSEL") &&
-              (value.deliveryModel === "AD_FORMAT" || value.deliveryModel === "ASSET_INPUT") &&
-              Array.isArray(value.placements) &&
-              value.placements.every((placement) => typeof placement === "string") &&
-              Array.isArray(value.aspectRatios) &&
-              value.aspectRatios.every((ratio) => typeof ratio === "string")
-            );
-          });
-          setTemplateCreativeFormats(summaries);
+        const storedHandoff = window.sessionStorage.getItem(storageKey);
+        if (!storedHandoff) {
+          setTemplateHandoffError("The selected template structure could not be restored. Please return to Template Finder and select it again.");
+        } else {
+          const parsed = JSON.parse(storedHandoff) as Partial<CampaignTemplateHandoffPayload>;
+          const expectedTemplateId = params.get("templateId");
+          if (
+            parsed.version === 1 &&
+            typeof parsed.templateId === "string" &&
+            (!expectedTemplateId || parsed.templateId === expectedTemplateId) &&
+            isTemplateCampaignHierarchy(parsed.hierarchy)
+          ) {
+            setTemplateCampaignHierarchy(parsed.hierarchy);
+            setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
+            loadedStructuredHandoff = true;
+          } else {
+            setTemplateHandoffError("The selected template structure is incomplete or invalid. Please select the template again.");
+          }
         }
       } catch {
-        setTemplateCreativeFormats([]);
+        setTemplateHandoffError("The selected template structure could not be read. Please select the template again.");
+      } finally {
+        try {
+          window.sessionStorage.removeItem(storageKey);
+        } catch {
+          // Storage can be unavailable in restricted browser contexts.
+        }
+      }
+    }
+
+    // Backward compatibility for older links that still include a compact summary in the URL.
+    if (!loadedStructuredHandoff) {
+      const rawCreativeFormats = params.get("creativeFormats");
+      if (rawCreativeFormats) {
+        try {
+          setTemplateCreativeFormats(
+            parseTemplateCreativeFormatSummaries(JSON.parse(rawCreativeFormats) as unknown),
+          );
+        } catch {
+          setTemplateCreativeFormats([]);
+        }
       }
     }
     const objectiveValue = params.get("objective") ?? "";
@@ -16490,6 +16662,66 @@ export default function CreateCampaignPage() {
                   <p className="mt-1 text-xs text-violet-800">
                     The template has prefilled the visual brief, style and image ratio. Generate image variations below, then save and attach the version you want, or choose your own media from Asset Library. The preview in Template Finder is a layout concept—not a ready-to-publish image.
                   </p>
+                  {templateHandoffError && (
+                    <Alert severity="warning" sx={{ mt: 2 }}>
+                      {templateHandoffError}
+                    </Alert>
+                  )}
+                  {templateCampaignHierarchy && (
+                    <div className="mt-3 rounded-xl border border-violet-200 bg-white/80 p-3">
+                      <p className="text-xs font-bold text-violet-900">Template campaign structure received</p>
+                      <p className="mt-1 text-xs text-violet-800">
+                        {templateCampaignHierarchy.campaign.name} · {templateCampaignHierarchy.campaign.objective.replace(/_/g, " ")}
+                      </p>
+                      {templateCampaignHierarchy.campaign.googleAds && (
+                        <div className="mt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Google Ads · {templateCampaignHierarchy.campaign.googleAds.campaignType.replace(/_/g, " ")}
+                          </p>
+                          <div className="mt-1 space-y-2">
+                            {templateCampaignHierarchy.campaign.googleAds.adGroups.map((group) => (
+                              <div key={group.id} className="rounded-lg bg-slate-50 p-2">
+                                <p className="text-xs font-semibold text-slate-800">{group.name}</p>
+                                <p className="text-[11px] text-slate-600">{group.description}</p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {group.ads.map((ad) => (
+                                    <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {ad.name} · {ad.format.replace(/_/g, " ")}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {templateCampaignHierarchy.campaign.metaAds && (
+                        <div className="mt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Meta Ads · {templateCampaignHierarchy.campaign.metaAds.optimizationGoal.replace(/_/g, " ")}
+                          </p>
+                          <div className="mt-1 space-y-2">
+                            {templateCampaignHierarchy.campaign.metaAds.adSets.map((adSet) => (
+                              <div key={adSet.id} className="rounded-lg bg-slate-50 p-2">
+                                <p className="text-xs font-semibold text-slate-800">{adSet.name}</p>
+                                <p className="text-[11px] text-slate-600">{adSet.description}</p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {adSet.ads.map((ad) => (
+                                    <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {ad.name} · {ad.format.replace(/_/g, " ")}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <p className="mt-2 text-[11px] text-slate-500">
+                        This is the complete template blueprint. Budgets, selected accounts, targeting, schedules and live media remain editable campaign-builder inputs.
+                      </p>
+                    </div>
+                  )}
                   {templateCreativeFormats.length > 0 && (
                     <div className="mt-3 border-t border-violet-200 pt-3">
                       <p className="text-xs font-bold text-violet-900">Template creative requirements</p>
@@ -16501,13 +16733,23 @@ export default function CreateCampaignPage() {
                         ))}
                       </div>
                       {templateCreativeFormats.map((format, index) => (
-                        <p key={`${format.provider}-${format.format}-details-${index}`} className="mt-1 text-xs text-violet-800">
-                          {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")} · {format.placements.join(", ")} · {format.aspectRatios.join(", ")}
-                          {format.deliveryModel === "ASSET_INPUT" ? " · asset input" : ""}
-                          {format.recommendedDurationSeconds ? ` · recommended ${format.recommendedDurationSeconds.min}–${format.recommendedDurationSeconds.max}s` : ""}
-                          {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
-                          {format.carouselCards?.maxWithMultiShareOptimization ? ` · up to ${format.carouselCards.maxWithMultiShareOptimization} with optimization` : ""}
-                        </p>
+                        <div key={`${format.provider}-${format.format}-details-${index}`} className="mt-2 rounded-lg bg-white/80 p-2">
+                          <p className="text-xs font-semibold text-violet-900">
+                            {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")}
+                            {format.deliveryModel === "ASSET_INPUT" ? " · asset input" : ""}
+                            {format.recommendedDurationSeconds ? ` · recommended ${format.recommendedDurationSeconds.min}–${format.recommendedDurationSeconds.max}s` : ""}
+                            {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
+                            {format.carouselCards?.maxWithMultiShareOptimization ? ` · up to ${format.carouselCards.maxWithMultiShareOptimization} with optimization` : ""}
+                          </p>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {format.placementRequirements.map((requirement) => (
+                              <span key={requirement.placement} className="rounded-md border border-violet-100 bg-white px-2 py-1 text-[10px] text-violet-800">
+                                {requirement.placement.replace(/_/g, " ")}: {requirement.aspectRatios.join(", ")}
+                                {requirement.minAssets !== undefined ? ` · min ${requirement.minAssets} assets` : ""}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
                       ))}
                       <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
                     </div>

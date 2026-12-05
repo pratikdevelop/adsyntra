@@ -258,6 +258,14 @@ export interface CampaignStarterTemplate {
   hierarchy: CampaignTemplateHierarchy;
 }
 
+export interface CampaignTemplateHandoffPayload {
+  version: 1;
+  templateId: string;
+  templateName: string;
+  hierarchy: CampaignTemplateHierarchy;
+  creativeFormats: CampaignCreativeFormatSummary[];
+}
+
 export interface CampaignTemplateSearchResult {
   catalogVersion: string;
   matching: {

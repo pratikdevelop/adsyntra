@@ -54,6 +54,7 @@ import {
   type CampaignCreativeFormatSummary,
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
+  type CampaignTemplateHandoffPayload,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,7 @@ const OBJECTIVE_LABELS: Record<string, string> = {
 };
 
 const MAX_URL_LENGTH = 2000;
+const TEMPLATE_HANDOFF_STORAGE_PREFIX = "adsyntra:campaign-template-handoff:";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -160,6 +162,24 @@ function personalizeTemplateCopy(value: string, businessName?: string): string {
     return value.replace(/\[Brand Name\]/gi, "[Brand Name]");
   }
   return value.replace(/\[Brand Name\]/gi, brand);
+}
+
+function personalizeTemplateStrings<T>(value: T, businessName?: string): T {
+  if (typeof value === "string") {
+    return personalizeTemplateCopy(value, businessName) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => personalizeTemplateStrings(entry, businessName)) as T;
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        personalizeTemplateStrings(entry, businessName),
+      ]),
+    ) as T;
+  }
+  return value;
 }
 
 function trackEvent(name: string, props?: Record<string, unknown>) {
@@ -895,6 +915,7 @@ export default function CampaignTemplatePickerPage() {
     if (!item.id) missing.push("id");
     if (!item.name) missing.push("name");
     if (!item.providers?.length) missing.push("providers");
+    if (!item.hierarchy?.campaign) missing.push("campaign hierarchy");
     if (item.providers?.includes("googleAds") && safeArray(item.googleHeadlines).length === 0) missing.push("googleHeadlines");
     if (item.providers?.includes("metaAds") && !item.metaPrimaryText) missing.push("metaPrimaryText");
     if (missing.length) {
@@ -949,20 +970,46 @@ export default function CampaignTemplatePickerPage() {
     setParam("creativeStyle", item.creative?.style);
     setParam("creativeAspectRatio", item.creative?.aspectRatio);
     setParam("googleCreativeAspectRatio", item.creative?.googleAspectRatio);
-    setParam("creativeFormats", JSON.stringify(getCreativeFormatSummaries(item)), 900);
+    const handoffId =
+      typeof window.crypto?.randomUUID === "function"
+        ? window.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const handoffStorageKey = `${TEMPLATE_HANDOFF_STORAGE_PREFIX}${handoffId}`;
+    const handoffPayload: CampaignTemplateHandoffPayload = {
+      version: 1,
+      templateId: item.id,
+      templateName: item.name,
+      hierarchy: personalizeTemplateStrings(item.hierarchy, brandName),
+      creativeFormats: getCreativeFormatSummaries(item),
+    };
+
+    try {
+      window.sessionStorage.setItem(handoffStorageKey, JSON.stringify(handoffPayload));
+      params.set("templateHandoffId", handoffId);
+    } catch {
+      setNavigating(false);
+      setToast({
+        msg: "Your browser could not prepare the template data. Enable session storage and try again.",
+        severity: "error",
+      });
+      trackEvent("template_use_failed", { templateId: item.id, reason: "handoff_storage_unavailable" });
+      return;
+    }
 
     const base = "/dashboard/campaigns/new?";
     if (base.length + params.toString().length > MAX_URL_LENGTH) params.set("creativePrompt", buildCreativePrompt(false));
     if (base.length + params.toString().length > MAX_URL_LENGTH) params.delete("googleDescriptions");
     if (base.length + params.toString().length > MAX_URL_LENGTH) {
+      window.sessionStorage.removeItem(handoffStorageKey);
       setNavigating(false);
-      setToast({ msg: "Template payload is too large. Please pick a different template.", severity: "error" });
+      setToast({ msg: "Template details are too large to open safely. Please retry or choose another template.", severity: "error" });
       trackEvent("template_use_failed", { templateId: item.id, reason: "url_too_long" });
       return;
     }
     try {
       router.push(base + params.toString());
     } catch (err) {
+      window.sessionStorage.removeItem(handoffStorageKey);
       setNavigating(false);
       setToast({ msg: err instanceof Error ? err.message : "Could not open the campaign builder.", severity: "error" });
     }

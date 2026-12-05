@@ -16,11 +16,19 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  IconButton,
   InputAdornment,
+  Skeleton,
+  Snackbar,
   Stack,
+  Tab,
+  Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
+import { alpha, useTheme } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
@@ -29,6 +37,14 @@ import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import GoogleIcon from "@mui/icons-material/Google";
 import FacebookRoundedIcon from "@mui/icons-material/FacebookRounded";
 import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
+import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
+import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import { authenticatedApiRequest } from "@/lib/api";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import {
@@ -37,6 +53,10 @@ import {
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
 
 const OBJECTIVE_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
   { value: "ALL", label: "All objectives" },
@@ -57,17 +77,19 @@ const OBJECTIVE_LABELS: Record<string, string> = {
   APP_PROMOTION: "App promotion",
 };
 
+const MAX_URL_LENGTH = 2000;
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
 interface SavedBusinessProfile {
   businessName?: string;
   industry?: { code?: string; label?: string };
   businessModel?: "STORE_FRONT" | "SERVICE_AREA" | "HYBRID" | "ONLINE_ONLY";
   websiteUrl?: string;
   countryCode?: string;
-  address?: {
-    locality?: string;
-    administrativeArea?: string;
-    countryCode?: string;
-  };
+  address?: { locality?: string; administrativeArea?: string; countryCode?: string };
   serviceAreas?: string[];
   description?: string;
 }
@@ -76,8 +98,31 @@ interface BusinessProfileApiResponse {
   profile?: SavedBusinessProfile | null;
 }
 
-function formatBusinessModel(value?: SavedBusinessProfile["businessModel"]): string {
-  switch (value) {
+type ProfileStatus = "LOADING" | "LOADED" | "MISSING" | "ERROR";
+type ToastState = { msg: string; severity: "success" | "error" | "info" | "warning" } | null;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function truncateSafe(input: string, max: number): string {
+  if (!input) return "";
+  const chars = Array.from(input);
+  return chars.length <= max ? input : chars.slice(0, max).join("");
+}
+
+function withAlpha(hex: string, a: number): string {
+  const h = (hex || "").replace("#", "");
+  if (h.length !== 6) return hex;
+  return `#${h}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
+}
+
+function safeArray<T>(v: T[] | undefined | null): T[] {
+  return Array.isArray(v) ? v : [];
+}
+
+function formatBusinessModel(v?: SavedBusinessProfile["businessModel"]): string {
+  switch (v) {
     case "STORE_FRONT": return "physical storefront";
     case "SERVICE_AREA": return "service-area business";
     case "HYBRID": return "online and physical business";
@@ -86,54 +131,110 @@ function formatBusinessModel(value?: SavedBusinessProfile["businessModel"]): str
   }
 }
 
-function buildBusinessProfileContext(profile: SavedBusinessProfile): string {
+function buildBusinessProfileContext(p: SavedBusinessProfile): string {
   const location = [
-    profile.address?.locality,
-    profile.address?.administrativeArea,
-    profile.address?.countryCode ?? profile.countryCode,
+    p.address?.locality,
+    p.address?.administrativeArea,
+    p.address?.countryCode ?? p.countryCode,
   ].filter(Boolean).join(", ");
-  const model = formatBusinessModel(profile.businessModel);
-  const serviceAreas = (profile.serviceAreas ?? []).filter(Boolean).slice(0, 8);
-  return [
-    profile.description?.trim().slice(0, 280) ?? "",
-    profile.industry?.label ? `Industry: ${profile.industry.label.trim()}.` : "",
-    model ? `Business model: ${model}.` : "",
-    location ? `Business location: ${location}.` : "",
-    serviceAreas.length ? `Service areas: ${serviceAreas.join(", ")}.` : "",
-  ].filter(Boolean).join(" ").slice(0, 500);
+  const model = formatBusinessModel(p.businessModel);
+  const serviceAreas = safeArray(p.serviceAreas).filter(Boolean).slice(0, 8);
+  return truncateSafe(
+    [
+      p.description?.trim() ? truncateSafe(p.description.trim(), 280) : "",
+      p.industry?.label ? `Industry: ${p.industry.label.trim()}.` : "",
+      model ? `Business model: ${model}.` : "",
+      location ? `Business location: ${location}.` : "",
+      serviceAreas.length ? `Service areas: ${serviceAreas.join(", ")}.` : "",
+    ].filter(Boolean).join(" "),
+    500,
+  );
 }
 
 function personalizeTemplateCopy(value: string, businessName?: string): string {
+  if (!value) return "";
   const brand = businessName?.trim();
-  return value.replace(/\[Brand Name\]/gi, brand || "[Brand Name]");
+  if (!brand || /\[brand name\]/i.test(brand)) {
+    return value.replace(/\[Brand Name\]/gi, "[Brand Name]");
+  }
+  return value.replace(/\[Brand Name\]/gi, brand);
 }
+
+function trackEvent(name: string, props?: Record<string, unknown>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent("adsyntra:event", { detail: { name, props, ts: Date.now() } }),
+    );
+  } catch {
+    /* noop */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Creative artwork (title-case labels, guarded)
+// ---------------------------------------------------------------------------
 
 function TemplateCreativeArtwork({
   template,
   businessName,
   compact = false,
+  onClick,
 }: {
   template: CampaignStarterTemplate;
   businessName?: string;
   compact?: boolean;
+  onClick?: () => void;
 }) {
-  const creative = template.creative;
+  const c = template.creative;
+  if (!c) {
+    return (
+      <Box sx={{ p: 2, borderRadius: 2, border: "1px dashed", borderColor: "divider", textAlign: "center" }}>
+        <Typography variant="caption" color="text.secondary">
+          Preview unavailable for this template
+        </Typography>
+      </Box>
+    );
+  }
+
   const brand = businessName?.trim() || "[Brand Name]";
+  const bg = c.backgroundColor || "#f5f6f8";
+  const accent = c.accentColor || "#3b82f6";
+  const text = c.textColor || "#111827";
+  const ratioCss = (c.aspectRatio || "4/5").replace("/", " / ").trim();
 
   return (
-    <Box sx={{ borderRadius: 2.5, overflow: "hidden", border: "1px solid", borderColor: "divider" }}>
+    <div
+      className={`rounded-2xl overflow-hidden border border-solid border-[color:var(--mui-palette-divider)] ${
+        onClick ? "cursor-pointer transition-transform duration-200 hover:scale-[1.01]" : ""
+      }`}
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      aria-label={onClick ? `Preview ${template.name} creative` : undefined}
+    >
       <Box
         sx={{
           position: "relative",
-          aspectRatio: "4 / 5",
+          aspectRatio: ratioCss,
           minHeight: compact ? 156 : 260,
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
           p: compact ? 1.75 : 2.5,
-          background: `linear-gradient(145deg, ${creative.backgroundColor} 0%, #ffffff 100%)`,
-          color: creative.textColor,
+          background: `linear-gradient(145deg, ${bg} 0%, #ffffff 100%)`,
+          color: text,
         }}
       >
         <Box
@@ -141,10 +242,10 @@ function TemplateCreativeArtwork({
             position: "absolute",
             width: compact ? "70%" : "74%",
             aspectRatio: "1",
-            borderRadius: creative.layout === "PROPERTY_SHOWCASE" ? "28%" : "50%",
+            borderRadius: c.layout === "PROPERTY_SHOWCASE" ? "28%" : "50%",
             right: compact ? "-20%" : "-13%",
             top: compact ? "12%" : "8%",
-            background: `linear-gradient(135deg, ${creative.accentColor}55, ${creative.accentColor}18)`,
+            background: `linear-gradient(135deg, ${withAlpha(accent, 0.33)}, ${withAlpha(accent, 0.09)})`,
             transform: "rotate(-14deg)",
           }}
         />
@@ -155,67 +256,67 @@ function TemplateCreativeArtwork({
             height: "34%",
             right: "13%",
             top: "24%",
-            borderRadius: creative.layout === "PRODUCT_HERO" ? "18px" : "48% 48% 18px 18px",
+            borderRadius: c.layout === "PRODUCT_HERO" ? "18px" : "48% 48% 18px 18px",
             border: "1px solid",
-            borderColor: `${creative.accentColor}70`,
-            background: `linear-gradient(155deg, #ffffffbb, ${creative.accentColor}35)`,
+            borderColor: withAlpha(accent, 0.45),
+            background: `linear-gradient(155deg, #ffffffbb, ${withAlpha(accent, 0.2)})`,
             boxShadow: "0 18px 40px rgba(20,30,40,.10)",
             transform: "rotate(7deg)",
           }}
         />
-        <Box sx={{ position: "relative", zIndex: 1 }}>
-          <Typography sx={{ fontSize: compact ? 9 : 10, fontWeight: 900, letterSpacing: ".16em", textTransform: "uppercase" }}>
+
+        <div className="relative z-10">
+          <Typography sx={{ fontSize: compact ? 9 : 10, fontWeight: 800, letterSpacing: ".02em", textTransform: "none" }}>
             {brand}
           </Typography>
           <Typography sx={{ mt: compact ? 1.6 : 2.5, maxWidth: "76%", fontSize: compact ? 18 : 27, lineHeight: 1.04, fontWeight: 900, letterSpacing: "-.04em" }}>
-            {personalizeTemplateCopy(creative.overlayHeadline, businessName)}
+            {personalizeTemplateCopy(c.overlayHeadline, businessName)}
           </Typography>
           <Typography sx={{ mt: 0.8, maxWidth: "68%", fontSize: compact ? 9 : 12, lineHeight: 1.45, opacity: 0.78 }}>
-            {personalizeTemplateCopy(creative.overlaySupport, businessName)}
+            {personalizeTemplateCopy(c.overlaySupport, businessName)}
           </Typography>
-        </Box>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ position: "relative", zIndex: 1 }}>
+        </div>
+
+        <div className="relative z-10 flex items-center justify-between">
           <Chip
             size="small"
-            label={creative.cta}
+            label={c.cta}
             sx={{
               height: compact ? 22 : 28,
               borderRadius: 1.5,
               fontWeight: 800,
               fontSize: compact ? 9 : 11,
               color: "#fff",
-              backgroundColor: creative.accentColor,
+              backgroundColor: accent,
             }}
           />
-          <Typography sx={{ fontSize: compact ? 8 : 9, fontWeight: 800, letterSpacing: ".12em", opacity: 0.7 }}>
-            IMAGE CONCEPT
+          <Typography sx={{ fontSize: compact ? 8 : 9, fontWeight: 700, letterSpacing: ".02em", opacity: 0.7 }}>
+            Image concept
           </Typography>
-        </Stack>
+        </div>
       </Box>
       <Box sx={{ px: 1.5, py: 1, backgroundColor: "background.paper" }}>
         <Typography variant="caption" fontWeight={800} display="block">
-          {creative.formatLabel}
+          {c.formatLabel}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          {creative.aspectRatio} · {creative.style}
+          {c.aspectRatio} · {c.style}
         </Typography>
       </Box>
-    </Box>
+    </div>
   );
 }
 
-function MetaFeedAdPreview({
-  template,
-  businessName,
-}: {
-  template: CampaignStarterTemplate;
-  businessName?: string;
-}) {
+// ---------------------------------------------------------------------------
+// Ad previews
+// ---------------------------------------------------------------------------
+
+function MetaFeedAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
   return (
-    <Box sx={{ width: "100%", maxWidth: 360, mx: "auto", border: "1px solid", borderColor: "divider", borderRadius: 3, overflow: "hidden", backgroundColor: "background.paper" }}>
+    <div className="w-full max-w-[360px] mx-auto rounded-3xl overflow-hidden border border-solid border-[color:var(--mui-palette-divider)] bg-[color:var(--mui-palette-background-paper)] shadow-sm">
       <Box sx={{ p: 1.75 }}>
         <Typography variant="caption" color="text.secondary" fontWeight={700}>
-          META FEED AD PREVIEW
+          Meta feed ad preview
         </Typography>
         <Typography variant="body2" fontWeight={800} sx={{ mt: 0.5 }}>
           {businessName?.trim() || "[Brand Name]"}
@@ -234,49 +335,262 @@ function MetaFeedAdPreview({
         <Typography variant="body2" fontWeight={900} sx={{ mt: 0.25 }}>
           {personalizeTemplateCopy(template.metaHeadline, businessName)}
         </Typography>
-        <Box sx={{ mt: 1.25, py: 1, px: 1.5, borderRadius: 1.5, backgroundColor: "action.hover", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="mt-3 py-2 px-3 rounded-lg bg-[color:var(--mui-palette-action-hover)] flex justify-between items-center">
           <Typography variant="caption" color="text.secondary">Sponsored</Typography>
-          <Typography variant="caption" fontWeight={900}>{template.creative.cta}</Typography>
-        </Box>
+          <Typography variant="caption" fontWeight={900}>{template.creative?.cta ?? "Learn more"}</Typography>
+        </div>
       </Box>
-    </Box>
+    </div>
   );
 }
 
 function GoogleSearchAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
+  const headlines = safeArray(template.googleHeadlines).slice(0, 3);
+  const descriptions = safeArray(template.googleDescriptions);
+  if (headlines.length === 0 && descriptions.length === 0) return null;
+
   return (
-    <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 3, p: 2 }}>
+    <div className="rounded-3xl p-4 border border-solid border-[color:var(--mui-palette-divider)]">
       <Typography variant="caption" color="text.secondary" fontWeight={800}>
-        GOOGLE SEARCH AD PREVIEW
+        Google search ad preview
       </Typography>
       <Typography variant="caption" display="block" sx={{ mt: 1, color: "success.dark", fontWeight: 800 }}>
-        Ad · {template.googleCampaignType.replace(/_/g, " ")}
+        Ad · {(template.googleCampaignType ?? "").replace(/_/g, " ")}
       </Typography>
-      <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17 }}>
-        {template.googleHeadlines.slice(0, 3).map((item) => personalizeTemplateCopy(item, businessName)).join(" | ")}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
-        {template.googleDescriptions.map((item) => personalizeTemplateCopy(item, businessName)).join(" ")}
-      </Typography>
+      {headlines.length > 0 && (
+        <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17 }}>
+          {headlines.map((h) => personalizeTemplateCopy(h, businessName)).join(" | ")}
+        </Typography>
+      )}
+      {descriptions.length > 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
+          {descriptions.map((d) => personalizeTemplateCopy(d, businessName)).join(" ")}
+        </Typography>
+      )}
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
         Destination URL will be added in the campaign builder.
       </Typography>
-    </Box>
+    </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Skeleton
+// ---------------------------------------------------------------------------
+
+function TemplateCardSkeleton() {
+  return (
+    <Card variant="outlined" sx={{ borderRadius: 3, height: "100%" }}>
+      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, aspectRatio: "4/5", height: "auto" }} />
+      <CardContent sx={{ p: 2.5 }}>
+        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
+          <Skeleton variant="rounded" width={60} height={24} />
+          <Skeleton variant="rounded" width={80} height={24} />
+        </Stack>
+        <Skeleton variant="text" width="80%" height={32} />
+        <Skeleton variant="text" width="100%" />
+        <Skeleton variant="text" width="60%" />
+        <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+          <Skeleton variant="rounded" width={60} height={24} />
+          <Skeleton variant="rounded" width={60} height={24} />
+        </Stack>
+        <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
+          <Skeleton variant="rounded" width={100} height={40} />
+          <Skeleton variant="rounded" sx={{ flex: 1 }} height={40} />
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Copy block with clipboard
+// ---------------------------------------------------------------------------
+
+function CopyBlock({ label, value, multiline }: { label: string; value: string; multiline?: boolean }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        // Fallback
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* noop */
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-solid border-[color:var(--mui-palette-divider)] p-3">
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <Typography variant="caption" color="text.secondary" fontWeight={700}>
+          {label}
+        </Typography>
+        <Tooltip title={copied ? "Copied" : "Copy to clipboard"}>
+          <IconButton size="small" onClick={handleCopy} aria-label={`Copy ${label}`}>
+            {copied ? <CheckRoundedIcon fontSize="small" color="success" /> : <ContentCopyRoundedIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+      </div>
+      <Typography variant="body2" sx={{ whiteSpace: multiline ? "pre-line" : "normal", lineHeight: 1.65 }}>
+        {value || "—"}
+      </Typography>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Preview dialog
+// ---------------------------------------------------------------------------
+
+function PreviewDialog({
+  open,
+  template,
+  businessName,
+  onClose,
+  onUse,
+}: {
+  open: boolean;
+  template: CampaignStarterTemplate | null;
+  businessName?: string;
+  onClose: () => void;
+  onUse: (t: CampaignStarterTemplate) => void;
+}) {
+  const theme = useTheme();
+  const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
+  const [tab, setTab] = useState(0);
+
+  useEffect(() => {
+    if (open) setTab(0);
+  }, [open]);
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen}>
+      {template && (
+        <>
+          <DialogTitle
+            sx={{ pr: 6, pb: 1, background: "linear-gradient(135deg, rgba(59,130,246,.06), rgba(168,85,247,.06))" }}
+          >
+            <div className="flex gap-2 flex-wrap mb-1">
+              <Chip size="small" color="primary" label={OBJECTIVE_LABELS[template.objective] ?? template.objective} />
+              <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
+            </div>
+            <Typography variant="h6" fontWeight={800}>{template.name}</Typography>
+            <IconButton onClick={onClose} sx={{ position: "absolute", right: 8, top: 8 }} aria-label="Close preview">
+              <CloseRoundedIcon />
+            </IconButton>
+          </DialogTitle>
+
+          <Box sx={{ px: 3, borderBottom: 1, borderColor: "divider" }}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+              <Tab label="Preview" />
+              <Tab label="Copy" />
+              <Tab label="Brief" />
+            </Tabs>
+          </Box>
+
+          <DialogContent dividers sx={{ minHeight: 360 }}>
+            {tab === 0 && (
+              <Stack spacing={2.5} alignItems="center">
+                <Typography variant="body2" color="text.secondary" textAlign="center">{template.description}</Typography>
+                <MetaFeedAdPreview template={template} businessName={businessName} />
+                {template.providers?.includes("googleAds") && template.googleCampaignType === "SEARCH" && (
+                  <Box sx={{ width: "100%", maxWidth: 480 }}>
+                    <GoogleSearchAdPreview template={template} businessName={businessName} />
+                  </Box>
+                )}
+              </Stack>
+            )}
+            {tab === 1 && (
+              <Stack spacing={2}>
+                <CopyBlock label="Meta primary text" value={template.metaPrimaryText} />
+                <CopyBlock label="Meta headline" value={template.metaHeadline} />
+                <CopyBlock label="Meta description" value={template.metaDescription} />
+                <CopyBlock label="Google headlines" value={safeArray(template.googleHeadlines).join("\n")} multiline />
+                <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />
+              </Stack>
+            )}
+            {tab === 2 && (
+              <Stack spacing={2}>
+                <div className="flex gap-2 flex-wrap">
+                  <Chip size="small" label={template.creative?.formatLabel ?? "—"} />
+                  <Chip size="small" label={`Aspect ratio ${template.creative?.aspectRatio ?? "—"}`} />
+                  <Chip size="small" label={template.creative?.style ?? "—"} />
+                  <Chip size="small" label={(template.creative?.layout ?? "—").replace(/_/g, " ")} />
+                </div>
+                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
+                  {template.creative?.visualDirection || "No visual direction provided."}
+                </Typography>
+                <Alert severity="info">
+                  When you use this template, the campaign builder receives editable ad copy, the creative brief,
+                  visual style and image ratio. Budgets, schedules and tracking resources are not prefilled.
+                </Alert>
+              </Stack>
+            )}
+          </DialogContent>
+
+          <DialogActions
+            sx={{ p: 2, position: "sticky", bottom: 0, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                onUse(template);
+              }
+            }}
+          >
+            <Button color="inherit" onClick={onClose} sx={{ textTransform: "none" }}>Close</Button>
+            <Button
+              variant="contained"
+              endIcon={<ArrowForwardRoundedIcon />}
+              onClick={() => onUse(template)}
+              sx={{
+                textTransform: "none",
+                fontWeight: 700,
+                background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
+                "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
+              }}
+            >
+              Customize this template
+            </Button>
+          </DialogActions>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main page
+// ---------------------------------------------------------------------------
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const theme = useTheme();
+
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
-  const [businessProfileStatus, setBusinessProfileStatus] = useState<"LOADING" | "LOADED" | "MISSING" | "ERROR">("LOADING");
+  const [businessProfileStatus, setBusinessProfileStatus] = useState<ProfileStatus>("LOADING");
   const [businessProfileError, setBusinessProfileError] = useState("");
+  const [profileAlertDismissed, setProfileAlertDismissed] = useState(false);
+
   const manuallyEditedFields = useRef({ businessName: false, businessDescription: false, websiteUrl: false });
+
   const [descriptionError, setDescriptionError] = useState("");
   const [urlError, setUrlError] = useState("");
+
   const [industry, setIndustry] = useState<CampaignTemplateIndustry | null>(null);
   const [industryLabel, setIndustryLabel] = useState("");
   const [objectiveFilter, setObjectiveFilter] = useState<CampaignTemplateObjective | "ALL">("ALL");
@@ -285,6 +599,9 @@ export default function CampaignTemplatePickerPage() {
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
+  const [toast, setToast] = useState<ToastState>(null);
+  const [navigating, setNavigating] = useState(false);
+
   const lastLoadedQueryKey = useRef("");
 
   useEffect(() => {
@@ -293,48 +610,28 @@ export default function CampaignTemplatePickerPage() {
       setBusinessProfileStatus("MISSING");
       return;
     }
-
     let cancelled = false;
-    const loadSavedBusinessProfile = async () => {
+    const load = async () => {
       try {
         const token = await getToken();
         if (!token) throw new Error("Unable to get your authentication token.");
-        const response = await authenticatedApiRequest(
-          "/api/onboarding/business-profile",
-          token,
-        ) as BusinessProfileApiResponse;
+        const response = (await authenticatedApiRequest("/api/onboarding/business-profile", token)) as BusinessProfileApiResponse;
         if (cancelled) return;
-
         const profile = response.profile ?? null;
-        if (!profile) {
-          setBusinessProfileStatus("MISSING");
-          return;
-        }
-
+        if (!profile) { setBusinessProfileStatus("MISSING"); return; }
         setSavedBusinessProfile(profile);
-        if (!manuallyEditedFields.current.businessName) {
-          setBusinessName(profile.businessName ?? "");
-        }
-        if (!manuallyEditedFields.current.websiteUrl) {
-          setWebsiteUrl(profile.websiteUrl ?? "");
-        }
-        if (!manuallyEditedFields.current.businessDescription) {
-          setBusinessDescription(buildBusinessProfileContext(profile));
-        }
+        if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
+        if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
+        if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
         setBusinessProfileStatus("LOADED");
       } catch (error) {
         if (cancelled) return;
-        setBusinessProfileError(
-          error instanceof Error ? error.message : "Unable to load your saved business profile.",
-        );
+        setBusinessProfileError(error instanceof Error ? error.message : "Unable to load your saved business profile.");
         setBusinessProfileStatus("ERROR");
       }
     };
-
-    void loadSavedBusinessProfile();
-    return () => {
-      cancelled = true;
-    };
+    void load();
+    return () => { cancelled = true; };
   }, [getToken, isLoaded, isSignedIn]);
 
   const startBrowsing = async () => {
@@ -355,20 +652,27 @@ export default function CampaignTemplatePickerPage() {
       }
     }
 
+    trackEvent("template_browse_start", { hasName: Boolean(businessName.trim()) });
+
     setLoadingTemplates(true);
+    const initialKey = JSON.stringify({
+      businessName: businessName.trim(),
+      businessDescription: businessDescription.trim(),
+      objective: "ALL",
+      search: "",
+    });
     try {
       const result = await fetchCampaignTemplates({
         businessName: businessName.trim(),
         businessDescription: businessDescription.trim(),
       });
-      lastLoadedQueryKey.current = JSON.stringify({ businessName: businessName.trim(), businessDescription: businessDescription.trim(), objective: "ALL", search: "" });
+      lastLoadedQueryKey.current = initialKey;
       setIndustry(result.matching.industry);
       setIndustryLabel(result.matching.industryLabel);
-      setTemplates(result.templates);
+      setTemplates(safeArray(result.templates));
     } catch (error) {
-      setCatalogError(
-        error instanceof Error ? error.message : "Unable to load campaign templates.",
-      );
+      lastLoadedQueryKey.current = "";
+      setCatalogError(error instanceof Error ? error.message : "Unable to load campaign templates.");
     } finally {
       setLoadingTemplates(false);
     }
@@ -376,367 +680,635 @@ export default function CampaignTemplatePickerPage() {
 
   useEffect(() => {
     if (!industry) return;
-
-    const requestKey = JSON.stringify({ businessName: businessName.trim(), businessDescription: businessDescription.trim(), objective: objectiveFilter, search: query.trim() });
+    const requestKey = JSON.stringify({
+      businessName: businessName.trim(),
+      businessDescription: businessDescription.trim(),
+      objective: objectiveFilter,
+      search: query.trim(),
+    });
     if (lastLoadedQueryKey.current === requestKey) return;
-
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoadingTemplates(true);
       setCatalogError("");
       try {
-        const result = await fetchCampaignTemplates({
-          businessName: businessName.trim(),
-          businessDescription: businessDescription.trim(),
-          objective: objectiveFilter,
-          query,
-        }, controller.signal);
-
+        const result = await fetchCampaignTemplates(
+          { businessName: businessName.trim(), businessDescription: businessDescription.trim(), objective: objectiveFilter, query },
+          controller.signal,
+        );
         if (!controller.signal.aborted) {
           lastLoadedQueryKey.current = requestKey;
           setIndustryLabel(result.matching.industryLabel);
-          setTemplates(result.templates);
+          setTemplates(safeArray(result.templates));
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          setCatalogError(
-            error instanceof Error ? error.message : "Unable to refresh campaign templates.",
-          );
+          setCatalogError(error instanceof Error ? error.message : "Unable to refresh campaign templates.");
+          lastLoadedQueryKey.current = "";
         }
       } finally {
         if (!controller.signal.aborted) setLoadingTemplates(false);
       }
     }, 250);
-
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      setLoadingTemplates(false);
     };
   }, [industry, businessName, businessDescription, objectiveFilter, query]);
 
   const useTemplate = (item: CampaignStarterTemplate) => {
+    if (navigating) return;
+
+    const missing: string[] = [];
+    if (!item.id) missing.push("id");
+    if (!item.name) missing.push("name");
+    if (!item.providers?.length) missing.push("providers");
+    if (item.providers?.includes("googleAds") && safeArray(item.googleHeadlines).length === 0) missing.push("googleHeadlines");
+    if (item.providers?.includes("metaAds") && !item.metaPrimaryText) missing.push("metaPrimaryText");
+    if (missing.length) {
+      setToast({ msg: `Template is missing: ${missing.join(", ")}. Try another template.`, severity: "error" });
+      trackEvent("template_use_failed", { templateId: item.id, missing });
+      return;
+    }
+
+    setNavigating(true);
+    trackEvent("template_use_clicked", { templateId: item.id, objective: item.objective, industry: item.industry });
+
     const params = new URLSearchParams();
     const brandName = businessName.trim();
-    const personalize = (value: string) => personalizeTemplateCopy(value, brandName);
-    params.set("fromTemplate", "1");
-    params.set("templateId", item.id);
-    params.set("templateName", item.name);
-    params.set("industry", item.industry);
-    params.set("objective", item.objective);
-    params.set("providers", item.providers.join(","));
-    params.set("campaignName", item.name + (businessName.trim() ? " - " + businessName.trim() : ""));
-    params.set("businessName", businessName.trim());
-    params.set("businessDescription", businessDescription.trim());
-    params.set("websiteUrl", websiteUrl.trim());
-    params.set("googleCampaignType", item.googleCampaignType);
-    params.set("googlePerformanceGoal", item.googlePerformanceGoal);
-    params.set("metaOptimizationGoal", item.metaOptimizationGoal);
-    params.set("googleHeadlines", item.googleHeadlines.map(personalize).join("\n"));
-    params.set("googleDescriptions", item.googleDescriptions.map(personalize).join("\n"));
-    params.set("metaPrimaryText", personalize(item.metaPrimaryText));
-    params.set("metaHeadline", personalize(item.metaHeadline));
-    params.set("metaDescription", personalize(item.metaDescription));
-    params.set("metaCreativeFormat", item.creative.format);
-    params.set("metaCallToAction", item.creative.metaCallToAction);
-    params.set(
-      "creativePrompt",
+    const personalize = (v: string) => personalizeTemplateCopy(v, brandName);
+    const setParam = (k: string, v: string | number | undefined | null, max = 2000) => {
+      if (v === undefined || v === null) return;
+      const s = String(v);
+      if (!s.trim()) return;
+      params.set(k, truncateSafe(s, max));
+    };
+    const buildCreativePrompt = (withContext: boolean) =>
       [
-        item.creative.imagePrompt,
+        truncateSafe(item.creative?.imagePrompt ?? "", 500),
         brandName ? `Brand name: ${brandName}.` : "",
-        `Business description and saved onboarding context: ${businessDescription.trim()}`,
-        `Suggested artwork headline: ${personalize(item.creative.overlayHeadline)}`,
-        `Suggested artwork supporting text: ${personalize(item.creative.overlaySupport)}`,
-
+        withContext ? `Business description and saved onboarding context: ${truncateSafe(businessDescription.trim(), 600)}` : "",
+        `Suggested artwork headline: ${truncateSafe(personalize(item.creative?.overlayHeadline ?? ""), 150)}`,
+        `Suggested artwork supporting text: ${truncateSafe(personalize(item.creative?.overlaySupport ?? ""), 150)}`,
         "Keep the actual product or service accurate to this business. Do not invent prices, discounts, guarantees, awards or customer claims.",
-      ].filter(Boolean).join("\n").slice(0, 2000),
-    );
-    params.set("creativeStyle", item.creative.style);
-    params.set("creativeAspectRatio", item.creative.aspectRatio);
-    params.set("googleCreativeAspectRatio", item.creative.googleAspectRatio);
-    router.push("/dashboard/campaigns/new?" + params.toString());
+      ].filter(Boolean).join("\n");
+
+    params.set("fromTemplate", "1");
+    setParam("templateId", item.id);
+    setParam("templateName", item.name, 200);
+    setParam("industry", item.industry);
+    setParam("objective", item.objective);
+    setParam("providers", safeArray(item.providers).join(","), 100);
+    setParam("campaignName", item.name + (businessName.trim() ? " - " + businessName.trim() : ""), 200);
+    setParam("businessName", businessName.trim(), 200);
+    setParam("businessDescription", businessDescription.trim(), 500);
+    setParam("websiteUrl", websiteUrl.trim(), 500);
+    setParam("googleCampaignType", item.googleCampaignType);
+    setParam("googlePerformanceGoal", item.googlePerformanceGoal);
+    setParam("metaOptimizationGoal", item.metaOptimizationGoal);
+    setParam("googleHeadlines", safeArray(item.googleHeadlines).map(personalize).join("\n"), 2000);
+    setParam("googleDescriptions", safeArray(item.googleDescriptions).map(personalize).join("\n"), 2000);
+    setParam("metaPrimaryText", personalize(item.metaPrimaryText), 2000);
+    setParam("metaHeadline", personalize(item.metaHeadline), 200);
+    setParam("metaDescription", personalize(item.metaDescription), 500);
+    setParam("metaCreativeFormat", item.creative?.format);
+    setParam("metaCallToAction", item.creative?.metaCallToAction);
+    setParam("creativePrompt", buildCreativePrompt(true), 2000);
+    setParam("creativeStyle", item.creative?.style);
+    setParam("creativeAspectRatio", item.creative?.aspectRatio);
+    setParam("googleCreativeAspectRatio", item.creative?.googleAspectRatio);
+
+    const base = "/dashboard/campaigns/new?";
+    if (base.length + params.toString().length > MAX_URL_LENGTH) params.set("creativePrompt", buildCreativePrompt(false));
+    if (base.length + params.toString().length > MAX_URL_LENGTH) params.delete("googleDescriptions");
+    if (base.length + params.toString().length > MAX_URL_LENGTH) {
+      setNavigating(false);
+      setToast({ msg: "Template payload is too large. Please pick a different template.", severity: "error" });
+      trackEvent("template_use_failed", { templateId: item.id, reason: "url_too_long" });
+      return;
+    }
+    try {
+      router.push(base + params.toString());
+    } catch (err) {
+      setNavigating(false);
+      setToast({ msg: err instanceof Error ? err.message : "Could not open the campaign builder.", severity: "error" });
+    }
   };
 
+  const retryCatalog = () => {
+    setCatalogError("");
+    lastLoadedQueryKey.current = "";
+    if (!industry) void startBrowsing();
+    // Otherwise the effect will retry on next filter change
+  };
+
+  // -----------------------------------------------------------------------
+  // STEP 1: business form
+  // -----------------------------------------------------------------------
   if (!industry) {
     return (
-      <Container maxWidth="md" sx={{ py: { xs: 3, md: 6 }, px: { xs: 1.5, sm: 3 } }}>
-        <Button
-          onClick={() => router.push("/dashboard/campaigns")}
-          color="inherit"
-          startIcon={<ArrowBackRoundedIcon />}
-          sx={{ mb: 2 }}
-        >
-          Back to campaigns
-        </Button>
-        <Card variant="outlined" sx={{ borderRadius: 4 }}>
-          <CardContent sx={{ p: { xs: 2.5, md: 4 } }}>
-            <Chip icon={<AutoAwesomeRoundedIcon />} label="TEMPLATE FINDER" color="primary" size="small" sx={{ mb: 2 }} />
-            <Typography variant="h4" fontWeight={800} sx={{ letterSpacing: "-.035em", lineHeight: 1.15 }}>
-              What does your business do?
-            </Typography>
-            <Typography color="text.secondary" sx={{ mt: 1, mb: 3, lineHeight: 1.7, maxWidth: 680 }}>
-              Add a short description and we’ll show campaign and ad creative templates that fit your business. Preview the sample ad, copy and visual direction before choosing one.
-            </Typography>
-            <Stack spacing={2}>
-              {businessProfileStatus === "LOADED" && savedBusinessProfile && (
-                <Alert severity="success">
-                  Using your saved onboarding profile for <strong>{savedBusinessProfile.businessName}</strong>. Industry, business model, location and service areas are included in the business context. Review or edit these fields before choosing a template.
-                </Alert>
-              )}
-              {businessProfileStatus === "LOADING" && (
-                <Alert severity="info">Loading your saved onboarding business details…</Alert>
-              )}
-              {businessProfileStatus === "MISSING" && (
-                <Alert severity="info">No saved onboarding business profile was found. You can enter your business details below.</Alert>
-              )}
-              {businessProfileStatus === "ERROR" && (
-                <Alert severity="warning">
-                  {businessProfileError || "Your saved business profile could not be loaded."} You can still enter the details manually.
-                </Alert>
-              )}
-              <TextField
-                fullWidth
-                label="Business name (optional)"
-                value={businessName}
-                onChange={(event) => {
-                  manuallyEditedFields.current.businessName = true;
-                  setBusinessName(event.target.value);
-                }}
-                placeholder="e.g. BrightHome Services"
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/40">
+        <Container maxWidth="md" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
+          <Button
+            onClick={() => router.push("/dashboard/campaigns")}
+            color="inherit"
+            startIcon={<ArrowBackRoundedIcon />}
+            sx={{ mb: 2, textTransform: "none" }}
+          >
+            Back to campaigns
+          </Button>
+
+          <Card
+            variant="outlined"
+            sx={{
+              borderRadius: 4,
+              borderColor: "divider",
+              boxShadow: "0 24px 60px -20px rgba(37,99,235,.18)",
+              overflow: "hidden",
+            }}
+          >
+            <Box
+              sx={{
+                px: { xs: 2.5, sm: 3, md: 4 },
+                py: { xs: 3, sm: 4 },
+                background: "linear-gradient(135deg, rgba(37,99,235,.10) 0%, rgba(124,58,237,.10) 60%, rgba(236,72,153,.06) 100%)",
+                borderBottom: "1px solid",
+                borderColor: "divider",
+                position: "relative",
+              }}
+            >
+              <Chip
+                icon={<AutoAwesomeRoundedIcon />}
+                label="Template Finder"
+                color="primary"
+                size="small"
+                sx={{ mb: 2, fontWeight: 700 }}
               />
-              <TextField
-                fullWidth
-                required
-                multiline
-                minRows={4}
-                maxRows={7}
-                label="Briefly describe your business"
-                value={businessDescription}
-                onChange={(event) => {
-                  manuallyEditedFields.current.businessDescription = true;
-                  setBusinessDescription(event.target.value);
-                  setDescriptionError("");
-                }}
-                inputProps={{ maxLength: 500 }}
-                placeholder="We provide home cleaning and deep-cleaning services for homes and small offices. Customers can request a quote online."
-                error={Boolean(descriptionError)}
-                helperText={descriptionError || "Tell us what you offer and who your customers are. 1–3 sentences is enough."}
-              />
-              <TextField
-                fullWidth
-                label="Website (optional)"
-                value={websiteUrl}
-                onChange={(event) => {
-                  manuallyEditedFields.current.websiteUrl = true;
-                  setWebsiteUrl(event.target.value);
-                  setUrlError("");
-                }}
-                placeholder="https://yourbusiness.com"
-                error={Boolean(urlError)}
-                helperText={urlError || "Used as a suggested destination in the campaign builder."}
-                InputProps={{ startAdornment: <InputAdornment position="start"><LanguageRoundedIcon color="action" fontSize="small" /></InputAdornment> }}
-              />
-              <Alert severity="info">
-                Your description is matched by the AdSyntra API against its business-industry catalog. You can change the objective and search the catalog while browsing.
-              </Alert>
-              {catalogError && <Alert severity="error">{catalogError}</Alert>}
-              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-                <Button
-                  variant="contained"
-                  size="large"
-                  endIcon={<ArrowForwardRoundedIcon />}
-                  onClick={() => void startBrowsing()}
-                  disabled={businessDescription.trim().length < 20 || loadingTemplates || businessProfileStatus === "LOADING"}
-                >
-                  {businessProfileStatus === "LOADING" ? "Loading business profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
-                </Button>
+              <Typography
+                variant="h4"
+                fontWeight={900}
+                sx={{ letterSpacing: "-.04em", lineHeight: 1.1, fontSize: { xs: "1.7rem", sm: "2.1rem" } }}
+              >
+                Find the perfect starting point
+                <Box component="span" sx={{ display: "block", background: "linear-gradient(90deg,#2563eb,#7c3aed)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+                  for your next campaign
+                </Box>
+              </Typography>
+              <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
+                Describe your business — we'll match it to campaign and creative templates with real ad previews you can customize.
+              </Typography>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {[
+                  { icon: <BoltRoundedIcon fontSize="small" />, label: "Instant match" },
+                  { icon: <CheckCircleRoundedIcon fontSize="small" />, label: "Real ad previews" },
+                  { icon: <AutoAwesomeRoundedIcon fontSize="small" />, label: "Editable copy" },
+                ].map((b) => (
+                  <Chip key={b.label} size="small" icon={b.icon} label={b.label} variant="outlined" sx={{ bgcolor: "background.paper" }} />
+                ))}
+              </div>
+            </Box>
+
+            <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
+              <Box component="form" onSubmit={(e) => { e.preventDefault(); void startBrowsing(); }}>
+                <Stack spacing={2.5}>
+                  {businessProfileStatus === "LOADED" && savedBusinessProfile && !profileAlertDismissed && (
+                    <Alert severity="success" sx={{ borderRadius: 2 }} onClose={() => setProfileAlertDismissed(true)}>
+                      Using your saved onboarding profile for <strong>{savedBusinessProfile.businessName}</strong>. Review or edit before choosing.
+                    </Alert>
+                  )}
+                  {businessProfileStatus === "LOADING" && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved onboarding business details…</Alert>
+                  )}
+                  {businessProfileStatus === "MISSING" && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>No saved onboarding business profile found. Enter your details below.</Alert>
+                  )}
+                  {businessProfileStatus === "ERROR" && (
+                    <Alert
+                      severity="warning"
+                      sx={{ borderRadius: 2 }}
+                      action={
+                        <Button color="inherit" size="small" onClick={() => setBusinessProfileStatus("LOADING")}>
+                          Retry
+                        </Button>
+                      }
+                    >
+                      {businessProfileError || "Your saved business profile could not be loaded."} You can still enter details manually.
+                    </Alert>
+                  )}
+
+                  <TextField
+                    fullWidth
+                    label="Business name (optional)"
+                    value={businessName}
+                    onChange={(e) => { manuallyEditedFields.current.businessName = true; setBusinessName(e.target.value); setProfileAlertDismissed(false); }}
+                    placeholder="e.g. BrightHome Services"
+                    inputProps={{ "aria-label": "Business name" }}
+                  />
+
+                  <TextField
+                    fullWidth
+                    required
+                    autoFocus
+                    multiline
+                    minRows={4}
+                    maxRows={8}
+                    label="Briefly describe your business"
+                    value={businessDescription}
+                    onChange={(e) => { manuallyEditedFields.current.businessDescription = true; setBusinessDescription(e.target.value); setDescriptionError(""); setProfileAlertDismissed(false); }}
+                    inputProps={{ maxLength: 500, "aria-label": "Business description" }}
+                    placeholder="We provide home cleaning and deep-cleaning services for homes and small offices. Customers can request a quote online."
+                    error={Boolean(descriptionError)}
+                    helperText={descriptionError || `${businessDescription.length}/500 · Tell us what you offer and who your customers are.`}
+                  />
+
+                  <TextField
+                    fullWidth
+                    label="Website (optional)"
+                    value={websiteUrl}
+                    onChange={(e) => { manuallyEditedFields.current.websiteUrl = true; setWebsiteUrl(e.target.value); setUrlError(""); setProfileAlertDismissed(false); }}
+                    placeholder="https://yourbusiness.com"
+                    error={Boolean(urlError)}
+                    helperText={urlError || "Used as a suggested destination in the campaign builder."}
+                    inputProps={{ "aria-label": "Website URL" }}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <LanguageRoundedIcon color="action" fontSize="small" />
+                        </InputAdornment>
+                      ),
+                    }}
+                  />
+
+                  {catalogError && (
+                    <Alert
+                      severity="error"
+                      sx={{ borderRadius: 2 }}
+                      action={
+                        <Button color="inherit" size="small" startIcon={<RefreshRoundedIcon />} onClick={retryCatalog}>
+                          Retry
+                        </Button>
+                      }
+                    >
+                      {catalogError}
+                    </Alert>
+                  )}
+
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      size="large"
+                      endIcon={<ArrowForwardRoundedIcon />}
+                      disabled={businessDescription.trim().length < 20 || loadingTemplates || businessProfileStatus === "LOADING"}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 800,
+                        minWidth: 200,
+                        px: 3,
+                        py: 1.25,
+                        borderRadius: 2,
+                        background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
+                        boxShadow: "0 10px 24px -10px rgba(37,99,235,.6)",
+                        "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
+                      }}
+                    >
+                      {businessProfileStatus === "LOADING" ? "Loading profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
+                    </Button>
+                  </div>
+                </Stack>
               </Box>
-            </Stack>
-          </CardContent>
-        </Card>
-      </Container>
+            </CardContent>
+          </Card>
+
+          <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
+            <Alert severity={toast?.severity ?? "info"} onClose={() => setToast(null)} variant="filled">
+              {toast?.msg}
+            </Alert>
+          </Snackbar>
+        </Container>
+      </div>
     );
   }
 
+  // -----------------------------------------------------------------------
+  // STEP 2: template browse
+  // -----------------------------------------------------------------------
   return (
-    <Container maxWidth="xl" sx={{ py: { xs: 2.5, md: 4 }, px: { xs: 1.5, sm: 3 } }}>
-      <Stack spacing={3}>
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, flexWrap: "wrap" }}>
-          <Box>
-            <Button
-              color="inherit"
-              size="small"
-              startIcon={<ArrowBackRoundedIcon />}
-              onClick={() => {
-                setIndustry(null);
-                setTemplates([]);
-                setCatalogError("");
-                setObjectiveFilter("ALL");
-                setQuery("");
-              }}
-              sx={{ mb: 1 }}
-            >
-              Edit business description
-            </Button>
-            <Typography variant="h4" fontWeight={800} sx={{ letterSpacing: "-.035em" }}>
-              Choose a campaign starting point
-            </Typography>
-            <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-              Templates matched to {businessName.trim() || "your business"} · {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
-            </Typography>
-          </Box>
-          <Chip icon={<BusinessRoundedIcon />} label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} color="primary" variant="outlined" />
-        </Box>
-
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          {OBJECTIVE_OPTIONS.map((option) => (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/40">
+      <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
+        <Stack spacing={{ xs: 2, md: 3 }}>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <Button
+                color="inherit"
+                size="small"
+                startIcon={<ArrowBackRoundedIcon />}
+                onClick={() => {
+                  setIndustry(null);
+                  setTemplates([]);
+                  setCatalogError("");
+                  setObjectiveFilter("ALL");
+                  setQuery("");
+                  lastLoadedQueryKey.current = "";
+                }}
+                sx={{ mb: 1, textTransform: "none" }}
+              >
+                Edit business description
+              </Button>
+              <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: "-.04em", fontSize: { xs: "1.5rem", sm: "2rem" } }}>
+                Choose a campaign starting point
+              </Typography>
+              <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: { xs: ".85rem", sm: ".95rem" } }}>
+                Matched to <strong>{businessName.trim() || "your business"}</strong> · {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
+              </Typography>
+            </div>
             <Chip
-              key={option.value}
-              label={option.label}
-              color={objectiveFilter === option.value ? "primary" : "default"}
-              variant={objectiveFilter === option.value ? "filled" : "outlined"}
-              onClick={() => setObjectiveFilter(option.value)}
-              clickable
+              icon={<BusinessRoundedIcon />}
+              label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
+              color="primary"
+              variant="outlined"
+              sx={{ bgcolor: "background.paper", fontWeight: 700 }}
             />
-          ))}
+          </div>
+
+          <Box
+            sx={{
+              position: { md: "sticky" },
+              top: { md: 72 },
+              zIndex: 10,
+              borderRadius: 2.5,
+              p: { xs: 0, md: 2 },
+              bgcolor: { md: alpha(theme.palette.background.paper, 0.85) },
+              backdropFilter: { md: "blur(12px)" },
+              border: { md: "1px solid" },
+              borderColor: { md: "divider" },
+              boxShadow: { md: "0 8px 24px -12px rgba(20,30,40,.12)" },
+            }}
+          >
+            <Stack spacing={1.5}>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  overflowX: "auto",
+                  scrollSnapType: "x mandatory",
+                  pb: { xs: 0.5, md: 0 },
+                  "&::-webkit-scrollbar": { display: "none" },
+                  scrollbarWidth: "none",
+                }}
+              >
+                <TuneRoundedIcon fontSize="small" color="action" sx={{ flexShrink: 0 }} />
+                <Stack direction="row" spacing={1} sx={{ flexWrap: "nowrap" }}>
+                  {OBJECTIVE_OPTIONS.map((option) => {
+                    const active = objectiveFilter === option.value;
+                    return (
+                      <Chip
+                        key={option.value}
+                        label={option.label}
+                        color={active ? "primary" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        onClick={() => setObjectiveFilter(option.value)}
+                        clickable
+                        size="small"
+                        aria-pressed={active}
+                        sx={{
+                          flexShrink: 0,
+                          scrollSnapAlign: "start",
+                          fontWeight: active ? 700 : 500,
+                          transition: "all .15s ease",
+                          "&:hover": { transform: "translateY(-1px)" },
+                        }}
+                      />
+                    );
+                  })}
+                </Stack>
+              </Box>
+
+              <TextField
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                size="small"
+                fullWidth
+                placeholder="Search by goal, campaign type or use case…"
+                inputProps={{ "aria-label": "Search templates" }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchRoundedIcon color="action" fontSize="small" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: query ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" onClick={() => setQuery("")} aria-label="Clear search">
+                        <CloseRoundedIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : undefined,
+                  sx: { borderRadius: 2 },
+                }}
+              />
+            </Stack>
+          </Box>
+
+          {catalogError && (
+            <Alert
+              severity="error"
+              sx={{ borderRadius: 2 }}
+              action={
+                <Button color="inherit" size="small" startIcon={<RefreshRoundedIcon />} onClick={retryCatalog}>
+                  Retry
+                </Button>
+              }
+            >
+              {catalogError}
+            </Alert>
+          )}
+
+          <div className="flex justify-between items-center flex-wrap gap-2">
+            <Typography variant="body2" fontWeight={700}>
+              {loadingTemplates ? <Skeleton width={120} /> : `${templates.length} ${templates.length === 1 ? "template" : "templates"} found`}
+            </Typography>
+            {(objectiveFilter !== "ALL" || query) && (
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }}
+                sx={{ textTransform: "none" }}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+
+          <Box
+            aria-busy={loadingTemplates}
+            aria-live="polite"
+            sx={{
+              display: "grid",
+              gap: 2.5,
+              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" },
+            }}
+          >
+            {loadingTemplates
+              ? Array.from({ length: 6 }).map((_, i) => <TemplateCardSkeleton key={i} />)
+              : templates.map((item, idx) => (
+                  <Card
+                    key={item.id}
+                    variant="outlined"
+                    sx={{
+                      borderRadius: 3,
+                      height: "100%",
+                      display: "flex",
+                      flexDirection: "column",
+                      position: "relative",
+                      overflow: "hidden",
+                      transition: "transform .25s ease, box-shadow .25s ease, border-color .25s ease",
+                      "&:hover": {
+                        transform: "translateY(-4px)",
+                        boxShadow: "0 18px 40px -16px rgba(37,99,235,.35)",
+                        borderColor: "primary.main",
+                      },
+                      "&:focus-within": {
+                        boxShadow: "0 0 0 3px rgba(37,99,235,.25)",
+                      },
+                    }}
+                  >
+                    {idx === 0 && (
+                      <Box
+                        sx={{
+                          position: "absolute",
+                          top: 12,
+                          right: -34,
+                          transform: "rotate(45deg)",
+                          background: "linear-gradient(135deg,#f59e0b,#ef4444)",
+                          color: "#fff",
+                          fontSize: 10,
+                          fontWeight: 800,
+                          px: 5,
+                          py: 0.5,
+                          zIndex: 5,
+                          boxShadow: "0 4px 12px rgba(239,68,68,.35)",
+                        }}
+                        aria-hidden="true"
+                      >
+                        Popular
+                      </Box>
+                    )}
+
+                    <Box sx={{ p: 1.5, pb: 0 }}>
+                      <TemplateCreativeArtwork
+                        template={item}
+                        businessName={businessName}
+                        compact
+                        onClick={() => setPreview(item)}
+                      />
+                    </Box>
+
+                    <CardContent sx={{ p: { xs: 2, sm: 2.5 }, display: "flex", flexDirection: "column", flex: 1 }}>
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
+                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} />
+                        <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
+                      </Stack>
+
+                      <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>
+                        {item.name}
+                      </Typography>
+
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{
+                          mt: 0.75,
+                          lineHeight: 1.6,
+                          flex: 1,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 3,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                        }}
+                      >
+                        {item.description}
+                      </Typography>
+
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.5, mb: 1.5 }}>
+                        {item.providers?.includes("googleAds") && (
+                          <Chip size="small" icon={<GoogleIcon />} label="Google" variant="outlined" />
+                        )}
+                        {item.providers?.includes("metaAds") && (
+                          <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta" variant="outlined" />
+                        )}
+                        {item.creative?.formatLabel && (
+                          <Chip size="small" label={item.creative.formatLabel} variant="outlined" />
+                        )}
+                      </Stack>
+
+                      <Divider sx={{ mb: 1.5 }} />
+
+                      <Stack direction="row" spacing={1}>
+                        <Tooltip title="Preview ad copy & creative">
+                          <IconButton
+                            onClick={() => setPreview(item)}
+                            size="small"
+                            sx={{ border: 1, borderColor: "divider", borderRadius: 2, px: 1.5, height: 40, transition: "all .15s" }}
+                            aria-label={`Preview ${item.name}`}
+                          >
+                            <VisibilityRoundedIcon fontSize="small" />
+                            <Typography variant="button" sx={{ ml: 0.75, textTransform: "none", fontWeight: 700 }}>
+                              Preview
+                            </Typography>
+                          </IconButton>
+                        </Tooltip>
+                        <Button
+                          fullWidth
+                          variant="contained"
+                          endIcon={<ArrowForwardRoundedIcon />}
+                          onClick={() => useTemplate(item)}
+                          disabled={navigating}
+                          sx={{
+                            borderRadius: 2,
+                            textTransform: "none",
+                            fontWeight: 800,
+                            background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
+                            boxShadow: "0 6px 16px -8px rgba(37,99,235,.6)",
+                            "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
+                          }}
+                        >
+                          {navigating ? "Opening…" : "Use template"}
+                        </Button>
+                      </Stack>
+                    </CardContent>
+                  </Card>
+                ))}
+          </Box>
+
+          {!loadingTemplates && templates.length === 0 && (
+            <Card variant="outlined" sx={{ borderStyle: "dashed", borderRadius: 3 }}>
+              <CardContent sx={{ py: { xs: 6, md: 8 }, textAlign: "center" }}>
+                <Typography variant="h6" fontWeight={800}>No matching templates</Typography>
+                <Typography color="text.secondary" sx={{ mt: 0.75, mb: 2 }}>
+                  {query ? `No results for "${query}". Try one of these:` : "No templates for this objective. Try one of these:"}
+                </Typography>
+                <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap">
+                  {OBJECTIVE_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
+                    <Chip key={o.value} label={o.label} clickable onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
+                  ))}
+                  <Chip label="Show all" color="primary" clickable onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }} />
+                </Stack>
+              </CardContent>
+            </Card>
+          )}
         </Stack>
 
-        <TextField
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          size="small"
-          fullWidth
-          placeholder="Search templates by goal, campaign type or use case..."
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchRoundedIcon color="action" />
-              </InputAdornment>
-            ),
-          }}
-        />
+        <PreviewDialog open={Boolean(preview)} template={preview} businessName={businessName} onClose={() => setPreview(null)} onUse={useTemplate} />
 
-        {catalogError && <Alert severity="error">{catalogError}</Alert>}
-        {loadingTemplates && <Alert severity="info">Updating matches from the template catalog…</Alert>}
-
-        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-          <Typography variant="body2" fontWeight={700}>
-            {templates.length} {templates.length === 1 ? "template" : "templates"}
-          </Typography>
-          <Button color="inherit" size="small" onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }}>
-            Clear filters
-          </Button>
-        </Box>
-
-        {templates.length ? (
-          <Box className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {templates.map((item) => (
-              <Card key={item.id} variant="outlined" sx={{ borderRadius: 3, height: "100%", display: "flex", flexDirection: "column" }}>
-                <Box sx={{ px: 2, pt: 2 }}>
-                  <TemplateCreativeArtwork template={item} businessName={businessName} compact />
-                </Box>
-                <CardContent sx={{ p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
-                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
-                    <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective]} />
-                    <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
-                  </Stack>
-                  <Typography variant="h6" fontWeight={800} sx={{ mt: 1.5, lineHeight: 1.3 }}>
-                    {item.name}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.65, flex: 1 }}>
-                    {item.description}
-                  </Typography>
-                  <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1.75, mb: 2 }}>
-                    {item.providers.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
-                    {item.providers.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
-                    <Chip size="small" label={item.creative.formatLabel} variant="outlined" />
-                  </Stack>
-                  <Divider sx={{ mb: 1.75 }} />
-                  <Stack direction="row" spacing={1}>
-                    <Button fullWidth variant="outlined" onClick={() => setPreview(item)}>
-                      Preview
-                    </Button>
-                    <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => useTemplate(item)}>
-                      Use template
-                    </Button>
-                  </Stack>
-                </CardContent>
-              </Card>
-            ))}
-          </Box>
-        ) : (
-          <Card variant="outlined" sx={{ borderStyle: "dashed", borderRadius: 3 }}>
-            <CardContent sx={{ py: 6, textAlign: "center" }}>
-              <Typography variant="h6" fontWeight={800}>No matching templates</Typography>
-              <Typography color="text.secondary" sx={{ mt: 0.75 }}>
-                Try another objective or clear the search.
-              </Typography>
-              <Button sx={{ mt: 2 }} onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }}>
-                Show all templates
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-      </Stack>
-
-      <Dialog open={Boolean(preview)} onClose={() => setPreview(null)} fullWidth maxWidth="sm">
-        {preview && (
-          <>
-            <DialogTitle sx={{ pr: 6 }}>
-              {preview.name}
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {OBJECTIVE_LABELS[preview.objective]} · {CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[preview.industry]}
-              </Typography>
-            </DialogTitle>
-            <DialogContent dividers>
-              <Stack spacing={2.5}>
-                <Typography>{preview.description}</Typography>
-                <Box>
-                  <Typography variant="subtitle2" fontWeight={800}>Creative concept preview</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5 }}>
-                    This is the layout and copy direction included in the template. The final image is generated or selected by you in the campaign builder.
-                  </Typography>
-                  <MetaFeedAdPreview template={preview} businessName={businessName} />
-                </Box>
-                {preview.providers.includes("googleAds") && preview.googleCampaignType === "SEARCH" && (
-                  <GoogleSearchAdPreview template={preview} businessName={businessName} />
-                )}
-                <Box>
-                  <Typography variant="subtitle2" fontWeight={800}>Creative production brief</Typography>
-                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1, mb: 1 }}>
-                    <Chip size="small" label={preview.creative.formatLabel} />
-                    <Chip size="small" label={`Aspect ratio ${preview.creative.aspectRatio}`} />
-                    <Chip size="small" label={preview.creative.style} />
-                    <Chip size="small" label={preview.creative.layout.replace(/_/g, " ")} />
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
-                    {preview.creative.visualDirection}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" fontWeight={800}>Included ad copy</Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>META PRIMARY TEXT</Typography>
-                  <Typography variant="body2">{preview.metaPrimaryText}</Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>META HEADLINE</Typography>
-                  <Typography variant="body2">{preview.metaHeadline}</Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>GOOGLE HEADLINES</Typography>
-                  {preview.googleHeadlines.map((headline) => (
-                    <Typography key={headline} variant="body2" color="text.secondary">• {headline}</Typography>
-                  ))}
-                </Box>
-                <Alert severity="info">
-                  When you use this template, the campaign builder receives the editable ad copy, creative brief, visual style and image ratio. In AI Creative Studio you can generate image variations, save and attach a chosen asset, or select your own media from Asset Library. Budgets, schedules, accounts and tracking resources are not prefilled.
-                </Alert>
-              </Stack>
-            </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button color="inherit" onClick={() => setPreview(null)}>Close</Button>
-              <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => useTemplate(preview)}>
-                Customize this template
-              </Button>
-            </DialogActions>
-          </>
-        )}
-      </Dialog>
-    </Container>
+        <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
+          <Alert severity={toast?.severity ?? "info"} onClose={() => setToast(null)} variant="filled">
+            {toast?.msg}
+          </Alert>
+        </Snackbar>
+      </Container>
+    </div>
   );
 }

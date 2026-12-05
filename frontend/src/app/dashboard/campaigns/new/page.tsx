@@ -679,6 +679,8 @@ type LiveCampaignApiResponse = {
 type CampaignCreativeTargetReference = {
   generationId: string;
   capabilityId: string;
+  targetId?: string;
+  templateAd?: CreativeTemplateAdContext;
   requirementId: string;
   role: GeneratedCreativeAsset["role"];
   assetIndex: number;
@@ -12457,6 +12459,8 @@ export default function CreateCampaignPage() {
       const assignment: CampaignCreativeTargetReference = {
         generationId: generatedAsset.generationId,
         capabilityId: generatedAsset.capabilityId,
+        ...(generatedAsset.targetId ? { targetId: generatedAsset.targetId } : {}),
+        ...(generatedAsset.templateAd ? { templateAd: generatedAsset.templateAd } : {}),
         requirementId: generatedAsset.requirementId,
         role: generatedAsset.role,
         assetIndex: generatedAsset.assetIndex,
@@ -12479,11 +12483,16 @@ export default function CreateCampaignPage() {
         [savedAsset.id]: assignment,
       }));
 
+      const templateAdLabel = generatedAsset.templateAd
+        ? ` · ${generatedAsset.templateAd.groupName} → ${generatedAsset.templateAd.adName}`
+        : "";
       setAssetNotice(
-        `${savedAsset.name} was saved to the Asset Library and attached to ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${generatedAsset.requirementId}.`,
+        `${savedAsset.name} was saved to the Asset Library and attached to ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${generatedAsset.requirementId}${templateAdLabel}.`,
       );
       setAiCreativeNotice(
-        `Saved and attached ${generatedAsset.name} to the ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} campaign requirement ${generatedAsset.requirementId}. The private media must still be uploaded to the provider before LIVE ad creation.`,
+        generatedAsset.templateAd
+          ? `Saved ${generatedAsset.name} to the Asset Library and recorded its campaign-draft target ${generatedAsset.templateAd.groupName} → ${generatedAsset.templateAd.adName} (${generatedAsset.requirementId}). Provider upload and creation of the separate live ad are still required.`
+          : `Saved and attached ${generatedAsset.name} to the ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} campaign requirement ${generatedAsset.requirementId}. The private media must still be uploaded to the provider before LIVE ad creation.`,
       );
     } catch (saveError) {
       setAiCreativeError(

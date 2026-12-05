@@ -2996,6 +2996,48 @@ export default function CreateCampaignPage() {
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] = useState<
     NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>
   >([]);
+  type TemplateAdCopyDraft = {
+    primaryTexts: string[];
+    headlines: string[];
+    descriptions: string[];
+    callToAction: string;
+  };
+  const [templateAdCopyDrafts, setTemplateAdCopyDrafts] = useState<Record<string, TemplateAdCopyDraft>>({});
+  useEffect(() => {
+    if (!templateCampaignHierarchy) {
+      setTemplateAdCopyDrafts({});
+      return;
+    }
+    const nextDrafts: Record<string, TemplateAdCopyDraft> = {};
+    const addDraft = (targetId: string, seed: TemplateAdCopyDraft) => {
+      const copy = generatedCapabilityCopies.find((item) => item.targetId === targetId);
+      const values = (field: string) => (copy?.texts ?? []).filter((item) => item.field === field).map((item) => item.text);
+      const primaryTexts = values("PRIMARY_TEXT");
+      const headlines = values("HEADLINE");
+      const descriptions = values("DESCRIPTION");
+      const callToAction = values("CALL_TO_ACTION");
+      nextDrafts[targetId] = {
+        primaryTexts: primaryTexts.length ? primaryTexts : seed.primaryTexts,
+        headlines: headlines.length ? headlines : seed.headlines,
+        descriptions: descriptions.length ? descriptions : seed.descriptions,
+        callToAction: callToAction[0] ?? seed.callToAction,
+      };
+    };
+    templateCampaignHierarchy.campaign.googleAds?.adGroups.forEach((group) => {
+      group.ads.forEach((ad) => addDraft("GOOGLE_AD_GROUP:" + group.id + ":" + ad.id, {
+        primaryTexts: [], headlines: ad.headlines, descriptions: ad.descriptions, callToAction: "",
+      }));
+    });
+    templateCampaignHierarchy.campaign.metaAds?.adSets.forEach((adSet) => {
+      adSet.ads.forEach((ad) => addDraft("META_AD_SET:" + adSet.id + ":" + ad.id, {
+        primaryTexts: ad.primaryText ? [ad.primaryText] : [],
+        headlines: ad.headline ? [ad.headline] : [],
+        descriptions: ad.description ? [ad.description] : [],
+        callToAction: ad.callToAction,
+      }));
+    });
+    setTemplateAdCopyDrafts(nextDrafts);
+  }, [templateCampaignHierarchy, generatedCapabilityCopies]);
   const [appliedCapabilityCopyKeys, setAppliedCapabilityCopyKeys] = useState<
     Record<string, true>
   >({});
@@ -8763,6 +8805,7 @@ export default function CreateCampaignPage() {
             campaignName: templateCampaignHierarchy.campaign.name,
             hierarchy: templateCampaignHierarchy.campaign.googleAds,
             generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "googleAds"),
+            adCopyDrafts: Object.fromEntries(Object.entries(templateAdCopyDrafts).filter(([targetId]) => targetId.startsWith("GOOGLE_AD_GROUP:"))),
             assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("googleAds")),
           },
         },
@@ -8778,6 +8821,7 @@ export default function CreateCampaignPage() {
             campaignName: templateCampaignHierarchy.campaign.name,
             hierarchy: templateCampaignHierarchy.campaign.metaAds,
             generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "metaAds"),
+            adCopyDrafts: Object.fromEntries(Object.entries(templateAdCopyDrafts).filter(([targetId]) => targetId.startsWith("META_AD_SET:"))),
             assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("metaAds")),
           },
         },
@@ -17395,6 +17439,63 @@ export default function CreateCampaignPage() {
                         );
                       })}
                     </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {templateCampaignHierarchy && (
+              <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">
+                <div>
+                  <h3 className="font-bold text-slate-900">Template ad copy drafts</h3>
+                  <p className="mt-1 text-xs text-slate-500">Every template ad has its own editable draft. Generated copy fills the matching ad when available; otherwise the template seed copy remains editable. These drafts are included in the prepared provider request, but live provider ad creation still needs its own execution support.</p>
+                </div>
+                {templateCampaignHierarchy.campaign.googleAds?.adGroups.map((group) => (
+                  <div key={group.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                    <p className="text-sm font-semibold text-slate-900">Google Ads · {group.name}</p>
+                    {group.ads.map((ad) => {
+                      const targetId = "GOOGLE_AD_GROUP:" + group.id + ":" + ad.id;
+                      const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, descriptions: ad.descriptions, callToAction: "" };
+                      const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                      return (
+                        <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
+                          <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
+                          <label className="block text-xs font-medium text-slate-600">Headlines
+                            <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Descriptions
+                            <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+                {templateCampaignHierarchy.campaign.metaAds?.adSets.map((adSet) => (
+                  <div key={adSet.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                    <p className="text-sm font-semibold text-slate-900">Meta Ads · {adSet.name}</p>
+                    {adSet.ads.map((ad) => {
+                      const targetId = "META_AD_SET:" + adSet.id + ":" + ad.id;
+                      const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };
+                      const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                      return (
+                        <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
+                          <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
+                          <label className="block text-xs font-medium text-slate-600">Primary text
+                            <textarea rows={3} value={draft.primaryTexts.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, primaryTexts: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Headline
+                            <input value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: [event.target.value] } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Description
+                            <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Call to action
+                            <input value={draft.callToAction} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, callToAction: event.target.value } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
               </div>

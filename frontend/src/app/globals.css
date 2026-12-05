@@ -582,3 +582,44 @@ html[data-theme="dark"] .overview-metric-icon.bg-amber-50 {background:#40321d;co
   .marketing-preview,.marketing-feature-card,.marketing-header-cta,.marketing-primary-button,.marketing-secondary-button,.marketing-cta-button {transition:none;}
   .marketing-feature-card:hover,.marketing-primary-button:hover,.marketing-cta-button:hover {transform:none;}
 }
+
+
+/* Campaign Template Finder: readable cards, grouped provider metadata and polished previews. */
+.template-picker-page {
+  --template-accent: #4f46e5;
+  --template-accent-soft: #eef2ff;
+  --template-border: #e5eaf3;
+  --template-muted: #64748b;
+}
+.template-picker-page .MuiCard-root { border-color: var(--template-border); }
+.template-picker-page .MuiChip-root { max-width: 100%; font-weight: 650; }
+.template-picker-page .MuiChip-label { overflow-wrap: anywhere; }
+.template-picker-page .MuiDialogTitle-root { color: #18233b; }
+.template-picker-page .template-artwork { isolation: isolate; user-select: none; }
+.template-picker-page .template-artwork[role="button"]:focus-visible { outline: 3px solid rgba(79,70,229,.48); outline-offset: 3px; }
+.template-picker-page .template-format-card { min-width: 0; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.template-picker-page .template-format-card:hover { border-color: rgba(99,102,241,.48); box-shadow: 0 12px 28px rgba(15,23,42,.06); transform: translateY(-2px); }
+.template-picker-page .MuiTabs-indicator { height: 3px; border-radius: 99px 99px 0 0; }
+.template-picker-page .MuiTab-root { letter-spacing: 0; }
+html[data-theme="dark"] .template-picker-page {
+  --template-accent: #a5b4fc;
+  --template-accent-soft: #1e293b;
+  --template-border: #29384d;
+  --template-muted: #94a3b8;
+}
+html[data-theme="dark"] .template-picker-page .MuiDialogTitle-root {
+  color: #e2e8f0;
+  background: linear-gradient(120deg, rgba(30,41,59,.98), rgba(15,23,42,.98) 58%, rgba(49,46,129,.24)) !important;
+}
+html[data-theme="dark"] .template-picker-page .template-format-card { background: #111c2e !important; }
+html[data-theme="dark"] .template-picker-page .template-artwork .MuiTypography-root { color: inherit; }
+@media (max-width: 640px) {
+  .template-picker-page .MuiDialogActions-root { flex-wrap: wrap; }
+  .template-picker-page .MuiDialogActions-root .MuiButton-root { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .template-picker-page .template-format-card,
+  .template-picker-page .template-artwork { transition: none !important; }
+  .template-picker-page .template-format-card:hover,
+  .template-picker-page .template-artwork:hover { transform: none !important; }
+}

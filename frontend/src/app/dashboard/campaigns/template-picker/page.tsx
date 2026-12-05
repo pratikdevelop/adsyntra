@@ -191,119 +191,125 @@ function TemplateCreativeArtwork({
   const c = template.creative;
   if (!c) {
     return (
-      <Box sx={{ p: 2, borderRadius: 2, border: "1px dashed", borderColor: "divider", textAlign: "center" }}>
-        <Typography variant="caption" color="text.secondary">
-          Preview unavailable for this template
-        </Typography>
+      <Box className="template-artwork-empty" sx={{ p: 2, borderRadius: 3, border: "1px dashed", borderColor: "divider", textAlign: "center" }}>
+        <Typography variant="caption" color="text.secondary">Preview unavailable for this template</Typography>
       </Box>
     );
   }
 
   const brand = businessName?.trim() || "[Brand Name]";
   const bg = c.backgroundColor || "#f5f6f8";
-  const accent = c.accentColor || "#3b82f6";
+  const accent = c.accentColor || "#4f46e5";
   const text = c.textColor || "#111827";
-  const ratioCss = (c.aspectRatio || "4/5").replace("/", " / ").trim();
+  const ratioCss = (c.aspectRatio || "4:5").replace(":", " / ");
+  const conceptLabel = c.layout === "PRODUCT_HERO"
+    ? "THE PRODUCT EDIT"
+    : c.layout === "SERVICE_IN_ACTION"
+      ? "SERVICE THAT SHOWS UP"
+      : c.layout === "LEARNING_MOMENT"
+        ? "MAKE ROOM TO GROW"
+        : c.layout === "PROPERTY_SHOWCASE"
+          ? "A PLACE TO BELONG"
+          : c.layout === "SOFTWARE_WORKFLOW"
+            ? "WORK SMARTER"
+            : c.layout === "VENUE_EXPERIENCE"
+              ? "THE EXPERIENCE"
+              : "MADE FOR YOUR BRAND";
 
   return (
     <div
-      className={`rounded-2xl overflow-hidden border border-solid border-[color:var(--mui-palette-divider)] ${
-        onClick ? "cursor-pointer transition-transform duration-200 hover:scale-[1.01]" : ""
-      }`}
+      className={`template-artwork relative overflow-hidden rounded-2xl border border-solid border-[color:var(--mui-palette-divider)] ${onClick ? "cursor-pointer transition duration-200 hover:-translate-y-0.5 hover:shadow-lg" : ""}`}
       onClick={onClick}
       role={onClick ? "button" : undefined}
       tabIndex={onClick ? 0 : undefined}
-      onKeyDown={
-        onClick
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
+      onKeyDown={onClick ? (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      } : undefined}
       aria-label={onClick ? `Preview ${template.name} creative` : undefined}
     >
       <Box
         sx={{
           position: "relative",
-          aspectRatio: ratioCss,
-          minHeight: compact ? 156 : 260,
+          height: compact ? 210 : "auto",
+          minHeight: compact ? 210 : 320,
+          aspectRatio: compact ? "auto" : ratioCss,
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          p: compact ? 1.75 : 2.5,
-          background: `linear-gradient(145deg, ${bg} 0%, #ffffff 100%)`,
+          p: compact ? { xs: 2, sm: 2.5 } : 3,
+          background: `radial-gradient(circle at 78% 28%, ${withAlpha(accent, 0.19)}, transparent 34%), linear-gradient(135deg, ${bg} 0%, #ffffff 58%, ${withAlpha(accent, 0.08)} 100%)`,
           color: text,
         }}
       >
-        <Box
-          sx={{
-            position: "absolute",
-            width: compact ? "70%" : "74%",
-            aspectRatio: "1",
-            borderRadius: c.layout === "PROPERTY_SHOWCASE" ? "28%" : "50%",
-            right: compact ? "-20%" : "-13%",
-            top: compact ? "12%" : "8%",
-            background: `linear-gradient(135deg, ${withAlpha(accent, 0.33)}, ${withAlpha(accent, 0.09)})`,
-            transform: "rotate(-14deg)",
-          }}
-        />
-        <Box
-          sx={{
-            position: "absolute",
-            width: "48%",
-            height: "34%",
-            right: "13%",
-            top: "24%",
-            borderRadius: c.layout === "PRODUCT_HERO" ? "18px" : "48% 48% 18px 18px",
-            border: "1px solid",
-            borderColor: withAlpha(accent, 0.45),
-            background: `linear-gradient(155deg, #ffffffbb, ${withAlpha(accent, 0.2)})`,
-            boxShadow: "0 18px 40px rgba(20,30,40,.10)",
-            transform: "rotate(7deg)",
-          }}
-        />
-
-        <div className="relative z-10">
-          <Typography sx={{ fontSize: compact ? 9 : 10, fontWeight: 800, letterSpacing: ".02em", textTransform: "none" }}>
-            {brand}
-          </Typography>
-          <Typography sx={{ mt: compact ? 1.6 : 2.5, maxWidth: "76%", fontSize: compact ? 18 : 27, lineHeight: 1.04, fontWeight: 900, letterSpacing: "-.04em" }}>
+        <Box sx={{ position: "absolute", width: "58%", aspectRatio: "1", borderRadius: "50%", right: "-13%", top: "-36%", border: `1px solid ${withAlpha(accent, 0.18)}`, boxShadow: `0 0 0 16px ${withAlpha(accent, 0.035)}, 0 0 0 34px ${withAlpha(accent, 0.025)}` }} />
+        <Box sx={{ position: "absolute", right: "7%", bottom: "13%", width: "49%", height: "12%", borderRadius: "50%", background: `linear-gradient(90deg, transparent, ${withAlpha(accent, 0.22)}, transparent)`, filter: "blur(8px)" }} />
+        {c.layout === "PRODUCT_HERO" ? (
+          <Box
+            sx={{
+              position: "absolute", right: "13%", top: "24%", width: "25%", height: "57%", minHeight: 104,
+              borderRadius: "15px 15px 20px 20px", border: `1px solid ${withAlpha(accent, 0.28)}`,
+              background: `linear-gradient(110deg, #ffffff 0%, ${withAlpha(accent, 0.10)} 100%)`,
+              boxShadow: "0 22px 38px rgba(26,35,55,.14), inset 5px 0 12px rgba(255,255,255,.9)",
+              transform: "rotate(5deg)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1,
+            }}
+          >
+            <Box sx={{ position: "absolute", top: -9, width: "42%", height: 12, borderRadius: "5px 5px 2px 2px", bgcolor: accent, boxShadow: "0 3px 6px rgba(20,30,50,.12)" }} />
+            <Box sx={{ width: "72%", textAlign: "center", px: 0.5 }}>
+              <Box sx={{ width: 25, height: 25, mx: "auto", mb: 1, borderRadius: "50%", background: `linear-gradient(135deg, ${accent}, ${withAlpha(accent, 0.45)})`, boxShadow: `0 4px 12px ${withAlpha(accent, 0.22)}` }} />
+              <Typography sx={{ fontSize: compact ? 8 : 10, lineHeight: 1.1, fontWeight: 900, letterSpacing: ".11em", color: text }}>
+                {brand.length > 14 ? brand.slice(0, 14).toUpperCase() : brand.toUpperCase()}
+              </Typography>
+              <Box sx={{ height: 2, width: "70%", mx: "auto", mt: 0.8, borderRadius: 2, bgcolor: withAlpha(accent, 0.48) }} />
+              <Typography sx={{ mt: 0.7, fontSize: 7, letterSpacing: ".08em", color: withAlpha(text, 0.58) }}>PRODUCT STORY</Typography>
+            </Box>
+          </Box>
+        ) : (
+          <Box
+            sx={{
+              position: "absolute", right: "8%", top: "23%", width: "39%", height: "58%",
+              borderRadius: "18px", border: `1px solid ${withAlpha(accent, 0.24)}`,
+              background: `linear-gradient(145deg, #ffffff 0%, ${withAlpha(accent, 0.12)} 100%)`,
+              boxShadow: "0 22px 38px rgba(26,35,55,.13)",
+              transform: "rotate(3deg)", zIndex: 1, p: 1.25,
+              display: "flex", flexDirection: "column", justifyContent: "space-between",
+            }}
+          >
+            <div className="flex items-center gap-1.5">
+              <Box sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: accent }} />
+              <Box sx={{ height: 3, width: "42%", borderRadius: 3, bgcolor: withAlpha(text, 0.3) }} />
+            </div>
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1 }}>
+              <Box sx={{ width: "58%", aspectRatio: "1", borderRadius: c.layout === "PROPERTY_SHOWCASE" ? "18% 18% 5% 5%" : "50%", background: `linear-gradient(135deg, ${withAlpha(accent, 0.62)}, ${withAlpha(accent, 0.16)})`, boxShadow: `0 12px 24px ${withAlpha(accent, 0.16)}` }} />
+            </Box>
+            <Box>
+              <Box sx={{ height: 4, width: "82%", borderRadius: 3, bgcolor: withAlpha(text, 0.55), mb: 0.7 }} />
+              <Box sx={{ height: 3, width: "57%", borderRadius: 3, bgcolor: withAlpha(text, 0.24) }} />
+            </Box>
+          </Box>
+        )}
+        <Box sx={{ position: "absolute", right: "35%", top: "38%", width: "16%", height: "39%", borderRadius: "12px 12px 15px 15px", border: `1px solid ${withAlpha(accent, 0.2)}`, background: `linear-gradient(125deg, #fff, ${withAlpha(accent, 0.16)})`, boxShadow: "0 15px 24px rgba(26,35,55,.10)", transform: "rotate(-8deg)", zIndex: 0 }} />
+        <div className="relative z-10 flex max-w-[64%] flex-col">
+          <Typography sx={{ fontSize: compact ? 8 : 10, fontWeight: 900, letterSpacing: ".18em", color: accent }}>{conceptLabel}</Typography>
+          <Typography sx={{ mt: 0.8, fontSize: compact ? 9 : 12, fontWeight: 800, letterSpacing: ".02em", opacity: 0.8 }}>{brand}</Typography>
+          <Typography sx={{ mt: compact ? 1.2 : 2.2, maxWidth: "100%", fontSize: compact ? 21 : 34, lineHeight: 1.02, fontWeight: 900, letterSpacing: "-.055em" }}>
             {personalizeTemplateCopy(c.overlayHeadline, businessName)}
           </Typography>
-          <Typography sx={{ mt: 0.8, maxWidth: "68%", fontSize: compact ? 9 : 12, lineHeight: 1.45, opacity: 0.78 }}>
+          <Typography sx={{ mt: 1, maxWidth: "94%", fontSize: compact ? 10 : 14, lineHeight: 1.45, opacity: 0.75 }}>
             {personalizeTemplateCopy(c.overlaySupport, businessName)}
           </Typography>
         </div>
-
-        <div className="relative z-10 flex items-center justify-between">
-          <Chip
-            size="small"
-            label={c.cta}
-            sx={{
-              height: compact ? 22 : 28,
-              borderRadius: 1.5,
-              fontWeight: 800,
-              fontSize: compact ? 9 : 11,
-              color: "#fff",
-              backgroundColor: accent,
-            }}
-          />
-          <Typography sx={{ fontSize: compact ? 8 : 9, fontWeight: 700, letterSpacing: ".02em", opacity: 0.7 }}>
-            Image concept
-          </Typography>
+        <div className="relative z-10 mt-auto flex items-center gap-2 pt-3">
+          <span className="inline-flex items-center rounded-full px-3 py-1.5 text-[10px] font-extrabold text-white shadow-sm" style={{ backgroundColor: accent }}>{c.cta}</span>
+          <span className="rounded-full border border-white/70 bg-white/65 px-2.5 py-1 text-[9px] font-bold tracking-wide text-slate-600 backdrop-blur">CREATIVE CONCEPT</span>
         </div>
       </Box>
-      <Box sx={{ px: 1.5, py: 1, backgroundColor: "background.paper" }}>
-        <Typography variant="caption" fontWeight={800} display="block">
-          {c.formatLabel}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          {c.aspectRatio} · {c.style}
-        </Typography>
+      <Box className="flex items-center justify-between gap-3" sx={{ px: 1.75, py: 1.1, bgcolor: "background.paper" }}>
+        <Typography variant="caption" fontWeight={800}>Visual direction</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right" }}>{c.aspectRatio} · {c.style}</Typography>
       </Box>
     </div>
   );
@@ -315,33 +321,69 @@ function TemplateCreativeArtwork({
 
 function MetaFeedAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
   return (
-    <div className="w-full max-w-[360px] mx-auto rounded-3xl overflow-hidden border border-solid border-[color:var(--mui-palette-divider)] bg-[color:var(--mui-palette-background-paper)] shadow-sm">
-      <Box sx={{ p: 1.75 }}>
-        <Typography variant="caption" color="text.secondary" fontWeight={700}>
-          Meta feed ad preview
-        </Typography>
-        <Typography variant="body2" fontWeight={800} sx={{ mt: 0.5 }}>
-          {businessName?.trim() || "[Brand Name]"}
-        </Typography>
-        <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.55 }}>
+    <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_22px_60px_-30px_rgba(15,23,42,.38)]">
+      <Box sx={{ p: 2 }}>
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-black text-white" style={{ background: template.creative?.accentColor ?? "#4f46e5" }}>
+            {(businessName?.trim() || "B").slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <Typography variant="body2" fontWeight={850} noWrap>{businessName?.trim() || "[Brand Name]"}</Typography>
+            <Typography variant="caption" color="text.secondary">Sponsored · Meta Feed</Typography>
+          </div>
+          <span className="text-xs font-bold text-slate-400">•••</span>
+        </div>
+        <Typography variant="body2" sx={{ mt: 1.5, lineHeight: 1.6 }}>
           {personalizeTemplateCopy(template.metaPrimaryText, businessName)}
         </Typography>
       </Box>
       <Box sx={{ px: 1.5 }}>
         <TemplateCreativeArtwork template={template} businessName={businessName} compact />
       </Box>
-      <Box sx={{ p: 1.75 }}>
-        <Typography variant="caption" color="text.secondary">
-          {personalizeTemplateCopy(template.metaDescription, businessName)}
-        </Typography>
-        <Typography variant="body2" fontWeight={900} sx={{ mt: 0.25 }}>
-          {personalizeTemplateCopy(template.metaHeadline, businessName)}
-        </Typography>
-        <div className="mt-3 py-2 px-3 rounded-lg bg-[color:var(--mui-palette-action-hover)] flex justify-between items-center">
-          <Typography variant="caption" color="text.secondary">Sponsored</Typography>
-          <Typography variant="caption" fontWeight={900}>{template.creative?.cta ?? "Learn more"}</Typography>
+      <Box sx={{ p: 2 }}>
+        <Typography variant="caption" color="text.secondary">{personalizeTemplateCopy(template.metaDescription, businessName)}</Typography>
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <Typography variant="body2" fontWeight={900} sx={{ lineHeight: 1.3 }}>{personalizeTemplateCopy(template.metaHeadline, businessName)}</Typography>
+          <span className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-extrabold text-white" style={{ background: template.creative?.accentColor ?? "#4f46e5" }}>
+            {template.creative?.cta ?? "Learn more"}
+          </span>
         </div>
       </Box>
+      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 text-[10px] font-semibold text-slate-500">
+        <span>Illustrative feed preview</span><span>Not a live placement render</span>
+      </div>
+    </div>
+  );
+}
+
+function GoogleVisualAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
+  const isApp = template.googleCampaignType === "APP";
+  const eyebrow = isApp ? "Google App campaign" : template.googleCampaignType === "DEMAND_GEN" ? "Google Demand Gen" : "Google Display";
+  return (
+    <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_22px_60px_-30px_rgba(15,23,42,.38)]">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-sm font-black text-blue-600">G</span>
+          <div><Typography variant="body2" fontWeight={850}>Google Ads</Typography><Typography variant="caption" color="text.secondary">{eyebrow}</Typography></div>
+        </div>
+        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700">Ad preview</span>
+      </div>
+      <Box sx={{ p: 1.5 }}><TemplateCreativeArtwork template={template} businessName={businessName} compact /></Box>
+      <Box sx={{ px: 2, pb: 2 }}>
+        <Typography variant="body2" fontWeight={850} sx={{ lineHeight: 1.35 }}>
+          {personalizeTemplateCopy(safeArray(template.googleHeadlines)[0] ?? template.name, businessName)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.6, lineHeight: 1.55 }}>
+          {personalizeTemplateCopy(safeArray(template.googleDescriptions)[0] ?? template.description, businessName)}
+        </Typography>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className="truncate text-[10px] font-semibold text-slate-500">{businessName?.trim() || "[Brand Name]"}</span>
+          <span className="rounded-lg bg-blue-600 px-3 py-2 text-[11px] font-extrabold text-white">Learn more</span>
+        </div>
+      </Box>
+      <div className="border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 text-[10px] font-semibold text-slate-500">
+        Illustrative creative layout · provider requirements shown separately
+      </div>
     </div>
   );
 }
@@ -419,6 +461,28 @@ function getCreativeFormatSummaries(
           },
         }
       : {}),
+  }));
+}
+
+function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
+  const grouped = new Map<string, { formats: Set<string>; placements: Set<string> }>();
+  for (const provider of template.providers ?? []) {
+    grouped.set(provider, { formats: new Set<string>(), placements: new Set<string>() });
+  }
+  for (const format of getTemplateCreativeFormats(template)) {
+    const current = grouped.get(format.provider) ?? { formats: new Set<string>(), placements: new Set<string>() };
+    current.formats.add(format.format.replace(/_/g, " ").replace("SINGLE ", ""));
+    for (const placement of format.placements) current.placements.add(placement.replace(/_/g, " "));
+    grouped.set(format.provider, current);
+  }
+  return [...grouped.entries()].map(([provider, values]) => ({
+    provider,
+    formats: values.formats.size > 0
+      ? [...values.formats]
+      : provider === "googleAds" && template.googleCampaignType === "SEARCH"
+        ? ["Text-only search"]
+        : ["Campaign setup"],
+    placements: [...values.placements],
   }));
 }
 
@@ -521,95 +585,113 @@ function PreviewDialog({
 
   useEffect(() => {
     if (open) setTab(0);
-  }, [open]);
+  }, [open, template?.id]);
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      fullWidth
+      maxWidth="lg"
+      fullScreen={fullScreen}
+      sx={{ "& .MuiDialog-paper": { borderRadius: { xs: 0, sm: 4 }, overflow: "hidden", backgroundImage: "none", boxShadow: "0 28px 90px rgba(15,23,42,.24)" } }}
+    >
       {template && (
         <>
-          <DialogTitle
-            sx={{ pr: 6, pb: 1, background: "linear-gradient(135deg, rgba(59,130,246,.06), rgba(168,85,247,.06))" }}
-          >
-            <div className="flex gap-2 flex-wrap mb-1">
+          <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: 2.5, pr: 7, background: "linear-gradient(120deg, rgba(238,242,255,.96), rgba(248,250,252,.98) 58%, rgba(245,243,255,.96))", borderBottom: 1, borderColor: "divider" }}>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <Chip size="small" color="primary" label={OBJECTIVE_LABELS[template.objective] ?? template.objective} />
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
+              {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
+              {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
             </div>
-            <Typography variant="h6" fontWeight={800}>{template.name}</Typography>
-            <IconButton onClick={onClose} sx={{ position: "absolute", right: 8, top: 8 }} aria-label="Close preview">
+            <Typography variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 780, lineHeight: 1.6 }}>{template.description}</Typography>
+            <IconButton onClick={onClose} sx={{ position: "absolute", right: 12, top: 12, bgcolor: "rgba(255,255,255,.72)", "&:hover": { bgcolor: "#fff" } }} aria-label="Close preview">
               <CloseRoundedIcon />
             </IconButton>
           </DialogTitle>
-
-          <Box sx={{ px: 3, borderBottom: 1, borderColor: "divider" }}>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)}>
-              <Tab label="Preview" />
-              <Tab label="Copy" />
-              <Tab label="Brief" />
+          <Box sx={{ px: { xs: 1, sm: 3 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 54, "& .MuiTab-root": { minHeight: 54, textTransform: "none", fontWeight: 800, fontSize: 13 } }}>
+              <Tab label="Ad preview" /><Tab label="Copy & messaging" /><Tab label="Creative requirements" />
             </Tabs>
           </Box>
-
-          <DialogContent dividers sx={{ minHeight: 360 }}>
+          <DialogContent dividers sx={{ minHeight: 420, maxHeight: { sm: "66vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
             {tab === 0 && (
-              <Stack spacing={2.5} alignItems="center">
-                <Typography variant="body2" color="text.secondary" textAlign="center">{template.description}</Typography>
-                <MetaFeedAdPreview template={template} businessName={businessName} />
-                {template.providers?.includes("googleAds") && template.googleCampaignType === "SEARCH" && (
-                  <Box sx={{ width: "100%", maxWidth: 480 }}>
-                    <GoogleSearchAdPreview template={template} businessName={businessName} />
+              <Stack spacing={2.5}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Typography variant="subtitle1" fontWeight={900}>How the ad could look</Typography>
+                    <Typography variant="caption" color="text.secondary">Illustrative layouts using this template’s sample copy and creative direction.</Typography>
+                  </div>
+                  <Chip size="small" icon={<VisibilityRoundedIcon />} label="Preview only" variant="outlined" />
+                </div>
+                <div className="grid w-full grid-cols-1 items-start gap-5 lg:grid-cols-2">
+                  {template.providers?.includes("metaAds") && <MetaFeedAdPreview template={template} businessName={businessName} />}
+                  {template.providers?.includes("googleAds") && (
+                    template.googleCampaignType === "SEARCH"
+                      ? <GoogleSearchAdPreview template={template} businessName={businessName} />
+                      : <GoogleVisualAdPreview template={template} businessName={businessName} />
+                  )}
+                </div>
+                {creativeFormats.length > 0 && (
+                  <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+                    <Typography variant="caption" fontWeight={900} color="text.secondary">AVAILABLE CREATIVE FORMATS</Typography>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {creativeFormats.map((format) => <Chip key={format.id} size="small" variant="outlined" label={`${format.provider === "googleAds" ? "Google" : "Meta"} · ${format.format.replace(/_/g, " ")}`} />)}
+                    </div>
                   </Box>
                 )}
+                <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
+                  These are design previews, not exact live-placement screenshots. Actual media, account eligibility and provider rendering are verified separately in the campaign workflow.
+                </Alert>
               </Stack>
             )}
             {tab === 1 && (
-              <Stack spacing={2}>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <CopyBlock label="Meta primary text" value={template.metaPrimaryText} />
                 <CopyBlock label="Meta headline" value={template.metaHeadline} />
                 <CopyBlock label="Meta description" value={template.metaDescription} />
                 <CopyBlock label="Google headlines" value={safeArray(template.googleHeadlines).join("\n")} multiline />
                 <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />
-              </Stack>
+              </div>
             )}
             {tab === 2 && (
-              <Stack spacing={2}>
-                <div className="flex gap-2 flex-wrap">
-                  <Chip size="small" label={template.creative?.formatLabel ?? "—"} />
-                  <Chip size="small" label={`Aspect ratio ${template.creative?.aspectRatio ?? "—"}`} />
-                  <Chip size="small" label={template.creative?.style ?? "—"} />
-                  <Chip size="small" label={(template.creative?.layout ?? "—").replace(/_/g, " ")} />
+              <Stack spacing={2.5}>
+                <Box sx={{ p: 2.25, borderRadius: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+                  <Typography variant="subtitle1" fontWeight={900}>Creative direction</Typography>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Chip size="small" label={template.creative?.formatLabel ?? "—"} />
+                    <Chip size="small" label={`Aspect ratio ${template.creative?.aspectRatio ?? "—"}`} />
+                    <Chip size="small" label={template.creative?.style ?? "—"} />
+                    <Chip size="small" label={(template.creative?.layout ?? "—").replace(/_/g, " ")} />
+                  </div>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.75 }}>{template.creative?.visualDirection || "No visual direction provided."}</Typography>
+                </Box>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <Typography variant="subtitle1" fontWeight={900}>Provider & placement requirements</Typography>
+                    <Typography variant="caption" color="text.secondary">Format recommendations carried into the campaign builder.</Typography>
+                  </div>
+                  <Typography variant="caption" color="text.secondary">{creativeFormats.length} creative options</Typography>
                 </div>
-                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-                  {template.creative?.visualDirection || "No visual direction provided."}
-                </Typography>
-                <Divider />
-                <Typography variant="subtitle2" fontWeight={800}>
-                  Provider and placement-aware creative formats
-                </Typography>
                 {creativeFormats.length === 0 ? (
                   <Alert severity="info">This template has no visual media format for its provider campaign type.</Alert>
                 ) : (
-                  <Stack spacing={1}>
+                  <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
                     {creativeFormats.map((format) => (
-                      <Box
-                        key={format.id}
-                        sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}
-                      >
+                      <Box key={format.id} className="template-format-card" sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper", minWidth: 0 }}>
                         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
                           <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
                           <Chip size="small" variant="outlined" label={format.format.replace(/_/g, " ")} />
-                          {format.deliveryModel === "ASSET_INPUT" && (
-                            <Chip size="small" variant="outlined" color="info" label="Asset input" />
-                          )}
+                          {format.deliveryModel === "ASSET_INPUT" && <Chip size="small" variant="outlined" color="info" label="Asset input" />}
                         </Stack>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25, lineHeight: 1.6, overflowWrap: "anywhere" }}>
                           Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
                         </Typography>
-                        {format.format === "SINGLE_IMAGE" && (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            Minimum {format.media.minAssets} image · Ratios {format.media.aspectRatios.join(", ")}
-                          </Typography>
-                        )}
+                        {format.format === "SINGLE_IMAGE" && <Typography variant="body2" sx={{ mt: 1, fontSize: 12.5 }}>Minimum {format.media.minAssets} image · Ratios {format.media.aspectRatios.join(", ")}</Typography>}
                         {format.format === "SINGLE_VIDEO" && (
-                          <Typography variant="caption" color="text.secondary" display="block">
+                          <Typography variant="body2" sx={{ mt: 1, fontSize: 12.5 }}>
                             Minimum {format.media.minAssets} video · Ratios {format.media.aspectRatios.join(", ")}
                             {format.media.recommendedDurationSeconds
                               ? ` · Recommended duration ${format.media.recommendedDurationSeconds.min}–${format.media.recommendedDurationSeconds.max} seconds`
@@ -621,55 +703,35 @@ function PreviewDialog({
                           </Typography>
                         )}
                         {format.format === "CAROUSEL" && (
-                          <Box sx={{ mt: 0.75 }}>
-                            <Typography variant="caption" color="text.secondary" display="block">
+                          <Box sx={{ mt: 1.25 }}>
+                            <Typography variant="body2" sx={{ fontSize: 12.5 }}>
                               {format.media.minCards}–{format.media.maxCards} ordered cards
-                              {format.media.maxCardsWithMultiShareOptimization
-                                ? ` · Up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization`
-                                : ""}
+                              {format.media.maxCardsWithMultiShareOptimization ? ` · Up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization` : ""}
                             </Typography>
-                            {format.media.cards.map((card) => (
-                              <Typography key={card.position} variant="caption" color="text.secondary" display="block">
-                                Card {card.position}: {card.media.kind.toLowerCase()} · {card.media.aspectRatios.join(", ")}
-                                {card.headline ? ` · ${card.headline}` : ""}
-                                {card.description ? ` — ${card.description}` : ""}
-                                {card.destinationUrl ? ` · ${card.destinationUrl}` : " · destination can be added"}
-                              </Typography>
-                            ))}
+                            <div className="mt-3 grid grid-cols-3 gap-2">
+                              {format.media.cards.map((card) => (
+                                <div key={card.position} className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-2">
+                                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-xs font-black text-slate-700 shadow-sm">{card.position}</span>
+                                  <p className="mt-2 break-words text-[10px] font-bold text-slate-700">{card.media.kind} · {card.media.aspectRatios.join(", ")}</p>
+                                  <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{card.headline ?? "Card headline"}</p>
+                                </div>
+                              ))}
+                            </div>
                           </Box>
                         )}
                       </Box>
                     ))}
-                  </Stack>
+                  </div>
                 )}
-                <Alert severity="info">
-                  The campaign builder receives these format requirements as guidance. Media assets, budgets, schedules and tracking resources are not prefilled; final provider/account eligibility is checked separately.
+                <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
+                  These are template recommendations. They do not attach media or bypass provider and connected-account capability checks.
                 </Alert>
               </Stack>
             )}
           </DialogContent>
-
-          <DialogActions
-            sx={{ p: 2, position: "sticky", bottom: 0, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                onUse(template);
-              }
-            }}
-          >
-            <Button color="inherit" onClick={onClose} sx={{ textTransform: "none" }}>Close</Button>
-            <Button
-              variant="contained"
-              endIcon={<ArrowForwardRoundedIcon />}
-              onClick={() => onUse(template)}
-              sx={{
-                textTransform: "none",
-                fontWeight: 700,
-                background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
-                "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
-              }}
-            >
+          <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
+            <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
+            <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 10px 22px -10px rgba(79,70,229,.62)" }}>
               Customize this template
             </Button>
           </DialogActions>
@@ -919,7 +981,7 @@ export default function CampaignTemplatePickerPage() {
   // -----------------------------------------------------------------------
   if (!industry) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/40">
+      <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
         <Container maxWidth="md" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
             onClick={() => router.push("/dashboard/campaigns")}
@@ -1106,7 +1168,7 @@ export default function CampaignTemplatePickerPage() {
   // STEP 2: template browse
   // -----------------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/40">
+    <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
         <Stack spacing={{ xs: 2, md: 3 }}>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1259,7 +1321,7 @@ export default function CampaignTemplatePickerPage() {
             sx={{
               display: "grid",
               gap: 2.5,
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" },
+              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
             }}
           >
             {loadingTemplates
@@ -1269,17 +1331,20 @@ export default function CampaignTemplatePickerPage() {
                     key={item.id}
                     variant="outlined"
                     sx={{
-                      borderRadius: 3,
+                      borderRadius: 4,
                       height: "100%",
                       display: "flex",
                       flexDirection: "column",
                       position: "relative",
                       overflow: "hidden",
-                      transition: "transform .25s ease, box-shadow .25s ease, border-color .25s ease",
+                      borderColor: "rgba(148,163,184,.28)",
+                      background: "linear-gradient(180deg, #ffffff 0%, #fcfdff 100%)",
+                      boxShadow: "0 8px 28px rgba(15,23,42,.045)",
+                      transition: "transform .22s ease, box-shadow .22s ease, border-color .22s ease",
                       "&:hover": {
-                        transform: "translateY(-4px)",
-                        boxShadow: "0 18px 40px -16px rgba(37,99,235,.35)",
-                        borderColor: "primary.main",
+                        transform: "translateY(-5px)",
+                        boxShadow: "0 22px 48px -24px rgba(49,46,129,.32)",
+                        borderColor: "rgba(99,102,241,.48)",
                       },
                       "&:focus-within": {
                         boxShadow: "0 0 0 3px rgba(37,99,235,.25)",
@@ -1317,7 +1382,7 @@ export default function CampaignTemplatePickerPage() {
                       />
                     </Box>
 
-                    <CardContent sx={{ p: { xs: 2, sm: 2.5 }, display: "flex", flexDirection: "column", flex: 1 }}>
+                    <CardContent sx={{ p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
                       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
                         <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} />
                         <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
@@ -1343,60 +1408,31 @@ export default function CampaignTemplatePickerPage() {
                         {item.description}
                       </Typography>
 
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.5, mb: 1.5 }}>
-                        {item.providers?.includes("googleAds") && (
-                          <Chip size="small" icon={<GoogleIcon />} label="Google" variant="outlined" />
-                        )}
-                        {item.providers?.includes("metaAds") && (
-                          <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta" variant="outlined" />
-                        )}
-                        {item.creative?.formatLabel && (
-                          <Chip size="small" label={item.creative.formatLabel} variant="outlined" />
-                        )}
-                        {getCreativeFormatSummaries(item).map((format) => (
-                          <Chip
-                            key={`${format.provider}-${format.format}-${format.placements.join("-")}`}
-                            size="small"
-                            variant="outlined"
-                            label={`${format.provider === "googleAds" ? "Google" : "Meta"} · ${format.format.replace(/_/g, " ")}`}
-                          />
+                      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {getProviderCreativeFormatGroups(item).map((group) => (
+                          <div key={group.provider} className="min-w-0 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${group.provider === "googleAds" ? "bg-blue-100 text-blue-700" : "bg-indigo-100 text-indigo-700"}`}>
+                                {group.provider === "googleAds" ? <GoogleIcon sx={{ fontSize: 16 }} /> : <FacebookRoundedIcon sx={{ fontSize: 16 }} />}
+                              </span>
+                              <span className="truncate text-xs font-extrabold text-slate-800">{group.provider === "googleAds" ? "Google Ads" : "Meta Ads"}</span>
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {group.formats.map((format) => <span key={format} className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">{format}</span>)}
+                            </div>
+                            <p className="mt-2 break-words text-[10px] leading-4 text-slate-500">{group.placements.join(" · ")}</p>
+                          </div>
                         ))}
-                      </Stack>
-
-                      <Divider sx={{ mb: 1.5 }} />
-
-                      <Stack direction="row" spacing={1}>
-                        <Tooltip title="Preview ad copy & creative">
-                          <IconButton
-                            onClick={() => setPreview(item)}
-                            size="small"
-                            sx={{ border: 1, borderColor: "divider", borderRadius: 2, px: 1.5, height: 40, transition: "all .15s" }}
-                            aria-label={`Preview ${item.name}`}
-                          >
-                            <VisibilityRoundedIcon fontSize="small" />
-                            <Typography variant="button" sx={{ ml: 0.75, textTransform: "none", fontWeight: 700 }}>
-                              Preview
-                            </Typography>
-                          </IconButton>
-                        </Tooltip>
-                        <Button
-                          fullWidth
-                          variant="contained"
-                          endIcon={<ArrowForwardRoundedIcon />}
-                          onClick={() => useTemplate(item)}
-                          disabled={navigating}
-                          sx={{
-                            borderRadius: 2,
-                            textTransform: "none",
-                            fontWeight: 800,
-                            background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
-                            boxShadow: "0 6px 16px -8px rgba(37,99,235,.6)",
-                            "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
-                          }}
-                        >
-                          {navigating ? "Opening…" : "Use template"}
+                      </div>
+                      <Divider sx={{ my: 2 }} />
+                      <div className="mt-auto flex flex-col gap-2 sm:flex-row">
+                        <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
+                          Preview
                         </Button>
-                      </Stack>
+                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => useTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
+                          {navigating ? "Opening…" : "Customize template"}
+                        </Button>
+                      </div>
                     </CardContent>
                   </Card>
                 ))}

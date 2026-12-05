@@ -191,14 +191,33 @@ test("creative format catalog is provider- and placement-aware", () => {
           if (campaign.googleAds.campaignType === "SEARCH") {
             assert.deepEqual(formats, []);
           } else if (campaign.googleAds.campaignType === "DISPLAY") {
-            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE"]);
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO"]);
+            assert.ok(formats.every((format) => format.deliveryModel === "AD_FORMAT"));
             assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_DISPLAY")));
+            const image = formats.find((format) => format.format === "SINGLE_IMAGE");
+            assert.ok(image && image.format === "SINGLE_IMAGE");
+            assert.deepEqual(image.media.aspectRatios, ["1.91:1", "1:1"]);
+            const video = formats.find((format) => format.format === "SINGLE_VIDEO");
+            assert.ok(video && video.format === "SINGLE_VIDEO");
+            assert.deepEqual(video.media.aspectRatios, ["16:9", "1:1", "2:3"]);
+            assert.equal(video.media.recommendedDurationSeconds, undefined);
           } else if (campaign.googleAds.campaignType === "DEMAND_GEN") {
             assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
             assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_DEMAND_GEN")));
+            const video = formats.find((format) => format.format === "SINGLE_VIDEO");
+            assert.ok(video && video.format === "SINGLE_VIDEO");
+            assert.deepEqual(video.media.recommendedDurationSeconds, { min: 10, max: 60 });
+            assert.deepEqual(video.media.aspectRatios, ["16:9", "9:16", "4:5", "1:1"]);
           } else if (campaign.googleAds.campaignType === "APP") {
             assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO"]);
+            assert.ok(formats.every((format) => format.deliveryModel === "ASSET_INPUT"));
             assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_APP_CAMPAIGN")));
+            const video = formats.find((format) => format.format === "SINGLE_VIDEO");
+            assert.ok(video && video.format === "SINGLE_VIDEO");
+            assert.deepEqual(video.media.recommendedDurationSeconds, { min: 10, max: 60 });
+            const image = formats.find((format) => format.format === "SINGLE_IMAGE");
+            assert.ok(image && image.format === "SINGLE_IMAGE");
+            assert.deepEqual(image.media.aspectRatios, ["1:1", "1.91:1", "4:5"]);
           }
         }
       }
@@ -210,11 +229,15 @@ test("creative format catalog is provider- and placement-aware", () => {
           const carousel = ad.creativeFormats.find((format) => format.format === "CAROUSEL");
           assert.ok(carousel && carousel.format === "CAROUSEL");
           assert.ok(carousel.media.cards.length >= carousel.media.minCards);
+          if (carousel.id.includes("-meta-")) {
+            assert.equal(carousel.media.maxCards, 5);
+            assert.equal(carousel.media.maxCardsWithMultiShareOptimization, 10);
+          }
           assert.deepEqual(carousel.media.cards.map((card) => card.position), [1, 2, 3]);
           assert.ok(carousel.media.cards.every((card) => card.media.aspectRatios.length > 0));
           const video = ad.creativeFormats.find((format) => format.format === "SINGLE_VIDEO");
           assert.ok(video && video.format === "SINGLE_VIDEO");
-          assert.ok(video.media.durationSeconds.max >= video.media.durationSeconds.min);
+          assert.equal(video.media.recommendedDurationSeconds, undefined);
         }
       }
     }

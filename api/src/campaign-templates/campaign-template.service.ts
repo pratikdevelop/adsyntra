@@ -13,7 +13,7 @@ import type {
   CampaignCreativePlacement,
 } from "./campaign-template.types.js";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.0.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.1.0";
 
 export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] = [
   "SALES",
@@ -131,7 +131,7 @@ const SUPPORTED_CREATIVE_PLACEMENTS: Record<
 > = {
   googleAds: {
     SINGLE_IMAGE: ["GOOGLE_DISPLAY", "GOOGLE_DEMAND_GEN", "GOOGLE_APP_CAMPAIGN"],
-    SINGLE_VIDEO: ["GOOGLE_DEMAND_GEN", "GOOGLE_APP_CAMPAIGN"],
+    SINGLE_VIDEO: ["GOOGLE_DISPLAY", "GOOGLE_DEMAND_GEN", "GOOGLE_APP_CAMPAIGN"],
     CAROUSEL: ["GOOGLE_DEMAND_GEN"],
   },
   metaAds: {
@@ -170,13 +170,22 @@ function validateCreativeFormats(
     } else if (format.format === "SINGLE_VIDEO") {
       if (format.media.minAssets < 1 ||
           format.media.aspectRatios.length === 0 ||
-          format.media.durationSeconds.min <= 0 ||
-          format.media.durationSeconds.max < format.media.durationSeconds.min) {
-        issues.push(`Template "${templateId}" video formats need valid media, aspect ratios and duration limits.`);
+          (format.media.recommendedDurationSeconds !== undefined &&
+            (format.media.recommendedDurationSeconds.min <= 0 ||
+             format.media.recommendedDurationSeconds.max < format.media.recommendedDurationSeconds.min))) {
+        issues.push(`Template "${templateId}" video formats need valid media, aspect ratios and duration recommendations.`);
       }
     } else if (format.format === "CAROUSEL") {
       const { minCards, maxCards, cards } = format.media;
-      if (minCards < 2 || maxCards < minCards || cards.length < minCards || cards.length > maxCards) {
+      const maximumCardsAllowed = format.media.maxCardsWithMultiShareOptimization ?? maxCards;
+      if (
+        minCards < 2 ||
+        maxCards < minCards ||
+        maximumCardsAllowed < maxCards ||
+        maximumCardsAllowed > 10 ||
+        cards.length < minCards ||
+        cards.length > maximumCardsAllowed
+      ) {
         issues.push(`Template "${templateId}" carousel card counts do not satisfy the configured limits.`);
       }
       cards.forEach((card, index) => {

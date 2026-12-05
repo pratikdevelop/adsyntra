@@ -4567,6 +4567,7 @@ export default function CreateCampaignPage() {
             return (
               (value.provider === "googleAds" || value.provider === "metaAds") &&
               (value.format === "SINGLE_IMAGE" || value.format === "SINGLE_VIDEO" || value.format === "CAROUSEL") &&
+              (value.deliveryModel === "AD_FORMAT" || value.deliveryModel === "ASSET_INPUT") &&
               Array.isArray(value.placements) &&
               value.placements.every((placement) => typeof placement === "string") &&
               Array.isArray(value.aspectRatios) &&
@@ -16502,8 +16503,10 @@ export default function CreateCampaignPage() {
                       {templateCreativeFormats.map((format, index) => (
                         <p key={`${format.provider}-${format.format}-details-${index}`} className="mt-1 text-xs text-violet-800">
                           {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")} · {format.placements.join(", ")} · {format.aspectRatios.join(", ")}
-                          {format.durationSeconds ? ` · ${format.durationSeconds.min}–${format.durationSeconds.max}s` : ""}
+                          {format.deliveryModel === "ASSET_INPUT" ? " · asset input" : ""}
+                          {format.recommendedDurationSeconds ? ` · recommended ${format.recommendedDurationSeconds.min}–${format.recommendedDurationSeconds.max}s` : ""}
                           {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
+                          {format.carouselCards?.maxWithMultiShareOptimization ? ` · up to ${format.carouselCards.maxWithMultiShareOptimization} with optimization` : ""}
                         </p>
                       ))}
                       <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>

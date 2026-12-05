@@ -401,14 +401,23 @@ function getCreativeFormatSummaries(
     provider: format.provider,
     format: format.format,
     placements: format.placements,
+    deliveryModel: format.deliveryModel,
     aspectRatios: format.format === "CAROUSEL"
       ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
       : format.media.aspectRatios,
-    ...(format.format === "SINGLE_VIDEO"
-      ? { durationSeconds: format.media.durationSeconds }
+    ...(format.format === "SINGLE_VIDEO" && format.media.recommendedDurationSeconds
+      ? { recommendedDurationSeconds: format.media.recommendedDurationSeconds }
       : {}),
     ...(format.format === "CAROUSEL"
-      ? { carouselCards: { min: format.media.minCards, max: format.media.maxCards } }
+      ? {
+          carouselCards: {
+            min: format.media.minCards,
+            max: format.media.maxCards,
+            ...(format.media.maxCardsWithMultiShareOptimization
+              ? { maxWithMultiShareOptimization: format.media.maxCardsWithMultiShareOptimization }
+              : {}),
+          },
+        }
       : {}),
   }));
 }
@@ -587,6 +596,9 @@ function PreviewDialog({
                         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
                           <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
                           <Chip size="small" variant="outlined" label={format.format.replace(/_/g, " ")} />
+                          {format.deliveryModel === "ASSET_INPUT" && (
+                            <Chip size="small" variant="outlined" color="info" label="Asset input" />
+                          )}
                         </Stack>
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
                           Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
@@ -598,13 +610,23 @@ function PreviewDialog({
                         )}
                         {format.format === "SINGLE_VIDEO" && (
                           <Typography variant="caption" color="text.secondary" display="block">
-                            Minimum {format.media.minAssets} video · {format.media.durationSeconds.min}–{format.media.durationSeconds.max} seconds · Ratios {format.media.aspectRatios.join(", ")}
+                            Minimum {format.media.minAssets} video · Ratios {format.media.aspectRatios.join(", ")}
+                            {format.media.recommendedDurationSeconds
+                              ? ` · Recommended duration ${format.media.recommendedDurationSeconds.min}–${format.media.recommendedDurationSeconds.max} seconds`
+                              : format.provider === "metaAds"
+                                ? " · Duration depends on selected Meta placement and objective"
+                                : format.provider === "googleAds" && format.placements.includes("GOOGLE_DISPLAY")
+                                  ? " · Any duration; 30 seconds preferred"
+                                  : ""}
                           </Typography>
                         )}
                         {format.format === "CAROUSEL" && (
                           <Box sx={{ mt: 0.75 }}>
                             <Typography variant="caption" color="text.secondary" display="block">
                               {format.media.minCards}–{format.media.maxCards} ordered cards
+                              {format.media.maxCardsWithMultiShareOptimization
+                                ? ` · Up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization`
+                                : ""}
                             </Typography>
                             {format.media.cards.map((card) => (
                               <Typography key={card.position} variant="caption" color="text.secondary" display="block">

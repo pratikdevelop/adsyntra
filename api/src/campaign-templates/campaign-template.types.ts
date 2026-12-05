@@ -36,7 +36,7 @@ export type CampaignCreativeLayout =
 export interface CampaignCreativeBlueprint {
   format: "SINGLE_IMAGE";
   formatLabel: string;
-  aspectRatio: "4:5" | "1:1" | "9:16" | "16:9" | "1.91:1";
+  aspectRatio: "4:5" | "1:1" | "9:16" | "16:9" | "1.91:1" | "2:3";
   googleAspectRatio: "4:5" | "1:1" | "16:9" | "1.91:1";
   style: CampaignCreativeStyle;
   layout: CampaignCreativeLayout;
@@ -91,6 +91,8 @@ export interface CampaignCarouselCardTemplate {
 interface CampaignCreativeFormatBase {
   id: string;
   provider: CampaignTemplateProvider;
+  /** APP campaigns combine supplied assets into ads rather than exposing one final ad unit per asset. */
+  deliveryModel: "AD_FORMAT" | "ASSET_INPUT";
   placements: CampaignCreativePlacement[];
   copyRequirements: CampaignCreativeCopyRequirements;
 }
@@ -110,7 +112,8 @@ export interface SingleVideoCreativeFormatTemplate extends CampaignCreativeForma
     kind: "VIDEO";
     minAssets: number;
     aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
-    durationSeconds: { min: number; max: number };
+    /** Recommendation only; account and placement checks determine hard eligibility. */
+    recommendedDurationSeconds?: { min: number; max: number };
     audioRecommended: boolean;
   };
 }
@@ -120,7 +123,10 @@ export interface CarouselCreativeFormatTemplate extends CampaignCreativeFormatBa
   media: {
     kind: "CAROUSEL";
     minCards: number;
+    /** Default maximum without optional provider-side carousel optimization. */
     maxCards: number;
+    /** Meta supports up to 10 cards when multi-share optimization is enabled. */
+    maxCardsWithMultiShareOptimization?: number;
     cards: CampaignCarouselCardTemplate[];
   };
 }
@@ -134,9 +140,10 @@ export interface CampaignCreativeFormatSummary {
   provider: CampaignTemplateProvider;
   format: CampaignCreativeFormat;
   placements: CampaignCreativePlacement[];
+  deliveryModel: "AD_FORMAT" | "ASSET_INPUT";
   aspectRatios: Array<CampaignCreativeBlueprint["aspectRatio"]>;
-  durationSeconds?: { min: number; max: number };
-  carouselCards?: { min: number; max: number };
+  recommendedDurationSeconds?: { min: number; max: number };
+  carouselCards?: { min: number; max: number; maxWithMultiShareOptimization?: number };
 }
 
 export type GoogleCampaignAdFormat =

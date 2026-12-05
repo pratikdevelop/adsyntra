@@ -163,6 +163,7 @@ function buildGoogleCreativeFormats(
   const image: CampaignCreativeFormatTemplate = {
     id: `${adId}-single-image`,
     provider: "googleAds",
+    deliveryModel: item.googleCampaignType === "APP" ? "ASSET_INPUT" : "AD_FORMAT",
     format: "SINGLE_IMAGE",
     placements: item.googleCampaignType === "DISPLAY"
       ? ["GOOGLE_DISPLAY"]
@@ -172,22 +173,37 @@ function buildGoogleCreativeFormats(
     media: {
       kind: "IMAGE",
       minAssets: 1,
-      aspectRatios: [item.creative.googleAspectRatio],
+      aspectRatios: item.googleCampaignType === "APP"
+        ? ["1:1", "1.91:1", "4:5"]
+        : item.googleCampaignType === "DEMAND_GEN"
+          ? ["1.91:1", "1:1", "4:5"]
+          : item.googleCampaignType === "DISPLAY"
+            ? ["1.91:1", "1:1"]
+            : [item.creative.googleAspectRatio],
     },
     copyRequirements,
   };
   const video: CampaignCreativeFormatTemplate = {
     id: `${adId}-single-video`,
     provider: "googleAds",
+    deliveryModel: item.googleCampaignType === "APP" ? "ASSET_INPUT" : "AD_FORMAT",
     format: "SINGLE_VIDEO",
     placements: item.googleCampaignType === "APP"
       ? ["GOOGLE_APP_CAMPAIGN"]
-      : ["GOOGLE_DEMAND_GEN"],
+      : item.googleCampaignType === "DISPLAY"
+        ? ["GOOGLE_DISPLAY"]
+        : ["GOOGLE_DEMAND_GEN"],
     media: {
       kind: "VIDEO",
       minAssets: 1,
-      aspectRatios: ["16:9", "1:1", "9:16"],
-      durationSeconds: { min: 5, max: 60 },
+      aspectRatios: item.googleCampaignType === "DISPLAY"
+        ? ["16:9", "1:1", "2:3"]
+        : item.googleCampaignType === "APP"
+          ? ["16:9", "9:16", "1:1"]
+          : ["16:9", "9:16", "4:5", "1:1"],
+      ...(["APP", "DEMAND_GEN"].includes(item.googleCampaignType)
+        ? { recommendedDurationSeconds: { min: 10, max: 60 } }
+        : {}),
       audioRecommended: true,
     },
     copyRequirements,
@@ -195,6 +211,7 @@ function buildGoogleCreativeFormats(
   const carousel: CampaignCreativeFormatTemplate = {
     id: `${adId}-carousel`,
     provider: "googleAds",
+    deliveryModel: "AD_FORMAT",
     format: "CAROUSEL",
     placements: ["GOOGLE_DEMAND_GEN"],
     media: {
@@ -212,7 +229,7 @@ function buildGoogleCreativeFormats(
 
   switch (item.googleCampaignType) {
     case "DISPLAY":
-      return [image];
+      return [image, video];
     case "DEMAND_GEN":
       return [image, video, carousel];
     case "APP":
@@ -235,6 +252,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
     {
       id: `${adId}-single-image`,
       provider: "metaAds",
+      deliveryModel: "AD_FORMAT",
       format: "SINGLE_IMAGE",
       placements: ["META_FEED", "META_MARKETPLACE"],
       media: {
@@ -247,13 +265,13 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
     {
       id: `${adId}-single-video`,
       provider: "metaAds",
+      deliveryModel: "AD_FORMAT",
       format: "SINGLE_VIDEO",
       placements: ["META_FEED", "META_STORIES", "META_REELS"],
       media: {
         kind: "VIDEO",
         minAssets: 1,
         aspectRatios: ["9:16", "4:5", "1:1"],
-        durationSeconds: { min: 5, max: 60 },
         audioRecommended: true,
       },
       copyRequirements,
@@ -261,12 +279,14 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
     {
       id: `${adId}-carousel`,
       provider: "metaAds",
+      deliveryModel: "AD_FORMAT",
       format: "CAROUSEL",
       placements: ["META_FEED"],
       media: {
         kind: "CAROUSEL",
         minCards: 2,
-        maxCards: 10,
+        maxCards: 5,
+        maxCardsWithMultiShareOptimization: 10,
         cards: [
           { position: 1, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Introduce the offer" },
           { position: 2, media: { kind: "IMAGE", aspectRatios: ["1:1"] }, headline: "Highlight a key feature", description: "Add a short supporting detail" },

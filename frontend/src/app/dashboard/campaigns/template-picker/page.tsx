@@ -984,6 +984,13 @@ export default function CampaignTemplatePickerPage() {
     };
 
     try {
+      // Keep only the latest pending handoff in this tab; the Builder may be refreshed.
+      for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+        const key = window.sessionStorage.key(index);
+        if (key?.startsWith(TEMPLATE_HANDOFF_STORAGE_PREFIX)) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
       window.sessionStorage.setItem(handoffStorageKey, JSON.stringify(handoffPayload));
       params.set("templateHandoffId", handoffId);
     } catch {

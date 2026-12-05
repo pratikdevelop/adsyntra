@@ -4730,12 +4730,6 @@ export default function CreateCampaignPage() {
         }
       } catch {
         setTemplateHandoffError("The selected template structure could not be read. Please select the template again.");
-      } finally {
-        try {
-          window.sessionStorage.removeItem(storageKey);
-        } catch {
-          // Storage can be unavailable in restricted browser contexts.
-        }
       }
     }
 

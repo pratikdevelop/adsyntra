@@ -370,6 +370,21 @@ function parseTemplateCreativeFormatSummaries(value: unknown): CampaignCreativeF
       : [];
     if (!placements.length || !aspectRatios.length) return [];
 
+    const rawCopyRequirements = candidate.copyRequirements;
+    if (!isTemplateRecord(rawCopyRequirements) ||
+        typeof rawCopyRequirements.primaryTextRequired !== "boolean" ||
+        typeof rawCopyRequirements.headlineRequired !== "boolean" ||
+        typeof rawCopyRequirements.descriptionRequired !== "boolean" ||
+        typeof rawCopyRequirements.callToActionRequired !== "boolean" ||
+        typeof rawCopyRequirements.destinationUrlRequired !== "boolean") return [];
+    const copyRequirements: CampaignCreativeFormatSummary["copyRequirements"] = {
+      primaryTextRequired: rawCopyRequirements.primaryTextRequired,
+      headlineRequired: rawCopyRequirements.headlineRequired,
+      descriptionRequired: rawCopyRequirements.descriptionRequired,
+      callToActionRequired: rawCopyRequirements.callToActionRequired,
+      destinationUrlRequired: rawCopyRequirements.destinationUrlRequired,
+    };
+
     const rawRequirements = Array.isArray(candidate.placementRequirements)
       ? candidate.placementRequirements
       : placements.map((placement) => ({ placement, aspectRatios }));
@@ -417,6 +432,7 @@ function parseTemplateCreativeFormatSummaries(value: unknown): CampaignCreativeF
       format: candidate.format,
       placements,
       placementRequirements,
+      copyRequirements,
       deliveryModel: candidate.deliveryModel,
       aspectRatios,
       ...(recommendedDuration ? { recommendedDurationSeconds: recommendedDuration } : {}),
@@ -16947,6 +16963,15 @@ export default function CreateCampaignPage() {
                           </div>
                         </div>
                       ))}
+                      <p className="mt-2 text-[10px] leading-5 text-slate-600">
+                        Copy fields: {[
+                          `Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`,
+                          `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`,
+                          `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`,
+                          `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`,
+                          `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`,
+                        ].join(" · ")}
+                      </p>
                       <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
                     </div>
                   )}

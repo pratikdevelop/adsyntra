@@ -966,11 +966,14 @@ export default function CampaignTemplatePickerPage() {
       return;
     }
     try {
-      router.push(base + params.toString());
+      // Use a same-tab document navigation so the handoff is available to the
+      // Campaign Builder even if the client-side router transition is interrupted.
+      window.location.assign(base + params.toString());
     } catch (err) {
       window.sessionStorage.removeItem(handoffStorageKey);
       setNavigating(false);
       setToast({ msg: err instanceof Error ? err.message : "Could not open the campaign builder.", severity: "error" });
+      trackEvent("template_use_failed", { templateId: item.id, reason: "campaign_builder_navigation_failed" });
     }
   };
 

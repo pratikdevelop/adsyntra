@@ -87,7 +87,6 @@ const OBJECTIVE_LABELS: Record<string, string> = {
   APP_PROMOTION: "App promotion",
 };
 
-const MAX_URL_LENGTH = 2000;
 const TEMPLATE_HANDOFF_STORAGE_PREFIX = "adsyntra:campaign-template-handoff:";
 
 // ---------------------------------------------------------------------------
@@ -933,6 +932,7 @@ export default function CampaignTemplatePickerPage() {
       hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
       creativeFormats: getCreativeFormatSummaries(item),
       personalization,
+      builderParams: Object.fromEntries(params.entries()),
     };
 
     try {
@@ -944,7 +944,6 @@ export default function CampaignTemplatePickerPage() {
         }
       }
       window.sessionStorage.setItem(handoffStorageKey, JSON.stringify(handoffPayload));
-      params.set("templateHandoffId", handoffId);
     } catch {
       setNavigating(false);
       setToast({
@@ -956,21 +955,33 @@ export default function CampaignTemplatePickerPage() {
     }
 
     const base = "/dashboard/campaigns/new?";
-    if (base.length + params.toString().length > MAX_URL_LENGTH) params.set("creativePrompt", buildCreativePrompt());
-    if (base.length + params.toString().length > MAX_URL_LENGTH) params.delete("googleDescriptions");
-    if (base.length + params.toString().length > MAX_URL_LENGTH) {
-      window.sessionStorage.removeItem(handoffStorageKey);
-      setNavigating(false);
-      setToast({ msg: "Template details are too large to open safely. Please retry or choose another template.", severity: "error" });
-      trackEvent("template_use_failed", { templateId: item.id, reason: "url_too_long" });
-      return;
-    }
+    const navigationParams = new URLSearchParams({
+      fromTemplate: "1",
+      templateId: item.id,
+      templateHandoffId: handoffId,
+    });
     try {
-      router.push(base + params.toString());
+      // Keep bulky prefill fields in session storage and navigate with a short URL.
+      // A same-tab document navigation preserves access to the handoff.
+      window.location.assign(base + navigationParams.toString());
     } catch (err) {
       window.sessionStorage.removeItem(handoffStorageKey);
       setNavigating(false);
       setToast({ msg: err instanceof Error ? err.message : "Could not open the campaign builder.", severity: "error" });
+      trackEvent("template_use_failed", { templateId: item.id, reason: "campaign_builder_navigation_failed" });
+    }
+  };
+
+  const handleUseTemplate = (item: CampaignStarterTemplate) => {
+    try {
+      useTemplate(item);
+    } catch (error) {
+      setNavigating(false);
+      setToast({
+        msg: error instanceof Error ? `Could not prepare this template: ${error.message}` : "Could not prepare this template. Please try again.",
+        severity: "error",
+      });
+      trackEvent("template_use_failed", { templateId: item.id, reason: "template_handoff_preparation_failed" });
     }
   };
 
@@ -1607,7 +1618,7 @@ export default function CampaignTemplatePickerPage() {
                         <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
                           Preview
                         </Button>
-                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => useTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
+                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
                           {navigating ? "Opening…" : "Customize template"}
                         </Button>
                       </div>
@@ -1639,7 +1650,7 @@ export default function CampaignTemplatePickerPage() {
           template={preview ? personalizeCampaignTemplateStrings(preview, currentPersonalization) : null}
           businessName={businessName}
           onClose={() => setPreview(null)}
-          onUse={useTemplate}
+          onUse={handleUseTemplate}
         />
 
         <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>

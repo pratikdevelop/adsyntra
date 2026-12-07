@@ -2853,7 +2853,10 @@ export default function CreateCampaignPage() {
   const [metaCreativeFormat, setMetaCreativeFormat] = useState<
     "SINGLE_IMAGE" | "SINGLE_VIDEO" | "CAROUSEL"
   >("SINGLE_IMAGE");
-  const [metaCarouselCards, setMetaCarouselCards] = useState("");
+  const [metaCarouselCardAssets, setMetaCarouselCardAssets] = useState<Array<{
+    assetId: string;
+    headline: string;
+  }>>([]);
   const [metaDestinationType, setMetaDestinationType] = useState<
     "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP"
   >("WEBSITE");
@@ -3345,8 +3348,13 @@ export default function CreateCampaignPage() {
       ) {
         platforms.add("metaAds");
       }
-      // A Single Video ad must not accidentally upload any other attached
-      // images as Meta creative media. Carousel support has its own workflow.
+      if (
+        metaCreativeFormat === "CAROUSEL" &&
+        metaCarouselCardAssets.some((card) => card.assetId === asset.id)
+      ) {
+        platforms.add("metaAds");
+      }
+      // Each Meta format uses explicit media assignments.
     }
 
     if (selectedPlatforms.includes("metaAds") && asset.kind === "VIDEO") {
@@ -4983,10 +4991,6 @@ export default function CreateCampaignPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("fromTemplate") !== "1") return;
 
-    const templateName = params.get("templateName")?.trim() || "Campaign template";
-    const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
-    const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
-    const businessDescription = params.get("businessDescription")?.trim() ?? "";
     const handoffId = params.get("templateHandoffId")?.trim() ?? "";
     let loadedStructuredHandoff = false;
     let loadedCampaignHierarchy: CampaignTemplateHierarchy | null = null;
@@ -5006,6 +5010,13 @@ export default function CreateCampaignPage() {
             (!expectedTemplateId || parsed.templateId === expectedTemplateId) &&
             isTemplateCampaignHierarchy(parsed.hierarchy)
           ) {
+            if (isTemplateRecord(parsed.builderParams)) {
+              for (const [key, value] of Object.entries(parsed.builderParams)) {
+                if (typeof value === "string" && !params.has(key)) {
+                  params.set(key, value);
+                }
+              }
+            }
             loadedCampaignHierarchy = parsed.hierarchy;
             setTemplateCampaignHierarchy(parsed.hierarchy);
             setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
@@ -5023,6 +5034,11 @@ export default function CreateCampaignPage() {
         setTemplateHandoffError("The selected template structure could not be read. Please select the template again.");
       }
     }
+
+    const templateName = params.get("templateName")?.trim() || "Campaign template";
+    const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
+    const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
+    const businessDescription = params.get("businessDescription")?.trim() ?? "";
 
     // Backward compatibility for older links that still include a compact summary in the URL.
     if (!loadedStructuredHandoff) {
@@ -7801,23 +7817,24 @@ export default function CreateCampaignPage() {
         return false;
       }
       if (!metaCatalogCreativeEnabled && metaCreativeFormat === "CAROUSEL") {
-        const cards = metaCarouselCards
-          .split("\n")
-          .map((item) => item.trim())
-          .filter(Boolean);
-        if (
-          cards.length < 2 ||
-          cards.length > 10 ||
-          cards.some(
-            (item) =>
-              item.split("|").length < 3 ||
-              !isValidHttpUrl(item.split("|")[1]?.trim() || "") ||
-              !isValidHttpUrl(item.split("|")[2]?.trim() || ""),
-          )
-        ) {
-          setError(
-            "Meta carousel needs 2–10 lines in the format: headline | image URL | destination URL.",
-          );
+        if (metaDestinationType !== "WEBSITE") {
+          setError("Meta Carousel currently requires a Website destination.");
+          return false;
+        }
+        const selectedCardIds = metaCarouselCardAssets.map((card) => card.assetId);
+        if (selectedCardIds.length < 2 || selectedCardIds.length > 5 || new Set(selectedCardIds).size !== selectedCardIds.length) {
+          setError("Meta Carousel requires 2–5 different ordered image cards from the Asset Library.");
+          return false;
+        }
+        const invalidCard = metaCarouselCardAssets.find((card) => {
+          const asset = assetLibrary.find((item) => item.id === card.assetId);
+          return !card.headline.trim() || card.headline.trim().length > 100 ||
+            !asset || asset.kind !== "IMAGE" || !asset.contentUrl ||
+            !["image/jpeg", "image/png"].includes(String(asset.mimeType || "").toLowerCase()) ||
+            Boolean(asset.platformTargets?.length && !asset.platformTargets.includes("metaAds"));
+        });
+        if (invalidCard) {
+          setError("Every Meta Carousel card needs a headline and a private Meta-compatible JPEG or PNG Asset Library image.");
           return false;
         }
       }
@@ -8902,16 +8919,12 @@ export default function CreateCampaignPage() {
                   imageUrl: metaCreativeImageUrl.trim(),
                 }),
                 ...(metaCreativeFormat === "CAROUSEL" && {
-                  cards: metaCarouselCards
-                    .split("\n")
-                    .map((row) => row.trim())
-                    .filter(Boolean)
-                    .map((row) => {
-                      const [headline, imageUrl, destinationUrl] = row
-                        .split("|")
-                        .map((v) => v.trim());
-                      return { headline, imageUrl, destinationUrl };
-                    }),
+                  cards: metaCarouselCardAssets.map((card, index) => ({
+                    assetId: card.assetId,
+                    headline: card.headline.trim(),
+                    position: index + 1,
+                    destinationUrl: metaDestinationUrl.trim() || websiteUrl.trim(),
+                  })),
                 }),
                 destination: {
                   type: metaDestinationType,
@@ -10056,11 +10069,12 @@ export default function CreateCampaignPage() {
     // --------------------------------------------------
     if (selectedPlatforms.includes("metaAds")) {
       if (
-        !["SINGLE_IMAGE", "SINGLE_VIDEO"].includes(metaCreativeFormat) ||
-        !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(metaDestinationType)
+        !["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(metaCreativeFormat) ||
+        !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(metaDestinationType) ||
+        (metaCreativeFormat === "CAROUSEL" && metaDestinationType !== "WEBSITE")
       ) {
         throw new Error(
-          "This Meta creation flow supports Single Image and Single Video with Website, Page-owned Instant Form, Messaging or App Install destinations. Carousel requires its own child-attachment workflow.",
+          "Meta supports Single Image and Single Video for configured destinations, and ordered Carousel cards for Website destinations.",
         );
       }
 
@@ -11209,6 +11223,77 @@ export default function CreateCampaignPage() {
   };
 
   const saveCampaignGeneratedLogoDraft = async (
+  const addMetaCarouselAsset = (asset: CampaignLibraryAsset) => {
+    if (!selectedPlatforms.includes("metaAds") || metaCreativeFormat !== "CAROUSEL") {
+      setAssetNotice("Choose Meta Ads and the Carousel format before adding a card.");
+      return;
+    }
+    if (metaDestinationType !== "WEBSITE") {
+      setAssetNotice("Meta Carousel currently supports Website destinations only.");
+      return;
+    }
+    if (asset.kind !== "IMAGE" || !asset.contentUrl) {
+      setAssetNotice("Meta Carousel requires a private IMAGE stored in the AdSyntra Asset Library.");
+      return;
+    }
+    const mimeType = String(asset.mimeType || "").trim().toLowerCase();
+    if (!["image/jpeg", "image/png"].includes(mimeType)) {
+      setAssetNotice("Meta Carousel currently accepts JPEG and PNG images only.");
+      return;
+    }
+    if (metaCarouselCardAssets.some((card) => card.assetId === asset.id)) {
+      setAssetNotice("This image is already in the Meta Carousel.");
+      return;
+    }
+    if (metaCarouselCardAssets.length >= 5) {
+      setAssetNotice("Meta Carousel supports 2–5 ordered cards in this workflow.");
+      return;
+    }
+    if (asset.platformTargets?.length && !asset.platformTargets.includes("metaAds")) {
+      setAssetNotice("This image is not enabled for Meta Ads. Update its platform targets in the Asset Library.");
+      return;
+    }
+
+    setMetaCarouselCardAssets((current) => [...current, {
+      assetId: asset.id,
+      headline: asset.name.slice(0, 100),
+    }]);
+    setAttachedCreativeAssetIds((current) => current.includes(asset.id) ? current : [...current, asset.id]);
+    setAssetNotice(`${asset.name} was added as Meta Carousel card ${metaCarouselCardAssets.length + 1}. Card order is preserved.`);
+    setAssetLibraryOpen(false);
+    setWorkspaceView("builder");
+    markStepReached(4);
+    clearPreview();
+  };
+
+  const moveMetaCarouselCard = (assetId: string, direction: -1 | 1) => {
+    setMetaCarouselCardAssets((current) => {
+      const index = current.findIndex((card) => card.assetId === assetId);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
+      const next = [...current];
+      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      return next;
+    });
+    clearPreview();
+  };
+
+  const removeMetaCarouselCard = (assetId: string) => {
+    // Keep the campaign-level attachment record: the same image may also
+    // be assigned to Google. getCampaignAssetIntendedPlatforms removes Meta
+    // automatically when this ID is no longer in the Carousel card list.
+    setMetaCarouselCardAssets((current) => current.filter((card) => card.assetId !== assetId));
+    clearPreview();
+  };
+
+  const updateMetaCarouselCardHeadline = (assetId: string, headline: string) => {
+    setMetaCarouselCardAssets((current) => current.map((card) =>
+      card.assetId === assetId ? { ...card, headline } : card,
+    ));
+    clearPreview();
+  };
+
+
     generatedAsset: GeneratedCreativeAsset,
   ) => {
     const isLogoDraft =
@@ -18345,6 +18430,18 @@ export default function CreateCampaignPage() {
                                 Select for Meta
                               </Button>
                             )}
+                          {asset.kind === "IMAGE" &&
+                            selectedPlatforms.includes("metaAds") &&
+                            metaCreativeFormat === "CAROUSEL" && (
+                              <Button
+                                size="small"
+                                variant={metaCarouselCardAssets.some((card) => card.assetId === asset.id) ? "contained" : "outlined"}
+                                disabled={!asset.contentUrl || !["image/jpeg", "image/png"].includes(String(asset.mimeType || "").toLowerCase()) || (metaCarouselCardAssets.length >= 5 && !metaCarouselCardAssets.some((card) => card.assetId === asset.id))}
+                                onClick={() => addMetaCarouselAsset(asset)}
+                              >
+                                {metaCarouselCardAssets.some((card) => card.assetId === asset.id) ? "Added to Carousel" : "Add Carousel Card"}
+                              </Button>
+                            )}
                           {(asset.kind === "IMAGE" || asset.kind === "LOGO") &&
                             googleCampaignType === "PERFORMANCE_MAX" && (
                               <>
@@ -19640,8 +19737,8 @@ export default function CreateCampaignPage() {
                       >
                         <option value="SINGLE_IMAGE">Single image</option>
                         <option value="SINGLE_VIDEO">Single video</option>
-                        <option value="CAROUSEL" disabled>
-                          Carousel (2–10 cards) — coming soon
+                        <option value="CAROUSEL">
+                          Carousel (2–5 ordered cards)
                         </option>
                       </select>
                     )}
@@ -19690,8 +19787,8 @@ export default function CreateCampaignPage() {
                     </select>
                   </div>
                   {metaCreativeFormat === "CAROUSEL" && (
-                    <p className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                      Carousel creative execution is a separate development slice. The current workflow supports Single Image and Single Video formats. Meta Live creation stays gated until consolidated product-readiness checks are completed.
+                    <p className="sm:col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
+                      Add 2–5 private JPEG or PNG images from the Asset Library. Use the arrows to set exact card order. Each card keeps its own image and headline; all cards use the Website destination below.
                     </p>
                   )}
                   {metaDestinationType === "APP" && (
@@ -20083,9 +20180,44 @@ export default function CreateCampaignPage() {
                       </p>
                     </div>
                   )}
-                  {metaCreativeFormat === "CAROUSEL" && (
-                    <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                      Carousel creative execution is not available in this campaign workflow yet. Choose Single Image or Single Video to continue. Your existing carousel draft data is preserved, but it cannot be submitted.
+                  {!metaCatalogCreativeEnabled && metaCreativeFormat === "CAROUSEL" && (
+                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h4 className="text-sm font-semibold text-slate-900">Ordered Carousel Cards</h4>
+                          <p className="mt-1 text-xs text-slate-600">Select 2–5 private images. Move cards to control their order before validation.</p>
+                        </div>
+                        <button type="button" onClick={() => {
+                          setAssetLibraryOpen(true);
+                          setAssetNotice("Choose a private JPEG or PNG image to add as a Meta Carousel card.");
+                        }} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">
+                          Add from Asset Library
+                        </button>
+                      </div>
+                      {metaCarouselCardAssets.length === 0 ? (
+                        <p className="mt-3 text-xs text-slate-500">No cards selected yet.</p>
+                      ) : (
+                        <ol className="mt-3 space-y-3">
+                          {metaCarouselCardAssets.map((card, index) => {
+                            const asset = assetLibrary.find((item) => item.id === card.assetId);
+                            return (
+                              <li key={card.assetId} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">{index + 1}</span>
+                                <div className="min-w-[180px] flex-1">
+                                  <p className="text-xs font-semibold text-slate-800">{asset?.name ?? "Missing Asset Library image"}</p>
+                                  <input value={card.headline} maxLength={100} onChange={(event) => updateMetaCarouselCardHeadline(card.assetId, event.target.value)} aria-label={`Carousel card ${index + 1} headline`} className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs" placeholder="Card headline" />
+                                </div>
+                                <div className="flex gap-1">
+                                  <button type="button" disabled={index === 0} onClick={() => moveMetaCarouselCard(card.assetId, -1)} aria-label={`Move card ${index + 1} up`} className="rounded-md border border-slate-200 px-2 py-1 text-xs disabled:opacity-40">↑</button>
+                                  <button type="button" disabled={index === metaCarouselCardAssets.length - 1} onClick={() => moveMetaCarouselCard(card.assetId, 1)} aria-label={`Move card ${index + 1} down`} className="rounded-md border border-slate-200 px-2 py-1 text-xs disabled:opacity-40">↓</button>
+                                  <button type="button" onClick={() => removeMetaCarouselCard(card.assetId)} aria-label={`Remove card ${index + 1}`} className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700">Remove</button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      )}
+                      <p className="mt-3 text-[11px] text-slate-500">{metaCarouselCardAssets.length}/5 cards · Card order is sent to Meta without automatic reorder.</p>
                     </div>
                   )}
                   {metaDestinationType === "WEBSITE" && (

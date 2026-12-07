@@ -11,9 +11,12 @@ import type {
   CampaignCreativeFormatTemplate,
   CampaignCreativeFormat,
   CampaignCreativePlacement,
+  CampaignTargetingSuggestions,
+  GoogleAdsPlacementSuggestion,
+  MetaAdsPlacementSuggestion,
 } from "./campaign-template.types.js";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.2.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.3.0";
 
 export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] = [
   "SALES",
@@ -223,6 +226,53 @@ function validateCreativeFormats(
  * from being returned to the builder if a future edit bypasses the typed helper.
  */
 export function validateCampaignTemplateHierarchy(
+
+const GOOGLE_TARGETING_PLACEMENTS: readonly GoogleAdsPlacementSuggestion[] = [
+  "GOOGLE_SEARCH_NETWORK", "GOOGLE_DISPLAY_NETWORK", "GOOGLE_DEMAND_GEN",
+  "GOOGLE_APP_CAMPAIGN", "GOOGLE_AUTOMATED_INVENTORY",
+];
+const META_TARGETING_PLACEMENTS: readonly MetaAdsPlacementSuggestion[] = [
+  "META_FEED", "META_STORIES", "META_REELS", "META_MARKETPLACE",
+];
+
+function validateTargetingSuggestions(
+  suggestions: CampaignTargetingSuggestions | undefined,
+  provider: "googleAds" | "metaAds",
+  templateId: string,
+): string[] {
+  const issues: string[] = [];
+  if (!suggestions) return [`Template "${templateId}" is missing ${provider} targeting suggestions at its hierarchy level.`];
+  if (suggestions.provider !== provider || suggestions.recommendationOnly !== true) {
+    issues.push(`Template "${templateId}" targeting suggestions must be recommendation-only and match ${provider}.`);
+  }
+  if (!Array.isArray(suggestions.audiencePersonas) || suggestions.audiencePersonas.length === 0 ||
+      suggestions.audiencePersonas.some((persona) =>
+        !persona.id.trim() || !persona.title.trim() || !persona.persona.trim() ||
+        !persona.rationale.trim() || !Array.isArray(persona.interestThemes))) {
+    issues.push(`Template "${templateId}" needs editable audience persona guidance with a rationale.`);
+  }
+  if (!suggestions.location || suggestions.location.recommendationOnly !== true ||
+      !Array.isArray(suggestions.location.values)) {
+    issues.push(`Template "${templateId}" location guidance must be recommendation-only and include a values array.`);
+  } else if (suggestions.location.source === "NEEDS_ADVERTISER_INPUT" && suggestions.location.values.length > 0) {
+    issues.push(`Template "${templateId}" cannot include location values without saved-profile or campaign input.`);
+  }
+  if (!suggestions.demographics || suggestions.demographics.recommendationOnly !== true ||
+      suggestions.demographics.source !== "ADVERTISER_INPUT_ONLY" ||
+      !Array.isArray(suggestions.demographics.ageRanges) ||
+      !Array.isArray(suggestions.demographics.genders)) {
+    issues.push(`Template "${templateId}" demographic guidance must be advertiser-supplied and recommendation-only.`);
+  }
+  const allowed = provider === "googleAds"
+    ? GOOGLE_TARGETING_PLACEMENTS as readonly string[]
+    : META_TARGETING_PLACEMENTS as readonly string[];
+  if (!Array.isArray(suggestions.placements) || suggestions.placements.length === 0 ||
+      suggestions.placements.some((placement) => !allowed.includes(placement))) {
+    issues.push(`Template "${templateId}" has missing or provider-incompatible targeting placement suggestions.`);
+  }
+  return issues;
+}
+
   template: CampaignStarterTemplate,
 ): string[] {
   const issues: string[] = [];
@@ -258,6 +308,7 @@ export function validateCampaignTemplateHierarchy(
         issues.push(`Template "${template.id}" Performance Max must contain at least one asset group.`);
       }
       for (const assetGroup of campaign.googleAds.assetGroups ?? []) {
+        issues.push(...validateTargetingSuggestions(assetGroup.targetingSuggestions, "googleAds", template.id));
         if (!assetGroup.id.trim() || !assetGroup.name.trim()) {
           issues.push(`Template "${template.id}" Performance Max asset groups need an ID and name.`);
         }
@@ -285,6 +336,7 @@ export function validateCampaignTemplateHierarchy(
       issues.push(`Template "${template.id}" Google campaign must contain at least one ad group.`);
     }
     for (const group of campaign.googleAds.adGroups) {
+      issues.push(...validateTargetingSuggestions(group.targetingSuggestions, "googleAds", template.id));
       if (!group.id.trim() || !group.name.trim() || group.ads.length === 0) {
         issues.push(`Template "${template.id}" Google ad groups need an ID, name and at least one ad.`);
       }
@@ -332,6 +384,7 @@ export function validateCampaignTemplateHierarchy(
       issues.push(`Template "${template.id}" Meta campaign must contain at least one ad set.`);
     }
     for (const adSet of campaign.metaAds.adSets) {
+      issues.push(...validateTargetingSuggestions(adSet.targetingSuggestions, "metaAds", template.id));
       if (!adSet.id.trim() || !adSet.name.trim() || adSet.ads.length === 0) {
         issues.push(`Template "${template.id}" Meta ad sets need an ID, name and at least one ad.`);
       }

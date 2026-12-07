@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  normalizeMetaCarouselCards,
+  MetaAdsCampaignCreationError,
+} from "./campaign-creation.js";
+
+test("Meta Carousel preserves advertiser order and normalizes HTTPS links", () => {
+  const cards = normalizeMetaCarouselCards([
+    { imageHash: "image-hash-b", headline: "Second card", linkUrl: "https://example.com/b" },
+    { imageHash: "image-hash-a", headline: "First card", description: "Details", linkUrl: "https://example.com/a" },
+  ]);
+
+  assert.deepEqual(cards.map((card) => card.headline), ["Second card", "First card"]);
+  assert.deepEqual(cards.map((card) => card.linkUrl), [
+    "https://example.com/b",
+    "https://example.com/a",
+  ]);
+  assert.equal(cards[1].description, "Details");
+});
+
+test("Meta Carousel accepts only 2–5 cards", () => {
+  assert.throws(
+    () => normalizeMetaCarouselCards([
+      { imageHash: "image-hash", headline: "Only card", linkUrl: "https://example.com" },
+    ]),
+    (error: unknown) => error instanceof MetaAdsCampaignCreationError && /2–5/.test(error.message),
+  );
+
+  assert.throws(
+    () => normalizeMetaCarouselCards(Array.from({ length: 6 }, (_, index) => ({
+      imageHash: `image-hash-${index}`,
+      headline: `Card ${index + 1}`,
+      linkUrl: "https://example.com",
+    }))),
+    (error: unknown) => error instanceof MetaAdsCampaignCreationError && /2–5/.test(error.message),
+  );
+});
+
+test("Meta Carousel rejects insecure URLs, missing hashes and overlong headlines", () => {
+  assert.throws(
+    () => normalizeMetaCarouselCards([
+      { imageHash: "image-hash-a", headline: "Card 1", linkUrl: "https://example.com/1" },
+      { imageHash: "image-hash-b", headline: "Card 2", linkUrl: "http://example.com/2" },
+    ]),
+    (error: unknown) => error instanceof MetaAdsCampaignCreationError && /HTTPS/.test(error.message),
+  );
+
+  assert.throws(
+    () => normalizeMetaCarouselCards([
+      { imageHash: "image-hash-a", headline: "Card 1", linkUrl: "https://example.com/1" },
+      { imageHash: "", headline: "Card 2", linkUrl: "https://example.com/2" },
+    ]),
+    (error: unknown) => error instanceof MetaAdsCampaignCreationError && /image hash/.test(error.message),
+  );
+
+  assert.throws(
+    () => normalizeMetaCarouselCards([
+      { imageHash: "image-hash-a", headline: "x".repeat(101), linkUrl: "https://example.com/1" },
+      { imageHash: "image-hash-b", headline: "Card 2", linkUrl: "https://example.com/2" },
+    ]),
+    (error: unknown) => error instanceof MetaAdsCampaignCreationError && /headline/.test(error.message),
+  );
+});

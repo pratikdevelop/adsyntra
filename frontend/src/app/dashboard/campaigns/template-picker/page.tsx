@@ -527,7 +527,7 @@ function PreviewDialog({
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
               {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
             </div>
-            <Typography variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
+            <Typography component="div" variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 780, lineHeight: 1.6 }}>{template.description}</Typography>
             <IconButton onClick={onClose} sx={{ position: "absolute", right: 12, top: 12, bgcolor: "rgba(255,255,255,.72)", "&:hover": { bgcolor: "#fff" } }} aria-label="Close preview">
               <CloseRoundedIcon />

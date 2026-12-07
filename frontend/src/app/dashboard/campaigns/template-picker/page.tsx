@@ -162,11 +162,16 @@ function buildBusinessProfileContext(p: SavedBusinessProfile): string {
 
 function getSavedProfileLocation(profile: SavedBusinessProfile | null): string {
   if (!profile) return "";
-  const serviceAreas = safeArray(profile.serviceAreas).map((value) => value.trim()).filter(Boolean).slice(0, 6);
-  if (serviceAreas.length > 0) return serviceAreas.join(", ");
   return [profile.address?.locality, profile.address?.administrativeArea]
     .filter(Boolean)
     .join(", ");
+}
+
+function getSavedProfileServiceAreas(profile: SavedBusinessProfile | null): string[] {
+  return safeArray(profile?.serviceAreas)
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .slice(0, 8);
 }
 
 function personalizeTemplateCopy(value: string, businessName?: string): string {
@@ -699,7 +704,7 @@ export default function CampaignTemplatePickerPage() {
           businessModel: formatBusinessModel(savedBusinessProfile.businessModel),
           websiteUrl: savedBusinessProfile.websiteUrl,
           location: savedProfileLocation,
-          serviceAreas: safeArray(savedBusinessProfile.serviceAreas).filter(Boolean).slice(0, 8),
+          serviceAreas: getSavedProfileServiceAreas(savedBusinessProfile),
           description: savedBusinessProfile.description?.trim(),
         }
       : undefined,
@@ -870,8 +875,11 @@ export default function CampaignTemplatePickerPage() {
         businessDescription.trim() ? `Business context: ${truncateSafe(businessDescription.trim(), 380)}` : "",
         personalization.profile?.industry ? `Industry from saved profile: ${personalization.profile.industry}` : "",
         personalization.profile?.businessModel ? `Business model from saved profile: ${personalization.profile.businessModel}` : "",
-        (personalization.campaign?.locationOverride?.trim() || personalization.profile?.location)
-          ? `Business location or service area: ${personalization.campaign?.locationOverride?.trim() || personalization.profile?.location}`
+        personalization.campaign?.locationOverride?.trim()
+          ? `Campaign location override: ${personalization.campaign.locationOverride.trim()}`
+          : personalization.profile?.location ? `Business location: ${personalization.profile.location}` : "",
+        !personalization.campaign?.locationOverride?.trim() && personalization.profile?.serviceAreas?.length
+          ? `Service areas: ${personalization.profile.serviceAreas.join(", ")}`
           : "",
         personalization.campaign?.productOrService ? `Product or service: ${personalization.campaign.productOrService}` : "",
         personalization.campaign?.targetCustomer ? `Target customer: ${personalization.campaign.targetCustomer}` : "",
@@ -881,6 +889,9 @@ export default function CampaignTemplatePickerPage() {
         `Campaign objective: ${personalizedTemplate.objective.replace(/_/g, " ").toLowerCase()}.`,
         `Suggested artwork headline: ${truncateSafe(personalize(personalizedTemplate.creative?.overlayHeadline ?? ""), 130)}`,
         `Suggested artwork supporting text: ${truncateSafe(personalize(personalizedTemplate.creative?.overlaySupport ?? ""), 130)}`,
+        personalization.campaign?.locationOverride?.trim()
+          ? "The campaign location override is authoritative and replaces saved profile location or service-area suggestions."
+          : "",
         "Use only the supplied profile values and campaign details. Leave unknown product, audience, offer and location details unresolved.",
         "Never invent prices, free offers, discounts, guarantees, awards, testimonials, product features or performance claims.",
       ].filter(Boolean).join("\n");
@@ -917,7 +928,7 @@ export default function CampaignTemplatePickerPage() {
     const handoffPayload: CampaignTemplateHandoffPayload = {
       version: 1,
       templateId: item.id,
-      templateName: item.name,
+      templateName: personalizedTemplate.name,
       hierarchy: personalizedTemplate.hierarchy,
       creativeFormats: getCreativeFormatSummaries(item),
       personalization,
@@ -1319,6 +1330,9 @@ export default function CampaignTemplatePickerPage() {
                       {savedBusinessProfile.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
                       {savedBusinessProfile.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile.businessModel)}`} />}
                       {savedProfileLocation && <Chip size="small" label={`Location · ${savedProfileLocation}`} />}
+                      {getSavedProfileServiceAreas(savedBusinessProfile).length > 0 && (
+                        <Chip size="small" label={`Service areas · ${getSavedProfileServiceAreas(savedBusinessProfile).join(", ")}`} />
+                      )}
                       {websiteUrl.trim() && <Chip size="small" label={`Website · ${websiteUrl.trim()}`} />}
                     </Stack>
                     {savedBusinessProfile.description?.trim() && (
@@ -1334,7 +1348,9 @@ export default function CampaignTemplatePickerPage() {
                   <TextField size="small" fullWidth label="Key differentiator" value={differentiator} onChange={(e) => setDifferentiator(e.target.value)} inputProps={{ maxLength: 180 }} helperText="Only include a real, supportable benefit." />
                   <TextField size="small" fullWidth label="Workflow or use case" value={workflow} onChange={(e) => setWorkflow(e.target.value)} inputProps={{ maxLength: 180 }} helperText="Used for [Workflow] or [Use Case]." />
                   <TextField size="small" fullWidth label="Offer or promotion" value={offer} onChange={(e) => setOffer(e.target.value)} inputProps={{ maxLength: 160 }} helperText="Leave blank unless the offer is confirmed." />
-                  <TextField size="small" fullWidth label="Location / service area override" value={locationOverride} onChange={(e) => setLocationOverride(e.target.value)} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation ? `Leave blank to use saved location: ${savedProfileLocation}` : "Enter a location only when it is relevant to this campaign."} />
+                  <TextField size="small" fullWidth label="Location / service area override" value={locationOverride} onChange={(e) => setLocationOverride(e.target.value)} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
+                    ? `Overrides saved location/service areas: ${[savedProfileLocation, ...getSavedProfileServiceAreas(savedBusinessProfile)].filter(Boolean).join(", ")}`
+                    : "Enter a location only when it is relevant to this campaign."} />
                 </Box>
               </Stack>
             </CardContent>

@@ -16,6 +16,12 @@ function resolveLocation(context: CampaignTemplatePersonalizationData): string {
   return clean(context.campaign?.locationOverride) || clean(context.profile?.location);
 }
 
+function resolveServiceAreas(context: CampaignTemplatePersonalizationData): string {
+  return clean(context.campaign?.locationOverride)
+    || (context.profile?.serviceAreas ?? []).map(clean).filter(Boolean).join(", ")
+    || clean(context.profile?.location);
+}
+
 /**
  * Replace only placeholders backed by saved-profile facts or explicit
  * campaign-level input. Empty or unknown values deliberately leave tokens
@@ -37,8 +43,12 @@ export function personalizeCampaignTemplateCopy(
       value: clean(context.profile?.industry),
     },
     {
-      pattern: /\[(?:Location|Service Area)\]/gi,
+      pattern: /\[Location\]/gi,
       value: resolveLocation(context),
+    },
+    {
+      pattern: /\[Service Area\]/gi,
+      value: resolveServiceAreas(context),
     },
     {
       pattern: /\[(?:Product or Service|Product Name|Product|Service)\]/gi,

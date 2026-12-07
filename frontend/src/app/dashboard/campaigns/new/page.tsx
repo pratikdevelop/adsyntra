@@ -11963,11 +11963,16 @@ export default function CreateCampaignPage() {
 
       const templateProfile = templatePersonalization?.profile;
       const templateCampaignDetails = templatePersonalization?.campaign;
+      const locationOverride = templateCampaignDetails?.locationOverride?.trim() ?? "";
       const personalizationContextLines = [
         templateProfile?.industry ? `Industry from saved profile: ${templateProfile.industry}` : "",
         templateProfile?.businessModel ? `Business model from saved profile: ${templateProfile.businessModel}` : "",
-        templateProfile?.location ? `Location from saved profile: ${templateProfile.location}` : "",
-        templateCampaignDetails?.locationOverride ? `Campaign location override: ${templateCampaignDetails.locationOverride}` : "",
+        locationOverride
+          ? `Campaign location override (use instead of saved locations): ${locationOverride}`
+          : templateProfile?.location ? `Business location from saved profile: ${templateProfile.location}` : "",
+        !locationOverride && templateProfile?.serviceAreas?.length
+          ? `Service areas from saved profile: ${templateProfile.serviceAreas.join(", ")}`
+          : "",
         templateCampaignDetails?.businessContext ? `Business context supplied in Template Finder: ${templateCampaignDetails.businessContext}` : "",
         templateCampaignDetails?.productOrService ? `Product or service: ${templateCampaignDetails.productOrService}` : "",
         templateCampaignDetails?.targetCustomer ? `Target customer: ${templateCampaignDetails.targetCustomer}` : "",
@@ -11983,6 +11988,9 @@ export default function CreateCampaignPage() {
               `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
               ...personalizationContextLines,
               "Use the supplied saved-profile values and campaign-specific details as the only source for business facts. Use the selected template's group and ad descriptions as the ad-level intent.",
+              ...(locationOverride
+                ? ["The campaign location override is authoritative and supersedes all saved profile location and service-area references."]
+                : []),
               "Do not infer missing products, services, target customers, differentiators, use cases, locations, prices, offers, discounts, guarantees, awards, testimonials or performance claims.",
             ]
           : [

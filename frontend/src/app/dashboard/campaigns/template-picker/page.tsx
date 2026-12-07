@@ -906,8 +906,10 @@ export default function CampaignTemplatePickerPage() {
     setParam("businessName", businessName.trim(), 200);
     setParam("businessDescription", businessDescription.trim(), 500);
     setParam("websiteUrl", websiteUrl.trim(), 500);
-    setParam("googleCampaignType", item.googleCampaignType);
-    setParam("googlePerformanceGoal", item.googlePerformanceGoal);
+    if (item.providers.includes("googleAds")) {
+      setParam("googleCampaignType", item.googleCampaignType);
+      setParam("googlePerformanceGoal", item.googlePerformanceGoal);
+    }
     setParam("metaOptimizationGoal", item.metaOptimizationGoal);
     setParam("googleHeadlines", safeArray(personalizedTemplate.googleHeadlines).join("\n"), 2000);
     setParam("googleDescriptions", safeArray(personalizedTemplate.googleDescriptions).join("\n"), 2000);
@@ -1089,6 +1091,7 @@ export default function CampaignTemplatePickerPage() {
                   <TextField
                     fullWidth
                     label="Business name (optional)"
+                    disabled={loadingTemplates || businessProfileStatus === "LOADING"}
                     value={businessName}
                     onChange={(e) => { manuallyEditedFields.current.businessName = true; setBusinessName(e.target.value); setProfileAlertDismissed(false); }}
                     placeholder="e.g. BrightHome Services"
@@ -1103,6 +1106,7 @@ export default function CampaignTemplatePickerPage() {
                     minRows={4}
                     maxRows={8}
                     label="Briefly describe your business"
+                    disabled={loadingTemplates || businessProfileStatus === "LOADING"}
                     value={businessDescription}
                     onChange={(e) => { manuallyEditedFields.current.businessDescription = true; setBusinessDescription(e.target.value); setDescriptionError(""); setProfileAlertDismissed(false); }}
                     inputProps={{ maxLength: 500, "aria-label": "Business description" }}
@@ -1114,6 +1118,7 @@ export default function CampaignTemplatePickerPage() {
                   <TextField
                     fullWidth
                     label="Website (optional)"
+                    disabled={loadingTemplates || businessProfileStatus === "LOADING"}
                     value={websiteUrl}
                     onChange={(e) => { manuallyEditedFields.current.websiteUrl = true; setWebsiteUrl(e.target.value); setUrlError(""); setProfileAlertDismissed(false); }}
                     placeholder="https://yourbusiness.com"

@@ -811,6 +811,107 @@ function toPermissionResult(
   }));
 }
 
+
+export interface MetaCampaignAccountReadinessResult {
+  apiVersion: string;
+  account: null | {
+    id: string;
+    name: string;
+    readiness: "ready" | "action_required" | "not_eligible" | "unable_to_verify";
+    providerStatusCode: number | null;
+    providerStatusLabel: string;
+    message: string;
+    userAccess: {
+      status: MetaReadiness;
+      label: string;
+      tasks: string[] | null;
+      canManage: boolean | null;
+      canAdvertise: boolean | null;
+      canAnalyze: boolean | null;
+      message: string;
+    };
+  };
+  permissions: Array<{
+    name: string;
+    label: string;
+    state: "granted" | "declined" | "expired" | "not_granted" | "unknown";
+    purpose: string;
+  }>;
+  warnings: string[];
+  readOnly: true;
+}
+
+/**
+ * Lightweight campaign preflight. Checks only the selected Ad Account node and
+ * the current Login for Business permissions; unlike full asset discovery it
+ * does not enumerate every Business Portfolio, Page, Instagram account or Pixel.
+ */
+export async function discoverMetaCampaignAccountReadiness(
+  accessToken: string,
+  selectedAdAccount: SelectedMetaAdAccount | null,
+): Promise<MetaCampaignAccountReadinessResult> {
+  const { graphApiVersion } = getMetaOAuthConfig();
+  const warnings: string[] = [];
+  const permissionStates = new Map<string, MetaPermissionState>();
+  let permissionLookupSucceeded = false;
+
+  try {
+    const permissionRows = await graphList<MetaPermissionRow>(
+      graphApiVersion,
+      "me/permissions",
+      accessToken,
+      "permission,status",
+    );
+    for (const row of permissionRows) {
+      const permission = asString(row.permission);
+      if (permission) permissionStates.set(permission, normalizeMetaPermissionState(row.status));
+    }
+    permissionLookupSucceeded = true;
+  } catch (error) {
+    if (isMetaAuthenticationError(error)) throw error;
+    warnings.push("Meta Login for Business permissions could not be verified.");
+  }
+
+  if (!selectedAdAccount) {
+    return {
+      apiVersion: graphApiVersion,
+      account: null,
+      permissions: toPermissionResult(permissionStates, permissionLookupSucceeded),
+      warnings,
+      readOnly: true,
+    };
+  }
+
+  const accountNodeId = metaConnectionId(selectedAdAccount.externalAccountId);
+  if (!accountNodeId) {
+    throw new Error("The selected Meta Ad Account ID is invalid.");
+  }
+
+  const accountNode = await graphGet<never>(
+    graphApiVersion,
+    accountNodeId,
+    accessToken,
+    { fields: "id,name,account_status,user_tasks" },
+  );
+  const status = classifyMetaAccountStatus(accountNode.account_status);
+
+  return {
+    apiVersion: graphApiVersion,
+    account: {
+      id: asString(accountNode.id) ?? accountNodeId,
+      name: asString(accountNode.name) ?? selectedAdAccount.name,
+      readiness: status.readiness,
+      providerStatusCode: status.code,
+      providerStatusLabel: status.label,
+      message: status.message,
+      userAccess: classifyMetaUserTasks(accountNode.user_tasks),
+    },
+    permissions: toPermissionResult(permissionStates, permissionLookupSucceeded),
+    warnings,
+    readOnly: true,
+  };
+}
+
 export async function discoverMetaAssetReadiness(
   accessToken: string,
   selectedAdAccount: SelectedMetaAdAccount | null,

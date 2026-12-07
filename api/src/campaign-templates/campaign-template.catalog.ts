@@ -309,7 +309,6 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
   ];
 }
 
-function buildCampaignTemplateHierarchy(
 
 function buildAudiencePersonaSuggestions(
   item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
@@ -368,6 +367,7 @@ function buildMetaTargetingSuggestions(
   };
 }
 
+
 function googlePlacementSuggestions(campaignType: string): GoogleAdsPlacementSuggestion[] {
   switch (campaignType) {
     case "SEARCH": return ["GOOGLE_SEARCH_NETWORK"];
@@ -379,8 +379,10 @@ function googlePlacementSuggestions(campaignType: string): GoogleAdsPlacementSug
   }
 }
 
+function buildCampaignTemplateHierarchy(
   item: Omit<CampaignStarterTemplate, "hierarchy">,
 ): CampaignTemplateHierarchy {
+
   const googleAds = item.providers.includes("googleAds")
     ? item.googleCampaignType === "PERFORMANCE_MAX"
       ? {

@@ -220,13 +220,6 @@ function validateCreativeFormats(
   return issues;
 }
 
-/**
- * Validates the nested catalog contract at the API boundary. Catalog entries are
- * static defaults today; validating them here prevents an incomplete hierarchy
- * from being returned to the builder if a future edit bypasses the typed helper.
- */
-export function validateCampaignTemplateHierarchy(
-
 const GOOGLE_TARGETING_PLACEMENTS: readonly GoogleAdsPlacementSuggestion[] = [
   "GOOGLE_SEARCH_NETWORK", "GOOGLE_DISPLAY_NETWORK", "GOOGLE_DEMAND_GEN",
   "GOOGLE_APP_CAMPAIGN", "GOOGLE_AUTOMATED_INVENTORY",
@@ -272,6 +265,13 @@ function validateTargetingSuggestions(
   }
   return issues;
 }
+
+/**
+ * Validates the nested catalog contract at the API boundary. Catalog entries are
+ * static defaults today; validating them here prevents an incomplete hierarchy
+ * from being returned to the builder if a future edit bypasses the typed helper.
+ */
+export function validateCampaignTemplateHierarchy(
 
   template: CampaignStarterTemplate,
 ): string[] {

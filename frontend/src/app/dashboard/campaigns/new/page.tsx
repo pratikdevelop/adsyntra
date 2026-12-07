@@ -3192,7 +3192,7 @@ export default function CreateCampaignPage() {
   };
   const [templateAdCopyDrafts, setTemplateAdCopyDrafts] = useState<Record<string, TemplateAdCopyDraft>>({});
   const [templateTargetingDrafts, setTemplateTargetingDrafts] = useState<Record<string, TemplateTargetingDraft>>({});
-  useEffect(() => {}
+  useEffect(() => {
     if (!templateCampaignHierarchy) {
       setTemplateTargetingDrafts({});
       return;

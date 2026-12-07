@@ -4991,10 +4991,6 @@ export default function CreateCampaignPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("fromTemplate") !== "1") return;
 
-    const templateName = params.get("templateName")?.trim() || "Campaign template";
-    const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
-    const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
-    const businessDescription = params.get("businessDescription")?.trim() ?? "";
     const handoffId = params.get("templateHandoffId")?.trim() ?? "";
     let loadedStructuredHandoff = false;
     let loadedCampaignHierarchy: CampaignTemplateHierarchy | null = null;
@@ -5014,6 +5010,13 @@ export default function CreateCampaignPage() {
             (!expectedTemplateId || parsed.templateId === expectedTemplateId) &&
             isTemplateCampaignHierarchy(parsed.hierarchy)
           ) {
+            if (isTemplateRecord(parsed.builderParams)) {
+              for (const [key, value] of Object.entries(parsed.builderParams)) {
+                if (typeof value === "string" && !params.has(key)) {
+                  params.set(key, value);
+                }
+              }
+            }
             loadedCampaignHierarchy = parsed.hierarchy;
             setTemplateCampaignHierarchy(parsed.hierarchy);
             setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
@@ -5031,6 +5034,11 @@ export default function CreateCampaignPage() {
         setTemplateHandoffError("The selected template structure could not be read. Please select the template again.");
       }
     }
+
+    const templateName = params.get("templateName")?.trim() || "Campaign template";
+    const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
+    const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
+    const businessDescription = params.get("businessDescription")?.trim() ?? "";
 
     // Backward compatibility for older links that still include a compact summary in the URL.
     if (!loadedStructuredHandoff) {

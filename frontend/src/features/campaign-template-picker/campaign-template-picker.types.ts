@@ -373,6 +373,8 @@ export interface CampaignTemplateHandoffPayload {
   creativeFormats: CampaignCreativeFormatSummary[];
   /** Optional to keep older session-storage handoffs backward compatible. */
   personalization?: CampaignTemplatePersonalizationData;
+  /** Builder prefill fields stay in session storage instead of inflating the URL. */
+  builderParams?: Record<string, string>;
 }
 
 export interface CampaignTemplateSearchResult {

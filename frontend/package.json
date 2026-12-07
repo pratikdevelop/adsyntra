@@ -6,7 +6,9 @@
     "dev": "NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED=1 CLERK_TELEMETRY_DISABLED=1 next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:templates:personalization": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs",
+    "test:campaign-template-backlog": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs src/features/campaign-template-picker/campaign-template-handoff.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.22",

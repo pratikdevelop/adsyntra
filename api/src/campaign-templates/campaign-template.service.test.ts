@@ -1,0 +1,414 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  CAMPAIGN_TEMPLATE_OBJECTIVES,
+  detectBusinessIndustry,
+  searchCampaignTemplates,
+  validateCampaignTemplateQuery,
+  validateCampaignTemplateHierarchy,
+} from "./campaign-template.service.js";
+import { CAMPAIGN_STARTER_TEMPLATES } from "./campaign-template.catalog.js";
+
+const clothingBusiness = {
+  businessName: "Northstar Clothing",
+  businessDescription: "We are an online clothing brand selling casual wear, shirts and jeans to young adults across India.",
+};
+
+test("business description matching identifies supported industries", () => {
+  assert.equal(detectBusinessIndustry(clothingBusiness.businessDescription, clothingBusiness.businessName), "ECOMMERCE");
+  assert.equal(detectBusinessIndustry("We provide plumbing, electrical repairs and home maintenance services."), "LOCAL_SERVICES");
+  assert.equal(detectBusinessIndustry("We run an institute offering online courses and classroom coaching."), "EDUCATION");
+  assert.equal(detectBusinessIndustry("We operate a hotel and restaurant for travellers."), "HOSPITALITY");
+  assert.equal(detectBusinessIndustry("We provide consulting to growing businesses."), "LOCAL_SERVICES");
+  assert.equal(detectBusinessIndustry("We offer a specialised service platform for recurring subscriptions."), "SAAS");
+});
+
+test("industry matching avoids substring collisions in ordinary business descriptions", () => {
+  assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
+  assert.equal(detectBusinessIndustry("We run training workshops and online courses for working professionals."), "EDUCATION");
+});
+
+test("app promotion starter only advertises the implemented Meta provider", () => {
+  const appTemplate = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.id === "general-app-promotion");
+  assert.ok(appTemplate);
+  assert.deepEqual(appTemplate.providers, ["metaAds"]);
+  assert.equal(appTemplate.hierarchy.campaign.googleAds, undefined);
+  assert.ok(appTemplate.hierarchy.campaign.metaAds);
+});
+
+test("business matching ranks industry templates before general templates", () => {
+  const result = searchCampaignTemplates(clothingBusiness);
+  assert.equal(result.matching.industry, "ECOMMERCE");
+  assert.equal(result.matching.method, "KEYWORD_RULES");
+  assert.ok(result.templates.length > 0);
+  assert.equal(result.templates[0]?.industry, "ECOMMERCE");
+  assert.ok(result.templates.some((item) => item.industry === "GENERAL"));
+});
+
+test("objective, provider and search filters are applied on the server", () => {
+  const sales = searchCampaignTemplates({
+    ...clothingBusiness,
+    objective: "SALES",
+    provider: "metaAds",
+  });
+  assert.ok(sales.templates.length > 0);
+  assert.ok(sales.templates.every((item) =>
+    item.objective === "SALES" && item.providers.includes("metaAds"),
+  ));
+
+  const empty = searchCampaignTemplates({
+    ...clothingBusiness,
+    objective: "APP_PROMOTION",
+    query: "unlikely-search-term",
+  });
+  assert.equal(empty.totalCount, 0);
+  assert.deepEqual(empty.templates, []);
+});
+
+test("all catalog templates provide editable copy and a creative production blueprint", () => {
+  assert.ok(CAMPAIGN_STARTER_TEMPLATES.length > 0);
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    assert.ok(template.id);
+    assert.ok(CAMPAIGN_TEMPLATE_OBJECTIVES.includes(template.objective));
+    assert.ok(template.googleHeadlines.length > 0);
+    assert.ok(template.googleDescriptions.length > 0);
+    assert.ok(template.metaPrimaryText);
+    assert.ok(template.metaHeadline);
+    assert.ok(template.metaDescription);
+    assert.equal(template.creative.format, "SINGLE_IMAGE");
+    assert.ok(template.creative.visualDirection.length > 20);
+    assert.ok(template.creative.imagePrompt.length > 100);
+    assert.equal("imageUrl" in template.creative, false);
+    assert.equal("budget" in template, false);
+  }
+});
+
+test("query validation trims input and rejects undersized or oversized descriptions", () => {
+  const normalized = validateCampaignTemplateQuery({
+    ...clothingBusiness,
+    query: "  product  ",
+  });
+  assert.equal(normalized.query, "product");
+
+  assert.throws(
+    () => searchCampaignTemplates({ businessDescription: "too short" }),
+    /at least 20 characters/,
+  );
+  assert.throws(
+    () => searchCampaignTemplates({ businessDescription: "x".repeat(501) }),
+    /must not exceed 500 characters/,
+  );
+  assert.throws(
+    () => searchCampaignTemplates({ ...clothingBusiness, objective: "UNKNOWN" as never }),
+    /objective is not a supported/,
+  );
+});
+
+test("template providers are limited to the connected catalog providers", () => {
+  assert.throws(
+    () => searchCampaignTemplates({ ...clothingBusiness, provider: "tiktokAds" as never }),
+    /provider must be googleAds or metaAds/,
+  );
+});
+
+
+test("templates expose a full provider-specific campaign hierarchy", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    const campaign = template.hierarchy.campaign;
+    assert.equal(campaign.name, template.name);
+    assert.equal(campaign.description, template.description);
+    assert.equal(campaign.objective, template.objective);
+
+    if (template.providers.includes("googleAds")) {
+      assert.ok(campaign.googleAds);
+      assert.equal(campaign.googleAds.campaignType, template.googleCampaignType);
+      assert.equal(campaign.googleAds.performanceGoal, template.googlePerformanceGoal);
+      if (template.googleCampaignType === "PERFORMANCE_MAX") {
+        assert.equal(campaign.googleAds.adGroups.length, 0);
+        assert.ok(campaign.googleAds.assetGroups?.length);
+        for (const assetGroup of campaign.googleAds.assetGroups ?? []) {
+          assert.ok(assetGroup.headlines.length >= 3);
+          assert.ok(assetGroup.longHeadlines.length >= 1);
+          assert.ok(assetGroup.descriptions.length >= 2);
+          assert.ok(assetGroup.mediaRequirements.length >= 1);
+        }
+      } else {
+        assert.ok(campaign.googleAds.adGroups.length >= 2);
+      }
+      for (const group of campaign.googleAds.adGroups) {
+        assert.ok(group.ads.length >= 2);
+        for (const ad of group.ads) {
+          assert.ok(ad.id);
+          assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "TEXT"));
+          if (template.googleCampaignType !== "SEARCH") {
+            assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "IMAGE"));
+          }
+        }
+      }
+    } else {
+      assert.equal(campaign.googleAds, undefined);
+    }
+
+    if (template.providers.includes("metaAds")) {
+      assert.ok(campaign.metaAds);
+      assert.equal(campaign.metaAds.optimizationGoal, template.metaOptimizationGoal);
+      assert.ok(campaign.metaAds.adSets.length >= 2);
+      for (const adSet of campaign.metaAds.adSets) {
+        assert.ok(adSet.ads.length >= 2);
+        for (const ad of adSet.ads) {
+          assert.equal(ad.format, "SINGLE_IMAGE");
+          assert.equal(ad.callToAction, template.creative.metaCallToAction);
+          assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "IMAGE"));
+        }
+      }
+    } else {
+      assert.equal(campaign.metaAds, undefined);
+    }
+
+    assert.equal("budget" in campaign, false);
+    assert.equal("schedule" in campaign, false);
+    assert.equal("accountId" in campaign, false);
+    assert.equal("trackingResourceId" in campaign, false);
+  }
+});
+
+test("expanded hierarchy preserves the legacy copy and creative brief fields", () => {
+  const template = CAMPAIGN_STARTER_TEMPLATES[0];
+  assert.ok(template);
+  assert.ok(template.googleHeadlines.length > 0);
+  assert.ok(template.googleDescriptions.length > 0);
+  assert.ok(template.metaPrimaryText.length > 0);
+  assert.ok(template.creative.imagePrompt.length > 100);
+  assert.equal(template.hierarchy.campaign.name, template.name);
+  assert.equal(template.hierarchy.campaign.description, template.description);
+  assert.equal(template.hierarchy.campaign.objective, template.objective);
+});
+
+
+test("campaign hierarchy validation accepts the default catalog and detects provider omissions", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    assert.deepEqual(validateCampaignTemplateHierarchy(template), []);
+  }
+
+  const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("googleAds"));
+  assert.ok(template);
+  const invalid = {
+    ...template,
+    hierarchy: {
+      campaign: {
+        objective: template.objective,
+        metaAds: template.hierarchy.campaign.metaAds,
+      },
+    },
+  } as typeof template;
+  assert.ok(validateCampaignTemplateHierarchy(invalid).some((issue) => issue.includes("missing its Google Ads campaign configuration")));
+});
+
+
+test("creative format catalog is provider- and placement-aware", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    const campaign = template.hierarchy.campaign;
+    if (campaign.googleAds) {
+      for (const group of campaign.googleAds.adGroups) {
+        for (const ad of group.ads) {
+          const formats = ad.creativeFormats;
+          for (const format of formats) {
+            assert.deepEqual(format.copyRequirements, format.provider === "googleAds"
+              ? {
+                  primaryTextRequired: false,
+                  headlineRequired: true,
+                  descriptionRequired: true,
+                  callToActionRequired: false,
+                  destinationUrlRequired: true,
+                }
+              : {
+                  primaryTextRequired: true,
+                  headlineRequired: true,
+                  descriptionRequired: false,
+                  callToActionRequired: true,
+                  destinationUrlRequired: true,
+                });
+          }
+          if (campaign.googleAds.campaignType === "SEARCH") {
+            assert.deepEqual(formats, []);
+          } else if (campaign.googleAds.campaignType === "DISPLAY") {
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO"]);
+            assert.ok(formats.every((format) => format.deliveryModel === "AD_FORMAT"));
+            assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_DISPLAY")));
+            const image = formats.find((format) => format.format === "SINGLE_IMAGE");
+            assert.ok(image && image.format === "SINGLE_IMAGE");
+            assert.deepEqual(image.media.aspectRatios, ["1.91:1", "1:1"]);
+            const video = formats.find((format) => format.format === "SINGLE_VIDEO");
+            assert.ok(video && video.format === "SINGLE_VIDEO");
+            assert.deepEqual(video.media.aspectRatios, ["16:9", "1:1", "9:16"]);
+            assert.equal(video.media.minAssets, 0);
+            assert.deepEqual(video.placementRequirements, [{ placement: "GOOGLE_DISPLAY", aspectRatios: ["16:9", "1:1", "9:16"], minAssets: 0 }]);
+            assert.equal(video.media.recommendedDurationSeconds, undefined);
+          } else if (campaign.googleAds.campaignType === "DEMAND_GEN") {
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
+            assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_DEMAND_GEN")));
+            const video = formats.find((format) => format.format === "SINGLE_VIDEO");
+            assert.ok(video && video.format === "SINGLE_VIDEO");
+            assert.deepEqual(video.media.recommendedDurationSeconds, { min: 10, max: 60 });
+            assert.deepEqual(video.media.aspectRatios, ["16:9", "9:16", "4:5", "1:1"]);
+          } else if (campaign.googleAds.campaignType === "APP") {
+            assert.deepEqual(formats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO"]);
+            assert.ok(formats.every((format) => format.deliveryModel === "ASSET_INPUT"));
+            assert.ok(formats.every((format) => format.placements.every((placement) => placement === "GOOGLE_APP_CAMPAIGN")));
+            const video = formats.find((format) => format.format === "SINGLE_VIDEO");
+            assert.ok(video && video.format === "SINGLE_VIDEO");
+            assert.deepEqual(video.media.recommendedDurationSeconds, { min: 10, max: 60 });
+            const image = formats.find((format) => format.format === "SINGLE_IMAGE");
+            assert.ok(image && image.format === "SINGLE_IMAGE");
+            assert.deepEqual(image.media.aspectRatios, ["1:1", "1.91:1", "4:5"]);
+          }
+        }
+      }
+    }
+    if (campaign.metaAds) {
+      for (const adSet of campaign.metaAds.adSets) {
+        for (const ad of adSet.ads) {
+          assert.deepEqual(ad.creativeFormats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
+          const carousel = ad.creativeFormats.find((format) => format.format === "CAROUSEL");
+          assert.ok(carousel && carousel.format === "CAROUSEL");
+          assert.ok(carousel.media.cards.length >= carousel.media.minCards);
+          if (carousel.id.includes("-meta-")) {
+            assert.equal(carousel.media.maxCards, 5);
+            assert.equal(carousel.media.maxCardsWithMultiShareOptimization, 10);
+          }
+          assert.deepEqual(carousel.media.cards.map((card) => card.position), [1, 2, 3]);
+          assert.ok(carousel.media.cards.every((card) => card.media.aspectRatios.length > 0));
+          const video = ad.creativeFormats.find((format) => format.format === "SINGLE_VIDEO");
+          assert.ok(video && video.format === "SINGLE_VIDEO");
+          assert.equal(video.media.recommendedDurationSeconds, undefined);
+          const image = ad.creativeFormats.find((format) => format.format === "SINGLE_IMAGE");
+          assert.ok(image && image.format === "SINGLE_IMAGE");
+          assert.deepEqual(image.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["1:1", "4:5"], minAssets: 1 }, { placement: "META_MARKETPLACE", aspectRatios: ["1:1"], minAssets: 1 }]);
+          assert.deepEqual(video.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["4:5"], minAssets: 1 }, { placement: "META_STORIES", aspectRatios: ["9:16"], minAssets: 1 }, { placement: "META_REELS", aspectRatios: ["9:16"], minAssets: 1 }]);
+          assert.deepEqual(carousel.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["1:1"], minAssets: 2 }]);
+        }
+      }
+    }
+  }
+});
+
+test("creative format validation rejects provider-placement mismatches and unordered carousel cards", () => {
+  const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("metaAds"));
+  assert.ok(template?.hierarchy.campaign.metaAds);
+  const invalid = {
+    ...template,
+    hierarchy: {
+      ...template.hierarchy,
+      campaign: {
+        ...template.hierarchy.campaign,
+        metaAds: {
+          ...template.hierarchy.campaign.metaAds,
+          adSets: template.hierarchy.campaign.metaAds.adSets.map((adSet, index) => index === 0
+            ? {
+                ...adSet,
+                ads: adSet.ads.map((ad, adIndex) => adIndex === 0
+                  ? {
+                      ...ad,
+                      creativeFormats: ad.creativeFormats.map((format) => format.format === "CAROUSEL"
+                        ? {
+                            ...format,
+                            placements: ["META_REELS"],
+                            media: {
+                              ...format.media,
+                              cards: format.media.cards.map((card, cardIndex) => ({
+                                ...card,
+                                position: cardIndex + 2,
+                              })),
+                            },
+                          }
+                        : format),
+                    }
+                  : ad),
+              }
+            : adSet),
+        },
+      },
+    },
+  } as typeof template;
+  const issues = validateCampaignTemplateHierarchy(invalid);
+  assert.ok(issues.some((issue) => issue.includes("unsupported metaAds placement")));
+  assert.ok(issues.some((issue) => issue.includes("carousel cards must be ordered")));
+});
+test("industry keyword matching avoids substring collisions while preserving valid terms", () => {
+  assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
+  assert.equal(detectBusinessIndustry("We offer workshops and courses for professionals."), "EDUCATION");
+  assert.equal(detectBusinessIndustry("We build apps for teams."), "SAAS");
+  assert.equal(detectBusinessIndustry("We provide plumbing and home repair services."), "LOCAL_SERVICES");
+});
+
+test("targeting suggestions are scoped to provider groups and remain recommendation-only", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    const campaign = template.hierarchy.campaign;
+    if (campaign.googleAds) {
+      for (const group of campaign.googleAds.adGroups) {
+        const targeting = group.targetingSuggestions;
+        assert.equal(targeting.provider, "googleAds");
+        assert.equal(targeting.recommendationOnly, true);
+        assert.ok(targeting.audiencePersonas.length > 0);
+        assert.equal(targeting.location.source, "NEEDS_ADVERTISER_INPUT");
+        assert.deepEqual(targeting.location.values, []);
+        assert.deepEqual(targeting.demographics.ageRanges, []);
+        assert.deepEqual(targeting.demographics.genders, []);
+        assert.ok(targeting.placements.every((placement) => placement.startsWith("GOOGLE_")));
+      }
+      for (const group of campaign.googleAds.assetGroups ?? []) {
+        assert.equal(group.targetingSuggestions.provider, "googleAds");
+        assert.equal(group.targetingSuggestions.placements[0], "GOOGLE_AUTOMATED_INVENTORY");
+      }
+    }
+    if (campaign.metaAds) {
+      for (const adSet of campaign.metaAds.adSets) {
+        const targeting = adSet.targetingSuggestions;
+        assert.equal(targeting.provider, "metaAds");
+        assert.equal(targeting.recommendationOnly, true);
+        assert.ok(targeting.audiencePersonas.length > 0);
+        assert.equal(targeting.location.source, "NEEDS_ADVERTISER_INPUT");
+        assert.deepEqual(targeting.location.values, []);
+        assert.deepEqual(targeting.demographics.ageRanges, []);
+        assert.deepEqual(targeting.demographics.genders, []);
+        assert.ok(targeting.placements.every((placement) => placement.startsWith("META_")));
+      }
+    }
+  }
+});
+
+test("targeting validation rejects active-by-default, invented locations and provider mismatch", () => {
+  const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("googleAds"));
+  assert.ok(template?.hierarchy.campaign.googleAds);
+  const group = template.hierarchy.campaign.googleAds.adGroups[0];
+  assert.ok(group);
+
+  const activeByDefault = {
+    ...template,
+    hierarchy: {
+      ...template.hierarchy,
+      campaign: {
+        ...template.hierarchy.campaign,
+        googleAds: {
+          ...template.hierarchy.campaign.googleAds,
+          adGroups: [{
+            ...group,
+            targetingSuggestions: {
+              ...group.targetingSuggestions,
+              provider: "metaAds",
+              recommendationOnly: false,
+              location: {
+                ...group.targetingSuggestions.location,
+                values: ["Unverified City"],
+              },
+            },
+          }],
+        },
+      },
+    },
+  };
+
+  const issues = validateCampaignTemplateHierarchy(activeByDefault as typeof template);
+  assert.ok(issues.some((issue) => issue.includes("recommendation-only and match googleAds")));
+  assert.ok(issues.some((issue) => issue.includes("cannot include location values")));
+});

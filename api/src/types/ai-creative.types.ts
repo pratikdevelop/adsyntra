@@ -466,15 +466,24 @@ export interface CreativeGenerationError {
 
  */
 
+export interface CreativeTemplateAdContext {
+  campaignName?: string;
+  groupType: "GOOGLE_AD_GROUP" | "GOOGLE_ASSET_GROUP" | "META_AD_SET";
+  groupId: string;
+  groupName: string;
+  adId: string;
+  adName: string;
+  adDescription?: string;
+  seedCopy?: string[];
+}
+
 export interface CreativeGenerationTarget {
   capabilityId: string;
-
+  targetId?: string;
+  templateAd?: CreativeTemplateAdContext;
   platform: CreativePlatform;
-
   campaignType: string;
-
   providerObjective?: string;
-
   adFormat: string;
 }
 
@@ -513,7 +522,7 @@ export type CreativeAssetRole =
 
 export interface CreativeAssetGenerationRequest {
   capabilityId: string;
-
+  targetId?: string;
   requirementId: string;
 
   requestedCount: number;
@@ -529,11 +538,10 @@ export interface CreativeAssetGenerationRequest {
 
 export interface GeneratedCreativeAsset {
   id: string;
-
   generationId: string;
-
   capabilityId: string;
-
+  targetId?: string;
+  templateAd?: CreativeTemplateAdContext;
   requirementId: string;
 
   role: CreativeAssetRole;
@@ -652,7 +660,8 @@ export interface GeneratedCapabilityCopyText {
 
 export interface GeneratedCapabilityCopy {
   capabilityId: string;
-
+  targetId?: string;
+  templateAd?: CreativeTemplateAdContext;
   platform: CreativePlatform;
 
   campaignType: string;

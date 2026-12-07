@@ -11,7 +11,11 @@
     "pack:source": "git archive --format=zip --output=source-only.zip HEAD",
     "test:capabilities": "tsx --test src/campaign-capabilities/campaign-capability.registry.test.ts src/campaign-capabilities/campaign-capability.enforcement.test.ts",
     "test:ai-campaign-setup": "tsx --test src/ai-campaign-setup/ai-campaign-setup.validation.test.ts src/ai-campaign-setup/mapping/campaign-capability.resolver.test.ts",
-    "test:onboarding-provider-access": "tsx --test src/config/google-ads-api-access-level.test.ts src/config/google-ads-platform.test.ts src/utils/encrypted-secret.utils.test.ts src/config/meta-provisioning-flags.test.ts src/utils/provider-token.utils.test.ts src/services/meta-asset-discovery.service.test.ts src/services/google-ads-access-readiness.service.test.ts src/services/onboarding/provider-account-creation-eligibility.service.test.ts src/services/google-ads-api-request.service.test.ts src/services/google-ads-platform-readiness.service.test.ts"
+    "test:onboarding-provider-access": "tsx --test src/config/google-ads-api-access-level.test.ts src/config/google-ads-platform.test.ts src/utils/encrypted-secret.utils.test.ts src/config/meta-provisioning-flags.test.ts src/utils/provider-token.utils.test.ts src/services/meta-asset-discovery.service.test.ts src/services/google-ads-access-readiness.service.test.ts src/services/onboarding/provider-account-creation-eligibility.service.test.ts src/services/google-ads-api-request.service.test.ts src/services/google-ads-platform-readiness.service.test.ts",
+    "test:campaign-templates": "tsx --test src/campaign-templates/campaign-template.service.test.ts",
+    "test:asset-model": "tsx --test src/models/asset.model.test.ts",
+    "test:meta-creative": "tsx --test src/metaadsAPI/services/campaign-creation.test.ts",
+    "test:campaign-template-backlog": "tsx --test src/campaign-templates/campaign-template.service.test.ts src/campaign-capabilities/campaign-capability.registry.test.ts src/campaign-capabilities/campaign-capability.enforcement.test.ts src/campaign-capabilities/campaign-preflight.service.test.ts src/metaadsAPI/services/campaign-creation.test.ts src/models/asset.model.test.ts"
   },
   "keywords": [],
   "author": "",

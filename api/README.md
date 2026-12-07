@@ -1541,3 +1541,63 @@ This is the foundation for the future SaaS platform.
 ## License
 
 This is a personal learning project. Add your preferred license here before publishing the repository.
+
+---
+
+# AdSyntra application API: campaign templates
+
+The curated default campaign and ad-creative catalog is served by the authenticated Express API.
+
+## Endpoint
+
+`GET /api/campaign-templates`
+
+Required query parameter:
+
+- `businessDescription`: 20–500 characters describing the advertiser's business.
+
+Optional query parameters:
+
+- `businessName`: up to 120 characters; included in deterministic industry matching.
+- `objective`: `SALES`, `LEADS`, `WEBSITE_TRAFFIC`, `AWARENESS`, `ENGAGEMENT` or `APP_PROMOTION`.
+- `q`: up to 100 characters; filters template name, description, objective, campaign type and tags.
+- `provider`: `googleAds` or `metaAds`.
+
+The endpoint requires a valid Clerk session. The frontend calls it through the authenticated Next.js proxy at `/api/campaign-templates`.
+
+## Response
+
+The response includes the catalog version, detected business industry, matching method, applied filters, result count and matching templates. Every template includes editable provider ad copy and a legacy single-image creative brief (format, image ratios, visual direction, overlay copy, CTA, colors and an image-generation prompt). Each template also includes a typed `hierarchy.campaign` blueprint: shared campaign name, description and objective, Google Ads ad groups and ads, and Meta Ads ad sets and ads. Provider ads expose typed `creativeFormats` options for single image, single video and carousel where the selected provider campaign type and placement supports them. Video requirements include media counts and accepted ratios; Google App and Demand Gen formats carry a 10–60 second recommended duration, not a hard eligibility limit. Google Responsive Display videos use any duration, with 30 seconds preferred. Meta video duration is placement- and objective-dependent and is not flattened into one incorrect range. App campaigns are explicitly modeled as asset-input workflows because Google combines supplied images/videos into ads rather than treating each asset as a separate final ad format. Carousel requirements include ordered card media and optional card copy/destination fields. Google Search remains text-only, Display templates expose image and video, Demand Gen exposes image/video/carousel, App templates expose image/video assets, and Meta templates expose feed/marketplace image, feed/story/reel video and feed carousel options. Meta carousel defaults to 2–5 cards, with up to 10 when multi-share optimization is enabled. These are curated application-level requirements, not a promise that every provider account or placement is eligible; connected-account capability validation happens separately. No live media, budgets, schedules, account IDs or tracking resources are attached.
+
+Provider references used for these format constraints:
+- [Google Demand Gen asset specifications](https://support.google.com/google-ads/answer/17091672)
+- [Google App campaign asset specifications](https://support.google.com/google-ads/answer/17091671)
+- [Google Responsive Display ad specifications](https://support.google.com/google-ads/answer/17090561)
+- [Google Ads API Demand Gen carousel card limits](https://developers.google.com/google-ads/api/reference/rpc/v26/DemandGenCarouselAdInfo)
+- [Meta Marketing API carousel child attachments](https://developers.facebook.com/docs/marketing-api/reference/ad-creative-link-data/)
+
+Industry matching is currently deterministic keyword matching, not an AI-generated business analysis. The result exposes `matching.method = "KEYWORD_RULES"` so the UI can describe it accurately.
+
+The catalog is application-owned configuration in `src/campaign-templates/campaign-template.catalog.ts`; it is intentionally not stored in MongoDB because these are curated system defaults, not advertiser-created records. User campaign settings, budgets, account IDs, schedules, tracking resources and actual media are not stored in the catalog.
+
+## Tests
+
+Run the focused catalog and matching tests from the `api` directory:
+
+```bash
+npm run test:campaign-templates
+npm run test:campaign-template-backlog
+```
+
+
+## Campaign template integration preflight
+
+The authenticated endpoint `POST /api/campaign-capabilities/preflight` runs a read-only check against the prepared campaign request. It checks provider campaign-type registration, objective/bidding compatibility, account ownership and active state, live provider account access and (for Meta) campaign prerequisites. It does not create an AdSyntra Campaign record or mutate Google Ads / Meta Ads resources.
+
+Run the backend campaign-template regression suite with:
+
+```bash
+npm run test:campaign-template-backlog
+```
+
+Run the frontend personalization regression suite from the `frontend` directory with `npm run test:campaign-template-backlog`. The browser scenarios and provider validate-only runs are documented in `docs/campaign-template-verification.md`.

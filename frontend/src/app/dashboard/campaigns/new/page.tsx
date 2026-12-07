@@ -103,6 +103,7 @@ import type {
   CampaignCreativeFormatSummary,
   CampaignTemplateHandoffPayload,
   CampaignTemplateHierarchy,
+  CampaignTemplatePersonalizationData,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
 import AddIcon from "@mui/icons-material/Add";
 import LanguageIcon from "@mui/icons-material/Language";
@@ -2994,6 +2995,7 @@ export default function CreateCampaignPage() {
   const [creativeBriefFromTemplate, setCreativeBriefFromTemplate] = useState(false);
   const [templateCreativeFormats, setTemplateCreativeFormats] = useState<CampaignCreativeFormatSummary[]>([]);
   const [templateCampaignHierarchy, setTemplateCampaignHierarchy] = useState<CampaignTemplateHierarchy | null>(null);
+  const [templatePersonalization, setTemplatePersonalization] = useState<CampaignTemplatePersonalizationData | null>(null);
   const [templateHandoffError, setTemplateHandoffError] = useState("");
   const [aiCreativePrompt, setAiCreativePrompt] = useState(description);
   const [aiCreativeStyle, setAiCreativeStyle] = useState("Premium lifestyle");
@@ -4800,6 +4802,7 @@ export default function CreateCampaignPage() {
     const handoffId = params.get("templateHandoffId")?.trim() ?? "";
     let loadedStructuredHandoff = false;
     let loadedCampaignHierarchy: CampaignTemplateHierarchy | null = null;
+    setTemplatePersonalization(null);
     if (handoffId) {
       const storageKey = `${TEMPLATE_HANDOFF_STORAGE_PREFIX}${handoffId}`;
       try {
@@ -4818,6 +4821,11 @@ export default function CreateCampaignPage() {
             loadedCampaignHierarchy = parsed.hierarchy;
             setTemplateCampaignHierarchy(parsed.hierarchy);
             setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
+            setTemplatePersonalization(
+              isTemplateRecord(parsed.personalization)
+                ? parsed.personalization as CampaignTemplatePersonalizationData
+                : null,
+            );
             loadedStructuredHandoff = true;
           } else {
             setTemplateHandoffError("The selected template structure is incomplete or invalid. Please select the template again.");
@@ -11953,14 +11961,29 @@ export default function CreateCampaignPage() {
           ["VIDEO_RESPONSIVE", "PRODUCT_FEED"].includes(googleDemandGenFormat)
         );
 
+      const templateProfile = templatePersonalization?.profile;
+      const templateCampaignDetails = templatePersonalization?.campaign;
+      const personalizationContextLines = [
+        templateProfile?.industry ? `Industry from saved profile: ${templateProfile.industry}` : "",
+        templateProfile?.businessModel ? `Business model from saved profile: ${templateProfile.businessModel}` : "",
+        templateProfile?.location ? `Location from saved profile: ${templateProfile.location}` : "",
+        templateCampaignDetails?.locationOverride ? `Campaign location override: ${templateCampaignDetails.locationOverride}` : "",
+        templateCampaignDetails?.businessContext ? `Business context supplied in Template Finder: ${templateCampaignDetails.businessContext}` : "",
+        templateCampaignDetails?.productOrService ? `Product or service: ${templateCampaignDetails.productOrService}` : "",
+        templateCampaignDetails?.targetCustomer ? `Target customer: ${templateCampaignDetails.targetCustomer}` : "",
+        templateCampaignDetails?.differentiator ? `Differentiator: ${templateCampaignDetails.differentiator}` : "",
+        templateCampaignDetails?.workflow ? `Workflow or use case: ${templateCampaignDetails.workflow}` : "",
+        templateCampaignDetails?.offer ? `Confirmed offer: ${templateCampaignDetails.offer}` : "",
+      ].filter(Boolean);
       const contextualPrompt = [
         brief,
         `Business: ${businessName.trim() || "Advertiser"}`,
         ...(creativeBriefFromTemplate
           ? [
               `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
-              "Use the selected template's group and ad descriptions as the ad-level intent. Saved onboarding industry and service-area fields are not verified creative facts.",
-              "Do not infer or include an industry, service category, city, location, free offer, price or discount unless explicitly supplied in the creative brief or that exact ad's seed copy.",
+              ...personalizationContextLines,
+              "Use the supplied saved-profile values and campaign-specific details as the only source for business facts. Use the selected template's group and ad descriptions as the ad-level intent.",
+              "Do not infer missing products, services, target customers, differentiators, use cases, locations, prices, offers, discounts, guarantees, awards, testimonials or performance claims.",
             ]
           : [
               `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
@@ -12351,7 +12374,8 @@ export default function CreateCampaignPage() {
         textOnly: aiCreativeTextOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
-          productHint: creativeBriefFromTemplate ? undefined : description.trim() || undefined,
+          productHint: templatePersonalization?.campaign?.productOrService?.trim()
+            || (creativeBriefFromTemplate ? undefined : description.trim() || undefined),
           websiteUrl: websiteUrl.trim() || undefined,
         },
         creativeTargets,

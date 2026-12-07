@@ -277,12 +277,39 @@ export interface CampaignStarterTemplate {
   hierarchy: CampaignTemplateHierarchy;
 }
 
+export interface CampaignTemplatePersonalizationData {
+  /** Values read from the saved onboarding business profile. */
+  profile?: {
+    businessName?: string;
+    industry?: string;
+    businessModel?: string;
+    websiteUrl?: string;
+    location?: string;
+    serviceAreas?: string[];
+    description?: string;
+  };
+  /** Optional values supplied for this campaign in Template Finder. */
+  campaign?: {
+    /** Present even when empty if the user explicitly cleared the saved brand name. */
+    businessNameOverride?: string;
+    businessContext?: string;
+    locationOverride?: string;
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+    offer?: string;
+  };
+}
+
 export interface CampaignTemplateHandoffPayload {
   version: 1;
   templateId: string;
   templateName: string;
   hierarchy: CampaignTemplateHierarchy;
   creativeFormats: CampaignCreativeFormatSummary[];
+  /** Optional to keep older session-storage handoffs backward compatible. */
+  personalization?: CampaignTemplatePersonalizationData;
 }
 
 export interface CampaignTemplateSearchResult {

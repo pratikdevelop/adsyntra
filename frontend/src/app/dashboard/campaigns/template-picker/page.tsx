@@ -55,7 +55,12 @@ import {
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
   type CampaignTemplateHandoffPayload,
+  type CampaignTemplatePersonalizationData,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
+import {
+  personalizeCampaignTemplateCopy,
+  personalizeCampaignTemplateStrings,
+} from "@/features/campaign-template-picker/campaign-template-personalization";
 import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/template-ad-preview-gallery";
 
 // ---------------------------------------------------------------------------
@@ -140,7 +145,6 @@ function buildBusinessProfileContext(p: SavedBusinessProfile): string {
   const location = [
     p.address?.locality,
     p.address?.administrativeArea,
-    p.address?.countryCode ?? p.countryCode,
   ].filter(Boolean).join(", ");
   const model = formatBusinessModel(p.businessModel);
   const serviceAreas = safeArray(p.serviceAreas).filter(Boolean).slice(0, 8);
@@ -156,31 +160,19 @@ function buildBusinessProfileContext(p: SavedBusinessProfile): string {
   );
 }
 
-function personalizeTemplateCopy(value: string, businessName?: string): string {
-  if (!value) return "";
-  const brand = businessName?.trim();
-  if (!brand || /\[brand name\]/i.test(brand)) {
-    return value.replace(/\[Brand Name\]/gi, "[Brand Name]");
-  }
-  return value.replace(/\[Brand Name\]/gi, brand);
+function getSavedProfileLocation(profile: SavedBusinessProfile | null): string {
+  if (!profile) return "";
+  const serviceAreas = safeArray(profile.serviceAreas).map((value) => value.trim()).filter(Boolean).slice(0, 6);
+  if (serviceAreas.length > 0) return serviceAreas.join(", ");
+  return [profile.address?.locality, profile.address?.administrativeArea]
+    .filter(Boolean)
+    .join(", ");
 }
 
-function personalizeTemplateStrings<T>(value: T, businessName?: string): T {
-  if (typeof value === "string") {
-    return personalizeTemplateCopy(value, businessName) as T;
-  }
-  if (Array.isArray(value)) {
-    return value.map((entry) => personalizeTemplateStrings(entry, businessName)) as T;
-  }
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [
-        key,
-        personalizeTemplateStrings(entry, businessName),
-      ]),
-    ) as T;
-  }
-  return value;
+function personalizeTemplateCopy(value: string, businessName?: string): string {
+  return personalizeCampaignTemplateCopy(value, {
+    profile: { businessName },
+  });
 }
 
 function trackEvent(name: string, props?: Record<string, unknown>) {
@@ -676,6 +668,13 @@ export default function CampaignTemplatePickerPage() {
 
   const manuallyEditedFields = useRef({ businessName: false, businessDescription: false, websiteUrl: false });
 
+  const [productOrService, setProductOrService] = useState("");
+  const [targetCustomer, setTargetCustomer] = useState("");
+  const [differentiator, setDifferentiator] = useState("");
+  const [workflow, setWorkflow] = useState("");
+  const [offer, setOffer] = useState("");
+  const [locationOverride, setLocationOverride] = useState("");
+
   const [descriptionError, setDescriptionError] = useState("");
   const [urlError, setUrlError] = useState("");
 
@@ -691,6 +690,32 @@ export default function CampaignTemplatePickerPage() {
   const [navigating, setNavigating] = useState(false);
 
   const lastLoadedQueryKey = useRef("");
+  const savedProfileLocation = getSavedProfileLocation(savedBusinessProfile);
+  const currentPersonalization: CampaignTemplatePersonalizationData = {
+    profile: savedBusinessProfile
+      ? {
+          businessName: savedBusinessProfile.businessName,
+          industry: savedBusinessProfile.industry?.label,
+          businessModel: formatBusinessModel(savedBusinessProfile.businessModel),
+          websiteUrl: savedBusinessProfile.websiteUrl,
+          location: savedProfileLocation,
+          serviceAreas: safeArray(savedBusinessProfile.serviceAreas).filter(Boolean).slice(0, 8),
+          description: savedBusinessProfile.description?.trim(),
+        }
+      : undefined,
+    campaign: {
+      ...(manuallyEditedFields.current.businessName
+        ? { businessNameOverride: businessName.trim() }
+        : {}),
+      businessContext: businessDescription.trim(),
+      locationOverride: locationOverride.trim(),
+      productOrService: productOrService.trim(),
+      targetCustomer: targetCustomer.trim(),
+      differentiator: differentiator.trim(),
+      workflow: workflow.trim(),
+      offer: offer.trim(),
+    },
+  };
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -825,8 +850,10 @@ export default function CampaignTemplatePickerPage() {
     trackEvent("template_use_clicked", { templateId: item.id, objective: item.objective, industry: item.industry });
 
     const params = new URLSearchParams();
+    const personalization = currentPersonalization;
+    const personalizedTemplate = personalizeCampaignTemplateStrings(item, personalization);
     const brandName = businessName.trim();
-    const personalize = (v: string) => personalizeTemplateCopy(v, brandName);
+    const personalize = (v: string) => personalizeCampaignTemplateCopy(v, personalization);
     const setParam = (k: string, v: string | number | undefined | null, max = 2000) => {
       if (v === undefined || v === null) return;
       const s = String(v);
@@ -835,39 +862,53 @@ export default function CampaignTemplatePickerPage() {
     };
     const buildCreativePrompt = () =>
       [
-        truncateSafe(item.creative?.imagePrompt ?? "", 500),
-        brandName ? `Brand name: ${brandName}.` : "",
-        `Campaign objective: ${item.objective.replace(/_/g, " ").toLowerCase()}.`,
-        `Suggested artwork headline: ${truncateSafe(personalize(item.creative?.overlayHeadline ?? ""), 150)}`,
-        `Suggested artwork supporting text: ${truncateSafe(personalize(item.creative?.overlaySupport ?? ""), 150)}`,
-        "Use only the supplied brief and selected template's ad-level descriptions. Treat missing service, industry and location details as unknown. Do not guess or invent them.",
-        "Do not invent prices, free offers, discounts, guarantees, awards or customer claims.",
+        truncateSafe(personalizedTemplate.creative?.imagePrompt ?? "", 420),
+        personalizedTemplate.creative?.visualDirection
+          ? `Visual direction: ${truncateSafe(personalizedTemplate.creative.visualDirection, 220)}`
+          : "",
+        brandName ? `Business name: ${brandName}.` : "",
+        businessDescription.trim() ? `Business context: ${truncateSafe(businessDescription.trim(), 380)}` : "",
+        personalization.profile?.industry ? `Industry from saved profile: ${personalization.profile.industry}` : "",
+        personalization.profile?.businessModel ? `Business model from saved profile: ${personalization.profile.businessModel}` : "",
+        (personalization.campaign?.locationOverride?.trim() || personalization.profile?.location)
+          ? `Business location or service area: ${personalization.campaign?.locationOverride?.trim() || personalization.profile?.location}`
+          : "",
+        personalization.campaign?.productOrService ? `Product or service: ${personalization.campaign.productOrService}` : "",
+        personalization.campaign?.targetCustomer ? `Target customer: ${personalization.campaign.targetCustomer}` : "",
+        personalization.campaign?.differentiator ? `Differentiator: ${personalization.campaign.differentiator}` : "",
+        personalization.campaign?.workflow ? `Workflow or use case: ${personalization.campaign.workflow}` : "",
+        personalization.campaign?.offer ? `Confirmed offer: ${personalization.campaign.offer}` : "",
+        `Campaign objective: ${personalizedTemplate.objective.replace(/_/g, " ").toLowerCase()}.`,
+        `Suggested artwork headline: ${truncateSafe(personalize(personalizedTemplate.creative?.overlayHeadline ?? ""), 130)}`,
+        `Suggested artwork supporting text: ${truncateSafe(personalize(personalizedTemplate.creative?.overlaySupport ?? ""), 130)}`,
+        "Use only the supplied profile values and campaign details. Leave unknown product, audience, offer and location details unresolved.",
+        "Never invent prices, free offers, discounts, guarantees, awards, testimonials, product features or performance claims.",
       ].filter(Boolean).join("\n");
 
     params.set("fromTemplate", "1");
     setParam("templateId", item.id);
-    setParam("templateName", item.name, 200);
+    setParam("templateName", personalizedTemplate.name, 200);
     setParam("industry", item.industry);
     setParam("objective", item.objective);
     setParam("providers", safeArray(item.providers).join(","), 100);
-    setParam("campaignName", item.name + (businessName.trim() ? " - " + businessName.trim() : ""), 200);
+    setParam("campaignName", personalizedTemplate.name + (businessName.trim() ? " - " + businessName.trim() : ""), 200);
     setParam("businessName", businessName.trim(), 200);
     setParam("businessDescription", businessDescription.trim(), 500);
     setParam("websiteUrl", websiteUrl.trim(), 500);
     setParam("googleCampaignType", item.googleCampaignType);
     setParam("googlePerformanceGoal", item.googlePerformanceGoal);
     setParam("metaOptimizationGoal", item.metaOptimizationGoal);
-    setParam("googleHeadlines", safeArray(item.googleHeadlines).map(personalize).join("\n"), 2000);
-    setParam("googleDescriptions", safeArray(item.googleDescriptions).map(personalize).join("\n"), 2000);
-    setParam("metaPrimaryText", personalize(item.metaPrimaryText), 2000);
-    setParam("metaHeadline", personalize(item.metaHeadline), 200);
-    setParam("metaDescription", personalize(item.metaDescription), 500);
-    setParam("metaCreativeFormat", item.creative?.format);
-    setParam("metaCallToAction", item.creative?.metaCallToAction);
+    setParam("googleHeadlines", safeArray(personalizedTemplate.googleHeadlines).join("\n"), 2000);
+    setParam("googleDescriptions", safeArray(personalizedTemplate.googleDescriptions).join("\n"), 2000);
+    setParam("metaPrimaryText", personalizedTemplate.metaPrimaryText, 2000);
+    setParam("metaHeadline", personalizedTemplate.metaHeadline, 200);
+    setParam("metaDescription", personalizedTemplate.metaDescription, 500);
+    setParam("metaCreativeFormat", personalizedTemplate.creative?.format);
+    setParam("metaCallToAction", personalizedTemplate.creative?.metaCallToAction);
     setParam("creativePrompt", buildCreativePrompt(), 2000);
-    setParam("creativeStyle", item.creative?.style);
-    setParam("creativeAspectRatio", item.creative?.aspectRatio);
-    setParam("googleCreativeAspectRatio", item.creative?.googleAspectRatio);
+    setParam("creativeStyle", personalizedTemplate.creative?.style);
+    setParam("creativeAspectRatio", personalizedTemplate.creative?.aspectRatio);
+    setParam("googleCreativeAspectRatio", personalizedTemplate.creative?.googleAspectRatio);
     const handoffId =
       typeof window.crypto?.randomUUID === "function"
         ? window.crypto.randomUUID()
@@ -877,8 +918,9 @@ export default function CampaignTemplatePickerPage() {
       version: 1,
       templateId: item.id,
       templateName: item.name,
-      hierarchy: personalizeTemplateStrings(item.hierarchy, brandName),
+      hierarchy: personalizedTemplate.hierarchy,
       creativeFormats: getCreativeFormatSummaries(item),
+      personalization,
     };
 
     try {
@@ -1259,6 +1301,45 @@ export default function CampaignTemplatePickerPage() {
             </Box>
           </Box>
 
+
+          <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "divider", boxShadow: "none" }}>
+            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Stack spacing={1.75}>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={900}>Personalize the campaign <Chip size="small" color="primary" variant="outlined" label="Optional" sx={{ ml: 0.75 }} /></Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Add details that are specific to this campaign. Only supplied values replace matching placeholders; anything unknown stays editable.
+                  </Typography>
+                </Box>
+                {savedBusinessProfile && (
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED PROFILE VALUES AVAILABLE</Typography>
+                    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1 }}>
+                      {businessName.trim() && <Chip size="small" label={`Brand · ${businessName.trim()}`} />}
+                      {savedBusinessProfile.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
+                      {savedBusinessProfile.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile.businessModel)}`} />}
+                      {savedProfileLocation && <Chip size="small" label={`Location · ${savedProfileLocation}`} />}
+                      {websiteUrl.trim() && <Chip size="small" label={`Website · ${websiteUrl.trim()}`} />}
+                    </Stack>
+                    {savedBusinessProfile.description?.trim() && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1, lineHeight: 1.5 }}>
+                        Saved business description is also included in the creative brief.
+                      </Typography>
+                    )}
+                  </Box>
+                )}
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
+                  <TextField size="small" fullWidth label="Product or service" value={productOrService} onChange={(e) => setProductOrService(e.target.value)} inputProps={{ maxLength: 180 }} helperText="Used for [Product or Service], [Product Name] and [Service]." />
+                  <TextField size="small" fullWidth label="Ideal customer" value={targetCustomer} onChange={(e) => setTargetCustomer(e.target.value)} inputProps={{ maxLength: 180 }} helperText="Used for audience-related placeholders." />
+                  <TextField size="small" fullWidth label="Key differentiator" value={differentiator} onChange={(e) => setDifferentiator(e.target.value)} inputProps={{ maxLength: 180 }} helperText="Only include a real, supportable benefit." />
+                  <TextField size="small" fullWidth label="Workflow or use case" value={workflow} onChange={(e) => setWorkflow(e.target.value)} inputProps={{ maxLength: 180 }} helperText="Used for [Workflow] or [Use Case]." />
+                  <TextField size="small" fullWidth label="Offer or promotion" value={offer} onChange={(e) => setOffer(e.target.value)} inputProps={{ maxLength: 160 }} helperText="Leave blank unless the offer is confirmed." />
+                  <TextField size="small" fullWidth label="Location / service area override" value={locationOverride} onChange={(e) => setLocationOverride(e.target.value)} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation ? `Leave blank to use saved location: ${savedProfileLocation}` : "Enter a location only when it is relevant to this campaign."} />
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+
           <Box
             sx={{
               position: { md: "sticky" },
@@ -1453,7 +1534,7 @@ export default function CampaignTemplatePickerPage() {
 
                     <Box sx={{ p: 1.5, pb: 0 }}>
                       <TemplateCreativeArtwork
-                        template={item}
+                        template={personalizeCampaignTemplateStrings(item, currentPersonalization)}
                         businessName={businessName}
                         compact
                         onClick={() => setPreview(item)}
@@ -1467,7 +1548,7 @@ export default function CampaignTemplatePickerPage() {
                       </Stack>
 
                       <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>
-                        {item.name}
+                        {personalizeCampaignTemplateCopy(item.name, currentPersonalization)}
                       </Typography>
 
                       <Typography
@@ -1483,7 +1564,7 @@ export default function CampaignTemplatePickerPage() {
                           overflow: "hidden",
                         }}
                       >
-                        {item.description}
+                        {personalizeCampaignTemplateCopy(item.description, currentPersonalization)}
                       </Typography>
 
                       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1536,7 +1617,13 @@ export default function CampaignTemplatePickerPage() {
           )}
         </Stack>
 
-        <PreviewDialog open={Boolean(preview)} template={preview} businessName={businessName} onClose={() => setPreview(null)} onUse={useTemplate} />
+        <PreviewDialog
+          open={Boolean(preview)}
+          template={preview ? personalizeCampaignTemplateStrings(preview, currentPersonalization) : null}
+          businessName={businessName}
+          onClose={() => setPreview(null)}
+          onUse={useTemplate}
+        />
 
         <Snackbar open={Boolean(toast)} autoHideDuration={5000} onClose={() => setToast(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
           <Alert severity={toast?.severity ?? "info"} onClose={() => setToast(null)} variant="filled">

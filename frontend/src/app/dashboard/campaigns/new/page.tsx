@@ -2624,8 +2624,8 @@ export default function CreateCampaignPage() {
     setGoogleCustomConversionGoalResourceName,
   ] = useState("");
   const [googleLanguageResources, setGoogleLanguageResources] = useState<GoogleAdsLookupOption[]>([]);
-  const [googleTargetCpa, setGoogleTargetCpa] = useState("500");
-  const [googleTargetRoas, setGoogleTargetRoas] = useState("3.0");
+  const [googleTargetCpa, setGoogleTargetCpa] = useState("");
+  const [googleTargetRoas, setGoogleTargetRoas] = useState("");
   const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState("");
   const [googleImpressionSharePercent, setGoogleImpressionSharePercent] =
     useState("80");
@@ -5185,6 +5185,7 @@ export default function CreateCampaignPage() {
     // A template must never carry sample media URLs, mock video IDs or demo assets.
     setGoogleDisplayImageUrl("");
     setGoogleDisplaySquareImageUrl("");
+    setGoogleDisplayLongHeadline("");
     setGoogleDemandGenProductLogoUrl("");
     setGoogleDemandGenLogoUrl("");
     setGoogleDemandGenVideoIds("");
@@ -5211,6 +5212,8 @@ export default function CreateCampaignPage() {
     setGoogleEndDate("");
     setGoogleAppTargetCost("");
     setGoogleAppTargetRoas("");
+    setGoogleTargetCpa("");
+    setGoogleTargetRoas("");
     setMetaDailyBudget("");
     setMetaLifetimeBudget("");
     setMetaStartTime("");
@@ -9515,19 +9518,22 @@ export default function CreateCampaignPage() {
         }
       };
 
-      if (!landscapeAsset?.contentUrl) {
+      const hasUploadedLandscapeAsset = Boolean(googleDisplayLandscapeAssetResourceName.trim());
+      const hasUploadedSquareAsset = Boolean(googleDisplaySquareAssetResourceName.trim());
+
+      if (!landscapeAsset?.contentUrl && !hasUploadedLandscapeAsset) {
         validateImageUrl(landscapeImageUrl, "landscape");
       }
-      if (!squareAsset?.contentUrl) {
+      if (!squareAsset?.contentUrl && !hasUploadedSquareAsset) {
         validateImageUrl(squareImageUrl, "square");
       }
 
-      if (!landscapeImageUrl && !landscapeAsset?.contentUrl) {
+      if (!landscapeImageUrl && !landscapeAsset?.contentUrl && !hasUploadedLandscapeAsset) {
         throw new Error(
           "Select a landscape image from the Asset Library or provide an HTTPS image URL.",
         );
       }
-      if (!squareImageUrl && !squareAsset?.contentUrl) {
+      if (!squareImageUrl && !squareAsset?.contentUrl && !hasUploadedSquareAsset) {
         throw new Error(
           "Select a square image from the Asset Library or provide an HTTPS image URL.",
         );

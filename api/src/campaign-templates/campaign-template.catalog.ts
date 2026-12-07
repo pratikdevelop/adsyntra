@@ -749,7 +749,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Introduce your mobile app and help relevant users discover the app listing and installation path.",
     industry: "GENERAL",
     objective: "APP_PROMOTION",
-    providers: BOTH,
+    providers: META,
     googleCampaignType: "APP",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "APP_INSTALLS",

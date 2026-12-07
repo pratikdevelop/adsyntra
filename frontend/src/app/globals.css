@@ -127,8 +127,12 @@ body {
 ::selection { background: rgba(99,102,241,.18); color: inherit; }
 
 :where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
-  outline: 3px solid rgba(99,102,241,.42);
+  outline: 3px solid var(--adsyntra-accent-strong);
   outline-offset: 3px;
+}
+
+html[data-theme="dark"] :where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline-color: #a5b4fc;
 }
 a { text-underline-offset: 3px; }
 button, a, [role="button"] { -webkit-tap-highlight-color: transparent; }

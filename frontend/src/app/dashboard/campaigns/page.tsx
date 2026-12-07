@@ -985,6 +985,12 @@ export default function CampaignsPage({
   }, []);
 
   useEffect(() => {
+    const handleOpenCreateCampaign = () => setCreateCampaignDialogOpen(true);
+    window.addEventListener("adsyntra:open-create-campaign", handleOpenCreateCampaign);
+    return () => window.removeEventListener("adsyntra:open-create-campaign", handleOpenCreateCampaign);
+  }, []);
+
+  useEffect(() => {
     void loadCampaigns();
   }, [loadCampaigns]);
 

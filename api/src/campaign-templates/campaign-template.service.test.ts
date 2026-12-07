@@ -23,6 +23,19 @@ test("business description matching identifies supported industries", () => {
   assert.equal(detectBusinessIndustry("We offer a specialised service platform for recurring subscriptions."), "SAAS");
 });
 
+test("industry matching avoids substring collisions in ordinary business descriptions", () => {
+  assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
+  assert.equal(detectBusinessIndustry("We run training workshops and online courses for working professionals."), "EDUCATION");
+});
+
+test("app promotion starter only advertises the implemented Meta provider", () => {
+  const appTemplate = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.id === "general-app-promotion");
+  assert.ok(appTemplate);
+  assert.deepEqual(appTemplate.providers, ["metaAds"]);
+  assert.equal(appTemplate.hierarchy.campaign.googleAds, undefined);
+  assert.ok(appTemplate.hierarchy.campaign.metaAds);
+});
+
 test("business matching ranks industry templates before general templates", () => {
   const result = searchCampaignTemplates(clothingBusiness);
   assert.equal(result.matching.industry, "ECOMMERCE");

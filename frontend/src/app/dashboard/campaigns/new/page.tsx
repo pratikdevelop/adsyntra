@@ -99,6 +99,7 @@ import {
 import Popper from "@mui/material/Popper";
 import Fade from "@mui/material/Fade";
 import { useRef, useState } from "react";
+import { applyCampaignTemplateBuilderParams } from "@/features/campaign-template-picker/campaign-template-handoff";
 import type {
   CampaignCreativeFormatSummary,
   CampaignTemplateHandoffPayload,
@@ -2623,8 +2624,8 @@ export default function CreateCampaignPage() {
     setGoogleCustomConversionGoalResourceName,
   ] = useState("");
   const [googleLanguageResources, setGoogleLanguageResources] = useState<GoogleAdsLookupOption[]>([]);
-  const [googleTargetCpa, setGoogleTargetCpa] = useState("500");
-  const [googleTargetRoas, setGoogleTargetRoas] = useState("3.0");
+  const [googleTargetCpa, setGoogleTargetCpa] = useState("");
+  const [googleTargetRoas, setGoogleTargetRoas] = useState("");
   const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState("");
   const [googleImpressionSharePercent, setGoogleImpressionSharePercent] =
     useState("80");
@@ -3391,6 +3392,9 @@ export default function CreateCampaignPage() {
   const [campaignApiResponse, setCampaignApiResponse] = useState<unknown>(null);
 
   const [campaignApiError, setCampaignApiError] = useState("");
+  const [campaignPreflightResponse, setCampaignPreflightResponse] = useState<any>(null);
+  const [campaignPreflightError, setCampaignPreflightError] = useState("");
+  const [campaignPreflightLoading, setCampaignPreflightLoading] = useState(false);
   const [retryingMetaAction, setRetryingMetaAction] = useState<"ad-set" | "creative" | null>(null);
   const [metaRetryResult, setMetaRetryResult] = useState<{
     action: "ad-set" | "creative";
@@ -5010,13 +5014,7 @@ export default function CreateCampaignPage() {
             (!expectedTemplateId || parsed.templateId === expectedTemplateId) &&
             isTemplateCampaignHierarchy(parsed.hierarchy)
           ) {
-            if (isTemplateRecord(parsed.builderParams)) {
-              for (const [key, value] of Object.entries(parsed.builderParams)) {
-                if (typeof value === "string" && !params.has(key)) {
-                  params.set(key, value);
-                }
-              }
-            }
+            applyCampaignTemplateBuilderParams(params, parsed.builderParams);
             loadedCampaignHierarchy = parsed.hierarchy;
             setTemplateCampaignHierarchy(parsed.hierarchy);
             setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
@@ -5187,6 +5185,7 @@ export default function CreateCampaignPage() {
     // A template must never carry sample media URLs, mock video IDs or demo assets.
     setGoogleDisplayImageUrl("");
     setGoogleDisplaySquareImageUrl("");
+    setGoogleDisplayLongHeadline("");
     setGoogleDemandGenProductLogoUrl("");
     setGoogleDemandGenLogoUrl("");
     setGoogleDemandGenVideoIds("");
@@ -5213,6 +5212,8 @@ export default function CreateCampaignPage() {
     setGoogleEndDate("");
     setGoogleAppTargetCost("");
     setGoogleAppTargetRoas("");
+    setGoogleTargetCpa("");
+    setGoogleTargetRoas("");
     setMetaDailyBudget("");
     setMetaLifetimeBudget("");
     setMetaStartTime("");
@@ -9110,9 +9111,52 @@ export default function CreateCampaignPage() {
 
     setPreparedPayload(JSON.stringify(payload, null, 2));
     setApiPayloadPreview(JSON.stringify(campaignRequestPayload, null, 2));
+    setCampaignPreflightResponse(null);
+    setCampaignPreflightError("");
     setCopyNotice("");
     setError("");
   };
+  const runCampaignPreflight = async () => {
+    if (!apiPayloadPreview) {
+      setCampaignPreflightError("Prepare the unified campaign request before running preflight.");
+      return;
+    }
+    if (!isLoaded || !isSignedIn) {
+      setCampaignPreflightError("Please sign in before checking provider readiness.");
+      return;
+    }
+
+    try {
+      setCampaignPreflightLoading(true);
+      setCampaignPreflightError("");
+      setCampaignPreflightResponse(null);
+      const token = await getToken();
+      if (!token) throw new Error("Unable to retrieve your authentication token. Please sign in again.");
+
+      const response = await fetch(`${API_BASE_URL}/api/campaign-capabilities/preflight`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+        body: apiPayloadPreview,
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.success !== true) {
+        throw new Error(payload?.message || `Campaign preflight failed (${response.status}).`);
+      }
+      setCampaignPreflightResponse(payload);
+    } catch (error) {
+      setCampaignPreflightError(
+        error instanceof Error ? error.message : "Unable to verify provider compatibility and account readiness.",
+      );
+    } finally {
+      setCampaignPreflightLoading(false);
+    }
+  };
+
   const submitCampaignRequest = async () => {
     if (!apiPayloadPreview) {
       setCampaignApiError(
@@ -9474,19 +9518,22 @@ export default function CreateCampaignPage() {
         }
       };
 
-      if (!landscapeAsset?.contentUrl) {
+      const hasUploadedLandscapeAsset = Boolean(googleDisplayLandscapeAssetResourceName.trim());
+      const hasUploadedSquareAsset = Boolean(googleDisplaySquareAssetResourceName.trim());
+
+      if (!landscapeAsset?.contentUrl && !hasUploadedLandscapeAsset) {
         validateImageUrl(landscapeImageUrl, "landscape");
       }
-      if (!squareAsset?.contentUrl) {
+      if (!squareAsset?.contentUrl && !hasUploadedSquareAsset) {
         validateImageUrl(squareImageUrl, "square");
       }
 
-      if (!landscapeImageUrl && !landscapeAsset?.contentUrl) {
+      if (!landscapeImageUrl && !landscapeAsset?.contentUrl && !hasUploadedLandscapeAsset) {
         throw new Error(
           "Select a landscape image from the Asset Library or provide an HTTPS image URL.",
         );
       }
-      if (!squareImageUrl && !squareAsset?.contentUrl) {
+      if (!squareImageUrl && !squareAsset?.contentUrl && !hasUploadedSquareAsset) {
         throw new Error(
           "Select a square image from the Asset Library or provide an HTTPS image URL.",
         );
@@ -11222,8 +11269,8 @@ export default function CreateCampaignPage() {
     clearPreview();
   };
 
-  const saveCampaignGeneratedLogoDraft = async (
   const addMetaCarouselAsset = (asset: CampaignLibraryAsset) => {
+
     if (!selectedPlatforms.includes("metaAds") || metaCreativeFormat !== "CAROUSEL") {
       setAssetNotice("Choose Meta Ads and the Carousel format before adding a card.");
       return;
@@ -11292,6 +11339,8 @@ export default function CreateCampaignPage() {
     ));
     clearPreview();
   };
+  
+  const saveCampaignGeneratedLogoDraft = async (
 
 
     generatedAsset: GeneratedCreativeAsset,
@@ -21220,6 +21269,8 @@ export default function CreateCampaignPage() {
               onChange={(event) => {
                 setExecutionMode(event.target.value as CampaignExecutionMode);
                 setApiPayloadPreview("");
+                setCampaignPreflightResponse(null);
+                setCampaignPreflightError("");
               }}
               className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
@@ -21592,6 +21643,75 @@ export default function CreateCampaignPage() {
                   Set / Ad Group, Creative and Ad results returned by the
                   backend below.
                 </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-slate-900">Compatibility & account readiness</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                      Run a read-only check of provider capability support, connected account status, permissions and selected Meta resources. No campaign or asset is created.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={runCampaignPreflight}
+                    disabled={campaignPreflightLoading || campaignSubmitting || !apiPayloadPreview}
+                    className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {campaignPreflightLoading ? "Checking..." : "Run read-only preflight"}
+                  </button>
+                </div>
+                {campaignPreflightError && (
+                  <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    {campaignPreflightError}
+                  </p>
+                )}
+                {campaignPreflightResponse && (
+                  <div className="mt-4 space-y-3">
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <p className="text-sm font-semibold text-slate-900">
+                        Overall result: {String(campaignPreflightResponse.overallStatus || "unknown").replace(/_/g, " ").toUpperCase()}
+                      </p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">
+                        {campaignPreflightResponse.notice}
+                      </p>
+                    </div>
+                    {(Array.isArray(campaignPreflightResponse.providers) ? campaignPreflightResponse.providers : []).map((providerResult: any) => (
+                      <div key={providerResult.provider} className="rounded-lg border border-slate-200 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {providerResult.provider === "googleAds" ? "Google Ads" : "Meta Ads"} · {providerResult.capabilityLabel || providerResult.providerCampaignType || "Campaign"}
+                          </p>
+                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                            {String(providerResult.status || "unknown").replace(/_/g, " ")}
+                          </span>
+                        </div>
+                        {providerResult.accountName && (
+                          <p className="mt-1 text-xs text-slate-500">Account: {providerResult.accountName}</p>
+                        )}
+                        <div className="mt-3 space-y-2">
+                          {(Array.isArray(providerResult.checks) ? providerResult.checks : []).map((check: any, index: number) => (
+                            <div key={check.id || index} className="flex items-start gap-2 text-xs leading-5">
+                              <span className={check.status === "passed" ? "font-bold text-emerald-700" : check.status === "blocked" ? "font-bold text-red-700" : check.status === "unverified" ? "font-bold text-amber-700" : "font-bold text-slate-500"}>
+                                {check.status === "passed" ? "✓" : check.status === "blocked" ? "!" : check.status === "unverified" ? "?" : "•"}
+                              </span>
+                              <div>
+                                <p className="font-semibold text-slate-800">{check.label}</p>
+                                <p className="text-slate-600">{check.message}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="mt-3 text-xs text-slate-500">
+                          {providerResult.canRunProviderValidation
+                            ? "This provider is ready for its validate-only request. This result alone does not authorize live creation."
+                            : "Resolve the blocking or unverified checks before provider validation."}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="mt-5 border-t border-slate-200 pt-5">

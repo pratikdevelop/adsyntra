@@ -754,7 +754,13 @@ export default function DashboardLayout({
                 key={item.href}
                 component={Link}
                 href={item.href}
-                onClick={closeCreateMenu}
+                onClick={(event) => {
+                  closeCreateMenu();
+                  if (item.label === "Campaign" && pathname === "/dashboard/campaigns") {
+                    event.preventDefault();
+                    window.dispatchEvent(new Event("adsyntra:open-create-campaign"));
+                  }
+                }}
                 sx={{
                   mx: 0.5,
                   my: 0.5,

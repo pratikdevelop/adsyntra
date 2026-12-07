@@ -43,6 +43,7 @@ import type {
     CreativeAssetGenerationRequest,
     CreativeAssetGenerationError,
     CreativeGenerationTarget,
+    CreativeTemplateAdContext,
     GeneratedCreativeAsset,
     CreativeAssetRole,
     CreativePlatform,
@@ -305,6 +306,72 @@ function validateCampaignAssetRequests(
         }
 
         const capabilityId = candidate.capabilityId;
+        const targetId =
+            typeof candidate.targetId === "string" && candidate.targetId.trim()
+                ? candidate.targetId.trim()
+                : undefined;
+        if (
+            candidate.targetId !== undefined &&
+            (!targetId || targetId.length > 200)
+        ) {
+            throw new Error(`Invalid template target ID for ${capabilityId}.`);
+        }
+
+        const templateAdValue = candidate.templateAd;
+        let templateAd: CreativeTemplateAdContext | undefined;
+        if (templateAdValue !== undefined) {
+            if (
+                !isObjectRecord(templateAdValue) ||
+                (templateAdValue.groupType !== "GOOGLE_AD_GROUP" &&
+                    templateAdValue.groupType !== "GOOGLE_ASSET_GROUP" &&
+                    templateAdValue.groupType !== "META_AD_SET") ||
+                typeof templateAdValue.groupId !== "string" ||
+                !templateAdValue.groupId.trim() ||
+                typeof templateAdValue.groupName !== "string" ||
+                !templateAdValue.groupName.trim() ||
+                typeof templateAdValue.adId !== "string" ||
+                !templateAdValue.adId.trim() ||
+                typeof templateAdValue.adName !== "string" ||
+                !templateAdValue.adName.trim() ||
+                (templateAdValue.campaignName !== undefined &&
+                    typeof templateAdValue.campaignName !== "string") ||
+                (templateAdValue.adDescription !== undefined &&
+                    typeof templateAdValue.adDescription !== "string") ||
+                (templateAdValue.seedCopy !== undefined &&
+                    (!Array.isArray(templateAdValue.seedCopy) ||
+                        !templateAdValue.seedCopy.every((item) => typeof item === "string")))
+            ) {
+                throw new Error(`Invalid template ad context for ${capabilityId}.`);
+            }
+
+            const expectedGroupType = candidate.platform === "googleAds"
+                ? candidate.campaignType === "PERFORMANCE_MAX"
+                    ? "GOOGLE_ASSET_GROUP"
+                    : "GOOGLE_AD_GROUP"
+                : "META_AD_SET";
+            if (templateAdValue.groupType !== expectedGroupType) {
+                throw new Error(`Template ad context does not match the provider for ${capabilityId}.`);
+            }
+
+            templateAd = {
+                groupType: templateAdValue.groupType,
+                groupId: templateAdValue.groupId.trim().slice(0, 160),
+                groupName: templateAdValue.groupName.trim().slice(0, 160),
+                adId: templateAdValue.adId.trim().slice(0, 160),
+                adName: templateAdValue.adName.trim().slice(0, 160),
+                ...(typeof templateAdValue.campaignName === "string"
+                    ? { campaignName: templateAdValue.campaignName.trim().slice(0, 160) }
+                    : {}),
+                ...(typeof templateAdValue.adDescription === "string"
+                    ? { adDescription: templateAdValue.adDescription.trim().slice(0, 500) }
+                    : {}),
+                ...(Array.isArray(templateAdValue.seedCopy)
+                    ? { seedCopy: templateAdValue.seedCopy.slice(0, 12).map((item) => item.trim().slice(0, 500)) }
+                    : {}),
+            };
+        }
+
+        const uniqueTargetId = targetId ?? capabilityId;
         const capability =
             BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[capabilityId];
 
@@ -330,9 +397,9 @@ function validateCampaignAssetRequests(
             );
         }
 
-        if (targetIds.has(capabilityId)) {
+        if (targetIds.has(uniqueTargetId)) {
             throw new Error(
-                `Duplicate creative target: ${capabilityId}.`,
+                `Duplicate creative target: ${uniqueTargetId}.`,
             );
         }
 
@@ -375,10 +442,12 @@ function validateCampaignAssetRequests(
             }
         }
 
-        targetIds.add(capabilityId);
+        targetIds.add(uniqueTargetId);
 
         creativeTargets.push({
             capabilityId,
+            ...(targetId ? { targetId } : {}),
+            ...(templateAd ? { templateAd } : {}),
             platform: capability.platform,
             campaignType: capability.campaignType,
             adFormat: capability.adFormat,
@@ -418,17 +487,25 @@ function validateCampaignAssetRequests(
             typeof candidate.requirementId !== "string" ||
             typeof candidate.requestedCount !== "number" ||
             typeof candidate.mediaType !== "string" ||
-            typeof candidate.aspectRatio !== "string"
+            typeof candidate.aspectRatio !== "string" ||
+            (candidate.targetId !== undefined && typeof candidate.targetId !== "string")
         ) {
             throw new Error("One or more asset generation requests are invalid.");
         }
 
         const capabilityId = candidate.capabilityId;
         const requirementId = candidate.requirementId;
-
-        if (!targetIds.has(capabilityId)) {
+        const targetId =
+            typeof candidate.targetId === "string" && candidate.targetId.trim()
+                ? candidate.targetId.trim()
+                : undefined;
+        const selectedTarget = creativeTargets.find((target) =>
+            target.capabilityId === capabilityId &&
+            (targetId ? target.targetId === targetId : !target.targetId)
+        );
+        if (!selectedTarget) {
             throw new Error(
-                `Asset request ${requirementId} references a capability that was not selected.`,
+                `Asset request ${requirementId} references a template ad target that was not selected.`,
             );
         }
 
@@ -482,7 +559,7 @@ function validateCampaignAssetRequests(
             );
         }
 
-        const requestKey = `${capabilityId}:${requirementId}`;
+        const requestKey = `${targetId ?? capabilityId}:${requirementId}`;
 
         if (requestKeys.has(requestKey)) {
             throw new Error(
@@ -495,6 +572,7 @@ function validateCampaignAssetRequests(
 
         assetRequests.push({
             capabilityId,
+            ...(targetId ? { targetId } : {}),
             requirementId,
             requestedCount,
             mediaType: "IMAGE",
@@ -530,6 +608,7 @@ function validateCampaignAssetRequests(
                 const matchingRequest = assetRequests.find(
                     (request) =>
                         request.capabilityId === target.capabilityId &&
+                        request.targetId === target.targetId &&
                         request.requirementId === requirementId,
                 );
 
@@ -864,6 +943,7 @@ function buildCreativeImagePrompt(input: {
     platform?: CreativePlatform;
     providerObjective?: string;
     adFormat?: string;
+    templateAd?: CreativeTemplateAdContext;
     dynamicInstructions?: string;
 }): string {
     const productDescription =
@@ -880,6 +960,14 @@ function buildCreativeImagePrompt(input: {
         `OBJECTIVE: ${input.providerObjective || "not specified"}.`,
         `AD FORMAT: ${input.adFormat || "general image creative"}.`,
         `REQUIRED ASPECT RATIO: ${input.aspectRatio}.`,
+        ...(input.templateAd ? [
+            `TEMPLATE CAMPAIGN: ${input.templateAd.campaignName || "Selected campaign"}.`,
+            `TEMPLATE GROUP: ${input.templateAd.groupName}.`,
+            `TEMPLATE AD: ${input.templateAd.adName}.`,
+            input.templateAd.adDescription ? `THIS AD'S INTENT: ${input.templateAd.adDescription}.` : "",
+            input.templateAd.seedCopy?.length ? `TEMPLATE COPY REFERENCES: ${input.templateAd.seedCopy.join(" | ")}.` : "",
+            "Create this asset for this exact template ad only. Do not merge it with sibling ads or other ad sets.",
+        ].filter(Boolean) : []),
         "Use only product, service, brand and offer details present in the user brief. Do not replace the advertised subject with an unrelated product or stock-photo concept.",
         "Do not fabricate product features, prices, discounts, testimonials, certifications, guarantees or performance claims.",
     ];
@@ -939,7 +1027,9 @@ async function generateCampaignAssets(input: {
 
     for (const request of input.assetRequests) {
         const target = input.creativeTargets.find(
-            (item) => item.capabilityId === request.capabilityId,
+            (item) =>
+                item.capabilityId === request.capabilityId &&
+                item.targetId === request.targetId,
         );
 
         const capability =
@@ -993,6 +1083,7 @@ async function generateCampaignAssets(input: {
                         providerObjective: target.providerObjective,
                         adFormat: target.adFormat,
                         aspectRatio: request.aspectRatio,
+                        templateAd: target.templateAd,
                         dynamicInstructions: dynamicImageInstructions,
                     });
 
@@ -1003,6 +1094,9 @@ async function generateCampaignAssets(input: {
                         `ASSET REQUIREMENT: ${request.requirementId}.`,
                         `ASSET ROLE: ${roleDescription}.`,
                         `This is item ${assetIndex} of ${request.requestedCount} for this exact requirement.`,
+                        ...(target.templateAd ? [
+                            `Assign this output to ${target.templateAd.groupName} → ${target.templateAd.adName}.`,
+                        ] : []),
                         "Retain the same advertiser identity and product facts across items in this generation request.",
                     ].join("\n\n");
 
@@ -1029,11 +1123,13 @@ async function generateCampaignAssets(input: {
                         requirementId: request.requirementId,
                         role: requirement.role,
                         assetIndex,
-                        name:
-                            `${target.campaignType} ` +
-                            `${roleDescription} ${assetIndex}`,
+                        name: target.templateAd
+                            ? `${target.templateAd.adName} — ${roleDescription} ${assetIndex}`
+                            : `${target.campaignType} ${roleDescription} ${assetIndex}`,
                         media,
                         prompt: composedPrompt,
+                        ...(target.targetId ? { targetId: target.targetId } : {}),
+                        ...(target.templateAd ? { templateAd: target.templateAd } : {}),
                         generatedAt: new Date().toISOString(),
                     } satisfies GeneratedCreativeAsset;
                 },
@@ -1301,6 +1397,8 @@ async function generateCopyVariation(
         "Return a single valid JSON object only. Do not include Markdown or explanations.",
         "Never invent prices, discounts, guarantees, certifications, testimonials, product capabilities or measurable outcomes.",
         "Avoid duplicate wording and unsupported comparative or superlative claims.",
+        "Never say free, complimentary, free quote, cheapest, limited-time offer or similar offer language unless the user explicitly supplied that exact offer.",
+        "Do not invent industry names, service categories, locations or target-audience attributes from incomplete business-profile context.",
     ];
 
     let systemPrompt: string;
@@ -1351,6 +1449,12 @@ Campaign type: ${target.campaignType}
 Provider objective: ${objective}
 Ad format: ${target.adFormat}
 Capability ID: ${target.capabilityId}
+${target.templateAd ? `Template campaign: ${target.templateAd.campaignName || "Selected campaign"}
+Template group: ${target.templateAd.groupName}
+Template ad: ${target.templateAd.adName}
+${target.templateAd.adDescription ? `This ad's intended message: ${target.templateAd.adDescription}\n` : ""}
+${target.templateAd.seedCopy?.length ? `Template copy references: ${target.templateAd.seedCopy.join(" | ")}\n` : ""}
+Write only for this exact ad. Treat template copy as source guidance, keep this ad's role distinct from siblings and do not reuse generic copy across every ad.` : ""}
 Creative style: ${brief.creativeStyle ?? "Premium lifestyle"}
 Variation: ${index + 1}
 
@@ -1609,6 +1713,8 @@ async function generateCapabilitySpecificCopies(input: {
         if (texts.length > 0) {
             generatedCapabilityCopies.push({
                 capabilityId: target.capabilityId,
+                ...(target.targetId ? { targetId: target.targetId } : {}),
+                ...(target.templateAd ? { templateAd: target.templateAd } : {}),
                 platform: target.platform,
                 campaignType: target.campaignType,
                 ...(target.providerObjective
@@ -2012,8 +2118,11 @@ export async function generateCreativeVariations(
     // Resolve only the provider/campaign/objective/format instruction documents
     // selected by the campaign builder. Requirement bundles include the exact
     // slot-specific instruction document where one is registered.
+    const uniqueCreativeTargets = [
+        ...new Map(creativeTargets.map((target) => [target.capabilityId, target])).values(),
+    ];
     const targetInstructionEntries = await Promise.all(
-        creativeTargets.map(async (target) => [
+        uniqueCreativeTargets.map(async (target) => [
             target.capabilityId,
             await resolveAiCreativeInstructionBundle(target),
         ] as const),

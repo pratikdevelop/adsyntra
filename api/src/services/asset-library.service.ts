@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 
 import AssetModel, {
   ASSET_KINDS,
+  MAX_ASSET_PROMPT_LENGTH,
   type Asset,
   type AssetDocument,
   type AssetKind,
@@ -38,6 +39,23 @@ export class AssetLibraryServiceError extends Error {
     this.name = "AssetLibraryServiceError";
     this.statusCode = statusCode;
   }
+}
+
+function normalizeAssetPrompt(
+  prompt: string | null | undefined,
+): string | null {
+  const normalizedPrompt = prompt?.trim() || null;
+
+  if (
+    normalizedPrompt &&
+    normalizedPrompt.length > MAX_ASSET_PROMPT_LENGTH
+  ) {
+    throw new AssetLibraryServiceError(
+      `Prompt must not exceed ${MAX_ASSET_PROMPT_LENGTH.toLocaleString("en-US")} characters.`,
+    );
+  }
+
+  return normalizedPrompt;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1369,6 +1387,7 @@ export async function createUploadedAsset(
   );
 
   const name = input.name?.trim();
+  const prompt = normalizeAssetPrompt(input.prompt);
 
   if (!name) {
     throw new AssetLibraryServiceError(
@@ -1438,7 +1457,7 @@ export async function createUploadedAsset(
           : "APPROVED",
       reviewedAt: null,
       reviewedByUserId: null,
-      prompt: input.prompt?.trim() || null,
+      prompt,
       platformTargets,
 
       googlePack: null,
@@ -1490,6 +1509,7 @@ export async function createTextAsset(
 
   const name = input.name?.trim();
   const textContent = input.textContent?.trim();
+  const prompt = normalizeAssetPrompt(input.prompt);
 
   if (!name) {
     throw new AssetLibraryServiceError(
@@ -1540,7 +1560,7 @@ export async function createTextAsset(
     reviewStatus: "APPROVED",
     reviewedAt: null,
     reviewedByUserId: null,
-    prompt: input.prompt?.trim() || null,
+    prompt,
 
     platformTargets: validatePlatformTargets(
       input.platformTargets,
@@ -1717,15 +1737,7 @@ export async function updateAsset(
   }
 
   if (input.prompt !== undefined) {
-    const prompt = input.prompt?.trim() || null;
-
-    if (prompt && prompt.length > 5000) {
-      throw new AssetLibraryServiceError(
-        "Prompt must not exceed 5,000 characters.",
-      );
-    }
-
-    asset.prompt = prompt;
+    asset.prompt = normalizeAssetPrompt(input.prompt);
   }
 
   if (input.platformTargets !== undefined) {

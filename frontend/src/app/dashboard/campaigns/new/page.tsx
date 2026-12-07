@@ -38,6 +38,7 @@ import {
   GenerateCreativeRequest,
   GeneratedCreativeAsset,
   CreativeAssetGenerationError,
+  CreativeTemplateAdContext,
 } from "@/interfaces/campaign-creation.interface";
 import {
   ProviderName,
@@ -98,6 +99,12 @@ import {
 import Popper from "@mui/material/Popper";
 import Fade from "@mui/material/Fade";
 import { useRef, useState } from "react";
+import type {
+  CampaignCreativeFormatSummary,
+  CampaignTemplateHandoffPayload,
+  CampaignTemplateHierarchy,
+  CampaignTemplatePersonalizationData,
+} from "@/features/campaign-template-picker/campaign-template-picker.types";
 import AddIcon from "@mui/icons-material/Add";
 import LanguageIcon from "@mui/icons-material/Language";
 
@@ -275,6 +282,182 @@ function getLibraryAssetAspectRatio(asset: LibraryAsset): number | null {
     return asset.width / asset.height;
   }
   return null;
+}
+
+const TEMPLATE_HANDOFF_STORAGE_PREFIX = "adsyntra:campaign-template-handoff:";
+const TEMPLATE_OBJECTIVES = [
+  "SALES",
+  "LEADS",
+  "WEBSITE_TRAFFIC",
+  "AWARENESS",
+  "ENGAGEMENT",
+  "APP_PROMOTION",
+] as const;
+const TEMPLATE_PLACEMENTS = [
+  "GOOGLE_DISPLAY",
+  "GOOGLE_DEMAND_GEN",
+  "GOOGLE_APP_CAMPAIGN",
+  "META_FEED",
+  "META_STORIES",
+  "META_REELS",
+  "META_MARKETPLACE",
+] as const;
+const TEMPLATE_ASPECT_RATIOS = ["1:1", "4:5", "9:16", "16:9", "1.91:1", "2:3"] as const;
+
+function isTemplateRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateHierarchy {
+  if (!isTemplateRecord(value) || !isTemplateRecord(value.campaign)) return false;
+  const campaign = value.campaign;
+  if (
+    typeof campaign.name !== "string" ||
+    typeof campaign.description !== "string" ||
+    typeof campaign.objective !== "string" ||
+    !TEMPLATE_OBJECTIVES.includes(campaign.objective as (typeof TEMPLATE_OBJECTIVES)[number])
+  ) return false;
+
+  const validGroups = (providerValue: unknown, collectionKey: "adGroups" | "adSets") => {
+    if (!isTemplateRecord(providerValue)) return false;
+    const groups = providerValue[collectionKey];
+    if (!Array.isArray(groups)) return false;
+    return groups.every((group: unknown) => {
+      if (!isTemplateRecord(group) || typeof group.name !== "string" ||
+          typeof group.description !== "string" || !Array.isArray(group.ads)) return false;
+      return group.ads.every((ad: unknown) =>
+        isTemplateRecord(ad) && typeof ad.id === "string" &&
+        typeof ad.name === "string" && typeof ad.format === "string"
+      );
+    });
+  };
+  const validPmaxAssetGroups = (providerValue: unknown) => {
+    if (!isTemplateRecord(providerValue) || !Array.isArray(providerValue.assetGroups)) return false;
+    return providerValue.assetGroups.every((group: unknown) =>
+      isTemplateRecord(group) &&
+      typeof group.id === "string" &&
+      typeof group.name === "string" &&
+      Array.isArray(group.headlines) &&
+      Array.isArray(group.longHeadlines) &&
+      Array.isArray(group.descriptions) &&
+      typeof group.businessName === "string" &&
+      Array.isArray(group.searchThemes) &&
+      Array.isArray(group.mediaRequirements)
+    );
+  };
+
+  const hasGoogle = campaign.googleAds === undefined ||
+    (isTemplateRecord(campaign.googleAds) &&
+      typeof campaign.googleAds.campaignType === "string" &&
+      (campaign.googleAds.campaignType === "PERFORMANCE_MAX"
+        ? validPmaxAssetGroups(campaign.googleAds) &&
+          Array.isArray(campaign.googleAds.adGroups) &&
+          campaign.googleAds.adGroups.length === 0
+        : validGroups(campaign.googleAds, "adGroups")));
+  const hasMeta = campaign.metaAds === undefined ||
+    (isTemplateRecord(campaign.metaAds) &&
+      typeof campaign.metaAds.optimizationGoal === "string" &&
+      validGroups(campaign.metaAds, "adSets"));
+
+  return hasGoogle && hasMeta &&
+    (campaign.googleAds !== undefined || campaign.metaAds !== undefined);
+}
+
+function parseTemplateCreativeFormatSummaries(value: unknown): CampaignCreativeFormatSummary[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((candidate): CampaignCreativeFormatSummary[] => {
+    if (!isTemplateRecord(candidate)) return [];
+    if (
+      (candidate.provider !== "googleAds" && candidate.provider !== "metaAds") ||
+      (candidate.format !== "SINGLE_IMAGE" &&
+        candidate.format !== "SINGLE_VIDEO" && candidate.format !== "CAROUSEL") ||
+      (candidate.deliveryModel !== "AD_FORMAT" && candidate.deliveryModel !== "ASSET_INPUT")
+    ) return [];
+
+    const placements = Array.isArray(candidate.placements)
+      ? candidate.placements.filter((placement): placement is CampaignCreativeFormatSummary["placements"][number] =>
+          typeof placement === "string" &&
+          TEMPLATE_PLACEMENTS.includes(placement as (typeof TEMPLATE_PLACEMENTS)[number])
+        )
+      : [];
+    const aspectRatios = Array.isArray(candidate.aspectRatios)
+      ? candidate.aspectRatios.filter((ratio): ratio is CampaignCreativeFormatSummary["aspectRatios"][number] =>
+          typeof ratio === "string" &&
+          TEMPLATE_ASPECT_RATIOS.includes(ratio as (typeof TEMPLATE_ASPECT_RATIOS)[number])
+        )
+      : [];
+    if (!placements.length || !aspectRatios.length) return [];
+
+    const rawCopyRequirements = candidate.copyRequirements;
+    if (!isTemplateRecord(rawCopyRequirements) ||
+        typeof rawCopyRequirements.primaryTextRequired !== "boolean" ||
+        typeof rawCopyRequirements.headlineRequired !== "boolean" ||
+        typeof rawCopyRequirements.descriptionRequired !== "boolean" ||
+        typeof rawCopyRequirements.callToActionRequired !== "boolean" ||
+        typeof rawCopyRequirements.destinationUrlRequired !== "boolean") return [];
+    const copyRequirements: CampaignCreativeFormatSummary["copyRequirements"] = {
+      primaryTextRequired: rawCopyRequirements.primaryTextRequired,
+      headlineRequired: rawCopyRequirements.headlineRequired,
+      descriptionRequired: rawCopyRequirements.descriptionRequired,
+      callToActionRequired: rawCopyRequirements.callToActionRequired,
+      destinationUrlRequired: rawCopyRequirements.destinationUrlRequired,
+    };
+
+    const rawRequirements = Array.isArray(candidate.placementRequirements)
+      ? candidate.placementRequirements
+      : placements.map((placement) => ({ placement, aspectRatios }));
+    const placementRequirements = rawRequirements.flatMap((requirement) => {
+      if (!isTemplateRecord(requirement) ||
+          !placements.includes(requirement.placement as CampaignCreativeFormatSummary["placements"][number]) ||
+          !Array.isArray(requirement.aspectRatios)) return [];
+      const ratios = requirement.aspectRatios.filter((ratio): ratio is CampaignCreativeFormatSummary["aspectRatios"][number] =>
+        typeof ratio === "string" &&
+        TEMPLATE_ASPECT_RATIOS.includes(ratio as (typeof TEMPLATE_ASPECT_RATIOS)[number])
+      );
+      if (!ratios.length) return [];
+      if (requirement.minAssets !== undefined &&
+          (typeof requirement.minAssets !== "number" || requirement.minAssets < 0)) return [];
+      return [{
+        placement: requirement.placement as CampaignCreativeFormatSummary["placements"][number],
+        aspectRatios: ratios,
+        ...(typeof requirement.minAssets === "number" ? { minAssets: requirement.minAssets } : {}),
+      }];
+    });
+    if (placementRequirements.length !== placements.length) return [];
+
+    const recommendedDuration = isTemplateRecord(candidate.recommendedDurationSeconds) &&
+      typeof candidate.recommendedDurationSeconds.min === "number" &&
+      typeof candidate.recommendedDurationSeconds.max === "number"
+      ? {
+          min: candidate.recommendedDurationSeconds.min,
+          max: candidate.recommendedDurationSeconds.max,
+        }
+      : undefined;
+    const carouselCards = isTemplateRecord(candidate.carouselCards) &&
+      typeof candidate.carouselCards.min === "number" &&
+      typeof candidate.carouselCards.max === "number"
+      ? {
+          min: candidate.carouselCards.min,
+          max: candidate.carouselCards.max,
+          ...(typeof candidate.carouselCards.maxWithMultiShareOptimization === "number"
+            ? { maxWithMultiShareOptimization: candidate.carouselCards.maxWithMultiShareOptimization }
+            : {}),
+        }
+      : undefined;
+
+    return [{
+      provider: candidate.provider,
+      format: candidate.format,
+      placements,
+      placementRequirements,
+      copyRequirements,
+      deliveryModel: candidate.deliveryModel,
+      aspectRatios,
+      ...(recommendedDuration ? { recommendedDurationSeconds: recommendedDuration } : {}),
+      ...(carouselCards ? { carouselCards } : {}),
+    }];
+  });
 }
 
 type LiveCampaignResource = {
@@ -531,6 +714,8 @@ type LiveCampaignApiResponse = {
 type CampaignCreativeTargetReference = {
   generationId: string;
   capabilityId: string;
+  targetId?: string;
+  templateAd?: CreativeTemplateAdContext;
   requirementId: string;
   role: GeneratedCreativeAsset["role"];
   assetIndex: number;
@@ -2222,6 +2407,7 @@ export default function CreateCampaignPage() {
   );
   const [objective, setObjective] = useState<Objective | "">("SALES");
 
+
   // Google Ads settings.
   const [googleCampaignType, setGoogleCampaignType] = useState("SEARCH");
   const [googleMarketingObjective, setGoogleMarketingObjective] =
@@ -2805,6 +2991,12 @@ export default function CreateCampaignPage() {
 
   const [googleCreativeAspectRatio, setGoogleCreativeAspectRatio] =
     useState<CreativeAspectRatio>("1.91:1");
+  const [campaignTemplateName, setCampaignTemplateName] = useState("");
+  const [creativeBriefFromTemplate, setCreativeBriefFromTemplate] = useState(false);
+  const [templateCreativeFormats, setTemplateCreativeFormats] = useState<CampaignCreativeFormatSummary[]>([]);
+  const [templateCampaignHierarchy, setTemplateCampaignHierarchy] = useState<CampaignTemplateHierarchy | null>(null);
+  const [templatePersonalization, setTemplatePersonalization] = useState<CampaignTemplatePersonalizationData | null>(null);
+  const [templateHandoffError, setTemplateHandoffError] = useState("");
   const [aiCreativePrompt, setAiCreativePrompt] = useState(description);
   const [aiCreativeStyle, setAiCreativeStyle] = useState("Premium lifestyle");
   const [aiCreativeAspectRatio, setAiCreativeAspectRatio] =
@@ -2840,6 +3032,65 @@ export default function CreateCampaignPage() {
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] = useState<
     NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>
   >([]);
+  type TemplateAdCopyDraft = {
+    primaryTexts: string[];
+    headlines: string[];
+    longHeadlines: string[];
+    descriptions: string[];
+    callToAction: string;
+  };
+  const [templateAdCopyDrafts, setTemplateAdCopyDrafts] = useState<Record<string, TemplateAdCopyDraft>>({});
+  useEffect(() => {
+    if (!templateCampaignHierarchy) {
+      setTemplateAdCopyDrafts({});
+      return;
+    }
+    const nextDrafts: Record<string, TemplateAdCopyDraft> = {};
+    const addDraft = (targetId: string, seed: TemplateAdCopyDraft) => {
+      const copy = generatedCapabilityCopies.find((item) => item.targetId === targetId);
+      const values = (field: string) => (copy?.texts ?? []).filter((item) => item.field === field).map((item) => item.text);
+      const primaryTexts = values("PRIMARY_TEXT");
+      const headlines = values("HEADLINE");
+      const longHeadlines = values("LONG_HEADLINE");
+      const descriptions = values("DESCRIPTION");
+      const callToAction = values("CALL_TO_ACTION");
+      nextDrafts[targetId] = {
+        primaryTexts: primaryTexts.length ? primaryTexts : seed.primaryTexts,
+        headlines: headlines.length ? headlines : seed.headlines,
+        longHeadlines: longHeadlines.length ? longHeadlines : seed.longHeadlines,
+        descriptions: descriptions.length ? descriptions : seed.descriptions,
+        callToAction: callToAction[0] ?? seed.callToAction,
+      };
+    };
+    templateCampaignHierarchy.campaign.googleAds?.assetGroups?.forEach((assetGroup) => {
+      const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+      addDraft(targetId, {
+        primaryTexts: [],
+        headlines: assetGroup.headlines,
+        longHeadlines: assetGroup.longHeadlines,
+        descriptions: assetGroup.descriptions,
+        callToAction: "",
+      });
+    });
+    templateCampaignHierarchy.campaign.googleAds?.adGroups.forEach((group) => {
+      group.ads.forEach((ad) => addDraft("GOOGLE_AD_GROUP:" + group.id + ":" + ad.id, {
+        primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "",
+      }));
+    });
+    templateCampaignHierarchy.campaign.metaAds?.adSets.forEach((adSet) => {
+      adSet.ads.forEach((ad) => addDraft("META_AD_SET:" + adSet.id + ":" + ad.id, {
+        primaryTexts: ad.primaryText ? [ad.primaryText] : [],
+        headlines: ad.headline ? [ad.headline] : [],
+        longHeadlines: [],
+        descriptions: ad.description ? [ad.description] : [],
+        callToAction: ad.callToAction,
+      }));
+    });
+    setTemplateAdCopyDrafts(nextDrafts);
+  }, [templateCampaignHierarchy, generatedCapabilityCopies]);
+  const [appliedCapabilityCopyKeys, setAppliedCapabilityCopyKeys] = useState<
+    Record<string, true>
+  >({});
   const [creativeBrandIdentity, setCreativeBrandIdentity] = useState<
     GenerateCreativeResponse["brandIdentity"] | null
   >(null);
@@ -4541,6 +4792,232 @@ export default function CreateCampaignPage() {
   );
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("fromTemplate") !== "1") return;
+
+    const templateName = params.get("templateName")?.trim() || "Campaign template";
+    const businessNameFromTemplate = params.get("businessName")?.trim() ?? "";
+    const websiteFromTemplate = params.get("websiteUrl")?.trim() ?? "";
+    const businessDescription = params.get("businessDescription")?.trim() ?? "";
+    const handoffId = params.get("templateHandoffId")?.trim() ?? "";
+    let loadedStructuredHandoff = false;
+    let loadedCampaignHierarchy: CampaignTemplateHierarchy | null = null;
+    setTemplatePersonalization(null);
+    if (handoffId) {
+      const storageKey = `${TEMPLATE_HANDOFF_STORAGE_PREFIX}${handoffId}`;
+      try {
+        const storedHandoff = window.sessionStorage.getItem(storageKey);
+        if (!storedHandoff) {
+          setTemplateHandoffError("The selected template structure could not be restored. Please return to Template Finder and select it again.");
+        } else {
+          const parsed = JSON.parse(storedHandoff) as Partial<CampaignTemplateHandoffPayload>;
+          const expectedTemplateId = params.get("templateId");
+          if (
+            parsed.version === 1 &&
+            typeof parsed.templateId === "string" &&
+            (!expectedTemplateId || parsed.templateId === expectedTemplateId) &&
+            isTemplateCampaignHierarchy(parsed.hierarchy)
+          ) {
+            loadedCampaignHierarchy = parsed.hierarchy;
+            setTemplateCampaignHierarchy(parsed.hierarchy);
+            setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
+            setTemplatePersonalization(
+              isTemplateRecord(parsed.personalization)
+                ? parsed.personalization as CampaignTemplatePersonalizationData
+                : null,
+            );
+            loadedStructuredHandoff = true;
+          } else {
+            setTemplateHandoffError("The selected template structure is incomplete or invalid. Please select the template again.");
+          }
+        }
+      } catch {
+        setTemplateHandoffError("The selected template structure could not be read. Please select the template again.");
+      }
+    }
+
+    // Backward compatibility for older links that still include a compact summary in the URL.
+    if (!loadedStructuredHandoff) {
+      const rawCreativeFormats = params.get("creativeFormats");
+      if (rawCreativeFormats) {
+        try {
+          setTemplateCreativeFormats(
+            parseTemplateCreativeFormatSummaries(JSON.parse(rawCreativeFormats) as unknown),
+          );
+        } catch {
+          setTemplateCreativeFormats([]);
+        }
+      }
+    }
+    const objectiveValue = params.get("objective") ?? "";
+    const validObjectives: Objective[] = [
+      "SALES",
+      "LEADS",
+      "WEBSITE_TRAFFIC",
+      "AWARENESS",
+      "ENGAGEMENT",
+      "APP_PROMOTION",
+    ];
+
+    setCampaignName(
+      params.get("campaignName")?.trim() ||
+        (businessNameFromTemplate
+          ? templateName + " - " + businessNameFromTemplate
+          : templateName),
+    );
+    setBusinessName(businessNameFromTemplate);
+    setWebsiteUrl(websiteFromTemplate);
+    // Saved onboarding industry and service-area strings may be incomplete or unverified.
+    // Template objective and ad descriptions are passed to AI Creative Studio separately.
+    setDescription(templateName);
+
+    if (validObjectives.includes(objectiveValue as Objective)) {
+      const selectedObjective = objectiveValue as Objective;
+      setObjective(selectedObjective);
+      setGoogleMarketingObjective(googleObjectiveFromShared[selectedObjective]);
+    }
+
+    const campaignType = params.get("googleCampaignType");
+    if (
+      campaignType &&
+      ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"].includes(campaignType)
+    ) {
+      setGoogleCampaignType(campaignType);
+    }
+
+    const performanceGoal = params.get("googlePerformanceGoal");
+    if (
+      performanceGoal &&
+      ["CONVERSIONS", "CLICKS", "IMPRESSIONS", "IMPRESSION_SHARE", "CONVERSION_VALUE"].includes(performanceGoal)
+    ) {
+      setGooglePerformanceGoal(performanceGoal as GooglePerformanceGoal);
+    }
+
+    const metaOptimizationGoalValue = params.get("metaOptimizationGoal");
+    if (metaOptimizationGoalValue) setMetaOptimizationGoal(metaOptimizationGoalValue);
+    if (objectiveValue === "APP_PROMOTION") {
+      setMetaDestinationType("APP");
+      setMetaCallToAction("INSTALL_MOBILE_APP");
+    } else {
+      setMetaDestinationType("WEBSITE");
+      setMetaCallToAction("LEARN_MORE");
+    }
+
+    const templateMetaFormat = params.get("metaCreativeFormat");
+    if (templateMetaFormat === "SINGLE_IMAGE" || templateMetaFormat === "SINGLE_VIDEO") {
+      setMetaCreativeFormat(templateMetaFormat);
+    }
+
+    const templateMetaCallToAction = params.get("metaCallToAction");
+    if (
+      templateMetaCallToAction &&
+      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP"].includes(templateMetaCallToAction)
+    ) {
+      setMetaCallToAction(templateMetaCallToAction);
+    }
+
+    const creativePrompt = params.get("creativePrompt")?.trim() ?? "";
+    const creativeStyle = params.get("creativeStyle") ?? "";
+    const creativeAspectRatio = params.get("creativeAspectRatio") ?? "";
+    const googleAspectRatio = params.get("googleCreativeAspectRatio") ?? "";
+    const validCreativeStyles = [
+      "Premium lifestyle",
+      "Minimal product focus",
+      "Bold promotional",
+      "Editorial / magazine",
+      "Playful and energetic",
+    ];
+    const validCreativeRatios: CreativeAspectRatio[] = [
+      "1:1",
+      "4:5",
+      "9:16",
+      "16:9",
+      "1.91:1",
+    ];
+    if (creativePrompt) {
+      setAiCreativePrompt(creativePrompt.slice(0, 2000));
+      setCreativeBriefFromTemplate(true);
+      setCampaignTemplateName(templateName);
+      setAiCreativeTextOnly(false);
+      setAiCreativeVariationCount(2);
+    }
+    if (validCreativeStyles.includes(creativeStyle)) {
+      setAiCreativeStyle(creativeStyle);
+    }
+    if (validCreativeRatios.includes(creativeAspectRatio as CreativeAspectRatio)) {
+      setAiCreativeAspectRatio(creativeAspectRatio as CreativeAspectRatio);
+    }
+    if (validCreativeRatios.includes(googleAspectRatio as CreativeAspectRatio)) {
+      setGoogleCreativeAspectRatio(googleAspectRatio as CreativeAspectRatio);
+    }
+
+    const suggestedHeadlines = params.get("googleHeadlines") ?? "";
+    const suggestedDescriptions = params.get("googleDescriptions") ?? "";
+    const pmaxAssetGroup = loadedCampaignHierarchy?.campaign.googleAds?.campaignType === "PERFORMANCE_MAX"
+      ? loadedCampaignHierarchy.campaign.googleAds.assetGroups?.[0]
+      : undefined;
+    setMetaPrimaryText(params.get("metaPrimaryText") ?? "");
+    setMetaAdHeadline(params.get("metaHeadline") ?? "");
+    setMetaAdDescription(params.get("metaDescription") ?? "");
+
+    // Reuse editable text suggestions in the appropriate Google campaign formats.
+    setGoogleSearchHeadlines(suggestedHeadlines);
+    setGoogleSearchDescriptions(suggestedDescriptions);
+    setGoogleDisplayHeadlines(suggestedHeadlines);
+    setGoogleDisplayDescriptions(suggestedDescriptions);
+    setGoogleDisplayBusinessName(businessNameFromTemplate);
+    setGoogleAppHeadlines(suggestedHeadlines);
+    setGoogleAppDescriptions(suggestedDescriptions);
+    setGoogleDemandGenProductHeadline(suggestedHeadlines.split("\n")[0]?.trim() ?? "");
+    setGoogleDemandGenProductDescription(suggestedDescriptions.split("\n")[0]?.trim() ?? "");
+    if (pmaxAssetGroup) {
+      setPmaxAssetGroupName(pmaxAssetGroup.name);
+      setPmaxHeadlines(pmaxAssetGroup.headlines.join("\n"));
+      setPmaxLongHeadline(pmaxAssetGroup.longHeadlines.join("\n"));
+      setPmaxDescriptions(pmaxAssetGroup.descriptions.join("\n"));
+      setPmaxBusinessName(pmaxAssetGroup.businessName);
+      setPmaxSearchThemes(pmaxAssetGroup.searchThemes.join("\n"));
+      setPmaxFinalUrl(websiteFromTemplate);
+    }
+
+    // A template must never carry sample media URLs, mock video IDs or demo assets.
+    setGoogleDisplayImageUrl("");
+    setGoogleDisplaySquareImageUrl("");
+    setGoogleDemandGenProductLogoUrl("");
+    setGoogleDemandGenLogoUrl("");
+    setGoogleDemandGenVideoIds("");
+    setGoogleDemandGenCarouselCards("");
+    setGoogleAppImageUrls("");
+    setGoogleAppYoutubeVideoIds("");
+
+    if (websiteFromTemplate) {
+      setGoogleSearchFinalUrl(websiteFromTemplate);
+      setGoogleDisplayFinalUrl(websiteFromTemplate);
+      setPmaxFinalUrl(websiteFromTemplate);
+      setMetaDestinationUrl(websiteFromTemplate);
+    } else {
+      setGoogleSearchFinalUrl("");
+      setGoogleDisplayFinalUrl("");
+      setPmaxFinalUrl("");
+      setMetaDestinationUrl("");
+    }
+
+    // Templates must not invent budgets or schedules; require the advertiser to enter them.
+    setGoogleDailyBudget("");
+    setGoogleCampaignTotalBudget("");
+    setGoogleStartDate("");
+    setGoogleEndDate("");
+    setGoogleAppTargetCost("");
+    setGoogleAppTargetRoas("");
+    setMetaDailyBudget("");
+    setMetaLifetimeBudget("");
+    setMetaStartTime("");
+    setMetaEndTime("");
+    setMetaBidAmount("");
+    setMetaMinimumRoas("");
+  }, []);
+
+  useEffect(() => {
     if (!isLoaded) return;
 
     if (!isSignedIn) {
@@ -4578,7 +5055,18 @@ export default function CreateCampaignPage() {
         if (google.connected && google.selectedAccountId)
           available.push("googleAds");
         if (meta.connected && meta.selectedAccountId) available.push("metaAds");
-        setSelectedPlatforms(available);
+        const requestedProviders = new URLSearchParams(window.location.search)
+          .get("providers")
+          ?.split(",")
+          .map((provider) => provider.trim())
+          .filter((provider): provider is ProviderName =>
+            provider === "googleAds" || provider === "metaAds",
+          );
+        setSelectedPlatforms(
+          requestedProviders?.length
+            ? available.filter((provider) => requestedProviders.includes(provider as "googleAds" | "metaAds"))
+            : available,
+        );
       } catch (err) {
         if (!cancelled) {
           setConnectionError(
@@ -8378,8 +8866,44 @@ export default function CreateCampaignPage() {
         };
       })
       .filter((assetReference) => assetReference.intendedPlatforms.length > 0);
+    const campaignRequestProviders = { ...executionPayload.providers };
+    if (templateCampaignHierarchy?.campaign.googleAds && campaignRequestProviders.googleAds) {
+      campaignRequestProviders.googleAds = {
+        ...campaignRequestProviders.googleAds,
+        configuration: {
+          ...campaignRequestProviders.googleAds.configuration,
+          templateCreativeDrafts: {
+            schemaVersion: "campaign-template-creative-drafts.v1",
+            campaignName: templateCampaignHierarchy.campaign.name,
+            hierarchy: templateCampaignHierarchy.campaign.googleAds,
+            generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "googleAds"),
+            adCopyDrafts: Object.fromEntries(Object.entries(templateAdCopyDrafts).filter(([targetId]) =>
+              targetId.startsWith("GOOGLE_AD_GROUP:") || targetId.startsWith("GOOGLE_ASSET_GROUP:"),
+            )),
+            assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("googleAds")),
+          },
+        },
+      };
+    }
+    if (templateCampaignHierarchy?.campaign.metaAds && campaignRequestProviders.metaAds) {
+      campaignRequestProviders.metaAds = {
+        ...campaignRequestProviders.metaAds,
+        configuration: {
+          ...campaignRequestProviders.metaAds.configuration,
+          templateCreativeDrafts: {
+            schemaVersion: "campaign-template-creative-drafts.v1",
+            campaignName: templateCampaignHierarchy.campaign.name,
+            hierarchy: templateCampaignHierarchy.campaign.metaAds,
+            generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "metaAds"),
+            adCopyDrafts: Object.fromEntries(Object.entries(templateAdCopyDrafts).filter(([targetId]) => targetId.startsWith("META_AD_SET:"))),
+            assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("metaAds")),
+          },
+        },
+      };
+    }
     const campaignRequestPayload = {
       ...executionPayload,
+      providers: campaignRequestProviders,
       creativeAssetReferences: campaignAssetReferences,
     };
 
@@ -10898,6 +11422,175 @@ export default function CreateCampaignPage() {
     }
   };
 
+  const getCapabilityCopyKey = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => `${copy.targetId ?? copy.capabilityId}:${item.requirementId}:${item.textIndex}`;
+
+  const getCapabilityCopyActionLabel = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => {
+    if (copy.platform === "metaAds") {
+      if (!selectedPlatforms.includes("metaAds")) return null;
+      if (["PRIMARY_TEXT", "HEADLINE", "DESCRIPTION", "CALL_TO_ACTION"].includes(item.field)) {
+        return "Use in Meta ad";
+      }
+      return null;
+    }
+
+    if (!selectedPlatforms.includes("googleAds")) return null;
+    if (item.field === "HEADLINE") return "Use as Google headline";
+    if (item.field === "LONG_HEADLINE") return "Use as Google long headline";
+    if (item.field === "DESCRIPTION") return "Use as Google description";
+    if (item.field === "BUSINESS_NAME" && googleCampaignType === "DISPLAY") {
+      return "Use as business name";
+    }
+    return null;
+  };
+
+  const applyCapabilitySpecificCopy = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => {
+    const key = getCapabilityCopyKey(copy, item);
+    const value = item.text.trim();
+    if (!value) return;
+
+    if (copy.platform === "metaAds") {
+      if (!selectedPlatforms.includes("metaAds")) {
+        setAiCreativeError("Select Meta Ads in Campaign Basics before applying this copy.");
+        return;
+      }
+
+      switch (item.field) {
+        case "PRIMARY_TEXT":
+          setMetaPrimaryText(value);
+          break;
+        case "HEADLINE":
+          setMetaAdHeadline(value);
+          break;
+        case "DESCRIPTION":
+          setMetaAdDescription(value);
+          break;
+        case "CALL_TO_ACTION": {
+          const nativeCta = value.toUpperCase().replace(/[\s-]+/g, "_");
+          const supportedCtas = [
+            "APPLY_NOW",
+            "DOWNLOAD",
+            "GET_QUOTE",
+            "LEARN_MORE",
+            "SIGN_UP",
+            "SUBSCRIBE",
+            "SHOP_NOW",
+            "CONTACT_US",
+          ];
+          if (!supportedCtas.includes(nativeCta)) {
+            setAiCreativeError(
+              `“${value}” is not a supported selectable Meta call to action. Choose one of the available CTA options in Ad Creation.`,
+            );
+            return;
+          }
+          if (metaDestinationType === "APP" || metaDestinationType === "MESSAGING" || metaCatalogCreativeEnabled) {
+            setAiCreativeError(
+              "The selected Meta destination uses a fixed call to action. The generated CTA cannot override it.",
+            );
+            return;
+          }
+          setMetaCallToAction(nativeCta);
+          break;
+        }
+        default:
+          setAiCreativeError("This generated text field is not editable in the current Meta ad form.");
+          return;
+      }
+
+      setAiCreativeError("");
+      setAiCreativeNotice(
+        `${item.field.replaceAll("_", " ")} applied to the Meta Ad Creation fields. Review or edit it before preparing the campaign.`,
+      );
+      setAppliedCapabilityCopyKeys((current) => ({ ...current, [key]: true }));
+      return;
+    }
+
+    if (!selectedPlatforms.includes("googleAds")) {
+      setAiCreativeError("Select Google Ads in Campaign Basics before applying this copy.");
+      return;
+    }
+    if (copy.campaignType !== googleCampaignType) {
+      setAiCreativeError(
+        `This copy was generated for Google ${copy.campaignType.replaceAll("_", " ")}. Switch the Google campaign type to match before applying it.`,
+      );
+      return;
+    }
+
+    let appliedLabel = "";
+    switch (item.field) {
+      case "HEADLINE":
+        if (googleCampaignType === "SEARCH") {
+          setGoogleSearchHeadlines((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          setPmaxHeadlines((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "DISPLAY" ||
+          (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) {
+          setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "APP") {
+          setGoogleAppHeadlines((current) => appendLibraryText(current, value));
+        } else {
+          setAiCreativeError("The selected Google format has no headline field in this builder step.");
+          return;
+        }
+        appliedLabel = "Google headlines";
+        break;
+      case "LONG_HEADLINE":
+        if (googleCampaignType === "PERFORMANCE_MAX") {
+          setPmaxLongHeadline((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "DISPLAY") {
+          setGoogleDisplayLongHeadline(value);
+        } else {
+          setAiCreativeError("Long headlines are not available for the selected Google campaign type in this builder.");
+          return;
+        }
+        appliedLabel = "Google long headline";
+        break;
+      case "DESCRIPTION":
+        if (googleCampaignType === "SEARCH") {
+          setGoogleSearchDescriptions((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          setPmaxDescriptions((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "DISPLAY" ||
+          (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) {
+          setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
+        } else if (googleCampaignType === "APP") {
+          setGoogleAppDescriptions((current) => appendLibraryText(current, value));
+        } else {
+          setAiCreativeError("The selected Google format has no description field in this builder step.");
+          return;
+        }
+        appliedLabel = "Google descriptions";
+        break;
+      case "BUSINESS_NAME":
+        if (googleCampaignType !== "DISPLAY") {
+          setAiCreativeError("Business name copy can only be applied to the current Google Display form.");
+          return;
+        }
+        setGoogleDisplayBusinessName(value);
+        appliedLabel = "Google Display business name";
+        break;
+      default:
+        setAiCreativeError(
+          `${item.field.replaceAll("_", " ")} cannot currently be applied to a Google field in this builder.`,
+        );
+        return;
+    }
+
+    setAiCreativeError("");
+    setAiCreativeNotice(
+      `${item.field.replaceAll("_", " ")} added to ${appliedLabel}. Existing Google text was preserved and duplicate lines were skipped. Review or edit it before preparing the campaign.`,
+    );
+    setAppliedCapabilityCopyKeys((current) => ({ ...current, [key]: true }));
+  };
+
   const GOOGLE_PMAX_CAPABILITY_ID = "google-performance-max-asset-group";
   const GOOGLE_PMAX_REQUIREMENTS = {
     LOGO: "google-pmax-logo-images",
@@ -11221,6 +11914,7 @@ export default function CreateCampaignPage() {
     setCampaignAssetErrors([]);
     setCampaignGeneratedAssets([]);
     setGeneratedCapabilityCopies([]);
+    setAppliedCapabilityCopyKeys({});
     setCreativeBrandIdentity(null);
     setCreativeVariations([]);
     setSelectedCreativeId(null);
@@ -11267,17 +11961,49 @@ export default function CreateCampaignPage() {
           ["VIDEO_RESPONSIVE", "PRODUCT_FEED"].includes(googleDemandGenFormat)
         );
 
+      const templateProfile = templatePersonalization?.profile;
+      const templateCampaignDetails = templatePersonalization?.campaign;
+      const locationOverride = templateCampaignDetails?.locationOverride?.trim() ?? "";
+      const personalizationContextLines = [
+        templateProfile?.industry ? `Industry from saved profile: ${templateProfile.industry}` : "",
+        templateProfile?.businessModel ? `Business model from saved profile: ${templateProfile.businessModel}` : "",
+        locationOverride
+          ? `Campaign location override (use instead of saved locations): ${locationOverride}`
+          : templateProfile?.location ? `Business location from saved profile: ${templateProfile.location}` : "",
+        !locationOverride && templateProfile?.serviceAreas?.length
+          ? `Service areas from saved profile: ${templateProfile.serviceAreas.join(", ")}`
+          : "",
+        templateCampaignDetails?.businessContext ? `Business context supplied in Template Finder: ${templateCampaignDetails.businessContext}` : "",
+        templateCampaignDetails?.productOrService ? `Product or service: ${templateCampaignDetails.productOrService}` : "",
+        templateCampaignDetails?.targetCustomer ? `Target customer: ${templateCampaignDetails.targetCustomer}` : "",
+        templateCampaignDetails?.differentiator ? `Differentiator: ${templateCampaignDetails.differentiator}` : "",
+        templateCampaignDetails?.workflow ? `Workflow or use case: ${templateCampaignDetails.workflow}` : "",
+        templateCampaignDetails?.offer ? `Confirmed offer: ${templateCampaignDetails.offer}` : "",
+      ].filter(Boolean);
       const contextualPrompt = [
         brief,
         `Business: ${businessName.trim() || "Advertiser"}`,
-        `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
-        `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
-        "The visual must directly represent the product or service described above. Do not introduce unrelated products, objects, industries, or stock-photo subjects.",
+        ...(creativeBriefFromTemplate
+          ? [
+              `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
+              ...personalizationContextLines,
+              "Use the supplied saved-profile values and campaign-specific details as the only source for business facts. Use the selected template's group and ad descriptions as the ad-level intent.",
+              ...(locationOverride
+                ? ["The campaign location override is authoritative and supersedes all saved profile location and service-area references."]
+                : []),
+              "Do not infer missing products, services, target customers, differentiators, use cases, locations, prices, offers, discounts, guarantees, awards, testimonials or performance claims.",
+            ]
+          : [
+              `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
+              `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
+            ]),
+        "The visual must directly represent the product or service described in the brief. Do not introduce unrelated products, objects, industries, locations or stock-photo subjects.",
         "Create a polished commercial advertising image. Do not render text, logos, fake UI, watermarks, or unrelated objects inside the image.",
       ].join(". ");
 
       const creativeTargets: GenerateCreativeRequest["creativeTargets"] = [];
       const assetRequests: GenerateCreativeRequest["assetRequests"] = [];
+      const templateGenerationNotes: string[] = [];
 
       const addTarget = (
         capabilityId: string,
@@ -11285,9 +12011,15 @@ export default function CreateCampaignPage() {
         campaignType: string,
         adFormat: string,
         providerObjective?: string,
+        templateAd?: CreativeTemplateAdContext,
       ) => {
+        const targetId = templateAd
+          ? `${templateAd.groupType}:${templateAd.groupId}:${templateAd.adId}`
+          : undefined;
         creativeTargets.push({
           capabilityId,
+          ...(targetId ? { targetId } : {}),
+          ...(templateAd ? { templateAd } : {}),
           platform,
           campaignType,
           adFormat,
@@ -11300,9 +12032,11 @@ export default function CreateCampaignPage() {
         requirementId: string,
         requestedCount: number,
         aspectRatio: CreativeAspectRatio,
+        targetId?: string,
       ) => {
         assetRequests.push({
           capabilityId,
+          ...(targetId ? { targetId } : {}),
           requirementId,
           requestedCount,
           mediaType: "IMAGE",
@@ -11310,6 +12044,145 @@ export default function CreateCampaignPage() {
         });
       };
 
+      if (templateCampaignHierarchy) {
+        const templateCampaign = templateCampaignHierarchy.campaign;
+
+        if (selectedPlatforms.includes("googleAds") && templateCampaign.googleAds) {
+          if (templateCampaign.googleAds.campaignType === "PERFORMANCE_MAX") {
+            const assetGroups = templateCampaign.googleAds.assetGroups ?? [];
+            if (assetGroups.length === 0) {
+              templateGenerationNotes.push("The selected Performance Max template has no Asset Groups to generate creatives for.");
+            }
+            for (const assetGroup of assetGroups) {
+              const templateAd: CreativeTemplateAdContext = {
+                campaignName: templateCampaign.name,
+                groupType: "GOOGLE_ASSET_GROUP",
+                groupId: assetGroup.id,
+                groupName: assetGroup.name,
+                adId: assetGroup.id,
+                adName: assetGroup.name,
+                adDescription: "Performance Max Asset Group creative for " + assetGroup.name,
+                seedCopy: [
+                  ...assetGroup.headlines,
+                  ...assetGroup.longHeadlines,
+                  ...assetGroup.descriptions,
+                ].slice(0, 12),
+              };
+              const capabilityId = "google-performance-max-asset-group";
+              const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+              addTarget(
+                capabilityId,
+                "googleAds",
+                "PERFORMANCE_MAX",
+                "ASSET_GROUP",
+                googleMarketingObjective,
+                templateAd,
+              );
+              if (!aiCreativeTextOnly) {
+                addImageRequest(capabilityId, "google-pmax-landscape-images", 1, "1.91:1", targetId);
+                addImageRequest(capabilityId, "google-pmax-square-images", 1, "1:1", targetId);
+                addImageRequest(capabilityId, "google-pmax-portrait-images", 1, "4:5", targetId);
+                if (aiCreativeGeneratePmaxLogoConcepts && businessName.trim()) {
+                  addImageRequest(capabilityId, "google-pmax-square-logo", 1, "1:1", targetId);
+                  addImageRequest(capabilityId, "google-pmax-landscape-logo", 1, "4:1" as CreativeAspectRatio, targetId);
+                }
+              }
+            }
+          } else {
+          for (const group of templateCampaign.googleAds.adGroups) {
+            for (const ad of group.ads) {
+              const templateAd: CreativeTemplateAdContext = {
+                campaignName: templateCampaign.name,
+                groupType: "GOOGLE_AD_GROUP",
+                groupId: group.id,
+                groupName: group.name,
+                adId: ad.id,
+                adName: ad.name,
+                adDescription: [group.description, ...ad.descriptions.slice(0, 1)].filter(Boolean).join(" "),
+                seedCopy: [...ad.headlines, ...ad.descriptions].slice(0, 12),
+              };
+              const targetId = `GOOGLE_AD_GROUP:${group.id}:${ad.id}`;
+
+              if (ad.format === "RESPONSIVE_SEARCH_AD") {
+                addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH", googleMarketingObjective, templateAd);
+              } else if (ad.format === "RESPONSIVE_DISPLAY_AD") {
+                const capabilityId = "google-display-responsive-display";
+                addTarget(capabilityId, "googleAds", "DISPLAY", "RESPONSIVE_DISPLAY", googleMarketingObjective, templateAd);
+                if (!aiCreativeTextOnly) {
+                  addImageRequest(capabilityId, "google-display-landscape-images", 1, "1.91:1", targetId);
+                  addImageRequest(capabilityId, "google-display-square-images", 1, "1:1", targetId);
+                }
+              } else if (ad.format === "DEMAND_GEN_AD") {
+                if (googleDemandGenFormat === "CAROUSEL") {
+                  const capabilityId = "google-demand-gen-carousel";
+                  addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL", googleMarketingObjective, templateAd);
+                  if (!aiCreativeTextOnly) {
+                    addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
+                  }
+                } else if (googleDemandGenFormat === "MULTI_ASSET") {
+                  const capabilityId = "google-demand-gen-single-image";
+                  addTarget(capabilityId, "googleAds", "DEMAND_GEN", "SINGLE_IMAGE", googleMarketingObjective, templateAd);
+                  if (!aiCreativeTextOnly) {
+                    addImageRequest(capabilityId, "google-demand-gen-landscape-images", 1, "1.91:1", targetId);
+                    addImageRequest(capabilityId, "google-demand-gen-square-images", 1, "1:1", targetId);
+                    addImageRequest(capabilityId, "google-demand-gen-portrait-images", 1, "4:5", targetId);
+                  }
+                } else {
+                  templateGenerationNotes.push(`Google ad “${ad.name}” requires the ${googleDemandGenFormat} format, which does not have an image-generation capability enabled yet.`);
+                }
+              } else {
+                templateGenerationNotes.push(`Google ad “${ad.name}” uses ${ad.format}; AI generation for this format is not available yet.`);
+              }
+            }
+          }
+          }
+        }
+
+        if (selectedPlatforms.includes("metaAds") && templateCampaign.metaAds) {
+          const metaObjective = objective ? metaObjectiveMap[objective] : undefined;
+          for (const adSet of templateCampaign.metaAds.adSets) {
+            for (const ad of adSet.ads) {
+              const templateAd: CreativeTemplateAdContext = {
+                campaignName: templateCampaign.name,
+                groupType: "META_AD_SET",
+                groupId: adSet.id,
+                groupName: adSet.name,
+                adId: ad.id,
+                adName: ad.name,
+                adDescription: [adSet.description, ad.description].filter(Boolean).join(" "),
+                seedCopy: [ad.primaryText, ad.headline, ad.description, ad.callToAction].filter(Boolean),
+              };
+              const targetId = `META_AD_SET:${adSet.id}:${ad.id}`;
+
+              if (ad.format === "SINGLE_IMAGE") {
+                const capabilityId = "meta-single-image";
+                addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE", metaObjective, templateAd);
+                if (!aiCreativeTextOnly) {
+                  const ratios: CreativeAspectRatio[] = ["1:1", "4:5", "1.91:1", "9:16"];
+                  const ratio = ratios.includes(aiCreativeAspectRatio) ? aiCreativeAspectRatio : "1:1";
+                  addImageRequest(capabilityId, "meta-single-primary-image", 1, ratio, targetId);
+                }
+              } else if (ad.format === "CAROUSEL") {
+                const capabilityId = "meta-carousel";
+                addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "CAROUSEL", metaObjective, templateAd);
+                if (!aiCreativeTextOnly) {
+                  addImageRequest(capabilityId, "meta-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
+                }
+              } else {
+                templateGenerationNotes.push(`Meta ad “${ad.name}” uses ${ad.format}; video generation is not available in AI Creative Studio yet.`);
+              }
+            }
+          }
+        }
+
+        if (creativeTargets.length === 0) {
+          throw new Error(
+            templateGenerationNotes.length
+              ? templateGenerationNotes.join(" ")
+              : "No selected template ads have a supported AI generation format.",
+          );
+        }
+      } else {
       // Capability targets are always sent so text-only requests still receive
       // copy that matches the selected ad format. Only media requests are gated
       // by text-only mode.
@@ -11489,6 +12362,7 @@ export default function CreateCampaignPage() {
         }
         // SINGLE_VIDEO is intentionally excluded until a real video provider exists.
       }
+      }
 
       const requestBody: GenerateCreativeRequest = {
         prompt: contextualPrompt,
@@ -11508,7 +12382,8 @@ export default function CreateCampaignPage() {
         textOnly: aiCreativeTextOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
-          productHint: description.trim() || undefined,
+          productHint: templatePersonalization?.campaign?.productOrService?.trim()
+            || (creativeBriefFromTemplate ? undefined : description.trim() || undefined),
           websiteUrl: websiteUrl.trim() || undefined,
         },
         creativeTargets,
@@ -11619,18 +12494,21 @@ export default function CreateCampaignPage() {
         generationId: data.generationId,
       });
 
-      setAiCreativeNotice(
-        data.message ||
-        `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`,
-      );
+      setAiCreativeNotice([
+        data.message || `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`,
+        ...templateGenerationNotes,
+      ].filter(Boolean).join(" "));
 
       const variationErrors = (
         Array.isArray(data.errors) ? data.errors : []
-      ).map((item) =>
-        item.variationIndex
-          ? `Variation ${item.variationIndex}: ${item.message}`
-          : item.message,
-      );
+      ).map((item) => {
+        const details = item as typeof item & { platform?: string; capabilityId?: string };
+        const targetLabel = details.platform
+          ? `${details.platform === "googleAds" ? "Google Ads" : "Meta Ads"}${details.capabilityId ? ` · ${details.capabilityId}` : ""}`
+          : details.capabilityId || "";
+        const attemptLabel = details.variationIndex ? `Attempt ${details.variationIndex}` : "";
+        return [targetLabel, attemptLabel, details.message].filter(Boolean).join(" — ");
+      });
       if (variationErrors.length > 0) {
         setAiCreativeError(variationErrors.join("\n"));
       }
@@ -11800,6 +12678,8 @@ export default function CreateCampaignPage() {
       const assignment: CampaignCreativeTargetReference = {
         generationId: generatedAsset.generationId,
         capabilityId: generatedAsset.capabilityId,
+        ...(generatedAsset.targetId ? { targetId: generatedAsset.targetId } : {}),
+        ...(generatedAsset.templateAd ? { templateAd: generatedAsset.templateAd } : {}),
         requirementId: generatedAsset.requirementId,
         role: generatedAsset.role,
         assetIndex: generatedAsset.assetIndex,
@@ -11822,11 +12702,16 @@ export default function CreateCampaignPage() {
         [savedAsset.id]: assignment,
       }));
 
+      const templateAdLabel = generatedAsset.templateAd
+        ? ` · ${generatedAsset.templateAd.groupName} → ${generatedAsset.templateAd.adName}`
+        : "";
       setAssetNotice(
-        `${savedAsset.name} was saved to the Asset Library and attached to ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${generatedAsset.requirementId}.`,
+        `${savedAsset.name} was saved to the Asset Library and attached to ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${generatedAsset.requirementId}${templateAdLabel}.`,
       );
       setAiCreativeNotice(
-        `Saved and attached ${generatedAsset.name} to the ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} campaign requirement ${generatedAsset.requirementId}. The private media must still be uploaded to the provider before LIVE ad creation.`,
+        generatedAsset.templateAd
+          ? `Saved ${generatedAsset.name} to the Asset Library and recorded its campaign-draft target ${generatedAsset.templateAd.groupName} → ${generatedAsset.templateAd.adName} (${generatedAsset.requirementId}). Provider upload and creation of the separate live ad are still required.`
+          : `Saved and attached ${generatedAsset.name} to the ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} campaign requirement ${generatedAsset.requirementId}. The private media must still be uploaded to the provider before LIVE ad creation.`,
       );
     } catch (saveError) {
       setAiCreativeError(
@@ -16105,6 +16990,136 @@ export default function CreateCampaignPage() {
                   formats.
                 </p>
               </div>
+              {creativeBriefFromTemplate && (
+                <div className="w-full rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm leading-6 text-violet-950">
+                  <p className="font-bold">
+                    “{campaignTemplateName}” creative direction loaded
+                  </p>
+                  <p className="mt-1 text-xs text-violet-800">
+                    The template has prefilled the visual brief, style and image ratio. Generate image variations below, then save and attach the version you want, or choose your own media from Asset Library. The preview in Template Finder is a layout concept—not a ready-to-publish image.
+                  </p>
+                  {templateHandoffError && (
+                    <Alert severity="warning" sx={{ mt: 2 }}>
+                      {templateHandoffError}
+                    </Alert>
+                  )}
+                  {templateCampaignHierarchy && (
+                    <div className="mt-3 rounded-xl border border-violet-200 bg-white/80 p-3">
+                      <p className="text-xs font-bold text-violet-900">Template campaign structure received</p>
+                      <p className="mt-1 text-xs text-violet-800">
+                        {templateCampaignHierarchy.campaign.name} · {templateCampaignHierarchy.campaign.objective.replace(/_/g, " ")}
+                      </p>
+                      {templateCampaignHierarchy.campaign.googleAds && (
+                        <div className="mt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Google Ads · {templateCampaignHierarchy.campaign.googleAds.campaignType.replace(/_/g, " ")}
+                          </p>
+                          <div className="mt-1 space-y-2">
+                            {templateCampaignHierarchy.campaign.googleAds.assetGroups?.map((assetGroup) => (
+                              <div key={assetGroup.id} className="rounded-lg bg-slate-50 p-2">
+                                <p className="text-xs font-semibold text-slate-800">{assetGroup.name} · Asset Group</p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.headlines.length} headlines
+                                  </span>
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.longHeadlines.length} long headlines
+                                  </span>
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.descriptions.length} descriptions
+                                  </span>
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.mediaRequirements.length} media requirements
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                            {templateCampaignHierarchy.campaign.googleAds.adGroups.map((group) => (
+                              <div key={group.id} className="rounded-lg bg-slate-50 p-2">
+                                <p className="text-xs font-semibold text-slate-800">{group.name}</p>
+                                <p className="text-[11px] text-slate-600">{group.description}</p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {group.ads.map((ad) => (
+                                    <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {ad.name} · {ad.format.replace(/_/g, " ")}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {templateCampaignHierarchy.campaign.metaAds && (
+                        <div className="mt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Meta Ads · {templateCampaignHierarchy.campaign.metaAds.optimizationGoal.replace(/_/g, " ")}
+                          </p>
+                          <div className="mt-1 space-y-2">
+                            {templateCampaignHierarchy.campaign.metaAds.adSets.map((adSet) => (
+                              <div key={adSet.id} className="rounded-lg bg-slate-50 p-2">
+                                <p className="text-xs font-semibold text-slate-800">{adSet.name}</p>
+                                <p className="text-[11px] text-slate-600">{adSet.description}</p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {adSet.ads.map((ad) => (
+                                    <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {ad.name} · {ad.format.replace(/_/g, " ")}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <p className="mt-2 text-[11px] text-slate-500">
+                        This is the complete template blueprint. Budgets, selected accounts, targeting, schedules and live media remain editable campaign-builder inputs.
+                      </p>
+                    </div>
+                  )}
+                  {templateCreativeFormats.length > 0 && (
+                    <div className="mt-3 border-t border-violet-200 pt-3">
+                      <p className="text-xs font-bold text-violet-900">Available template creative formats</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {templateCreativeFormats.map((format, index) => (
+                          <span key={`${format.provider}-${format.format}-${index}`} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800">
+                            {format.provider === "googleAds" ? "Google" : "Meta"} · {format.format.replace(/_/g, " ")}
+                          </span>
+                        ))}
+                      </div>
+                      {templateCreativeFormats.map((format, index) => (
+                        <div key={`${format.provider}-${format.format}-details-${index}`} className="mt-2 rounded-lg bg-white/80 p-2">
+                          <p className="text-xs font-semibold text-violet-900">
+                            {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")}
+                            {format.deliveryModel === "ASSET_INPUT" ? " · asset input" : ""}
+                            {format.recommendedDurationSeconds ? ` · recommended ${format.recommendedDurationSeconds.min}–${format.recommendedDurationSeconds.max}s` : ""}
+                            {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
+                            {format.carouselCards?.maxWithMultiShareOptimization ? ` · up to ${format.carouselCards.maxWithMultiShareOptimization} with optimization` : ""}
+                          </p>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {format.placementRequirements.map((requirement) => (
+                              <span key={requirement.placement} className="rounded-md border border-violet-100 bg-white px-2 py-1 text-[10px] text-violet-800">
+                                {requirement.placement.replace(/_/g, " ")}: {requirement.aspectRatios.join(", ")}
+                                {requirement.minAssets !== undefined ? ` · min ${requirement.minAssets} assets` : ""}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="mt-2 text-[10px] leading-5 text-slate-600">
+                            Copy fields: {[
+                              `Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`,
+                              `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`,
+                              `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`,
+                              `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`,
+                              `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`,
+                            ].join(" · ")}
+                          </p>
+                        </div>
+                      ))}
+                      <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
+                    </div>
+                  )}
+                </div>
+              )}
               <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
                 {selectedPlatforms
                   .map((p) => (p === "googleAds" ? "Google Ads" : "Meta Ads"))
@@ -16354,12 +17369,12 @@ export default function CreateCampaignPage() {
                       {aiCreativeMeta.imageProvider || "Not reported"}
                     </p>
                     <p>
-                      <strong>Generated:</strong>{" "}
+                      <strong>Copy variations generated:</strong>{" "}
                       {aiCreativeMeta.generatedCount ??
                         creativeVariations.length}
                     </p>
                     <p>
-                      <strong>Failed variations:</strong>{" "}
+                      <strong>Failed copy attempts:</strong>{" "}
                       {aiCreativeMeta.failedCount ?? 0}
                     </p>
                     <p>
@@ -16421,6 +17436,11 @@ export default function CreateCampaignPage() {
                         <p className="text-sm font-semibold text-slate-900">
                           {asset.name}
                         </p>
+                        {asset.templateAd && (
+                          <p className="text-[11px] font-medium text-blue-800">
+                            {asset.templateAd.groupName} → {asset.templateAd.adName}
+                          </p>
+                        )}
                         <p className="text-xs text-slate-600">
                           {asset.role.replaceAll("_", " ")} ·{" "}
                           {asset.media.aspectRatio}
@@ -16530,7 +17550,7 @@ export default function CreateCampaignPage() {
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Generated from the selected campaign format's registered text requirements.
+                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. “Copy to shared editor” is a convenience for the legacy provider-level fields; the per-ad copy below is also carried in the template draft request. Nothing is published automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (
@@ -16544,22 +17564,131 @@ export default function CreateCampaignPage() {
                   </div>
                 )}
                 {generatedCapabilityCopies.map((copy) => (
-                  <div key={copy.capabilityId} className="rounded-lg border border-slate-200 p-3">
+                  <div key={copy.targetId ?? copy.capabilityId} className="rounded-lg border border-slate-200 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-900">
                         {copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}
                       </p>
                       <span className="text-[10px] text-slate-400">{copy.capabilityId}</span>
                     </div>
+                    {copy.templateAd && (
+                      <div className="mt-2 rounded-md bg-blue-50 px-3 py-2">
+                        <p className="text-xs font-semibold text-blue-900">
+                          {copy.templateAd.groupName} → {copy.templateAd.adName}
+                        </p>
+                        {copy.templateAd.adDescription && (
+                          <p className="mt-1 text-[11px] text-blue-800">{copy.templateAd.adDescription}</p>
+                        )}
+                      </div>
+                    )}
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {copy.texts.map((item) => (
-                        <div key={`${item.requirementId}-${item.textIndex}`} className="rounded-lg bg-slate-50 p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                          <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{item.text}</p>
-                          <p className="mt-1 text-[10px] text-slate-400">{item.text.length} characters</p>
-                        </div>
-                      ))}
+                      {copy.texts.map((item) => {
+                        const copyKey = getCapabilityCopyKey(copy, item);
+                        const actionLabel = getCapabilityCopyActionLabel(copy, item);
+                        const isApplied = Boolean(appliedCapabilityCopyKeys[copyKey]);
+                        return (
+                          <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
+                            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
+                            <textarea rows={2} value={item.text} onChange={(event) => { setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
+                              {actionLabel && (
+                                <Button
+                                  size="small"
+                                  variant={isApplied ? "contained" : "outlined"}
+                                  color={isApplied ? "success" : "primary"}
+                                  onClick={() => applyCapabilitySpecificCopy(copy, item)}
+                                >
+                                  {isApplied ? "Applied to ad" : actionLabel}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {templateCampaignHierarchy && (
+              <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">
+                <div>
+                  <h3 className="font-bold text-slate-900">Template ad copy drafts</h3>
+                  <p className="mt-1 text-xs text-slate-500">Every template ad has its own editable draft. Generated copy fills the matching ad when available; otherwise the template seed copy remains editable. These drafts are included in the prepared provider request, but live provider ad creation still needs its own execution support.</p>
+                </div>
+                {templateCampaignHierarchy.campaign.googleAds?.assetGroups?.map((assetGroup) => {
+                  const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+                  const fallback: TemplateAdCopyDraft = {
+                    primaryTexts: [],
+                    headlines: assetGroup.headlines,
+                    longHeadlines: assetGroup.longHeadlines,
+                    descriptions: assetGroup.descriptions,
+                    callToAction: "",
+                  };
+                  const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                  return (
+                    <div key={assetGroup.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                      <p className="text-sm font-semibold text-slate-900">Google Performance Max · {assetGroup.name}</p>
+                      <label className="block text-xs font-medium text-slate-600">Headlines
+                        <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                      </label>
+                      <label className="block text-xs font-medium text-slate-600">Long headlines
+                        <textarea rows={2} value={draft.longHeadlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, longHeadlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                      </label>
+                      <label className="block text-xs font-medium text-slate-600">Descriptions
+                        <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                      </label>
+                    </div>
+                  );
+                })}
+                {templateCampaignHierarchy.campaign.googleAds?.adGroups.map((group) => (
+                  <div key={group.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                    <p className="text-sm font-semibold text-slate-900">Google Ads · {group.name}</p>
+                    {group.ads.map((ad) => {
+                      const targetId = "GOOGLE_AD_GROUP:" + group.id + ":" + ad.id;
+                      const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "" };
+                      const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                      return (
+                        <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
+                          <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
+                          <label className="block text-xs font-medium text-slate-600">Headlines
+                            <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Descriptions
+                            <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+                {templateCampaignHierarchy.campaign.metaAds?.adSets.map((adSet) => (
+                  <div key={adSet.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                    <p className="text-sm font-semibold text-slate-900">Meta Ads · {adSet.name}</p>
+                    {adSet.ads.map((ad) => {
+                      const targetId = "META_AD_SET:" + adSet.id + ":" + ad.id;
+                      const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], longHeadlines: [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };
+                      const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                      return (
+                        <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
+                          <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
+                          <label className="block text-xs font-medium text-slate-600">Primary text
+                            <textarea rows={3} value={draft.primaryTexts.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, primaryTexts: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Headline
+                            <input value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: [event.target.value] } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Description
+                            <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                          <label className="block text-xs font-medium text-slate-600">Call to action
+                            <input value={draft.callToAction} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, callToAction: event.target.value } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                          </label>
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
               </div>

@@ -20,6 +20,10 @@ export const ASSET_KINDS = [
     "CREATIVE",
 ] as const;
 
+// Generated creative prompts include the full campaign brief and resolved
+// instruction library, so they need more room than ordinary copy fields.
+export const MAX_ASSET_PROMPT_LENGTH = 20_000;
+
 
 export type AssetReviewStatus =
   | "DRAFT"
@@ -988,7 +992,7 @@ const assetSchema = new Schema<Asset>(
         prompt: {
             type: String,
             default: null,
-            maxlength: 5000,
+            maxlength: MAX_ASSET_PROMPT_LENGTH,
         },
 
         platformTargets: {

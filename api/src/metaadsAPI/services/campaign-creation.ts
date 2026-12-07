@@ -136,6 +136,13 @@ export interface MetaAdsAdCreationResult {
   status: "PAUSED";
   metaResponse: Record<string, unknown> | null;
 }
+export interface MetaAdsCarouselCardInput {
+  imageHash: string;
+  linkUrl: string;
+  headline: string;
+  description?: string;
+}
+
 export type MetaAdsCallToAction =
   | "LEARN_MORE"
   | "SHOP_NOW"
@@ -169,6 +176,7 @@ export interface CreateMetaAdsAdCreativeInput {
   description?: string;
   imageUrl?: string;
   imageHash?: string;
+  carouselCards?: MetaAdsCarouselCardInput[];
   videoId?: string;
   videoThumbnailUrl?: string;
   destinationUrl?: string;
@@ -3106,6 +3114,42 @@ function validateMetaHttpsUrl(
 
   return parsedUrl.toString();
 }
+
+export function normalizeMetaCarouselCards(value: unknown): MetaAdsCarouselCardInput[] {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 5) {
+    throw new MetaAdsCampaignCreationError("Meta Carousel requires 2–5 ordered image cards.", 400);
+  }
+
+  return value.map((candidate, index) => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} must be an object.`, 400);
+    }
+
+    const card = candidate as Record<string, unknown>;
+    const imageHash = typeof card.imageHash === "string" ? card.imageHash.trim() : "";
+    const headline = typeof card.headline === "string" ? card.headline.trim() : "";
+    const linkUrl = typeof card.linkUrl === "string" ? card.linkUrl.trim() : "";
+    const description = typeof card.description === "string" ? card.description.trim() : "";
+
+    if (!imageHash || imageHash.length > 300) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} requires a Meta image hash.`, 400);
+    }
+    if (!headline || headline.length > 100) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} headline is required and must not exceed 100 characters.`, 400);
+    }
+    if (description.length > 200) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} description must not exceed 200 characters.`, 400);
+    }
+
+    return {
+      imageHash,
+      linkUrl: validateMetaHttpsUrl(linkUrl, `Carousel card ${index + 1} destination URL`),
+      headline,
+      ...(description ? { description } : {}),
+    };
+  });
+}
+
 export async function createMetaAdsAdCreative(
   context: MetaAdsCreationContext,
   input: CreateMetaAdsAdCreativeInput,
@@ -3117,9 +3161,9 @@ export async function createMetaAdsAdCreative(
     : input.format === undefined || input.format === null
       ? "SINGLE_IMAGE"
       : "";
-  if (creativeFormat !== "SINGLE_IMAGE" && creativeFormat !== "SINGLE_VIDEO" && creativeFormat !== "CATALOG_TEMPLATE") {
+  if (!["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL", "CATALOG_TEMPLATE"].includes(creativeFormat)) {
     throw new MetaAdsCampaignCreationError(
-      "The current Meta creative service supports SINGLE_IMAGE, SINGLE_VIDEO and CATALOG_TEMPLATE. Carousel requires its own child-attachment workflow.",
+      "Meta creative format must be SINGLE_IMAGE, SINGLE_VIDEO, CAROUSEL or CATALOG_TEMPLATE.",
       400,
     );
   }
@@ -3130,6 +3174,9 @@ export async function createMetaAdsAdCreative(
       : "";
   if (!["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP_STORE"].includes(destinationType)) {
     throw new MetaAdsCampaignCreationError("The current Meta creative service supports WEBSITE, INSTANT_FORM, MESSAGING and APP_STORE destinations.", 400);
+  }
+  if (creativeFormat === "CAROUSEL" && destinationType !== "WEBSITE") {
+    throw new MetaAdsCampaignCreationError("Meta Carousel currently requires a Website destination.", 400);
   }
   const suppliedProductSetId = input.productSetId?.trim();
   if (creativeFormat === "CATALOG_TEMPLATE") {
@@ -3257,6 +3304,9 @@ export async function createMetaAdsAdCreative(
   const existingPostId = typeof input.existingPostId === "string"
     ? input.existingPostId.trim()
     : "";
+  const normalizedCarouselCards = creativeFormat === "CAROUSEL"
+    ? normalizeMetaCarouselCards(input.carouselCards)
+    : undefined;
 
   let imageUrl: string | undefined;
   let imageHash: string | undefined;
@@ -3264,7 +3314,7 @@ export async function createMetaAdsAdCreative(
   let videoThumbnailUrl: string | undefined;
   let destinationUrl: string | undefined;
 
-  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CATALOG_TEMPLATE") && existingPostId) {
+  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CAROUSEL" || creativeFormat === "CATALOG_TEMPLATE") && existingPostId) {
     throw new MetaAdsCampaignCreationError(
       "Existing Page-post mode cannot be combined with a new Single Video creative.",
       400,
@@ -3297,6 +3347,14 @@ export async function createMetaAdsAdCreative(
       if (!imageHash && suppliedImageUrl) {
         imageUrl = validateMetaHttpsUrl(suppliedImageUrl, "Creative image URL");
       }
+    } else if (creativeFormat === "CAROUSEL") {
+      if (!normalizedCarouselCards?.length) {
+        throw new MetaAdsCampaignCreationError("Meta Carousel requires ordered child image cards.", 400);
+      }
+      if (!validationOnlyMode && normalizedCarouselCards.some((card) => card.imageHash === "VALIDATION_ONLY")) {
+        throw new MetaAdsCampaignCreationError("Meta Carousel images must be uploaded to the selected Ad Account before live creation.", 400);
+      }
+      destinationUrl = validateMetaHttpsUrl(input.destinationUrl, "Carousel website destination URL");
     } else {
       const suppliedVideoId = input.videoId?.trim();
       if (suppliedVideoId && !/^\d+$/.test(suppliedVideoId)) {
@@ -3483,7 +3541,28 @@ export async function createMetaAdsAdCreative(
               },
             },
           }
-        : creativeFormat === "CATALOG_TEMPLATE"
+        : creativeFormat === "CAROUSEL"
+          ? {
+              link_data: {
+                link: destinationUrl!,
+                message: primaryText,
+                name: headline,
+                ...(description && { description }),
+                child_attachments: normalizedCarouselCards!.map((card) => ({
+                  image_hash: card.imageHash,
+                  link: card.linkUrl,
+                  name: card.headline,
+                  ...(card.description && { description: card.description }),
+                })),
+                // Preserve advertiser-supplied order; do not let Meta reorder cards.
+                multi_share_optimized: false,
+                call_to_action: {
+                  type: resolvedCallToAction,
+                  value: callToActionValue,
+                },
+              },
+            }
+          : creativeFormat === "CATALOG_TEMPLATE"
           ? {
               template_data: {
                 message: primaryText,

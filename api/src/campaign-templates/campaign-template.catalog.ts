@@ -8,6 +8,7 @@ import type {
   CampaignCreativeFormatTemplate,
   CampaignTemplateHierarchy,
   GoogleCampaignAdTemplate,
+  GooglePerformanceMaxAssetGroupTemplate,
   MetaCampaignAdTemplate,
   CampaignTemplateIndustry,
   CampaignTemplateProvider,
@@ -308,51 +309,75 @@ function buildCampaignTemplateHierarchy(
   item: Omit<CampaignStarterTemplate, "hierarchy">,
 ): CampaignTemplateHierarchy {
   const googleAds = item.providers.includes("googleAds")
-    ? {
-        campaignType: item.googleCampaignType,
-        performanceGoal: item.googlePerformanceGoal,
-        adGroups: ["core", "alternative"].map((groupKey, groupIndex) => {
-          const buildAd = (variant: "primary" | "alternative"): GoogleCampaignAdTemplate => {
-            const requirements: CampaignTemplateCreativeRequirement[] = [{
-              id: `${item.id}-google-${groupKey}-${variant}-copy`,
-              kind: "TEXT",
-              required: true,
-              minHeadlines: 3,
-              minDescriptions: 2,
-            }];
-            if (item.googleCampaignType !== "SEARCH") {
-              requirements.push({
-                id: `${item.id}-google-${groupKey}-${variant}-image`,
-                kind: "IMAGE",
+    ? item.googleCampaignType === "PERFORMANCE_MAX"
+      ? {
+          campaignType: item.googleCampaignType,
+          performanceGoal: item.googlePerformanceGoal,
+          adGroups: [],
+          assetGroups: [{
+            id: `${item.id}-google-asset-group-primary`,
+            name: "Primary Asset Group",
+            headlines: [...item.googleHeadlines].slice(0, 15),
+            longHeadlines: (item.googleLongHeadlines?.length
+              ? item.googleLongHeadlines
+              : ["Explore products and services from [Brand Name]"]
+            ).slice(0, 5),
+            descriptions: [...item.googleDescriptions].slice(0, 5),
+            businessName: "[Brand Name]",
+            searchThemes: [],
+            mediaRequirements: [
+              { kind: "LANDSCAPE_IMAGE", aspectRatio: "1.91:1", minAssets: 1 },
+              { kind: "SQUARE_IMAGE", aspectRatio: "1:1", minAssets: 1 },
+              { kind: "PORTRAIT_IMAGE", aspectRatio: "4:5", minAssets: 0 },
+              { kind: "LOGO", aspectRatio: "1:1", minAssets: 1 },
+            ],
+          } satisfies GooglePerformanceMaxAssetGroupTemplate],
+        }
+      : {
+          campaignType: item.googleCampaignType,
+          performanceGoal: item.googlePerformanceGoal,
+          adGroups: ["core", "alternative"].map((groupKey, groupIndex) => {
+            const buildAd = (variant: "primary" | "alternative"): GoogleCampaignAdTemplate => {
+              const requirements: CampaignTemplateCreativeRequirement[] = [{
+                id: `${item.id}-google-${groupKey}-${variant}-copy`,
+                kind: "TEXT",
                 required: true,
-                minAssets: 1,
-                aspectRatios: [item.creative.googleAspectRatio],
-                creativeBrief: item.creative,
-              });
-            }
-            return {
-              id: `${item.id}-google-${groupKey}-${variant}`,
-              name: variant === "primary" ? "Primary ad" : "Alternative ad",
-              format: googleAdFormat(item.googleCampaignType),
-              headlines: variant === "primary" ? [...item.googleHeadlines] : [...item.googleHeadlines].reverse(),
-              descriptions: variant === "primary" ? [...item.googleDescriptions] : [...item.googleDescriptions].reverse(),
-              creativeRequirements: requirements,
-              creativeFormats: buildGoogleCreativeFormats(
-                item,
-                `${item.id}-google-${groupKey}-${variant}`,
-              ),
+                minHeadlines: 3,
+                minDescriptions: 2,
+              }];
+              if (item.googleCampaignType !== "SEARCH") {
+                requirements.push({
+                  id: `${item.id}-google-${groupKey}-${variant}-image`,
+                  kind: "IMAGE",
+                  required: true,
+                  minAssets: 1,
+                  aspectRatios: [item.creative.googleAspectRatio],
+                  creativeBrief: item.creative,
+                });
+              }
+              return {
+                id: `${item.id}-google-${groupKey}-${variant}`,
+                name: variant === "primary" ? "Primary ad" : "Alternative ad",
+                format: googleAdFormat(item.googleCampaignType),
+                headlines: variant === "primary" ? [...item.googleHeadlines] : [...item.googleHeadlines].reverse(),
+                descriptions: variant === "primary" ? [...item.googleDescriptions] : [...item.googleDescriptions].reverse(),
+                creativeRequirements: requirements,
+                creativeFormats: buildGoogleCreativeFormats(
+                  item,
+                  `${item.id}-google-${groupKey}-${variant}`,
+                ),
+              };
             };
-          };
-          return {
-            id: `${item.id}-google-${groupKey}`,
-            name: groupIndex === 0 ? "Core messaging" : "Alternative messaging",
-            description: groupIndex === 0
-              ? "Primary message variations for this campaign objective."
-              : "A separate message group for controlled creative testing.",
-            ads: [buildAd("primary"), buildAd("alternative")],
-          };
-        }),
-      }
+            return {
+              id: `${item.id}-google-${groupKey}`,
+              name: groupIndex === 0 ? "Core messaging" : "Alternative messaging",
+              description: groupIndex === 0
+                ? "Primary message variations for this campaign objective."
+                : "A separate message group for controlled creative testing.",
+              ads: [buildAd("primary"), buildAd("alternative")],
+            };
+          }),
+        }
     : undefined;
 
   const metaAds = item.providers.includes("metaAds")
@@ -404,11 +429,11 @@ function buildCampaignTemplateHierarchy(
 
 type CampaignStarterTemplateInput = Omit<
   CampaignStarterTemplate,
-  "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" |
+  "googleHeadlines" | "googleDescriptions" | "googleLongHeadlines" | "metaPrimaryText" | "metaHeadline" |
   "metaDescription" | "creative" | "hierarchy"
 > & Partial<Pick<
   CampaignStarterTemplate,
-  "googleHeadlines" | "googleDescriptions" | "metaPrimaryText" | "metaHeadline" |
+  "googleHeadlines" | "googleDescriptions" | "googleLongHeadlines" | "metaPrimaryText" | "metaHeadline" |
   "metaDescription" | "creative"
 >>;
 
@@ -425,6 +450,7 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
       "Explore [Brand Name]'s [product or service] and find the information you need.",
       "Learn more about [product or service] and choose the next step that works for you.",
     ],
+    googleLongHeadlines: item.googleLongHeadlines ?? [],
     metaPrimaryText: item.metaPrimaryText ?? "Looking for [product or service]? Explore what [Brand Name] offers and learn more.",
     metaHeadline: item.metaHeadline ?? "Explore [Brand Name]",
     metaDescription: item.metaDescription ?? "View details and learn more.",
@@ -562,6 +588,24 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     googlePerformanceGoal: "CLICKS",
     metaOptimizationGoal: "LANDING_PAGE_VIEWS",
     tags: ["website", "visits", "consideration"],
+  }),
+  template({
+    id: "general-performance-max-sales",
+    name: "Grow sales with Performance Max",
+    description: "Build a Google Performance Max campaign around a focused Asset Group, then add your business URL and approved creative assets.",
+    industry: "GENERAL",
+    objective: "SALES",
+    providers: ["googleAds"],
+    googleCampaignType: "PERFORMANCE_MAX",
+    googlePerformanceGoal: "CONVERSION_VALUE",
+    metaOptimizationGoal: "OFFSITE_CONVERSIONS",
+    tags: ["performance max", "asset group", "sales", "google automation"],
+    googleHeadlines: ["Shop [Brand Name]", "Explore the collection", "Find your next favourite"],
+    googleLongHeadlines: ["Discover products and offers from [Brand Name]"],
+    googleDescriptions: [
+      "Explore the range from [Brand Name] and find product details online.",
+      "Discover available products and choose the option that suits your needs.",
+    ],
   }),
   template({
     id: "general-sales-conversions",

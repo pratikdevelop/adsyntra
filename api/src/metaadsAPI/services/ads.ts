@@ -586,3 +586,199 @@ export async function getMetaAdPreview(
         previews: result.data ?? [],
     };
 }
+
+
+/* -------------------------------------------------------------------------- */
+/* Account-scoped ad actions, previews and Insights                           */
+/* -------------------------------------------------------------------------- */
+
+export type MetaMutableAdStatus = "ACTIVE" | "PAUSED";
+export type MetaAdInsightsDatePreset =
+    | "today"
+    | "yesterday"
+    | "last_7d"
+    | "last_14d"
+    | "last_30d"
+    | "this_month"
+    | "last_month";
+
+export interface MetaAdInsights {
+    adId: string;
+    datePreset: MetaAdInsightsDatePreset;
+    impressions: number | null;
+    reach: number | null;
+    frequency: number | null;
+    clicks: number | null;
+    inlineLinkClicks: number | null;
+    ctr: number | null;
+    spend: number | null;
+    cpm: number | null;
+    cpc: number | null;
+    purchases: number | null;
+    purchaseValue: number | null;
+    purchaseRoas: number | null;
+}
+
+export interface UpdateMetaAdStatusResult {
+    adId: string;
+    adAccountId: string;
+    requestedStatus: MetaMutableAdStatus;
+    verifiedStatus: string | null;
+}
+
+function metaNumericMetric(value: unknown): number | null {
+    if (typeof value !== "string" && typeof value !== "number") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Verify the provider-reported account before using an ad-level endpoint. */
+async function assertMetaAdBelongsToAccount(
+    context: MetaAdsServiceContext,
+    adId: string,
+    selectedAccountId: string,
+): Promise<void> {
+    const params = new URLSearchParams({ fields: "id,account_id" });
+    const ad = await metaGet<Record<string, unknown>>(
+        context,
+        requireNumericId(adId, "Ad ID"),
+        params,
+    );
+    const returnedAccount = typeof ad.account_id === "string"
+        ? normalizeAdAccountId(ad.account_id)
+        : null;
+    const expectedAccount = normalizeAdAccountId(selectedAccountId);
+
+    if (!returnedAccount || returnedAccount !== expectedAccount) {
+        throw new MetaAdsServiceError(
+            "The requested ad does not belong to the selected Meta ad account.",
+            403,
+        );
+    }
+}
+
+/** Update and read back the configured Meta ad status. */
+export async function updateMetaAdStatus(
+    context: MetaAdsServiceContext,
+    adAccountId: string,
+    adId: string,
+    status: MetaMutableAdStatus,
+): Promise<UpdateMetaAdStatusResult> {
+    requireContext(context);
+    const normalizedAdId = requireNumericId(adId, "Ad ID");
+    const normalizedAccountId = normalizeAdAccountId(adAccountId);
+
+    if (status !== "ACTIVE" && status !== "PAUSED") {
+        throw new MetaAdsServiceError("Meta ad status must be ACTIVE or PAUSED.", 400);
+    }
+
+    await assertMetaAdBelongsToAccount(context, normalizedAdId, normalizedAccountId);
+    await metaPost<Record<string, unknown>>(
+        context,
+        normalizedAdId,
+        new URLSearchParams({ status }),
+    );
+
+    const verified = await metaGet<Record<string, unknown>>(
+        context,
+        normalizedAdId,
+        new URLSearchParams({ fields: "id,status,account_id" }),
+    );
+    const verifiedStatus = typeof verified.status === "string" ? verified.status : null;
+    const verifiedAccount = typeof verified.account_id === "string"
+        ? normalizeAdAccountId(verified.account_id)
+        : null;
+
+    if (verifiedAccount !== normalizedAccountId || verifiedStatus !== status) {
+        throw new MetaAdsServiceError(
+            "Meta accepted the update request, but the ad status could not yet be verified. Refresh the ad before retrying.",
+            502,
+            undefined,
+            { adId: normalizedAdId, requestedStatus: status, verifiedStatus },
+        );
+    }
+
+    return {
+        adId: normalizedAdId,
+        adAccountId: normalizedAccountId,
+        requestedStatus: status,
+        verifiedStatus,
+    };
+}
+
+/** Request an official Meta preview only after checking ad-account ownership. */
+export async function getMetaAdPreviewForAccount(
+    context: MetaAdsServiceContext,
+    adAccountId: string,
+    input: GetMetaAdPreviewInput,
+): Promise<GetMetaAdPreviewResult> {
+    requireContext(context);
+    const normalizedAccountId = normalizeAdAccountId(adAccountId);
+    const adId = requireNumericId(input.adId, "Ad ID");
+    await assertMetaAdBelongsToAccount(context, adId, normalizedAccountId);
+    return getMetaAdPreview(context, { ...input, adId });
+}
+
+/** Fetch first-row Meta ad Insights for a supported reporting preset. */
+export async function getMetaAdInsightsForAccount(
+    context: MetaAdsServiceContext,
+    adAccountId: string,
+    adId: string,
+    datePreset: MetaAdInsightsDatePreset = "last_30d",
+): Promise<MetaAdInsights> {
+    requireContext(context);
+    const normalizedAccountId = normalizeAdAccountId(adAccountId);
+    const normalizedAdId = requireNumericId(adId, "Ad ID");
+    const allowedPresets: MetaAdInsightsDatePreset[] = [
+        "today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month",
+    ];
+
+    if (!allowedPresets.includes(datePreset)) {
+        throw new MetaAdsServiceError("Unsupported Meta Insights date preset.", 400);
+    }
+
+    await assertMetaAdBelongsToAccount(context, normalizedAdId, normalizedAccountId);
+
+    const params = new URLSearchParams({
+        fields: "impressions,reach,frequency,clicks,inline_link_clicks,ctr,spend,cpm,cpc,actions,action_values,purchase_roas",
+        date_preset: datePreset,
+        limit: "1",
+    });
+    const result = await metaGet<Array<Record<string, unknown>>>(
+        context,
+        `${normalizedAdId}/insights`,
+        params,
+    );
+    const row = Array.isArray(result.data) ? result.data[0] : undefined;
+    const actions = Array.isArray(row?.actions)
+        ? row.actions as Array<Record<string, unknown>>
+        : [];
+    const actionValues = Array.isArray(row?.action_values)
+        ? row.action_values as Array<Record<string, unknown>>
+        : [];
+    const purchaseRoas = Array.isArray(row?.purchase_roas)
+        ? row.purchase_roas as Array<Record<string, unknown>>
+        : [];
+
+    const findAction = (items: Array<Record<string, unknown>>, names: string[]) => {
+        const found = items.find((item) => typeof item.action_type === "string" && names.includes(item.action_type));
+        return metaNumericMetric(found?.value);
+    };
+
+    return {
+        adId: normalizedAdId,
+        datePreset,
+        impressions: metaNumericMetric(row?.impressions),
+        reach: metaNumericMetric(row?.reach),
+        frequency: metaNumericMetric(row?.frequency),
+        clicks: metaNumericMetric(row?.clicks),
+        inlineLinkClicks: metaNumericMetric(row?.inline_link_clicks),
+        ctr: metaNumericMetric(row?.ctr),
+        spend: metaNumericMetric(row?.spend),
+        cpm: metaNumericMetric(row?.cpm),
+        cpc: metaNumericMetric(row?.cpc),
+        purchases: findAction(actions, ["purchase", "omni_purchase"]),
+        purchaseValue: findAction(actionValues, ["purchase", "omni_purchase"]),
+        purchaseRoas: metaNumericMetric(purchaseRoas[0]?.value),
+    };
+}

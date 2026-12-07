@@ -706,7 +706,7 @@ function buildMetricsDateFilter(
     };
 }
 
-function buildAdsQuery(input: ListGoogleAdsInput): {
+export function buildGoogleAdsAdListQuery(input: ListGoogleAdsInput): {
     query: string;
     metricsDateRange: string;
 } {
@@ -1208,7 +1208,6 @@ async function attachGoogleAdsLinkedAssets(
                 const snippet = getRecord(asset, "structuredSnippetAsset");
                 const promotion = getRecord(asset, "promotionAsset");
                 const price = getRecord(asset, "priceAsset");
-                const callAsset = getRecord(asset, "callAsset");
                 const leadForm = getRecord(asset, "leadFormAsset");
                 const hotelCallout = getRecord(asset, "hotelCalloutAsset");
                 const hotelProperty = getRecord(asset, "hotelPropertyAsset");
@@ -1346,7 +1345,7 @@ export async function listGoogleAds(
     }
 
     const context = await getGoogleAdsCreationContext(userId, accountId);
-    const { query, metricsDateRange } = buildAdsQuery(input);
+    const { query, metricsDateRange } = buildGoogleAdsAdListQuery(input);
     const page = await searchGoogleAds<GoogleAdsSearchResponse>(context, query, pageToken);
 
     const normalizedAds = (page.results ?? [])
@@ -1685,3 +1684,152 @@ export async function listGoogleAdsAssetGroupAssets(
     };
 }
 
+
+
+/* -------------------------------------------------------------------------- */
+/* Standard ad status mutation                                                */
+/* -------------------------------------------------------------------------- */
+
+export type GoogleAdsMutableAdStatus = "ENABLED" | "PAUSED";
+
+export interface UpdateGoogleAdsAdStatusResult {
+    adId: string;
+    accountId: string;
+    resourceName: string;
+    requestedStatus: GoogleAdsMutableAdStatus;
+    verifiedStatus: string | null;
+    validateOnly: boolean;
+}
+
+/**
+ * Update one standard Google ad. The ad-group-ad resource is first resolved
+ * under the requested customer, then mutated and read back for verification.
+ * The HTTP route must additionally authorize the user's selected account.
+ */
+export async function updateGoogleAdsAdStatus(
+    userId: string,
+    accountId: string,
+    adId: string,
+    status: GoogleAdsMutableAdStatus,
+    validateOnly = false,
+): Promise<UpdateGoogleAdsAdStatusResult> {
+    if (!userId?.trim()) {
+        throw new GoogleAdsAdServiceError("Authenticated user ID is required.", 401);
+    }
+    if (!/^\d+$/.test(adId.trim())) {
+        throw new GoogleAdsAdServiceError("A valid numeric Google ad ID is required.", 400);
+    }
+    if (status !== "ENABLED" && status !== "PAUSED") {
+        throw new GoogleAdsAdServiceError("Google ad status must be ENABLED or PAUSED.", 400);
+    }
+
+    const normalizedAdId = adId.trim();
+    const currentPage = await listGoogleAds(userId, accountId, {
+        adId: normalizedAdId,
+        includeRemoved: true,
+        metricsDateRange: "ALL_TIME",
+    });
+    const ad = currentPage.ads.find((item) => item.id === normalizedAdId);
+
+    if (!ad?.resourceName) {
+        throw new GoogleAdsAdServiceError(
+            "The requested standard ad was not found in the selected Google Ads account.",
+            404,
+        );
+    }
+
+    const context = await getGoogleAdsCreationContext(userId, accountId);
+    const url = `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/adGroupAds:mutate`;
+    let response: Response;
+
+    try {
+        response = await fetch(url, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${context.accessToken}`,
+                "Content-Type": "application/json",
+                ...(context.developerToken?.trim()
+                    ? { "developer-token": context.developerToken.trim() }
+                    : {}),
+            },
+            body: JSON.stringify({
+                operations: [{
+                    updateMask: "status",
+                    update: {
+                        resourceName: ad.resourceName,
+                        status,
+                    },
+                }],
+                validateOnly,
+            }),
+            signal: AbortSignal.timeout(30_000),
+        });
+    } catch (error) {
+        throw new GoogleAdsAdServiceError(
+            error instanceof Error
+                ? `Unable to connect to Google Ads: ${error.message}`
+                : "Unable to connect to Google Ads.",
+            502,
+        );
+    }
+
+    const responseText = await response.text();
+    let payload: unknown = {};
+    try {
+        payload = responseText ? JSON.parse(responseText) : {};
+    } catch {
+        throw new GoogleAdsAdServiceError(
+            "Google Ads returned an invalid mutation response.",
+            502,
+            { responseText: responseText.slice(0, 1000) },
+        );
+    }
+
+    if (!response.ok) {
+        const record = asRecord(payload);
+        const apiError = asRecord(record.error);
+        throw new GoogleAdsAdServiceError(
+            typeof apiError.message === "string"
+                ? apiError.message
+                : `Google Ads ad status update failed with HTTP ${response.status}.`,
+            response.status >= 400 && response.status < 600 ? response.status : 502,
+            payload,
+        );
+    }
+
+    if (validateOnly) {
+        return {
+            adId: normalizedAdId,
+            accountId: context.customerId,
+            resourceName: ad.resourceName,
+            requestedStatus: status,
+            verifiedStatus: ad.status,
+            validateOnly: true,
+        };
+    }
+
+    const verification = await listGoogleAds(userId, accountId, {
+        adId: normalizedAdId,
+        includeRemoved: true,
+        metricsDateRange: "ALL_TIME",
+    });
+    const verifiedAd = verification.ads.find((item) => item.id === normalizedAdId);
+    const verifiedStatus = verifiedAd?.status ?? null;
+
+    if (verifiedStatus !== status) {
+        throw new GoogleAdsAdServiceError(
+            "Google Ads accepted the mutation request, but the updated ad status could not yet be verified. Refresh the ad before retrying.",
+            502,
+            { adId: normalizedAdId, requestedStatus: status, verifiedStatus },
+        );
+    }
+
+    return {
+        adId: normalizedAdId,
+        accountId: context.customerId,
+        resourceName: ad.resourceName,
+        requestedStatus: status,
+        verifiedStatus,
+        validateOnly: false,
+    };
+}

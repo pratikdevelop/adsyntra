@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { getAuth } from "@clerk/express";
 
 import AdAccountModel from "../models/ad-account.model.js";
+import ProviderConnectionModel from "../models/provider-connection.model.js";
 import { isSameProviderAccountId } from "../utils/provider-account.utils.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 
@@ -120,12 +121,31 @@ async function getSelectedAccount(userId: string, provider: "googleAds" | "metaA
         isSelected: true,
         status: "active",
     })
-        .select("externalAccountId")
+        .select("externalAccountId connectionId")
         .lean()
         .exec();
 
     if (!account?.externalAccountId) {
         throw new RouteError(`No selected ${provider === "googleAds" ? "Google Ads" : "Meta Ads"} account is available.`, 404);
+    }
+
+    // The selected AdAccount row must belong to this user's active provider
+    // connection, not merely carry a matching userId/provider pair.
+    const connection = await ProviderConnectionModel.findOne({
+        _id: account.connectionId,
+        userId,
+        provider,
+        status: "connected",
+    })
+        .select("_id")
+        .lean()
+        .exec();
+
+    if (!connection) {
+        throw new RouteError(
+            `The selected ${provider === "googleAds" ? "Google Ads" : "Meta Ads"} connection is not active. Please reconnect the provider.`,
+            409,
+        );
     }
 
     return account;

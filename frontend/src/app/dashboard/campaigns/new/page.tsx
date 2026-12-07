@@ -2319,8 +2319,6 @@ function MetaPlacementSelector({
   );
 }
 
-export default function CreateCampaignPage() {
-
 type TemplateTargetingDraft = {
   audiencePersonas: CampaignAudiencePersonaSuggestion[];
   location: CampaignLocationTargetingSuggestion;
@@ -2466,6 +2464,8 @@ function TemplateTargetingSuggestionsEditor({
     </section>
   );
 }
+
+export default function CreateCampaignPage() {
 
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [campaignCapabilityRegistry, setCampaignCapabilityRegistry] =
@@ -3191,7 +3191,8 @@ function TemplateTargetingSuggestionsEditor({
     callToAction: string;
   };
   const [templateAdCopyDrafts, setTemplateAdCopyDrafts] = useState<Record<string, TemplateAdCopyDraft>>({});
-  useEffect(() => {
+  const [templateTargetingDrafts, setTemplateTargetingDrafts] = useState<Record<string, TemplateTargetingDraft>>({});
+  useEffect(() => {}
     if (!templateCampaignHierarchy) {
       setTemplateTargetingDrafts({});
       return;
@@ -3227,7 +3228,6 @@ function TemplateTargetingSuggestionsEditor({
   }, [templateCampaignHierarchy]);
 
 
-  const [templateTargetingDrafts, setTemplateTargetingDrafts] = useState<Record<string, TemplateTargetingDraft>>({});
   useEffect(() => {
     if (!templateCampaignHierarchy) {
       setTemplateAdCopyDrafts({});

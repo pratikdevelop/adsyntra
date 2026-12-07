@@ -17,6 +17,66 @@ export type CampaignTemplateIndustry =
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
 
+export type GoogleAdsPlacementSuggestion =
+  | "GOOGLE_SEARCH_NETWORK"
+  | "GOOGLE_DISPLAY_NETWORK"
+  | "GOOGLE_DEMAND_GEN"
+  | "GOOGLE_APP_CAMPAIGN"
+  | "GOOGLE_AUTOMATED_INVENTORY";
+
+export type MetaAdsPlacementSuggestion =
+  | "META_FEED"
+  | "META_STORIES"
+  | "META_REELS"
+  | "META_MARKETPLACE";
+
+export interface CampaignAudiencePersonaSuggestion {
+  id: string;
+  title: string;
+  /** Editable planning persona, not a provider audience or segment ID. */
+  persona: string;
+  rationale: string;
+  /** Human-readable category themes, never provider audience IDs. */
+  interestThemes: string[];
+}
+
+export interface CampaignLocationTargetingSuggestion {
+  source: "SAVED_BUSINESS_PROFILE" | "CAMPAIGN_INPUT" | "NEEDS_ADVERTISER_INPUT";
+  mode: "BUSINESS_LOCATION" | "SERVICE_AREAS" | "CAMPAIGN_OVERRIDE" | "ADVERTISER_DEFINED";
+  values: string[];
+  recommendationOnly: true;
+}
+
+export interface CampaignDemographicTargetingSuggestion {
+  /** Empty by default; only advertiser-supplied values belong here. */
+  ageRanges: string[];
+  genders: string[];
+  source: "ADVERTISER_INPUT_ONLY";
+  recommendationOnly: true;
+  note: string;
+}
+
+interface CampaignTargetingSuggestionBase {
+  audiencePersonas: CampaignAudiencePersonaSuggestion[];
+  location: CampaignLocationTargetingSuggestion;
+  demographics: CampaignDemographicTargetingSuggestion;
+  recommendationOnly: true;
+}
+
+export interface GoogleAdsTargetingSuggestions extends CampaignTargetingSuggestionBase {
+  provider: "googleAds";
+  placements: GoogleAdsPlacementSuggestion[];
+}
+
+export interface MetaAdsTargetingSuggestions extends CampaignTargetingSuggestionBase {
+  provider: "metaAds";
+  placements: MetaAdsPlacementSuggestion[];
+}
+
+export type CampaignTargetingSuggestions =
+  | GoogleAdsTargetingSuggestions
+  | MetaAdsTargetingSuggestions;
+
 export type CampaignCreativeStyle =
   | "Premium lifestyle"
   | "Minimal product focus"
@@ -189,6 +249,7 @@ export interface GoogleAdGroupTemplate {
   id: string;
   name: string;
   description: string;
+  targetingSuggestions: GoogleAdsTargetingSuggestions;
   ads: GoogleCampaignAdTemplate[];
 }
 
@@ -200,6 +261,7 @@ export interface GooglePerformanceMaxAssetGroupTemplate {
   descriptions: string[];
   businessName: string;
   searchThemes: string[];
+  targetingSuggestions: GoogleAdsTargetingSuggestions;
   mediaRequirements: Array<{
     kind: "LANDSCAPE_IMAGE" | "SQUARE_IMAGE" | "PORTRAIT_IMAGE" | "LOGO";
     aspectRatio: CampaignCreativeBlueprint["aspectRatio"];
@@ -231,6 +293,7 @@ export interface MetaAdSetTemplate {
   id: string;
   name: string;
   description: string;
+  targetingSuggestions: MetaAdsTargetingSuggestions;
   ads: MetaCampaignAdTemplate[];
 }
 

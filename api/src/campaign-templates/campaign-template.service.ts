@@ -13,7 +13,7 @@ import type {
   CampaignCreativePlacement,
 } from "./campaign-template.types.js";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.1.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.2.0";
 
 export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] = [
   "SALES",
@@ -250,7 +250,38 @@ export function validateCampaignTemplateHierarchy(
     if (campaign.googleAds.campaignType !== template.googleCampaignType) {
       issues.push(`Template "${template.id}" Google campaign type is inconsistent.`);
     }
-    if (campaign.googleAds.adGroups.length === 0) {
+    if (campaign.googleAds.campaignType === "PERFORMANCE_MAX") {
+      if (campaign.googleAds.adGroups.length > 0) {
+        issues.push(`Template "${template.id}" Performance Max must use asset groups, not standard ad groups.`);
+      }
+      if (!campaign.googleAds.assetGroups?.length) {
+        issues.push(`Template "${template.id}" Performance Max must contain at least one asset group.`);
+      }
+      for (const assetGroup of campaign.googleAds.assetGroups ?? []) {
+        if (!assetGroup.id.trim() || !assetGroup.name.trim()) {
+          issues.push(`Template "${template.id}" Performance Max asset groups need an ID and name.`);
+        }
+        if (assetGroup.headlines.length < 3 || assetGroup.headlines.length > 15 ||
+            assetGroup.headlines.some((headline) => !headline.trim() || headline.length > 30)) {
+          issues.push(`Template "${template.id}" Performance Max asset groups need 3–15 headlines of at most 30 characters each.`);
+        }
+        if (assetGroup.longHeadlines.length < 1 || assetGroup.longHeadlines.length > 5 ||
+            assetGroup.longHeadlines.some((headline) => !headline.trim() || headline.length > 90)) {
+          issues.push(`Template "${template.id}" Performance Max asset groups need 1–5 long headlines of at most 90 characters each.`);
+        }
+        if (assetGroup.descriptions.length < 2 || assetGroup.descriptions.length > 5 ||
+            assetGroup.descriptions.some((description) => !description.trim() || description.length > 90)) {
+          issues.push(`Template "${template.id}" Performance Max asset groups need 2–5 descriptions of at most 90 characters each.`);
+        }
+        if (!assetGroup.businessName.trim()) {
+          issues.push(`Template "${template.id}" Performance Max asset groups need a business name token.`);
+        }
+        if (assetGroup.mediaRequirements.length === 0 ||
+            assetGroup.mediaRequirements.some((requirement) => requirement.minAssets < 0)) {
+          issues.push(`Template "${template.id}" Performance Max asset groups need valid media requirements.`);
+        }
+      }
+    } else if (campaign.googleAds.adGroups.length === 0) {
       issues.push(`Template "${template.id}" Google campaign must contain at least one ad group.`);
     }
     for (const group of campaign.googleAds.adGroups) {

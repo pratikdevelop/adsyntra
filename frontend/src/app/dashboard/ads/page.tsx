@@ -98,6 +98,54 @@ type MetaAdsPage = {
     previousCursor: string | null;
   };
 };
+type MetaPreviewPlacement =
+  | "MOBILE_FEED_STANDARD"
+  | "DESKTOP_FEED_STANDARD"
+  | "INSTAGRAM_STANDARD"
+  | "INSTAGRAM_STORY"
+  | "INSTAGRAM_REELS";
+type MetaPreviewResponse = {
+  previewType: "OFFICIAL_META_PREVIEW";
+  previews: Array<{ body?: string; html?: string; [key: string]: unknown }>;
+};
+type GoogleMetricsDateRange =
+  | "TODAY"
+  | "YESTERDAY"
+  | "LAST_7_DAYS"
+  | "LAST_14_DAYS"
+  | "LAST_30_DAYS"
+  | "THIS_MONTH"
+  | "LAST_MONTH";
+type MetaInsightsDatePreset =
+  | "today"
+  | "yesterday"
+  | "last_7d"
+  | "last_14d"
+  | "last_30d"
+  | "this_month"
+  | "last_month";
+type MetaInsightsResponse = {
+  currency?: string | null;
+  timezone?: string | null;
+  impressions: number | null;
+  reach: number | null;
+  frequency: number | null;
+  clicks: number | null;
+  inlineLinkClicks: number | null;
+  ctr: number | null;
+  spend: number | null;
+  cpm: number | null;
+  cpc: number | null;
+  purchases: number | null;
+  purchaseValue: number | null;
+  purchaseRoas: number | null;
+  datePreset: string;
+};
+type AdsMutationResponse = {
+  message?: string;
+  verifiedStatus?: string | null;
+};
+type CachedAssets = { accountId: string; assets: LibraryAsset[] } | null;
 
 type GooglePMaxCampaign = {
   id: string;
@@ -304,14 +352,36 @@ async function adsRequest<T>(path: string, token: string): Promise<T> {
   return payload;
 }
 
+async function adsMutationRequest<T>(
+  path: string,
+  token: string,
+  body: Record<string, unknown>,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const payload = (await response.json().catch(() => ({}))) as T & { message?: string };
+  if (!response.ok) {
+    throw new Error(payload.message || `Ad action failed (${response.status}).`);
+  }
+  return payload;
+}
+
 function fetchGoogleAds(
   token: string,
   accountId: string,
   pageToken?: string | null,
+  metricsDateRange: GoogleMetricsDateRange = "LAST_30_DAYS",
 ): Promise<GoogleAdsPage> {
   const params = new URLSearchParams({
     accountId,
-    metricsDateRange: "LAST_30_DAYS",
+    metricsDateRange,
   });
   if (pageToken) params.set("pageToken", pageToken);
   return adsRequest(`/api/ads/google/ads?${params.toString()}`, token);
@@ -1045,12 +1115,28 @@ export default function AdManagementPage() {
   const [filter, setFilter] = useState<Filter>("ALL");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [campaignFilter, setCampaignFilter] = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
+  const [googleMetricsDateRange, setGoogleMetricsDateRange] = useState<GoogleMetricsDateRange>("LAST_30_DAYS");
+  const [metaInsightsDatePreset, setMetaInsightsDatePreset] = useState<MetaInsightsDatePreset>("last_30d");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState<Provider | null>(null);
   const [cursors, setCursors] = useState<Cursors>({ googleAds: null, metaAds: null });
   const [hasMore, setHasMore] = useState({ googleAds: false, metaAds: false });
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AdRecord | null>(null);
+  const [actioningAdId, setActioningAdId] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [previewPlacement, setPreviewPlacement] = useState<MetaPreviewPlacement>("MOBILE_FEED_STANDARD");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [metaPreview, setMetaPreview] = useState<MetaPreviewResponse | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [metaInsights, setMetaInsights] = useState<MetaInsightsResponse | null>(null);
+  const assetCacheRef = useRef<{ googleAds: CachedAssets; metaAds: CachedAssets }>({
+    googleAds: null,
+    metaAds: null,
+  });
   const requestId = useRef(0);
 
   const getAccessToken = useCallback(async () => {
@@ -1067,6 +1153,9 @@ export default function AdManagementPage() {
     setAds([]);
     setCursors({ googleAds: null, metaAds: null });
     setHasMore({ googleAds: false, metaAds: false });
+    assetCacheRef.current = { googleAds: null, metaAds: null };
+    setMetaPreview(null);
+    setMetaInsights(null);
 
     try {
       const token = await getAccessToken();
@@ -1095,7 +1184,7 @@ export default function AdManagementPage() {
       const [googleAdsResult, metaAdsResult, googleAssetsResult, metaAssetsResult, googlePMaxResult] =
         await Promise.allSettled([
           nextConnections.googleAds.connected && nextConnections.googleAds.selectedAccountId
-            ? fetchGoogleAds(token, nextConnections.googleAds.selectedAccountId)
+            ? fetchGoogleAds(token, nextConnections.googleAds.selectedAccountId, null, googleMetricsDateRange)
             : Promise.resolve(null),
           nextConnections.metaAds.connected && nextConnections.metaAds.selectedAccountId
             ? fetchMetaAds(token, nextConnections.metaAds.selectedAccountId)
@@ -1136,6 +1225,14 @@ export default function AdManagementPage() {
         messages.push(`Google Performance Max assets could not be loaded: ${googlePMaxResult.reason instanceof Error ? googlePMaxResult.reason.message : "asset-group lookup failed."}`);
       }
 
+      assetCacheRef.current = {
+        googleAds: nextConnections.googleAds.selectedAccountId
+          ? { accountId: nextConnections.googleAds.selectedAccountId, assets: googleAssets }
+          : null,
+        metaAds: nextConnections.metaAds.selectedAccountId
+          ? { accountId: nextConnections.metaAds.selectedAccountId, assets: metaAssets }
+          : null,
+      };
       const googleImageMap = buildGoogleImageMap(googleAssets);
       const metaAssetIndex = buildMetaAssetIndex(metaAssets);
       const records: AdRecord[] = [
@@ -1162,11 +1259,52 @@ export default function AdManagementPage() {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [getAccessToken, isLoaded, isSignedIn]);
+  }, [getAccessToken, googleMetricsDateRange, isLoaded, isSignedIn]);
 
   useEffect(() => {
     void loadInitial();
   }, [loadInitial]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    dialog?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSelected(null);
+        return;
+      }
+      if (event.key !== "Tab" || !dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.offsetParent !== null);
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [selected]);
 
   async function loadMore(provider: Provider) {
     if (loadingMore) return;
@@ -1178,20 +1316,40 @@ export default function AdManagementPage() {
       const token = await getAccessToken();
       if (provider === "googleAds") {
         const [result, assets] = await Promise.all([
-          fetchGoogleAds(token, accountId, cursors.googleAds),
-          getAllProviderAssets(token, "googleAds", accountId),
+          fetchGoogleAds(token, accountId, cursors.googleAds, googleMetricsDateRange),
+          (async () => {
+            const cached = assetCacheRef.current.googleAds;
+            if (cached?.accountId === accountId) return cached.assets;
+            const loaded = await getAllProviderAssets(token, "googleAds", accountId);
+            assetCacheRef.current.googleAds = { accountId, assets: loaded };
+            return loaded;
+          })(),
         ]);
         const imageMap = buildGoogleImageMap(assets);
-        setAds((current) => [...current, ...result.ads.map((ad) => googleRecord(ad, imageMap))]);
+        const incoming = result.ads.map((ad) => googleRecord(ad, imageMap));
+        setAds((current) => {
+          const existing = new Set(current.map((item) => `${item.provider}:${item.recordKind}:${item.id}`));
+          return [...current, ...incoming.filter((item) => !existing.has(`${item.provider}:${item.recordKind}:${item.id}`))];
+        });
         setCursors((current) => ({ ...current, googleAds: result.nextPageToken }));
         setHasMore((current) => ({ ...current, googleAds: Boolean(result.nextPageToken) }));
       } else {
         const [result, assets] = await Promise.all([
           fetchMetaAds(token, accountId, cursors.metaAds),
-          getAllProviderAssets(token, "metaAds", accountId),
+          (async () => {
+            const cached = assetCacheRef.current.metaAds;
+            if (cached?.accountId === accountId) return cached.assets;
+            const loaded = await getAllProviderAssets(token, "metaAds", accountId);
+            assetCacheRef.current.metaAds = { accountId, assets: loaded };
+            return loaded;
+          })(),
         ]);
         const assetIndex = buildMetaAssetIndex(assets);
-        setAds((current) => [...current, ...result.ads.map((ad) => metaRecord(ad, assetIndex))]);
+        const incoming = result.ads.map((ad) => metaRecord(ad, assetIndex));
+        setAds((current) => {
+          const existing = new Set(current.map((item) => `${item.provider}:${item.recordKind}:${item.id}`));
+          return [...current, ...incoming.filter((item) => !existing.has(`${item.provider}:${item.recordKind}:${item.id}`))];
+        });
         setCursors((current) => ({ ...current, metaAds: result.pagination.nextCursor }));
         setHasMore((current) => ({ ...current, metaAds: result.pagination.hasNextPage }));
       }
@@ -1201,6 +1359,168 @@ export default function AdManagementPage() {
       setLoadingMore(null);
     }
   }
+
+  async function updateSelectedAdStatus() {
+    if (!selected || selected.recordKind !== "STANDARD_AD") return;
+    const accountId = connections[selected.provider].selectedAccountId;
+    if (!accountId) {
+      setActionError("Select a connected advertising account before changing ad status.");
+      return;
+    }
+
+    const currentStatus = selected.status.toUpperCase();
+    if (currentStatus === "REMOVED") {
+      setActionError("Removed ads cannot be resumed from this page.");
+      return;
+    }
+    const nextStatus = selected.provider === "googleAds"
+      ? currentStatus === "PAUSED" ? "ENABLED" : "PAUSED"
+      : currentStatus === "PAUSED" ? "ACTIVE" : "PAUSED";
+    const actionVerb = nextStatus === "PAUSED" ? "pause" : "resume";
+
+    if (!window.confirm(`Are you sure you want to ${actionVerb} "${selected.name}" on ${providerName(selected.provider)}?`)) {
+      return;
+    }
+
+    setActioningAdId(selected.id);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const token = await getAccessToken();
+      const providerPath = selected.provider === "googleAds" ? "google" : "meta";
+      const result = await adsMutationRequest<AdsMutationResponse>(
+        `/api/ads/${providerPath}/ads/${encodeURIComponent(selected.id)}/status`,
+        token,
+        { accountId, status: nextStatus },
+      );
+      const confirmedStatus = result.verifiedStatus || nextStatus;
+      const updateRecord = (record: AdRecord): AdRecord => {
+        if (record.provider !== selected.provider || record.id !== selected.id || record.recordKind !== "STANDARD_AD") {
+          return record;
+        }
+        if (record.provider === "googleAds") {
+          return {
+            ...record,
+            status: confirmedStatus,
+            raw: { ...(record.raw as GoogleAd), status: confirmedStatus },
+          };
+        }
+        return {
+          ...record,
+          status: confirmedStatus,
+          raw: { ...(record.raw as MetaAd), status: confirmedStatus },
+        };
+      };
+      setAds((current) => current.map(updateRecord));
+      setSelected((current) => current ? updateRecord(current) : current);
+      setActionMessage(result.message || `Ad status verified as ${confirmedStatus}.`);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Unable to update this ad.");
+    } finally {
+      setActioningAdId(null);
+    }
+  }
+
+  async function generateMetaPreview() {
+    if (!selected || selected.provider !== "metaAds" || selected.recordKind !== "STANDARD_AD") return;
+    const accountId = connections.metaAds.selectedAccountId;
+    if (!accountId) {
+      setActionError("Select a Meta ad account before generating a preview.");
+      return;
+    }
+
+    setPreviewLoading(true);
+    setActionError(null);
+    setMetaPreview(null);
+    try {
+      const token = await getAccessToken();
+      const params = new URLSearchParams({ accountId, adFormat: previewPlacement });
+      const result = await adsRequest<MetaPreviewResponse>(
+        `/api/ads/meta/ads/${encodeURIComponent(selected.id)}/preview?${params.toString()}`,
+        token,
+      );
+      setMetaPreview(result);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Unable to generate the Meta preview.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function loadMetaInsights() {
+    if (!selected || selected.provider !== "metaAds" || selected.recordKind !== "STANDARD_AD") return;
+    const accountId = connections.metaAds.selectedAccountId;
+    if (!accountId) {
+      setActionError("Select a Meta ad account before loading Insights.");
+      return;
+    }
+
+    setInsightsLoading(true);
+    setActionError(null);
+    setMetaInsights(null);
+    try {
+      const token = await getAccessToken();
+      const params = new URLSearchParams({ accountId, datePreset: metaInsightsDatePreset });
+      const result = await adsRequest<MetaInsightsResponse>(
+        `/api/ads/meta/ads/${encodeURIComponent(selected.id)}/insights?${params.toString()}`,
+        token,
+      );
+      setMetaInsights(result);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Unable to load Meta Insights.");
+    } finally {
+      setInsightsLoading(false);
+    }
+  }
+
+  function exportLoadedAdsCsv() {
+    const headers = [
+      "Platform", "Record type", "Ad / asset ID", "Name", "Campaign", "Format", "Status",
+      "Headline / copy", "Destination URLs", "Impressions", "Clicks", "Cost",
+    ];
+    const rows = filtered.map((ad) => {
+      const googleAd = ad.provider === "googleAds" && ad.recordKind === "STANDARD_AD"
+        ? ad.raw as GoogleAd
+        : null;
+      const values = [
+        providerName(ad.provider),
+        ad.recordKind,
+        ad.id,
+        ad.name,
+        ad.campaign,
+        ad.type,
+        ad.status,
+        ad.text.join(" | "),
+        ad.urls.join(" | "),
+        googleAd ? googleAd.metrics.impressions : "",
+        googleAd ? googleAd.metrics.clicks : "",
+        googleAd ? Number(googleAd.metrics.costMicros || 0) / 1_000_000 : "",
+      ];
+      return values.map((value) => {
+        const text = String(value ?? "");
+        return `"${text.replace(/"/g, '""')}"`;
+      }).join(",");
+    });
+    const csv = [headers.join(","), ...rows].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `adsyntra-ads-loaded-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  const campaignOptions = useMemo(
+    () => unique(ads.map((ad) => ad.campaign).filter(Boolean)).sort((a, b) => a.localeCompare(b)),
+    [ads],
+  );
+  const typeOptions = useMemo(
+    () => unique(ads.map((ad) => ad.type).filter(Boolean)).sort((a, b) => a.localeCompare(b)),
+    [ads],
+  );
 
   const filtered = useMemo(
     () =>
@@ -1218,15 +1538,20 @@ export default function AdManagementPage() {
               (ad.primaryStatus || "").toUpperCase() === statusFilter ||
               rawProviderStatus.toUpperCase() === statusFilter;
         const searchText = `${ad.name} ${ad.campaign} ${ad.type} ${ad.assetGroupName || ""} ${ad.assetFieldType || ""} ${ad.videoId || ""} ${ad.text.join(" ")} ${diagnostics.join(" ")} ${statusText} ${ad.id}`;
+        const campaignMatches = campaignFilter === "ALL" || ad.campaign === campaignFilter;
+        const typeMatches = typeFilter === "ALL" || ad.type === typeFilter;
         return (filter === "ALL" || ad.provider === filter) &&
           statusMatches &&
+          campaignMatches &&
+          typeMatches &&
           searchText.toLowerCase().includes(search.toLowerCase());
       }),
-    [ads, filter, statusFilter, search],
+    [ads, filter, statusFilter, campaignFilter, typeFilter, search],
   );
 
-  const googleCount = ads.filter((ad) => ad.provider === "googleAds").length;
-  const metaCount = ads.filter((ad) => ad.provider === "metaAds").length;
+  const googleCount = ads.filter((ad) => ad.provider === "googleAds" && ad.recordKind === "STANDARD_AD").length;
+  const googlePMaxAssetCount = ads.filter((ad) => ad.provider === "googleAds" && ad.recordKind === "PMAX_ASSET").length;
+  const metaCount = ads.filter((ad) => ad.provider === "metaAds" && ad.recordKind === "STANDARD_AD").length;
   const attentionCount = ads.filter(recordNeedsAttention).length;
 
   if (!isLoaded) return <div className="p-8 text-sm text-slate-500">Loading your session…</div>;
@@ -1242,13 +1567,23 @@ export default function AdManagementPage() {
             Browse the ad formats returned by each connected provider. Eligibility, policy and delivery explanations use provider-reported diagnostics and are shown whenever those details are available.
           </p>
         </div>
-        <button
-          onClick={() => void loadInitial()}
-          disabled={loading}
-          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          {loading ? "Refreshing…" : "↻ Refresh ads"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={exportLoadedAdsCsv}
+            disabled={loading || filtered.length === 0}
+            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            title="Export only the records currently loaded and matching the active filters"
+          >
+            Export loaded CSV
+          </button>
+          <button
+            onClick={() => void loadInitial()}
+            disabled={loading}
+            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {loading ? "Refreshing…" : "↻ Refresh ads"}
+          </button>
+        </div>
       </header>
 
       {error && (
@@ -1257,10 +1592,11 @@ export default function AdManagementPage() {
         </div>
       )}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
-          { title: "Google Ads records", count: googleCount, account: connections.googleAds.selectedAccountId || (connections.googleAds.connected ? "No account selected" : "Not connected"), tone: "blue" },
-          { title: "Meta Ads records", count: metaCount, account: connections.metaAds.selectedAccountId || (connections.metaAds.connected ? "No account selected" : "Not connected"), tone: "indigo" },
+          { title: "Google standard ads", count: googleCount, account: connections.googleAds.selectedAccountId || (connections.googleAds.connected ? "No account selected" : "Not connected"), tone: "blue" },
+          { title: "Google PMax linked assets", count: googlePMaxAssetCount, account: "Asset-group assets, not standard ads", tone: "violet" },
+          { title: "Meta standard ads", count: metaCount, account: connections.metaAds.selectedAccountId || (connections.metaAds.connected ? "No account selected" : "Not connected"), tone: "indigo" },
           { title: "Needs attention", count: attentionCount, account: "Provider-reported issues and restrictions", tone: "violet" },
           { title: "Total records", count: ads.length, account: "Across selected accounts", tone: "slate" },
         ].map((card) => (
@@ -1291,7 +1627,39 @@ export default function AdManagementPage() {
               </button>
             ))}
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <select
+              value={googleMetricsDateRange}
+              onChange={(event) => setGoogleMetricsDateRange(event.target.value as GoogleMetricsDateRange)}
+              aria-label="Google Ads reporting date range"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="TODAY">Google: Today</option>
+              <option value="YESTERDAY">Google: Yesterday</option>
+              <option value="LAST_7_DAYS">Google: Last 7 days</option>
+              <option value="LAST_14_DAYS">Google: Last 14 days</option>
+              <option value="LAST_30_DAYS">Google: Last 30 days</option>
+              <option value="THIS_MONTH">Google: This month</option>
+              <option value="LAST_MONTH">Google: Last month</option>
+            </select>
+            <select
+              value={campaignFilter}
+              onChange={(event) => setCampaignFilter(event.target.value)}
+              aria-label="Filter by campaign"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="ALL">All campaigns (loaded)</option>
+              {campaignOptions.map((campaign) => <option key={campaign} value={campaign}>{campaign}</option>)}
+            </select>
+            <select
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              aria-label="Filter by ad format"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="ALL">All formats (loaded)</option>
+              {typeOptions.map((type) => <option key={type} value={type}>{type}</option>)}
+            </select>
             <select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
@@ -1376,7 +1744,13 @@ export default function AdManagementPage() {
                     </div>
                   )}
                   <button
-                    onClick={() => setSelected(ad)}
+                    onClick={() => {
+                      setSelected(ad);
+                      setActionMessage(null);
+                      setActionError(null);
+                      setMetaPreview(null);
+                      setMetaInsights(null);
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     View ad details →
@@ -1413,7 +1787,7 @@ export default function AdManagementPage() {
             if (event.target === event.currentTarget) setSelected(null);
           }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="ad-details-title" className="mx-auto my-8 max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="ad-details-title" tabIndex={-1} className="mx-auto my-8 max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl outline-none">
             <div className="flex items-start justify-between border-b border-slate-100 p-5">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-400">{providerName(selected.provider)} · {selected.id}</p>
@@ -1422,6 +1796,127 @@ export default function AdManagementPage() {
               <button onClick={() => setSelected(null)} className="rounded-lg border px-3 py-1.5 text-sm">✕</button>
             </div>
             <div className="max-h-[75vh] space-y-5 overflow-y-auto p-5">
+              {selected.recordKind === "STANDARD_AD" && (
+                <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800">Ad delivery status</p>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Changes the selected ad only. Campaign and ad-group/ad-set status remain unchanged.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => void updateSelectedAdStatus()}
+                    disabled={actioningAdId === selected.id || selected.status.toUpperCase() === "REMOVED"}
+                    className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {actioningAdId === selected.id
+                      ? "Updating provider…"
+                      : selected.status.toUpperCase() === "PAUSED" ? "Resume ad" : "Pause ad"}
+                  </button>
+                </section>
+              )}
+              {actionMessage && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{actionMessage}</p>}
+              {actionError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{actionError}</p>}
+              {selected.provider === "metaAds" && selected.recordKind === "STANDARD_AD" && (
+                <section className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold text-indigo-950">Official Meta ad preview</h3>
+                      <p className="mt-1 text-[11px] text-slate-600">Generated by Meta for the selected placement; access and availability depend on the ad and account.</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        aria-label="Meta preview placement"
+                        value={previewPlacement}
+                        onChange={(event) => {
+                          setPreviewPlacement(event.target.value as MetaPreviewPlacement);
+                          setMetaPreview(null);
+                        }}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs"
+                      >
+                        <option value="MOBILE_FEED_STANDARD">Facebook mobile feed</option>
+                        <option value="DESKTOP_FEED_STANDARD">Facebook desktop feed</option>
+                        <option value="INSTAGRAM_STANDARD">Instagram feed</option>
+                        <option value="INSTAGRAM_STORY">Instagram story</option>
+                        <option value="INSTAGRAM_REELS">Instagram Reels</option>
+                      </select>
+                      <button
+                        onClick={() => void generateMetaPreview()}
+                        disabled={previewLoading}
+                        className="rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {previewLoading ? "Generating…" : "Generate preview"}
+                      </button>
+                    </div>
+                  </div>
+                  {metaPreview?.previews?.[0] && (metaPreview.previews[0].body || metaPreview.previews[0].html) ? (
+                    <iframe
+                      title="Official Meta advertisement preview"
+                      srcDoc={metaPreview.previews[0].body || metaPreview.previews[0].html}
+                      sandbox="allow-scripts allow-popups allow-forms allow-presentation"
+                      referrerPolicy="no-referrer"
+                      className="h-[620px] w-full rounded-lg border border-slate-200 bg-white"
+                    />
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      {metaPreview ? "Meta returned no preview markup for this placement." : "No official preview has been generated yet."}
+                    </p>
+                  )}
+                </section>
+              )}
+              {selected.provider === "metaAds" && selected.recordKind === "STANDARD_AD" && (
+                <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-bold text-slate-800">Meta ad performance</h3>
+                      <p className="mt-1 text-[11px] text-slate-500">Official ad-level Insights · {metaInsightsDatePreset.replace(/_/g, " ")}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        aria-label="Meta Insights date range"
+                        value={metaInsightsDatePreset}
+                        onChange={(event) => {
+                          setMetaInsightsDatePreset(event.target.value as MetaInsightsDatePreset);
+                          setMetaInsights(null);
+                        }}
+                        className="rounded-lg border border-slate-200 px-2 py-2 text-xs"
+                      >
+                        <option value="today">Today</option>
+                        <option value="yesterday">Yesterday</option>
+                        <option value="last_7d">Last 7 days</option>
+                        <option value="last_14d">Last 14 days</option>
+                        <option value="last_30d">Last 30 days</option>
+                        <option value="this_month">This month</option>
+                        <option value="last_month">Last month</option>
+                      </select>
+                      <button
+                        onClick={() => void loadMetaInsights()}
+                        disabled={insightsLoading}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50"
+                      >
+                        {insightsLoading ? "Loading…" : "Load Insights"}
+                      </button>
+                    </div>
+                  </div>
+                  {metaInsights && (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      <Info label="Impressions" value={metaInsights.impressions === null ? "Unavailable" : formatNumber(metaInsights.impressions)} />
+                      <Info label="Reach" value={metaInsights.reach === null ? "Unavailable" : formatNumber(metaInsights.reach)} />
+                      <Info label="Frequency" value={metaInsights.frequency === null ? "Unavailable" : metaInsights.frequency.toFixed(2)} />
+                      <Info label="Link clicks" value={metaInsights.inlineLinkClicks === null ? "Unavailable" : formatNumber(metaInsights.inlineLinkClicks)} />
+                      <Info label="CTR" value={metaInsights.ctr === null ? "Unavailable" : `${metaInsights.ctr.toFixed(2)}%`} />
+                      <Info
+                        label={`Spend (${metaInsights.currency || "currency unavailable"})`}
+                        value={metaInsights.spend === null ? "Unavailable" : metaInsights.spend.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                      />
+                      <Info label="Account timezone" value={metaInsights.timezone || "Not returned"} />
+                      <Info label="Purchases" value={metaInsights.purchases === null ? "Unavailable" : formatNumber(metaInsights.purchases)} />
+                      <Info label="Purchase value" value={metaInsights.purchaseValue === null ? "Unavailable" : metaInsights.purchaseValue.toLocaleString(undefined, { maximumFractionDigits: 2 })} />
+                      <Info label="Purchase ROAS" value={metaInsights.purchaseRoas === null ? "Unavailable" : metaInsights.purchaseRoas.toFixed(2)} />
+                    </div>
+                  )}
+                </section>
+              )}
               {selected.videoId && /^[A-Za-z0-9_-]{11}$/.test(selected.videoId) && (
                 <iframe
                   src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(selected.videoId)}`}
@@ -1531,7 +2026,7 @@ export default function AdManagementPage() {
               )}
               {selected.provider === "googleAds" && selected.recordKind === "STANDARD_AD" && (
                 <section>
-                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Performance · Last 30 days</h3>
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Performance · {googleMetricsDateRange.replace(/_/g, " ").toLowerCase()}</h3>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {(() => {
                       const metrics = (selected.raw as GoogleAd).metrics;

@@ -60,6 +60,7 @@ import {
 import {
   personalizeCampaignTemplateCopy,
   personalizeCampaignTemplateStrings,
+  personalizeCampaignTemplateHierarchy,
 } from "@/features/campaign-template-picker/campaign-template-personalization";
 import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/template-ad-preview-gallery";
 
@@ -929,7 +930,7 @@ export default function CampaignTemplatePickerPage() {
       version: 1,
       templateId: item.id,
       templateName: personalizedTemplate.name,
-      hierarchy: personalizedTemplate.hierarchy,
+      hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
       creativeFormats: getCreativeFormatSummaries(item),
       personalization,
     };

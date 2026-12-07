@@ -12,6 +12,10 @@ import type {
   MetaCampaignAdTemplate,
   CampaignTemplateIndustry,
   CampaignTemplateProvider,
+  GoogleAdsTargetingSuggestions,
+  MetaAdsTargetingSuggestions,
+  GoogleAdsPlacementSuggestion,
+  MetaAdsPlacementSuggestion,
 } from "./campaign-template.types.js";
 
 export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
@@ -306,6 +310,75 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
 }
 
 function buildCampaignTemplateHierarchy(
+
+function buildAudiencePersonaSuggestions(
+  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
+) {
+  const themes = [...new Set([
+    INDUSTRY_LABELS[item.industry].toLowerCase(),
+    ...item.tags.map((tag) => tag.trim().toLowerCase()),
+  ].filter(Boolean))].slice(0, 5);
+
+  return [{
+    id: `${item.id}-audience-primary`,
+    title: "Primary audience persona",
+    persona: "[Target Customer] interested in [Product or Service]",
+    rationale: "Use this as a planning hypothesis. Refine it with the advertiser's actual customer knowledge and validate available provider audience signals before launch.",
+    interestThemes: themes,
+  }];
+}
+
+function buildGoogleTargetingSuggestions(
+  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
+  placements: GoogleAdsPlacementSuggestion[],
+): GoogleAdsTargetingSuggestions {
+  return {
+    provider: "googleAds",
+    audiencePersonas: buildAudiencePersonaSuggestions(item),
+    location: { source: "NEEDS_ADVERTISER_INPUT", mode: "ADVERTISER_DEFINED", values: [], recommendationOnly: true },
+    demographics: {
+      ageRanges: [],
+      genders: [],
+      source: "ADVERTISER_INPUT_ONLY",
+      recommendationOnly: true,
+      note: "No age or gender defaults are inferred. Add demographic filters only when supported by advertiser evidence and provider policy.",
+    },
+    placements,
+    recommendationOnly: true,
+  };
+}
+
+function buildMetaTargetingSuggestions(
+  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
+  placements: MetaAdsPlacementSuggestion[],
+): MetaAdsTargetingSuggestions {
+  return {
+    provider: "metaAds",
+    audiencePersonas: buildAudiencePersonaSuggestions(item),
+    location: { source: "NEEDS_ADVERTISER_INPUT", mode: "ADVERTISER_DEFINED", values: [], recommendationOnly: true },
+    demographics: {
+      ageRanges: [],
+      genders: [],
+      source: "ADVERTISER_INPUT_ONLY",
+      recommendationOnly: true,
+      note: "No age or gender defaults are inferred. Add demographic filters only when supported by advertiser evidence and provider policy.",
+    },
+    placements,
+    recommendationOnly: true,
+  };
+}
+
+function googlePlacementSuggestions(campaignType: string): GoogleAdsPlacementSuggestion[] {
+  switch (campaignType) {
+    case "SEARCH": return ["GOOGLE_SEARCH_NETWORK"];
+    case "DISPLAY": return ["GOOGLE_DISPLAY_NETWORK"];
+    case "DEMAND_GEN": return ["GOOGLE_DEMAND_GEN"];
+    case "APP": return ["GOOGLE_APP_CAMPAIGN"];
+    case "PERFORMANCE_MAX": return ["GOOGLE_AUTOMATED_INVENTORY"];
+    default: return [];
+  }
+}
+
   item: Omit<CampaignStarterTemplate, "hierarchy">,
 ): CampaignTemplateHierarchy {
   const googleAds = item.providers.includes("googleAds")
@@ -325,6 +398,7 @@ function buildCampaignTemplateHierarchy(
             descriptions: [...item.googleDescriptions].slice(0, 5),
             businessName: "[Brand Name]",
             searchThemes: [],
+            targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
             mediaRequirements: [
               { kind: "LANDSCAPE_IMAGE", aspectRatio: "1.91:1", minAssets: 1 },
               { kind: "SQUARE_IMAGE", aspectRatio: "1:1", minAssets: 1 },
@@ -374,6 +448,7 @@ function buildCampaignTemplateHierarchy(
               description: groupIndex === 0
                 ? "Primary message variations for this campaign objective."
                 : "A separate message group for controlled creative testing.",
+              targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
               ads: [buildAd("primary"), buildAd("alternative")],
             };
           }),
@@ -408,8 +483,9 @@ function buildCampaignTemplateHierarchy(
             id: `${item.id}-meta-${setKey}`,
             name: setIndex === 0 ? "Primary creative test" : "Alternative creative test",
             description: setIndex === 0
-              ? "Primary creative variations. Audience, budget and schedule are configured later."
-              : "A separate creative test. Audience, budget and schedule are configured later.",
+              ? "Primary creative variations. Budget and schedule are configured later."
+              : "A separate creative test. Budget and schedule are configured later.",
+            targetingSuggestions: buildMetaTargetingSuggestions(item, ["META_FEED", "META_STORIES", "META_REELS"]),
             ads: [buildAd("primary"), buildAd("alternative")],
           };
         }),

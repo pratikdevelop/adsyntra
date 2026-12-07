@@ -327,3 +327,75 @@ test("industry keyword matching avoids substring collisions while preserving val
   assert.equal(detectBusinessIndustry("We build apps for teams."), "SAAS");
   assert.equal(detectBusinessIndustry("We provide plumbing and home repair services."), "LOCAL_SERVICES");
 });
+
+test("targeting suggestions are scoped to provider groups and remain recommendation-only", () => {
+  for (const template of CAMPAIGN_STARTER_TEMPLATES) {
+    const campaign = template.hierarchy.campaign;
+    if (campaign.googleAds) {
+      for (const group of campaign.googleAds.adGroups) {
+        const targeting = group.targetingSuggestions;
+        assert.equal(targeting.provider, "googleAds");
+        assert.equal(targeting.recommendationOnly, true);
+        assert.ok(targeting.audiencePersonas.length > 0);
+        assert.equal(targeting.location.source, "NEEDS_ADVERTISER_INPUT");
+        assert.deepEqual(targeting.location.values, []);
+        assert.deepEqual(targeting.demographics.ageRanges, []);
+        assert.deepEqual(targeting.demographics.genders, []);
+        assert.ok(targeting.placements.every((placement) => placement.startsWith("GOOGLE_")));
+      }
+      for (const group of campaign.googleAds.assetGroups ?? []) {
+        assert.equal(group.targetingSuggestions.provider, "googleAds");
+        assert.equal(group.targetingSuggestions.placements[0], "GOOGLE_AUTOMATED_INVENTORY");
+      }
+    }
+    if (campaign.metaAds) {
+      for (const adSet of campaign.metaAds.adSets) {
+        const targeting = adSet.targetingSuggestions;
+        assert.equal(targeting.provider, "metaAds");
+        assert.equal(targeting.recommendationOnly, true);
+        assert.ok(targeting.audiencePersonas.length > 0);
+        assert.equal(targeting.location.source, "NEEDS_ADVERTISER_INPUT");
+        assert.deepEqual(targeting.location.values, []);
+        assert.deepEqual(targeting.demographics.ageRanges, []);
+        assert.deepEqual(targeting.demographics.genders, []);
+        assert.ok(targeting.placements.every((placement) => placement.startsWith("META_")));
+      }
+    }
+  }
+});
+
+test("targeting validation rejects active-by-default, invented locations and provider mismatch", () => {
+  const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("googleAds"));
+  assert.ok(template?.hierarchy.campaign.googleAds);
+  const group = template.hierarchy.campaign.googleAds.adGroups[0];
+  assert.ok(group);
+
+  const activeByDefault = {
+    ...template,
+    hierarchy: {
+      ...template.hierarchy,
+      campaign: {
+        ...template.hierarchy.campaign,
+        googleAds: {
+          ...template.hierarchy.campaign.googleAds,
+          adGroups: [{
+            ...group,
+            targetingSuggestions: {
+              ...group.targetingSuggestions,
+              provider: "metaAds",
+              recommendationOnly: false,
+              location: {
+                ...group.targetingSuggestions.location,
+                values: ["Unverified City"],
+              },
+            },
+          }],
+        },
+      },
+    },
+  };
+
+  const issues = validateCampaignTemplateHierarchy(activeByDefault as typeof template);
+  assert.ok(issues.some((issue) => issue.includes("recommendation-only and match googleAds")));
+  assert.ok(issues.some((issue) => issue.includes("cannot include location values")));
+});

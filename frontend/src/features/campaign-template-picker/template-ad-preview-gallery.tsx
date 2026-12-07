@@ -4,9 +4,10 @@ import type {
   CampaignCreativeFormatTemplate,
   CampaignCreativePlacement,
   CampaignStarterTemplate,
+  GooglePerformanceMaxAssetGroupTemplate,
 } from "./campaign-template-picker.types";
 
-type PreviewKind = "GOOGLE_SEARCH" | "CREATIVE" | "UNSUPPORTED";
+type PreviewKind = "GOOGLE_SEARCH" | "GOOGLE_PMAX_ASSET_GROUP" | "CREATIVE" | "UNSUPPORTED";
 
 interface AdPreviewRecord {
   key: string;
@@ -21,6 +22,7 @@ interface AdPreviewRecord {
   supportingText: string;
   headlineAssets?: string[];
   descriptionAssets?: string[];
+  pmaxAssetGroup?: GooglePerformanceMaxAssetGroupTemplate;
   primaryText: string;
   callToAction: string;
   unsupportedReason?: string;
@@ -70,6 +72,41 @@ function buildPreviewRecords(
         primaryText: "",
         callToAction: "",
       }, "The selected template does not include a Google ad-group and ad structure."));
+    } else if (google.campaignType === "PERFORMANCE_MAX") {
+      const assetGroups = safeList(google.assetGroups);
+      if (assetGroups.length === 0) {
+        records.push(makeUnsupportedRecord({
+          key: "google-pmax-empty-asset-groups",
+          provider: "googleAds",
+          campaignType: google.campaignType,
+          hierarchyLabel: "Google Ads campaign",
+          adName: "No Asset Groups defined",
+          adFormat: "ASSET_GROUP",
+          headline: "",
+          supportingText: "",
+          primaryText: "",
+          callToAction: "",
+        }, "This Performance Max template has no Asset Groups to preview."));
+      } else {
+        for (const assetGroup of assetGroups) {
+          records.push({
+            key: `google-pmax-${assetGroup.id}`,
+            kind: "GOOGLE_PMAX_ASSET_GROUP",
+            provider: "googleAds",
+            campaignType: google.campaignType,
+            hierarchyLabel: `Asset Group · ${assetGroup.name}`,
+            adName: assetGroup.name,
+            adFormat: "ASSET_GROUP",
+            headline: personalize(assetGroup.headlines[0], businessName),
+            supportingText: personalize(assetGroup.descriptions[0], businessName),
+            headlineAssets: assetGroup.headlines.map((value) => personalize(value, businessName)),
+            descriptionAssets: assetGroup.descriptions.map((value) => personalize(value, businessName)),
+            pmaxAssetGroup: assetGroup,
+            primaryText: "",
+            callToAction: "",
+          });
+        }
+      }
     } else if (safeList(google.adGroups).length === 0) {
       records.push(makeUnsupportedRecord({
         key: "google-empty-groups",
@@ -400,6 +437,66 @@ function GoogleSearchPreview({ record, businessName }: { record: AdPreviewRecord
   );
 }
 
+function GooglePerformanceMaxPreview({
+  assetGroup,
+  businessName,
+}: {
+  assetGroup: GooglePerformanceMaxAssetGroupTemplate;
+  businessName?: string;
+}) {
+  return (
+    <Stack spacing={1.5}>
+      <Alert severity="info" variant="outlined">
+        Performance Max uses an Asset Group. Google selects eligible inventory automatically; placement selection is not configured here.
+      </Alert>
+      <Box>
+        <Typography variant="caption" color="text.secondary" fontWeight={800}>HEADLINE ASSETS ({assetGroup.headlines.length})</Typography>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75 }}>
+          {assetGroup.headlines.map((value, index) => (
+            <Chip key={`pmax-headline-${index}`} size="small" variant="outlined" label={personalize(value, businessName)} />
+          ))}
+        </Stack>
+      </Box>
+      <Box>
+        <Typography variant="caption" color="text.secondary" fontWeight={800}>LONG HEADLINES</Typography>
+        <Stack spacing={0.5} sx={{ mt: 0.75 }}>
+          {assetGroup.longHeadlines.map((value, index) => (
+            <Typography key={`pmax-long-headline-${index}`} variant="body2">{personalize(value, businessName)}</Typography>
+          ))}
+        </Stack>
+      </Box>
+      <Box>
+        <Typography variant="caption" color="text.secondary" fontWeight={800}>DESCRIPTION ASSETS ({assetGroup.descriptions.length})</Typography>
+        <Stack spacing={0.5} sx={{ mt: 0.75 }}>
+          {assetGroup.descriptions.map((value, index) => (
+            <Typography key={`pmax-description-${index}`} variant="body2" color="text.secondary">{personalize(value, businessName)}</Typography>
+          ))}
+        </Stack>
+      </Box>
+      <Box>
+        <Typography variant="caption" color="text.secondary" fontWeight={800}>ASSET GROUP MEDIA REQUIREMENTS</Typography>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr 1fr", sm: "repeat(4, minmax(0, 1fr))" }, gap: 1, mt: 0.75 }}>
+          {assetGroup.mediaRequirements.map((requirement) => (
+            <Box key={requirement.kind} sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: 2, bgcolor: "action.hover" }}>
+              <Typography variant="caption" fontWeight={850} display="block">{label(requirement.kind)}</Typography>
+              <Typography variant="caption" color="text.secondary" display="block">{requirement.aspectRatio}</Typography>
+              <Typography variant="caption" color="text.secondary" display="block">
+                {requirement.minAssets > 0 ? `Minimum ${requirement.minAssets}` : "Optional"}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+          Media shown here is a requirement placeholder. Choose approved images and logos in the campaign builder.
+        </Typography>
+      </Box>
+      <Typography variant="caption" color="text.secondary">
+        Business name · {personalize(assetGroup.businessName, businessName)} · {assetGroup.searchThemes.length} search themes supplied
+      </Typography>
+    </Stack>
+  );
+}
+
 function PlacementPreview({
   record,
   format,
@@ -485,7 +582,7 @@ function PreviewCard({ record, businessName }: { record: AdPreviewRecord; busine
           size="small"
           color={record.kind === "UNSUPPORTED" ? "warning" : "default"}
           variant="outlined"
-          label={record.kind === "UNSUPPORTED" ? "Not previewable" : record.kind === "GOOGLE_SEARCH" ? label(record.adFormat) : label(selectedFormat?.format ?? record.adFormat)}
+          label={record.kind === "UNSUPPORTED" ? "Not previewable" : record.kind === "GOOGLE_SEARCH" ? label(record.adFormat) : record.kind === "GOOGLE_PMAX_ASSET_GROUP" ? "Asset Group" : label(selectedFormat?.format ?? record.adFormat)}
         />
       </Stack>
 
@@ -494,6 +591,8 @@ function PreviewCard({ record, businessName }: { record: AdPreviewRecord; busine
           <Alert severity="warning" variant="outlined">{record.unsupportedReason}</Alert>
         ) : record.kind === "GOOGLE_SEARCH" ? (
           <GoogleSearchPreview record={record} businessName={businessName} />
+        ) : record.kind === "GOOGLE_PMAX_ASSET_GROUP" && record.pmaxAssetGroup ? (
+          <GooglePerformanceMaxPreview assetGroup={record.pmaxAssetGroup} businessName={businessName} />
         ) : selectedFormat && activePlacement ? (
           <Stack spacing={1.5}>
             <Box>

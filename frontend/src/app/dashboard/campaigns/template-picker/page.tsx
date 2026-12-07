@@ -401,7 +401,9 @@ function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
       ? [...values.formats]
       : provider === "googleAds" && template.googleCampaignType === "SEARCH"
         ? ["Text-only search"]
-        : ["Campaign setup"],
+        : provider === "googleAds" && template.googleCampaignType === "PERFORMANCE_MAX"
+          ? ["Performance Max Asset Group"]
+          : ["Campaign setup"],
     placements: [...values.placements],
   }));
 }
@@ -1496,7 +1498,9 @@ export default function CampaignTemplatePickerPage() {
                             <div className="mt-2 flex flex-wrap gap-1.5">
                               {group.formats.map((format) => <span key={format} className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">{format}</span>)}
                             </div>
-                            <p className="mt-2 break-words text-[10px] leading-4 text-slate-500">{group.placements.join(" · ")}</p>
+                            {group.placements.length > 0 && (
+                              <p className="mt-2 break-words text-[10px] leading-4 text-slate-500">{group.placements.join(" · ")}</p>
+                            )}
                           </div>
                         ))}
                       </div>

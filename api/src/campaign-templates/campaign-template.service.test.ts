@@ -110,18 +110,7 @@ test("templates expose a full provider-specific campaign hierarchy", () => {
       assert.ok(campaign.googleAds);
       assert.equal(campaign.googleAds.campaignType, template.googleCampaignType);
       assert.equal(campaign.googleAds.performanceGoal, template.googlePerformanceGoal);
-      if (template.googleCampaignType === "PERFORMANCE_MAX") {
-        assert.equal(campaign.googleAds.adGroups.length, 0);
-        assert.ok(campaign.googleAds.assetGroups?.length);
-        for (const assetGroup of campaign.googleAds.assetGroups ?? []) {
-          assert.ok(assetGroup.headlines.length >= 3);
-          assert.ok(assetGroup.longHeadlines.length >= 1);
-          assert.ok(assetGroup.descriptions.length >= 2);
-          assert.ok(assetGroup.mediaRequirements.length >= 1);
-        }
-      } else {
-        assert.ok(campaign.googleAds.adGroups.length >= 2);
-      }
+      assert.ok(campaign.googleAds.adGroups.length >= 2);
       for (const group of campaign.googleAds.adGroups) {
         assert.ok(group.ads.length >= 2);
         for (const ad of group.ads) {

@@ -330,11 +330,29 @@ function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateH
       );
     });
   };
+  const validPmaxAssetGroups = (providerValue: unknown) => {
+    if (!isTemplateRecord(providerValue) || !Array.isArray(providerValue.assetGroups)) return false;
+    return providerValue.assetGroups.every((group: unknown) =>
+      isTemplateRecord(group) &&
+      typeof group.id === "string" &&
+      typeof group.name === "string" &&
+      Array.isArray(group.headlines) &&
+      Array.isArray(group.longHeadlines) &&
+      Array.isArray(group.descriptions) &&
+      typeof group.businessName === "string" &&
+      Array.isArray(group.searchThemes) &&
+      Array.isArray(group.mediaRequirements)
+    );
+  };
 
   const hasGoogle = campaign.googleAds === undefined ||
     (isTemplateRecord(campaign.googleAds) &&
       typeof campaign.googleAds.campaignType === "string" &&
-      validGroups(campaign.googleAds, "adGroups"));
+      (campaign.googleAds.campaignType === "PERFORMANCE_MAX"
+        ? validPmaxAssetGroups(campaign.googleAds) &&
+          Array.isArray(campaign.googleAds.adGroups) &&
+          campaign.googleAds.adGroups.length === 0
+        : validGroups(campaign.googleAds, "adGroups")));
   const hasMeta = campaign.metaAds === undefined ||
     (isTemplateRecord(campaign.metaAds) &&
       typeof campaign.metaAds.optimizationGoal === "string" &&
@@ -4767,6 +4785,7 @@ export default function CreateCampaignPage() {
     const businessDescription = params.get("businessDescription")?.trim() ?? "";
     const handoffId = params.get("templateHandoffId")?.trim() ?? "";
     let loadedStructuredHandoff = false;
+    let loadedCampaignHierarchy: CampaignTemplateHierarchy | null = null;
     if (handoffId) {
       const storageKey = `${TEMPLATE_HANDOFF_STORAGE_PREFIX}${handoffId}`;
       try {
@@ -4782,6 +4801,7 @@ export default function CreateCampaignPage() {
             (!expectedTemplateId || parsed.templateId === expectedTemplateId) &&
             isTemplateCampaignHierarchy(parsed.hierarchy)
           ) {
+            loadedCampaignHierarchy = parsed.hierarchy;
             setTemplateCampaignHierarchy(parsed.hierarchy);
             setTemplateCreativeFormats(parseTemplateCreativeFormatSummaries(parsed.creativeFormats));
             loadedStructuredHandoff = true;
@@ -4911,6 +4931,9 @@ export default function CreateCampaignPage() {
 
     const suggestedHeadlines = params.get("googleHeadlines") ?? "";
     const suggestedDescriptions = params.get("googleDescriptions") ?? "";
+    const pmaxAssetGroup = loadedCampaignHierarchy?.campaign.googleAds?.campaignType === "PERFORMANCE_MAX"
+      ? loadedCampaignHierarchy.campaign.googleAds.assetGroups?.[0]
+      : undefined;
     setMetaPrimaryText(params.get("metaPrimaryText") ?? "");
     setMetaAdHeadline(params.get("metaHeadline") ?? "");
     setMetaAdDescription(params.get("metaDescription") ?? "");
@@ -4925,6 +4948,15 @@ export default function CreateCampaignPage() {
     setGoogleAppDescriptions(suggestedDescriptions);
     setGoogleDemandGenProductHeadline(suggestedHeadlines.split("\n")[0]?.trim() ?? "");
     setGoogleDemandGenProductDescription(suggestedDescriptions.split("\n")[0]?.trim() ?? "");
+    if (pmaxAssetGroup) {
+      setPmaxAssetGroupName(pmaxAssetGroup.name);
+      setPmaxHeadlines(pmaxAssetGroup.headlines.join("\n"));
+      setPmaxLongHeadline(pmaxAssetGroup.longHeadlines.join("\n"));
+      setPmaxDescriptions(pmaxAssetGroup.descriptions.join("\n"));
+      setPmaxBusinessName(pmaxAssetGroup.businessName);
+      setPmaxSearchThemes(pmaxAssetGroup.searchThemes.join("\n"));
+      setPmaxFinalUrl(websiteFromTemplate);
+    }
 
     // A template must never carry sample media URLs, mock video IDs or demo assets.
     setGoogleDisplayImageUrl("");
@@ -4939,10 +4971,12 @@ export default function CreateCampaignPage() {
     if (websiteFromTemplate) {
       setGoogleSearchFinalUrl(websiteFromTemplate);
       setGoogleDisplayFinalUrl(websiteFromTemplate);
+      setPmaxFinalUrl(websiteFromTemplate);
       setMetaDestinationUrl(websiteFromTemplate);
     } else {
       setGoogleSearchFinalUrl("");
       setGoogleDisplayFinalUrl("");
+      setPmaxFinalUrl("");
       setMetaDestinationUrl("");
     }
 
@@ -16891,6 +16925,25 @@ export default function CreateCampaignPage() {
                             Google Ads · {templateCampaignHierarchy.campaign.googleAds.campaignType.replace(/_/g, " ")}
                           </p>
                           <div className="mt-1 space-y-2">
+                            {templateCampaignHierarchy.campaign.googleAds.assetGroups?.map((assetGroup) => (
+                              <div key={assetGroup.id} className="rounded-lg bg-slate-50 p-2">
+                                <p className="text-xs font-semibold text-slate-800">{assetGroup.name} · Asset Group</p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.headlines.length} headlines
+                                  </span>
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.longHeadlines.length} long headlines
+                                  </span>
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.descriptions.length} descriptions
+                                  </span>
+                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                    {assetGroup.mediaRequirements.length} media requirements
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
                             {templateCampaignHierarchy.campaign.googleAds.adGroups.map((group) => (
                               <div key={group.id} className="rounded-lg bg-slate-50 p-2">
                                 <p className="text-xs font-semibold text-slate-800">{group.name}</p>

@@ -193,27 +193,10 @@ export interface GoogleAdGroupTemplate {
   ads: GoogleCampaignAdTemplate[];
 }
 
-export interface GooglePerformanceMaxAssetGroupTemplate {
-  id: string;
-  name: string;
-  headlines: string[];
-  longHeadlines: string[];
-  descriptions: string[];
-  businessName: string;
-  searchThemes: string[];
-  mediaRequirements: Array<{
-    kind: "LANDSCAPE_IMAGE" | "SQUARE_IMAGE" | "PORTRAIT_IMAGE" | "LOGO";
-    aspectRatio: CampaignCreativeBlueprint["aspectRatio"];
-    minAssets: number;
-  }>;
-}
-
 export interface GoogleAdsCampaignTemplate {
   campaignType: string;
-  performanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
-  /** Standard campaigns use ad groups; Performance Max uses asset groups. */
+  performanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS";
   adGroups: GoogleAdGroupTemplate[];
-  assetGroups?: GooglePerformanceMaxAssetGroupTemplate[];
 }
 
 export interface MetaCampaignAdTemplate {
@@ -269,7 +252,6 @@ export interface CampaignStarterTemplate {
   tags: string[];
   googleHeadlines: string[];
   googleDescriptions: string[];
-  googleLongHeadlines?: string[];
   metaPrimaryText: string;
   metaHeadline: string;
   metaDescription: string;

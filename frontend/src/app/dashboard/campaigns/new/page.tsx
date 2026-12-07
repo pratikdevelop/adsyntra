@@ -3033,6 +3033,7 @@ export default function CreateCampaignPage() {
   type TemplateAdCopyDraft = {
     primaryTexts: string[];
     headlines: string[];
+    longHeadlines: string[];
     descriptions: string[];
     callToAction: string;
   };
@@ -3048,24 +3049,37 @@ export default function CreateCampaignPage() {
       const values = (field: string) => (copy?.texts ?? []).filter((item) => item.field === field).map((item) => item.text);
       const primaryTexts = values("PRIMARY_TEXT");
       const headlines = values("HEADLINE");
+      const longHeadlines = values("LONG_HEADLINE");
       const descriptions = values("DESCRIPTION");
       const callToAction = values("CALL_TO_ACTION");
       nextDrafts[targetId] = {
         primaryTexts: primaryTexts.length ? primaryTexts : seed.primaryTexts,
         headlines: headlines.length ? headlines : seed.headlines,
+        longHeadlines: longHeadlines.length ? longHeadlines : seed.longHeadlines,
         descriptions: descriptions.length ? descriptions : seed.descriptions,
         callToAction: callToAction[0] ?? seed.callToAction,
       };
     };
+    templateCampaignHierarchy.campaign.googleAds?.assetGroups?.forEach((assetGroup) => {
+      const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+      addDraft(targetId, {
+        primaryTexts: [],
+        headlines: assetGroup.headlines,
+        longHeadlines: assetGroup.longHeadlines,
+        descriptions: assetGroup.descriptions,
+        callToAction: "",
+      });
+    });
     templateCampaignHierarchy.campaign.googleAds?.adGroups.forEach((group) => {
       group.ads.forEach((ad) => addDraft("GOOGLE_AD_GROUP:" + group.id + ":" + ad.id, {
-        primaryTexts: [], headlines: ad.headlines, descriptions: ad.descriptions, callToAction: "",
+        primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "",
       }));
     });
     templateCampaignHierarchy.campaign.metaAds?.adSets.forEach((adSet) => {
       adSet.ads.forEach((ad) => addDraft("META_AD_SET:" + adSet.id + ":" + ad.id, {
         primaryTexts: ad.primaryText ? [ad.primaryText] : [],
         headlines: ad.headline ? [ad.headline] : [],
+        longHeadlines: [],
         descriptions: ad.description ? [ad.description] : [],
         callToAction: ad.callToAction,
       }));
@@ -8855,7 +8869,9 @@ export default function CreateCampaignPage() {
             campaignName: templateCampaignHierarchy.campaign.name,
             hierarchy: templateCampaignHierarchy.campaign.googleAds,
             generatedCopies: generatedCapabilityCopies.filter((copy) => copy.platform === "googleAds"),
-            adCopyDrafts: Object.fromEntries(Object.entries(templateAdCopyDrafts).filter(([targetId]) => targetId.startsWith("GOOGLE_AD_GROUP:"))),
+            adCopyDrafts: Object.fromEntries(Object.entries(templateAdCopyDrafts).filter(([targetId]) =>
+              targetId.startsWith("GOOGLE_AD_GROUP:") || targetId.startsWith("GOOGLE_ASSET_GROUP:"),
+            )),
             assetReferences: campaignAssetReferences.filter((asset) => asset.intendedPlatforms.includes("googleAds")),
           },
         },
@@ -12001,6 +12017,47 @@ export default function CreateCampaignPage() {
         const templateCampaign = templateCampaignHierarchy.campaign;
 
         if (selectedPlatforms.includes("googleAds") && templateCampaign.googleAds) {
+          if (templateCampaign.googleAds.campaignType === "PERFORMANCE_MAX") {
+            const assetGroups = templateCampaign.googleAds.assetGroups ?? [];
+            if (assetGroups.length === 0) {
+              templateGenerationNotes.push("The selected Performance Max template has no Asset Groups to generate creatives for.");
+            }
+            for (const assetGroup of assetGroups) {
+              const templateAd: CreativeTemplateAdContext = {
+                campaignName: templateCampaign.name,
+                groupType: "GOOGLE_ASSET_GROUP",
+                groupId: assetGroup.id,
+                groupName: assetGroup.name,
+                adId: assetGroup.id,
+                adName: assetGroup.name,
+                adDescription: "Performance Max Asset Group creative for " + assetGroup.name,
+                seedCopy: [
+                  ...assetGroup.headlines,
+                  ...assetGroup.longHeadlines,
+                  ...assetGroup.descriptions,
+                ].slice(0, 12),
+              };
+              const capabilityId = "google-performance-max-asset-group";
+              const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+              addTarget(
+                capabilityId,
+                "googleAds",
+                "PERFORMANCE_MAX",
+                "ASSET_GROUP",
+                googleMarketingObjective,
+                templateAd,
+              );
+              if (!aiCreativeTextOnly) {
+                addImageRequest(capabilityId, "google-pmax-landscape-images", 1, "1.91:1", targetId);
+                addImageRequest(capabilityId, "google-pmax-square-images", 1, "1:1", targetId);
+                addImageRequest(capabilityId, "google-pmax-portrait-images", 1, "4:5", targetId);
+                if (aiCreativeGeneratePmaxLogoConcepts && businessName.trim()) {
+                  addImageRequest(capabilityId, "google-pmax-square-logo", 1, "1:1", targetId);
+                  addImageRequest(capabilityId, "google-pmax-landscape-logo", 1, "4:1" as CreativeAspectRatio, targetId);
+                }
+              }
+            }
+          } else {
           for (const group of templateCampaign.googleAds.adGroups) {
             for (const ad of group.ads) {
               const templateAd: CreativeTemplateAdContext = {
@@ -12046,6 +12103,7 @@ export default function CreateCampaignPage() {
                 templateGenerationNotes.push(`Google ad “${ad.name}” uses ${ad.format}; AI generation for this format is not available yet.`);
               }
             }
+          }
           }
         }
 
@@ -17528,12 +17586,37 @@ export default function CreateCampaignPage() {
                   <h3 className="font-bold text-slate-900">Template ad copy drafts</h3>
                   <p className="mt-1 text-xs text-slate-500">Every template ad has its own editable draft. Generated copy fills the matching ad when available; otherwise the template seed copy remains editable. These drafts are included in the prepared provider request, but live provider ad creation still needs its own execution support.</p>
                 </div>
+                {templateCampaignHierarchy.campaign.googleAds?.assetGroups?.map((assetGroup) => {
+                  const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+                  const fallback: TemplateAdCopyDraft = {
+                    primaryTexts: [],
+                    headlines: assetGroup.headlines,
+                    longHeadlines: assetGroup.longHeadlines,
+                    descriptions: assetGroup.descriptions,
+                    callToAction: "",
+                  };
+                  const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                  return (
+                    <div key={assetGroup.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                      <p className="text-sm font-semibold text-slate-900">Google Performance Max · {assetGroup.name}</p>
+                      <label className="block text-xs font-medium text-slate-600">Headlines
+                        <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                      </label>
+                      <label className="block text-xs font-medium text-slate-600">Long headlines
+                        <textarea rows={2} value={draft.longHeadlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, longHeadlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                      </label>
+                      <label className="block text-xs font-medium text-slate-600">Descriptions
+                        <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                      </label>
+                    </div>
+                  );
+                })}
                 {templateCampaignHierarchy.campaign.googleAds?.adGroups.map((group) => (
                   <div key={group.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
                     <p className="text-sm font-semibold text-slate-900">Google Ads · {group.name}</p>
                     {group.ads.map((ad) => {
                       const targetId = "GOOGLE_AD_GROUP:" + group.id + ":" + ad.id;
-                      const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, descriptions: ad.descriptions, callToAction: "" };
+                      const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "" };
                       const draft = templateAdCopyDrafts[targetId] ?? fallback;
                       return (
                         <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
@@ -17554,7 +17637,7 @@ export default function CreateCampaignPage() {
                     <p className="text-sm font-semibold text-slate-900">Meta Ads · {adSet.name}</p>
                     {adSet.ads.map((ad) => {
                       const targetId = "META_AD_SET:" + adSet.id + ":" + ad.id;
-                      const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };
+                      const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], longHeadlines: [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };
                       const draft = templateAdCopyDrafts[targetId] ?? fallback;
                       return (
                         <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">

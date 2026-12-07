@@ -176,7 +176,7 @@ export interface GeneratedCapabilityText {
 
 export interface CreativeTemplateAdContext {
     campaignName?: string;
-    groupType: "GOOGLE_AD_GROUP" | "META_AD_SET";
+    groupType: "GOOGLE_AD_GROUP" | "GOOGLE_ASSET_GROUP" | "META_AD_SET";
     groupId: string;
     groupName: string;
     adId: string;

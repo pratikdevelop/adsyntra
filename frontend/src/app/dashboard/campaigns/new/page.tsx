@@ -11222,8 +11222,8 @@ export default function CreateCampaignPage() {
     clearPreview();
   };
 
-  const saveCampaignGeneratedLogoDraft = async (
   const addMetaCarouselAsset = (asset: CampaignLibraryAsset) => {
+
     if (!selectedPlatforms.includes("metaAds") || metaCreativeFormat !== "CAROUSEL") {
       setAssetNotice("Choose Meta Ads and the Carousel format before adding a card.");
       return;
@@ -11292,6 +11292,8 @@ export default function CreateCampaignPage() {
     ));
     clearPreview();
   };
+  
+  const saveCampaignGeneratedLogoDraft = async (
 
 
     generatedAsset: GeneratedCreativeAsset,

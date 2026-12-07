@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createMetaAdsAdCreative,
   normalizeMetaCarouselCards,
   MetaAdsCampaignCreationError,
 } from "./campaign-creation.js";
@@ -61,5 +62,29 @@ test("Meta Carousel rejects insecure URLs, missing hashes and overlong headlines
       { imageHash: "image-hash-b", headline: "Card 2", linkUrl: "https://example.com/2" },
     ]),
     (error: unknown) => error instanceof MetaAdsCampaignCreationError && /headline/.test(error.message),
+  );
+});
+
+test("Meta Carousel rejects non-Website destinations before provider creation", async () => {
+  await assert.rejects(
+    createMetaAdsAdCreative(
+      {} as never,
+      { format: "CAROUSEL", destinationType: "INSTANT_FORM" } as never,
+    ),
+    (error: unknown) =>
+      error instanceof MetaAdsCampaignCreationError &&
+      /Carousel currently requires a Website destination/.test(error.message),
+  );
+});
+
+test("Meta Carousel rejects unsupported destination values", async () => {
+  await assert.rejects(
+    createMetaAdsAdCreative(
+      {} as never,
+      { format: "CAROUSEL", destinationType: "DIRECT_MESSAGE" } as never,
+    ),
+    (error: unknown) =>
+      error instanceof MetaAdsCampaignCreationError &&
+      /supports WEBSITE, INSTANT_FORM, MESSAGING and APP_STORE/.test(error.message),
   );
 });

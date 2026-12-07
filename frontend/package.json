@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:templates:personalization": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs"
+    "test:templates:personalization": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs",
+    "test:ads-management": "node --test src/app/dashboard/ads/ads-management.utils.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.22",

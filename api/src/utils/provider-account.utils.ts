@@ -2,8 +2,8 @@ export type AdsProvider = "googleAds" | "metaAds";
 
 /**
  * Normalize provider account IDs before comparing a request with the user's
- * stored selected account. IDs must remain numeric after provider prefixes
- * and Google customer-ID separators are removed.
+ * stored selected account. Google customer IDs may be raw or use their
+ * documented 3-3-4 display grouping; Meta IDs may include the act_ prefix.
  */
 function normalizeProviderAccountId(
   provider: AdsProvider,
@@ -12,9 +12,10 @@ function normalizeProviderAccountId(
   const trimmed = value.trim();
 
   if (provider === "googleAds") {
-    return trimmed
-      .replace(/^customers\//i, "")
-      .replace(/-/g, "");
+    const withoutPrefix = trimmed.replace(/^customers\//i, "");
+    return /^\d{3}-\d{3}-\d{4}$/.test(withoutPrefix)
+      ? withoutPrefix.replace(/-/g, "")
+      : withoutPrefix;
   }
 
   return trimmed.replace(/^act_/i, "");
@@ -31,10 +32,7 @@ export function isSameProviderAccountId(
 ): boolean {
   const requested = normalizeProviderAccountId(provider, requestedAccountId);
   const selected = normalizeProviderAccountId(provider, selectedAccountId);
+  const validId = provider === "googleAds" ? /^\d{10}$/ : /^\d+$/;
 
-  return (
-    /^\d+$/.test(requested) &&
-    /^\d+$/.test(selected) &&
-    requested === selected
-  );
+  return validId.test(requested) && validId.test(selected) && requested === selected;
 }

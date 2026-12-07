@@ -54,3 +54,30 @@ test("Meta account comparison rejects different or malformed IDs", () => {
     false,
   );
 });
+
+
+test("Google account comparison rejects malformed separators and wrong-length IDs", () => {
+  assert.equal(
+    isSameProviderAccountId("googleAds", "12-34-567890", "1234567890"),
+    false,
+  );
+  assert.equal(
+    isSameProviderAccountId("googleAds", "123--456-7890", "1234567890"),
+    false,
+  );
+  assert.equal(
+    isSameProviderAccountId("googleAds", "123456789", "123456789"),
+    false,
+  );
+});
+
+test("Google account comparison trims surrounding whitespace but not embedded whitespace", () => {
+  assert.equal(
+    isSameProviderAccountId("googleAds", " customers/123-456-7890 ", "1234567890"),
+    true,
+  );
+  assert.equal(
+    isSameProviderAccountId("googleAds", "123 456 7890", "1234567890"),
+    false,
+  );
+});

@@ -1,0 +1,74 @@
+name: Ads Management API checks
+
+on:
+  push:
+    branches:
+      - main
+      - feature/ads-management-page-upgrade
+    paths:
+      - "api/**"
+      - "frontend/**"
+      - ".github/workflows/ads-management-api.yml"
+  pull_request:
+    paths:
+      - "api/**"
+      - "frontend/**"
+      - ".github/workflows/ads-management-api.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API tests, typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        run: npm ci
+        working-directory: api
+
+      - name: Run Ads Management regression tests
+        run: npm run test:ads-management
+        working-directory: api
+
+      - name: Typecheck API
+        run: npm run typecheck
+        working-directory: api
+
+      - name: Build API
+        run: npm run build
+        working-directory: api
+
+  frontend:
+    name: Frontend Ads Management helper tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Run Ads Management helper tests
+        run: npm run test:ads-management
+        working-directory: frontend
+      - name: Lint Ads Management page and helpers
+        run: npm run lint -- src/app/dashboard/ads/page.tsx src/app/dashboard/ads/ads-management.utils.ts
+        working-directory: frontend

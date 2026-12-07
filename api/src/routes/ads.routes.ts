@@ -2,8 +2,8 @@ import { Router } from "express";
 import type { Request, Response } from "express";
 import { getAuth } from "@clerk/express";
 
-import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import AdAccountModel from "../models/ad-account.model.js";
+import { isSameProviderAccountId } from "../utils/provider-account.utils.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 
 // Update these two import paths to match where you saved the service files.
@@ -132,17 +132,21 @@ async function getSelectedAccount(userId: string, provider: "googleAds" | "metaA
 }
 
 
-function sameSelectedAccount(
+async function getRequestedSelectedAccount(
+    userId: string,
     provider: "googleAds" | "metaAds",
-    requested: string,
-    selected: string,
-): boolean {
-    if (provider === "googleAds") {
-        const normalize = (value: string) => value.replace(/^customers\//, "").replace(/-/g, "");
-        return normalize(requested) === normalize(selected);
+    requestedAccountId: string,
+) {
+    const account = await getSelectedAccount(userId, provider);
+
+    if (!isSameProviderAccountId(provider, requestedAccountId, account.externalAccountId)) {
+        throw new RouteError(
+            `The requested account is not the currently selected ${provider === "googleAds" ? "Google Ads" : "Meta Ads"} account.`,
+            403,
+        );
     }
-    const normalize = (value: string) => value.replace(/^act_/, "");
-    return normalize(requested) === normalize(selected);
+
+    return account;
 }
 
 
@@ -279,10 +283,16 @@ router.get("/google/ads", async (req: Request, res: Response) => {
         const userId = requireAuthenticatedUser(req, res);
         if (!userId) return;
 
-        const accountId = queryString(req, "accountId");
-        if (!accountId) {
+        const requestedAccountId = queryString(req, "accountId");
+        if (!requestedAccountId) {
             throw new RouteError("Google Ads accountId is required.");
         }
+
+        const account = await getRequestedSelectedAccount(
+            userId,
+            "googleAds",
+            requestedAccountId,
+        );
 
         const typesText = queryString(req, "types");
 
@@ -304,7 +314,7 @@ router.get("/google/ads", async (req: Request, res: Response) => {
         };
 
         // Google service obtains the user's Google OAuth context internally.
-        const result = await listGoogleAds(userId, accountId, input);
+        const result = await listGoogleAds(userId, account.externalAccountId, input);
 
         return res.status(200).json({
             success: true,
@@ -327,18 +337,23 @@ router.get("/meta/ads", async (req: Request, res: Response) => {
         const userId = requireAuthenticatedUser(req, res);
         if (!userId) return;
 
-        const adAccountId = queryString(req, "accountId");
-        if (!adAccountId) {
+        const requestedAccountId = queryString(req, "accountId");
+        if (!requestedAccountId) {
             throw new RouteError("Meta Ads accountId is required.");
         }
 
-        // Use the provider key configured by your provider-token utility.
-        // Change "metaAds" to "meta" or another key if that is your stored key.
-        const accessToken = await getProviderAccessToken(userId, "metaAds");
-        const context: MetaAdsServiceContext = { accessToken };
+        const account = await getRequestedSelectedAccount(
+            userId,
+            "metaAds",
+            requestedAccountId,
+        );
+        const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
+            userId,
+            account.externalAccountId,
+        );
 
         const input: ListMetaAdsInput = {
-            adAccountId,
+            adAccountId: account.externalAccountId,
             limit: queryNumber(req, "limit", 25),
             after: queryString(req, "after"),
         };
@@ -348,7 +363,7 @@ router.get("/meta/ads", async (req: Request, res: Response) => {
         return res.status(200).json({
             success: true,
             provider: "metaAds",
-            adAccountId,
+            adAccountId: account.externalAccountId,
             ...result,
         });
     } catch (error) {

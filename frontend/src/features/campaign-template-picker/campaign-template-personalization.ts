@@ -1,4 +1,8 @@
-import type { CampaignTemplatePersonalizationData } from "./campaign-template-picker.types";
+import type {
+  CampaignTemplateHierarchy,
+  CampaignTemplatePersonalizationData,
+  CampaignLocationTargetingSuggestion,
+} from "./campaign-template-picker.types";
 
 function clean(value: string | undefined): string {
   return value?.trim() ?? "";
@@ -100,4 +104,73 @@ export function personalizeCampaignTemplateStrings<T>(
     ) as T;
   }
   return value;
+}
+
+/**
+ * Adds grounded location suggestions to each provider hierarchy node.
+ * The catalog never ships guessed locations or demographic defaults.
+ */
+export function personalizeCampaignTemplateHierarchy(
+  hierarchy: CampaignTemplateHierarchy,
+  context: CampaignTemplatePersonalizationData,
+): CampaignTemplateHierarchy {
+  const personalized = personalizeCampaignTemplateStrings(hierarchy, context);
+  const override = clean(context.campaign?.locationOverride);
+  const serviceAreas = (context.profile?.serviceAreas ?? []).map(clean).filter(Boolean);
+  const businessLocation = clean(context.profile?.location);
+  let location: CampaignLocationTargetingSuggestion;
+
+  if (override) {
+    location = {
+      source: "CAMPAIGN_INPUT",
+      mode: "CAMPAIGN_OVERRIDE",
+      values: [override],
+      recommendationOnly: true,
+    };
+  } else if (serviceAreas.length > 0) {
+    location = {
+      source: "SAVED_BUSINESS_PROFILE",
+      mode: "SERVICE_AREAS",
+      values: serviceAreas,
+      recommendationOnly: true,
+    };
+  } else if (businessLocation) {
+    location = {
+      source: "SAVED_BUSINESS_PROFILE",
+      mode: "BUSINESS_LOCATION",
+      values: [businessLocation],
+      recommendationOnly: true,
+    };
+  } else {
+    location = {
+      source: "NEEDS_ADVERTISER_INPUT",
+      mode: "ADVERTISER_DEFINED",
+      values: [],
+      recommendationOnly: true,
+    };
+  }
+
+  const withLocation = <T extends { location: CampaignLocationTargetingSuggestion }>(suggestions: T | undefined): T | undefined => {
+    if (!suggestions) return undefined;
+    return { ...suggestions, location: { ...location, values: [...location.values] } };
+  };
+
+  const campaign = personalized.campaign;
+  if (campaign.googleAds) {
+    campaign.googleAds.adGroups = campaign.googleAds.adGroups.map((group) => ({
+      ...group,
+      targetingSuggestions: withLocation(group.targetingSuggestions) ?? group.targetingSuggestions,
+    }));
+    campaign.googleAds.assetGroups = campaign.googleAds.assetGroups?.map((group) => ({
+      ...group,
+      targetingSuggestions: withLocation(group.targetingSuggestions) ?? group.targetingSuggestions,
+    }));
+  }
+  if (campaign.metaAds) {
+    campaign.metaAds.adSets = campaign.metaAds.adSets.map((adSet) => ({
+      ...adSet,
+      targetingSuggestions: withLocation(adSet.targetingSuggestions) ?? adSet.targetingSuggestions,
+    }));
+  }
+  return personalized;
 }

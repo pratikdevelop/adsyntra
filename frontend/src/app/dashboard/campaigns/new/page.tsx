@@ -104,6 +104,10 @@ import type {
   CampaignTemplateHandoffPayload,
   CampaignTemplateHierarchy,
   CampaignTemplatePersonalizationData,
+  CampaignAudiencePersonaSuggestion,
+  CampaignLocationTargetingSuggestion,
+  CampaignDemographicTargetingSuggestion,
+  CampaignTargetingSuggestions,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
 import AddIcon from "@mui/icons-material/Add";
 import LanguageIcon from "@mui/icons-material/Language";
@@ -2316,6 +2320,153 @@ function MetaPlacementSelector({
 }
 
 export default function CreateCampaignPage() {
+
+type TemplateTargetingDraft = {
+  audiencePersonas: CampaignAudiencePersonaSuggestion[];
+  location: CampaignLocationTargetingSuggestion;
+  demographics: CampaignDemographicTargetingSuggestion;
+  placements: string[];
+  reviewed: boolean;
+};
+
+function TemplateTargetingSuggestionsEditor({
+  title,
+  draft,
+  onChange,
+}: {
+  title: string;
+  draft: TemplateTargetingDraft;
+  onChange: (next: TemplateTargetingDraft) => void;
+}) {
+  const updatePersona = (id: string, changes: Partial<CampaignAudiencePersonaSuggestion>) => {
+    onChange({
+      ...draft,
+      audiencePersonas: draft.audiencePersonas.map((persona) =>
+        persona.id === id ? { ...persona, ...changes } : persona,
+      ),
+    });
+  };
+  const updateLocations = (value: string) => {
+    onChange({
+      ...draft,
+      location: {
+        ...draft.location,
+        source: "CAMPAIGN_INPUT",
+        mode: "ADVERTISER_DEFINED",
+        values: value.split("\\n").map((item) => item.trim()).filter(Boolean),
+      },
+    });
+  };
+  const updateDemographics = (field: "ageRanges" | "genders", value: string) => {
+    onChange({
+      ...draft,
+      demographics: {
+        ...draft.demographics,
+        [field]: value.split(",").map((item) => item.trim()).filter(Boolean),
+        source: "ADVERTISER_INPUT_ONLY",
+        recommendationOnly: true,
+      },
+    });
+  };
+  const sourceLabel = draft.location.source === "SAVED_BUSINESS_PROFILE"
+    ? "Saved onboarding profile"
+    : draft.location.source === "CAMPAIGN_INPUT"
+      ? "Campaign input"
+      : "Needs advertiser input";
+
+  return (
+    <section className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3">
+      <div>
+        <h4 className="text-sm font-bold text-slate-900">{title} · Audience & targeting suggestions</h4>
+        <p className="mt-1 text-[11px] leading-5 text-slate-600">
+          Editable planning recommendations at this ad group / ad set level. They are not provider audience IDs and are not automatically applied to targeting.
+        </p>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-slate-800">Audience personas</p>
+          {draft.audiencePersonas.map((persona) => (
+            <div key={persona.id} className="rounded-md border border-slate-200 bg-white p-2.5">
+              <label className="block text-[11px] font-semibold text-slate-600">
+                {persona.title}
+                <textarea rows={2} value={persona.persona}
+                  onChange={(event) => updatePersona(persona.id, { persona: event.target.value })}
+                  className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
+              </label>
+              <p className="mt-1 text-[10px] leading-4 text-slate-500">{persona.rationale}</p>
+              <label className="mt-2 block text-[10px] font-semibold text-slate-500">
+                Interest / topic themes (not provider IDs)
+                <input value={persona.interestThemes.join(", ")}
+                  onChange={(event) => updatePersona(persona.id, {
+                    interestThemes: event.target.value.split(",").map((item) => item.trim()).filter(Boolean),
+                  })}
+                  className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
+              </label>
+            </div>
+          ))}
+        </div>
+        <div className="space-y-2">
+          <div className="rounded-md border border-slate-200 bg-white p-2.5">
+            <label className="block text-xs font-semibold text-slate-700">
+              Location suggestions · {sourceLabel}
+              <textarea rows={3} value={draft.location.values.join("\\n")}
+                onChange={(event) => updateLocations(event.target.value)}
+                placeholder="Add locations or service areas supplied by the advertiser"
+                className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
+            </label>
+            <p className="mt-1 text-[10px] text-slate-500">
+              {draft.location.source === "NEEDS_ADVERTISER_INPUT"
+                ? "No location was inferred. Enter only campaign locations confirmed by the advertiser."
+                : "Values came from the saved profile or campaign override. Edit for this ad group / ad set."}
+            </p>
+          </div>
+          <div className="rounded-md border border-slate-200 bg-white p-2.5">
+            <p className="text-xs font-semibold text-slate-700">Demographic suggestions</p>
+            <p className="mt-1 text-[10px] leading-4 text-slate-500">
+              No age or gender defaults are inferred. Add values only when the advertiser has evidence to support them.
+            </p>
+            <label className="mt-2 block text-[11px] font-medium text-slate-600">
+              Age ranges (comma separated)
+              <input value={draft.demographics.ageRanges.join(", ")}
+                onChange={(event) => updateDemographics("ageRanges", event.target.value)}
+                placeholder="Not specified"
+                className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
+            </label>
+            <label className="mt-2 block text-[11px] font-medium text-slate-600">
+              Gender suggestions (comma separated)
+              <input value={draft.demographics.genders.join(", ")}
+                onChange={(event) => updateDemographics("genders", event.target.value)}
+                placeholder="Not specified"
+                className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
+            </label>
+          </div>
+        </div>
+      </div>
+      <div className="rounded-md border border-slate-200 bg-white p-2.5">
+        <label className="block text-xs font-semibold text-slate-700">
+          Platform placement suggestions
+          <textarea rows={2} value={draft.placements.join("\\n")}
+            onChange={(event) => onChange({
+              ...draft,
+              placements: event.target.value.split("\\n").map((item) => item.trim()).filter(Boolean),
+            })}
+            className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
+        </label>
+        <p className="mt-1 text-[10px] text-slate-500">Review available inventory and account eligibility before selecting placements in provider settings.</p>
+      </div>
+      <label className="flex items-start gap-2 text-xs text-slate-700">
+        <input type="checkbox" checked={draft.reviewed}
+          onChange={(event) => onChange({ ...draft, reviewed: event.target.checked })}
+          className="mt-0.5 h-4 w-4 accent-indigo-600" />
+        I have reviewed these suggestions for this ad group / ad set.
+      </label>
+      <p className="text-[10px] font-medium text-indigo-900">
+        Recommendations only — this editor does not change live targeting, selected audiences, placements or provider launch payloads.
+      </p>
+    </section>
+  );
+}
+
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [campaignCapabilityRegistry, setCampaignCapabilityRegistry] =
     useState<CampaignCapabilityRegistry | null>(null);
@@ -3040,6 +3191,43 @@ export default function CreateCampaignPage() {
     callToAction: string;
   };
   const [templateAdCopyDrafts, setTemplateAdCopyDrafts] = useState<Record<string, TemplateAdCopyDraft>>({});
+  useEffect(() => {
+    if (!templateCampaignHierarchy) {
+      setTemplateTargetingDrafts({});
+      return;
+    }
+    const nextDrafts: Record<string, TemplateTargetingDraft> = {};
+    const addTargetingDraft = (key: string, suggestions: CampaignTargetingSuggestions | undefined) => {
+      if (!suggestions || !Array.isArray(suggestions.audiencePersonas) ||
+          !suggestions.location || !suggestions.demographics || !Array.isArray(suggestions.placements)) return;
+      nextDrafts[key] = {
+        audiencePersonas: suggestions.audiencePersonas.map((persona) => ({
+          ...persona, interestThemes: [...persona.interestThemes],
+        })),
+        location: { ...suggestions.location, values: [...suggestions.location.values] },
+        demographics: {
+          ...suggestions.demographics,
+          ageRanges: [...suggestions.demographics.ageRanges],
+          genders: [...suggestions.demographics.genders],
+        },
+        placements: [...suggestions.placements],
+        reviewed: false,
+      };
+    };
+    templateCampaignHierarchy.campaign.googleAds?.adGroups.forEach((group) =>
+      addTargetingDraft("GOOGLE_AD_GROUP:" + group.id, group.targetingSuggestions),
+    );
+    templateCampaignHierarchy.campaign.googleAds?.assetGroups?.forEach((group) =>
+      addTargetingDraft("GOOGLE_ASSET_GROUP:" + group.id, group.targetingSuggestions),
+    );
+    templateCampaignHierarchy.campaign.metaAds?.adSets.forEach((adSet) =>
+      addTargetingDraft("META_AD_SET:" + adSet.id, adSet.targetingSuggestions),
+    );
+    setTemplateTargetingDrafts(nextDrafts);
+  }, [templateCampaignHierarchy]);
+
+
+  const [templateTargetingDrafts, setTemplateTargetingDrafts] = useState<Record<string, TemplateTargetingDraft>>({});
   useEffect(() => {
     if (!templateCampaignHierarchy) {
       setTemplateAdCopyDrafts({});
@@ -17631,6 +17819,11 @@ export default function CreateCampaignPage() {
                   return (
                     <div key={assetGroup.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
                       <p className="text-sm font-semibold text-slate-900">Google Performance Max · {assetGroup.name}</p>
+                      {templateTargetingDrafts["GOOGLE_ASSET_GROUP:" + assetGroup.id] && (
+                        <TemplateTargetingSuggestionsEditor title={assetGroup.name}
+                          draft={templateTargetingDrafts["GOOGLE_ASSET_GROUP:" + assetGroup.id]}
+                          onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["GOOGLE_ASSET_GROUP:" + assetGroup.id]: next }))} />
+                      )}
                       <label className="block text-xs font-medium text-slate-600">Headlines
                         <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
                       </label>
@@ -17646,6 +17839,11 @@ export default function CreateCampaignPage() {
                 {templateCampaignHierarchy.campaign.googleAds?.adGroups.map((group) => (
                   <div key={group.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
                     <p className="text-sm font-semibold text-slate-900">Google Ads · {group.name}</p>
+                    {templateTargetingDrafts["GOOGLE_AD_GROUP:" + group.id] && (
+                      <TemplateTargetingSuggestionsEditor title={group.name}
+                        draft={templateTargetingDrafts["GOOGLE_AD_GROUP:" + group.id]}
+                        onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["GOOGLE_AD_GROUP:" + group.id]: next }))} />
+                    )}
                     {group.ads.map((ad) => {
                       const targetId = "GOOGLE_AD_GROUP:" + group.id + ":" + ad.id;
                       const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "" };
@@ -17667,6 +17865,11 @@ export default function CreateCampaignPage() {
                 {templateCampaignHierarchy.campaign.metaAds?.adSets.map((adSet) => (
                   <div key={adSet.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
                     <p className="text-sm font-semibold text-slate-900">Meta Ads · {adSet.name}</p>
+                    {templateTargetingDrafts["META_AD_SET:" + adSet.id] && (
+                      <TemplateTargetingSuggestionsEditor title={adSet.name}
+                        draft={templateTargetingDrafts["META_AD_SET:" + adSet.id]}
+                        onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["META_AD_SET:" + adSet.id]: next }))} />
+                    )}
                     {adSet.ads.map((ad) => {
                       const targetId = "META_AD_SET:" + adSet.id + ":" + ad.id;
                       const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], longHeadlines: [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };

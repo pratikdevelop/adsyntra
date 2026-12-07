@@ -19,6 +19,8 @@ interface AdPreviewRecord {
   creativeFormats?: CampaignCreativeFormatTemplate[];
   headline: string;
   supportingText: string;
+  headlineAssets?: string[];
+  descriptionAssets?: string[];
   primaryText: string;
   callToAction: string;
   unsupportedReason?: string;
@@ -101,14 +103,22 @@ function buildPreviewRecords(
         }
 
         for (const ad of ads) {
+          const headlineAssets = (
+            safeList(ad.headlines).length > 0 ? safeList(ad.headlines) : safeList(template.googleHeadlines)
+          ).map((value) => personalize(value, businessName)).filter(Boolean);
+          const descriptionAssets = (
+            safeList(ad.descriptions).length > 0 ? safeList(ad.descriptions) : safeList(template.googleDescriptions)
+          ).map((value) => personalize(value, businessName)).filter(Boolean);
           const common = {
             provider: "googleAds" as const,
             campaignType: google.campaignType || template.googleCampaignType,
             hierarchyLabel: `Ad group · ${group.name}`,
             adName: ad.name,
             adFormat: ad.format,
-            headline: personalize(safeList(ad.headlines)[0] ?? template.googleHeadlines[0], businessName),
-            supportingText: personalize(safeList(ad.descriptions)[0] ?? template.googleDescriptions[0], businessName),
+            headline: headlineAssets[0] ?? "",
+            supportingText: descriptionAssets[0] ?? "",
+            headlineAssets,
+            descriptionAssets,
             primaryText: "",
             callToAction: "Visit site",
           };
@@ -348,20 +358,43 @@ function CreativeMediaSlot({
 }
 
 function GoogleSearchPreview({ record, businessName }: { record: AdPreviewRecord; businessName?: string }) {
+  const headlineAssets = safeList(record.headlineAssets).filter(Boolean);
+  const descriptionAssets = safeList(record.descriptionAssets).filter(Boolean);
+  const exampleHeadlines = headlineAssets.slice(0, 3);
+  const exampleDescriptions = descriptionAssets.slice(0, 2);
+
   return (
     <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 2, bgcolor: "background.paper" }}>
-      <Typography variant="caption" color="text.secondary" fontWeight={800}>SEARCH RESULTS MOCKUP</Typography>
+      <Typography variant="caption" color="text.secondary" fontWeight={800}>RESPONSIVE SEARCH AD · EXAMPLE COMBINATION</Typography>
       <Typography variant="caption" display="block" sx={{ mt: 1, color: "success.dark", fontWeight: 800 }}>
         Ad · {businessName?.trim() || "[Brand Name]"} · Example result
       </Typography>
       <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17, lineHeight: 1.35 }}>
-        {record.headline || "Search ad headline"}
+        {exampleHeadlines.join(" · ") || record.headline || "Search ad headline"}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, lineHeight: 1.6 }}>
-        {record.supportingText || "Search ad description"}
+        {exampleDescriptions.join(" ") || record.supportingText || "Search ad description"}
       </Typography>
-      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-        Final URL and extensions are configured in the campaign builder.
+      <Box sx={{ mt: 1.75 }}>
+        <Typography variant="caption" color="text.secondary" fontWeight={800}>HEADLINE ASSETS ({headlineAssets.length})</Typography>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75 }}>
+          {headlineAssets.map((headline, index) => (
+            <Chip key={`headline-${index}`} size="small" variant="outlined" label={headline} />
+          ))}
+        </Stack>
+      </Box>
+      <Box sx={{ mt: 1.5 }}>
+        <Typography variant="caption" color="text.secondary" fontWeight={800}>DESCRIPTION ASSETS ({descriptionAssets.length})</Typography>
+        <Stack spacing={0.5} sx={{ mt: 0.75 }}>
+          {descriptionAssets.map((description, index) => (
+            <Typography key={`description-${index}`} variant="caption" color="text.secondary">
+              {description}
+            </Typography>
+          ))}
+        </Stack>
+      </Box>
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.5 }}>
+        Google can combine these assets in different ways. Final URL and extensions are configured in the campaign builder.
       </Typography>
     </Box>
   );

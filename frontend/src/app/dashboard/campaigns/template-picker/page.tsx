@@ -453,6 +453,8 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
           <Chip size="small" color="primary" label={playbook.useCaseLabel} />
           <Chip size="small" variant="outlined" label={playbook.strategy.funnelStage.toLowerCase()} />
           <Chip size="small" variant="outlined" label={playbook.verticalId.replace(/_/g, " ")} />
+          {playbook.subIndustry && <Chip size="small" variant="outlined" label={playbook.subIndustry} />}
+          {playbook.version && <Chip size="small" variant="outlined" label={`Playbook v${playbook.version}`} />}
         </Stack>
         <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
@@ -524,6 +526,10 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
             <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
             <Typography variant="body2" color="text.secondary">{group.purpose} {group.rationale}</Typography>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (not active): {group.keywordThemes.join(" · ")}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+              Negative keyword themes: {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "None pre-filled."}
+            </Typography>
+            {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{group.negativeKeywordRationale}</Typography>}
           </Box>
         ))}
         {playbook.providerPlans.googleAds?.assetGroup &&

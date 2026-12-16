@@ -29,7 +29,7 @@ test("product or service input can identify an apparel vertical when the saved b
   assert.equal(result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION").length, 5);
 });
 
-test("apparel vertical resolves to four differentiated playbooks", () => {
+test("apparel vertical resolves to five differentiated playbooks", () => {
   const business = {
     businessName: "Northstar Apparel",
     businessDescription: "We sell everyday clothing, fashion apparel, streetwear and footwear through an online store and a physical boutique.",

@@ -97,9 +97,12 @@ function createRecommendation(
   template: CampaignStarterTemplate,
   rank: number,
   source: "AI_ASSISTED" | "KEYWORD_RULES",
+  query: CampaignTemplateQuery,
   evidence?: { evidenceQuote: string; evidenceLabel: string },
 ): CampaignTemplateRecommendation {
   const playbook = template.marketingPlaybook;
+  const context = [query.businessName, query.businessDescription, query.productOrService, query.industry, query.businessModel]
+    .filter(Boolean).join(" ").toLowerCase();
   return {
     templateId: template.id,
     rank,
@@ -107,17 +110,18 @@ function createRecommendation(
     fitReason: playbook?.strategy.whyThisFits ??
       "General fallback only: confirm the business offering, campaign goal and destination before use.",
     matchedSignals: [
-      ...(playbook?.subIndustry ? [playbook.subIndustry] : []),
-      ...(playbook?.strategy.funnelStage ? [`Funnel: ${playbook.strategy.funnelStage.toLowerCase()}`] : []),
-      ...(playbook?.businessFit.productCategories.slice(0, 3) ?? []),
-      ...(evidence ? [`Advertiser evidence: “${evidence.evidenceQuote}”`] : []),
+      ...(playbook?.businessFit.productCategories.filter(category => context.includes(category.toLowerCase())) ?? []),
+      ...template.tags.filter(tag => context.includes(tag.toLowerCase())),
+      ...(query.objective ? [`Objective: ${query.objective}`] : []),
+      ...(query.businessModel ? [`Business model: ${query.businessModel}`] : []),
+      ...(playbook?.strategy.funnelStage ? [`Funnel stage: ${playbook.strategy.funnelStage.toLowerCase()}`] : []),
     ],
     requiredInputs: playbook?.setupRequirements
       .filter(requirement => requirement.requiredBeforeLaunch)
       .map(requirement => requirement.label) ?? [],
     provenance: evidence
-      ? [`${evidence.evidenceLabel}: “${evidence.evidenceQuote}”`, "Playbook fit and prerequisites are sourced from the reviewed template catalog."]
-      : ["Industry/business model rules supplied by advertiser", "Playbook fit and prerequisites are sourced from the reviewed template catalog."],
+      ? [`${evidence.evidenceLabel}: “${evidence.evidenceQuote}”`, "Fit rationale and required inputs are sourced from the reviewed playbook catalog."]
+      : ["Advertiser-supplied profile and product/service fields", "Fit rationale and required inputs are sourced from the reviewed playbook catalog."],
   };
 }
 
@@ -132,7 +136,7 @@ function fallbackResult(
       explanation: result.matching.explanation,
     },
     recommendations: result.templates.map((template, index) =>
-      createRecommendation(template, index + 1, "KEYWORD_RULES")),
+      createRecommendation(template, index + 1, "KEYWORD_RULES", query)),
   };
 }
 
@@ -198,7 +202,7 @@ export async function searchCampaignTemplatesWithRecommendations(
     const evidenceById = new Map(validated.ranked.map(item => [item.templateId, item]));
     const recommendations = templates.map((template, index) => {
       const evidence = evidenceById.get(template.id);
-      return createRecommendation(template, index + 1, evidence ? "AI_ASSISTED" : "KEYWORD_RULES", evidence);
+      return createRecommendation(template, index + 1, evidence ? "AI_ASSISTED" : "KEYWORD_RULES", query, evidence);
     });
 
     return {

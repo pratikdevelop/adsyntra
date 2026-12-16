@@ -613,8 +613,9 @@ function buildRulesRecommendations(
   return templates.map((template, index) => {
     const playbook = template.marketingPlaybook;
     const matchedSignals = [
-      ...(playbook?.subIndustry ? [playbook.subIndustry] : []),
+      ...(playbook?.businessFit.productCategories.filter(category => context.includes(category.toLowerCase())) ?? []),
       ...template.tags.filter(tag => context.includes(tag.toLowerCase())),
+      ...(query.industry ? [`Industry: ${query.industry}`] : []),
       ...(query.objective ? [`Objective: ${query.objective}`] : []),
       ...(query.businessModel ? [`Business model: ${query.businessModel}`] : []),
     ];
@@ -727,9 +728,9 @@ export function searchCampaignTemplates(
     .filter(item => item.lifecycleStatus === "ACTIVE")
     .filter(item => {
       const itemVertical = item.marketingPlaybook?.verticalId;
-      if (verticalId) return itemVertical === verticalId || itemVertical === "GENERAL_FALLBACK";
+      if (verticalId) return itemVertical === verticalId;
       if (industry === "GENERAL") return itemVertical === "GENERAL_FALLBACK";
-      return item.industry === industry || itemVertical === "GENERAL_FALLBACK";
+      return item.industry === industry;
     })
     .filter(item => !query.objective ||
       (item.marketingPlaybook?.supportedObjectives?.includes(query.objective) ?? item.objective === query.objective))

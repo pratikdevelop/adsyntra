@@ -60,6 +60,14 @@ test("apparel playbooks distinguish strategy, audience, requirements and provide
     assert.equal(playbook.providerPlans.googleAds?.availability, "SUPPORTED");
     assert.equal(playbook.providerPlans.metaAds?.availability, "PREVIEW_ONLY");
     assert.equal(template.providers.includes("metaAds"), false);
+    const google = template.hierarchy.campaign.googleAds;
+    const targeting = google?.campaignType === "PERFORMANCE_MAX"
+      ? google.assetGroups?.[0]?.targetingSuggestions
+      : google?.adGroups[0]?.targetingSuggestions;
+    assert.deepEqual(
+      targeting?.audiencePersonas.map(persona => persona.title),
+      playbook.audienceSegments.map(segment => segment.label),
+    );
     for (const group of playbook.providerPlans.googleAds?.adGroups ?? []) {
       assert.equal(group.keywordThemesRecommendationOnly, true);
       assert.ok(group.keywordThemes.length > 0);

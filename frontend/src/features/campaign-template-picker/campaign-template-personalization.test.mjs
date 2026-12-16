@@ -115,6 +115,52 @@ test("recursively personalizes a nested template hierarchy without changing othe
   });
 });
 
+test("adds the advertiser's ideal-customer description to recommendation-only audience personas", () => {
+  const hierarchy = {
+    campaign: {
+      name: "Fashion discovery campaign",
+      description: "Category discovery",
+      objective: "WEBSITE_TRAFFIC",
+      googleAds: {
+        campaignType: "SEARCH",
+        performanceGoal: "CLICKS",
+        adGroups: [{
+          id: "group-1",
+          name: "Category discovery",
+          description: "Research a clothing category.",
+          targetingSuggestions: {
+            provider: "googleAds",
+            audiencePersonas: [{
+              id: "category-researchers",
+              title: "Category researchers",
+              persona: "People researching a clothing category.",
+              rationale: "Their search intent maps to the category page.",
+              interestThemes: ["apparel", "casual wear"],
+            }],
+            location: { source: "NEEDS_ADVERTISER_INPUT", mode: "ADVERTISER_DEFINED", values: [], recommendationOnly: true },
+            demographics: { ageRanges: [], genders: [], source: "ADVERTISER_INPUT_ONLY", recommendationOnly: true, note: "No defaults." },
+            placements: ["GOOGLE_SEARCH_NETWORK"],
+            recommendationOnly: true,
+          },
+          ads: [],
+        }],
+      },
+    },
+  };
+
+  const result = personalizeCampaignTemplateHierarchy(hierarchy, {
+    campaign: { targetCustomer: "Gen Z shoppers aged 18–27" },
+  });
+  const persona = result.campaign.googleAds.adGroups[0].targetingSuggestions.audiencePersonas[0];
+
+  assert.equal(
+    persona.persona,
+    "People researching a clothing category. Advertiser-provided customer context: Gen Z shoppers aged 18–27.",
+  );
+  assert.deepEqual(result.campaign.googleAds.adGroups[0].targetingSuggestions.demographics.ageRanges, []);
+  assert.deepEqual(result.campaign.googleAds.adGroups[0].targetingSuggestions.demographics.genders, []);
+});
+
 test("personalizes group-level locations from saved service areas without inventing demographics", () => {
   const hierarchy = {
     campaign: {

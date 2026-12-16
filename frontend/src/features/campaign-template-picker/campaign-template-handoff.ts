@@ -59,40 +59,99 @@ function isTemplateRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isTemplateStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
 function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateMarketingPlaybook {
   if (!isTemplateRecord(value) || value.schemaVersion !== 1 ||
-      value.verticalId !== "APPAREL_FASHION" ||
+      typeof value.verticalId !== "string" || !value.verticalId.trim() ||
       typeof value.useCaseId !== "string" || !value.useCaseId.trim() ||
       typeof value.useCaseLabel !== "string" || !value.useCaseLabel.trim()) return false;
-  if (!isTemplateRecord(value.businessFit) || typeof value.businessFit.summary !== "string" ||
-      !Array.isArray(value.businessFit.productCategories) ||
-      !Array.isArray(value.businessFit.businessModels) ||
-      !Array.isArray(value.businessFit.notSuitableFor)) return false;
-  if (!isTemplateRecord(value.strategy) ||
-      typeof value.strategy.businessProblem !== "string" ||
-      !["DISCOVERY", "CONSIDERATION", "CONVERSION"].includes(value.strategy.funnelStage as string) ||
-      typeof value.strategy.primaryAction !== "string" ||
-      typeof value.strategy.whyThisFits !== "string" ||
-      !Array.isArray(value.strategy.whenToUse) ||
-      !Array.isArray(value.strategy.whenNotToUse) ||
-      !Array.isArray(value.strategy.messageAngles)) return false;
-  if (!Array.isArray(value.audienceSegments) || !isTemplateRecord(value.providerPlans) ||
-      !isTemplateRecord(value.creativePlan) ||
-      !Array.isArray(value.setupRequirements) || !isTemplateRecord(value.measurement)) return false;
-  const google = value.providerPlans.googleAds;
-  if (google !== undefined && (!isTemplateRecord(google) ||
-      google.availability !== "SUPPORTED" ||
+
+  const businessFit = value.businessFit;
+  if (!isTemplateRecord(businessFit) || typeof businessFit.summary !== "string" ||
+      !isTemplateStringArray(businessFit.productCategories) ||
+      !isTemplateStringArray(businessFit.businessModels) ||
+      !isTemplateStringArray(businessFit.notSuitableFor)) return false;
+
+  const strategy = value.strategy;
+  if (!isTemplateRecord(strategy) ||
+      typeof strategy.businessProblem !== "string" ||
+      !["DISCOVERY", "CONSIDERATION", "CONVERSION"].includes(strategy.funnelStage as string) ||
+      typeof strategy.primaryAction !== "string" ||
+      typeof strategy.whyThisFits !== "string" ||
+      !isTemplateStringArray(strategy.whenToUse) ||
+      !isTemplateStringArray(strategy.whenNotToUse) ||
+      !Array.isArray(strategy.messageAngles) ||
+      !strategy.messageAngles.every((angle) =>
+        isTemplateRecord(angle) && typeof angle.id === "string" &&
+        typeof angle.label === "string" && typeof angle.angle === "string" &&
+        isTemplateStringArray(angle.proofRequired))) return false;
+
+  if (!Array.isArray(value.audienceSegments) ||
+      !value.audienceSegments.every((segment) =>
+        isTemplateRecord(segment) && typeof segment.id === "string" &&
+        typeof segment.label === "string" && typeof segment.intent === "string" &&
+        typeof segment.rationale === "string" &&
+        isTemplateStringArray(segment.exclusionsToConsider))) return false;
+
+  const plans = value.providerPlans;
+  if (!isTemplateRecord(plans)) return false;
+  const google = plans.googleAds;
+  if (google !== undefined && (
+      !isTemplateRecord(google) || google.availability !== "SUPPORTED" ||
       typeof google.campaignType !== "string" ||
       typeof google.performanceGoal !== "string" ||
       typeof google.destinationIntent !== "string" ||
-      !Array.isArray(google.prerequisites))) return false;
-  const meta = value.providerPlans.metaAds;
-  if (meta !== undefined && (!isTemplateRecord(meta) ||
+      !isTemplateStringArray(google.prerequisites) ||
+      (google.adGroups !== undefined && (!Array.isArray(google.adGroups) ||
+        !google.adGroups.every((group) =>
+          isTemplateRecord(group) && typeof group.id === "string" &&
+          typeof group.name === "string" && typeof group.purpose === "string" &&
+          typeof group.rationale === "string" && isTemplateStringArray(group.keywordThemes) &&
+          group.keywordThemesRecommendationOnly === true &&
+          ["SINGLE_AD", "COPY_VARIANTS"].includes(group.adVariantMode as string)))) ||
+      (google.assetGroup !== undefined && (
+        !isTemplateRecord(google.assetGroup) ||
+        typeof google.assetGroup.name !== "string" ||
+        typeof google.assetGroup.purpose !== "string" ||
+        typeof google.assetGroup.rationale !== "string" ||
+        !isTemplateStringArray(google.assetGroup.searchThemeSuggestions)
+      ))
+    )) return false;
+
+  const meta = plans.metaAds;
+  if (meta !== undefined && (
+      !isTemplateRecord(meta) ||
       !["SUPPORTED", "PREVIEW_ONLY", "UNSUPPORTED"].includes(meta.availability as string) ||
-      typeof meta.objective !== "string" ||
+      !["SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_PROMOTION"].includes(meta.objective as string) ||
       typeof meta.optimizationGoal !== "string" ||
       typeof meta.rationale !== "string" ||
-      !Array.isArray(meta.prerequisites))) return false;
+      typeof meta.destinationIntent !== "string" ||
+      !isTemplateStringArray(meta.prerequisites) ||
+      (meta.limitation !== undefined && typeof meta.limitation !== "string")
+    )) return false;
+
+  const creative = value.creativePlan;
+  if (!isTemplateRecord(creative) || typeof creative.concept !== "string" ||
+      typeof creative.copyApproach !== "string" ||
+      !isTemplateStringArray(creative.formatRecommendations) ||
+      !isTemplateStringArray(creative.requiredAssets) ||
+      typeof creative.destinationIntent !== "string") return false;
+
+  if (!Array.isArray(value.setupRequirements) ||
+      !value.setupRequirements.every((requirement) =>
+        isTemplateRecord(requirement) && typeof requirement.id === "string" &&
+        typeof requirement.label === "string" && typeof requirement.whyNeeded === "string" &&
+        typeof requirement.requiredBeforeLaunch === "boolean" &&
+        ["ADVERTISER_INPUT", "ACCOUNT_RESOURCE", "OPTIONAL_CONFIRMATION"].includes(requirement.inputType as string))) return false;
+
+  const measurement = value.measurement;
+  if (!isTemplateRecord(measurement) || typeof measurement.primaryOutcome !== "string" ||
+      !isTemplateStringArray(measurement.supportingMetrics) ||
+      !isTemplateStringArray(measurement.trackingRequirements)) return false;
+
   return true;
 }
 

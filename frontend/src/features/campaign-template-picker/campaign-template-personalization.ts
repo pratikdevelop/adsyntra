@@ -116,6 +116,7 @@ export function personalizeCampaignTemplateHierarchy(
 ): CampaignTemplateHierarchy {
   const personalized = personalizeCampaignTemplateStrings(hierarchy, context);
   const override = clean(context.campaign?.locationOverride);
+  const targetCustomer = clean(context.campaign?.targetCustomer);
   const serviceAreas = (context.profile?.serviceAreas ?? []).map(clean).filter(Boolean);
   const businessLocation = clean(context.profile?.location);
   let location: CampaignLocationTargetingSuggestion;
@@ -150,9 +151,21 @@ export function personalizeCampaignTemplateHierarchy(
     };
   }
 
-  const withLocation = <T extends { location: CampaignLocationTargetingSuggestion }>(suggestions: T | undefined): T | undefined => {
+  const withLocation = <T extends {
+    location: CampaignLocationTargetingSuggestion;
+    audiencePersonas: Array<{ persona: string }>;
+  }>(suggestions: T | undefined): T | undefined => {
     if (!suggestions) return undefined;
-    return { ...suggestions, location: { ...location, values: [...location.values] } };
+    return {
+      ...suggestions,
+      audiencePersonas: suggestions.audiencePersonas.map((persona) => ({
+        ...persona,
+        ...(targetCustomer ? {
+          persona: `${persona.persona} Advertiser-provided customer context: ${targetCustomer}.`,
+        } : {}),
+      })),
+      location: { ...location, values: [...location.values] },
+    };
   };
 
   const campaign = personalized.campaign;

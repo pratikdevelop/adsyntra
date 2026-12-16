@@ -17,7 +17,7 @@ import type {
   MetaAdsPlacementSuggestion,
 } from "./campaign-template.types.js";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.4.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "2.0.0";
 
 export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] = [
   "SALES",
@@ -31,11 +31,24 @@ export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] 
 export interface CampaignTemplateQuery {
   businessName?: string;
   businessDescription: string;
+  industry?: string;
+  businessModel?: string;
   /** Product or service supplied in Template Finder; included in vertical matching. */
   productOrService?: string;
   objective?: CampaignTemplateObjective;
   query?: string;
   provider?: CampaignTemplateProvider;
+}
+
+
+export interface CampaignTemplateRecommendation {
+  templateId: string;
+  rank: number;
+  source: "AI_ASSISTED" | "KEYWORD_RULES";
+  fitReason: string;
+  matchedSignals: string[];
+  requiredInputs: string[];
+  provenance: string[];
 }
 
 export interface CampaignTemplateSearchResult {
@@ -44,7 +57,8 @@ export interface CampaignTemplateSearchResult {
     industry: CampaignTemplateIndustry;
     industryLabel: string;
     verticalId: CampaignTemplateVerticalId | null;
-    method: "KEYWORD_RULES";
+    method: "KEYWORD_RULES" | "AI_ASSISTED";
+    explanation: string;
   };
   filters: {
     objective: CampaignTemplateObjective | null;
@@ -53,6 +67,7 @@ export interface CampaignTemplateSearchResult {
   };
   totalCount: number;
   templates: CampaignStarterTemplate[];
+  recommendations: CampaignTemplateRecommendation[];
 }
 
 export class CampaignTemplateValidationError extends Error {
@@ -135,6 +150,8 @@ export function validateCampaignTemplateQuery(
   const businessName = input.businessName?.trim() ?? "";
   const businessDescription = input.businessDescription.trim();
   const productOrService = input.productOrService?.trim() ?? "";
+  const industryInput = input.industry?.trim() ?? "";
+  const businessModel = input.businessModel?.trim() ?? "";
   const query = input.query?.trim() ?? "";
 
   if (businessName.length > 120) {
@@ -148,6 +165,9 @@ export function validateCampaignTemplateQuery(
   }
   if (productOrService.length > 180) {
     throw new CampaignTemplateValidationError("productOrService must not exceed 180 characters.");
+  }
+  if (industryInput.length > 80 || businessModel.length > 80) {
+    throw new CampaignTemplateValidationError("industry and businessModel must not exceed 80 characters.");
   }
   if (query.length > 100) {
     throw new CampaignTemplateValidationError("q must not exceed 100 characters.");
@@ -163,6 +183,8 @@ export function validateCampaignTemplateQuery(
     ...(businessName ? { businessName } : {}),
     businessDescription,
     ...(productOrService ? { productOrService } : {}),
+    ...(industryInput ? { industry: industryInput } : {}),
+    ...(businessModel ? { businessModel } : {}),
     ...(input.objective ? { objective: input.objective } : {}),
     ...(query ? { query } : {}),
     ...(input.provider ? { provider: input.provider } : {}),

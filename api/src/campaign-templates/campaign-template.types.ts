@@ -16,7 +16,7 @@ export type CampaignTemplateIndustry =
   | "GENERAL";
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
-export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY";
+export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY" | "GENERAL_FALLBACK";
 export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
 
 export interface CampaignTemplateMessageAngle {
@@ -42,11 +42,17 @@ export interface CampaignTemplateGoogleAdGroupPlan {
   keywordThemes: string[];
   /** Planning themes only; never copied into active provider targeting automatically. */
   keywordThemesRecommendationOnly: true;
+  negativeKeywordThemes?: string[];
+  negativeKeywordRationale?: string;
   adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
 }
 
 export interface CampaignTemplateMarketingPlaybook {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  version?: string;
+  lifecycleStatus?: "ACTIVE" | "DEPRECATED";
+  subIndustry?: string;
+  supportedObjectives?: CampaignTemplateObjective[];
   verticalId: CampaignTemplateVerticalId;
   useCaseId: string;
   useCaseLabel: string;
@@ -438,7 +444,9 @@ export interface CampaignStarterTemplate {
   metaHeadline: string;
   metaDescription: string;
   creative: CampaignCreativeBlueprint;
-  /** Strategy-first playbook metadata. Optional while legacy entries are migrated. */
+  version: string;
+  lifecycleStatus: "ACTIVE" | "DEPRECATED";
+  /** Strategy-first playbook metadata. Optional only for deprecated legacy drafts. */
   marketingPlaybook?: CampaignTemplateMarketingPlaybook;
   hierarchy: CampaignTemplateHierarchy;
 }

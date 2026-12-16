@@ -43,6 +43,8 @@ router.get("/", (req: Request, res: Response) => {
 
     const businessName = readOptionalQueryString(req.query.businessName, "businessName");
     const productOrService = readOptionalQueryString(req.query.productOrService, "productOrService");
+    const industry = readOptionalQueryString(req.query.industry, "industry");
+    const businessModel = readOptionalQueryString(req.query.businessModel, "businessModel");
     const objectiveValue = readOptionalQueryString(req.query.objective, "objective");
     const search = readOptionalQueryString(req.query.q, "q");
     const providerValue = readOptionalQueryString(req.query.provider, "provider");
@@ -64,6 +66,8 @@ router.get("/", (req: Request, res: Response) => {
       businessDescription,
       ...(businessName !== undefined ? { businessName } : {}),
       ...(productOrService !== undefined ? { productOrService } : {}),
+      ...(industry !== undefined ? { industry } : {}),
+      ...(businessModel !== undefined ? { businessModel } : {}),
       ...(objectiveValue ? { objective: objectiveValue } : {}),
       ...(search !== undefined ? { query: search } : {}),
       ...(providerValue ? { provider: providerValue } : {}),

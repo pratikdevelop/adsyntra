@@ -64,10 +64,12 @@ function isTemplateStringArray(value: unknown): value is string[] {
 }
 
 function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateMarketingPlaybook {
-  if (!isTemplateRecord(value) || value.schemaVersion !== 1 ||
+  if (!isTemplateRecord(value) || ![1, 2].includes(value.schemaVersion as number) ||
       typeof value.verticalId !== "string" || !value.verticalId.trim() ||
       typeof value.useCaseId !== "string" || !value.useCaseId.trim() ||
-      typeof value.useCaseLabel !== "string" || !value.useCaseLabel.trim()) return false;
+      typeof value.useCaseLabel !== "string" || !value.useCaseLabel.trim() ||
+      (value.version !== undefined && typeof value.version !== "string") ||
+      (value.lifecycleStatus !== undefined && !["ACTIVE", "DEPRECATED"].includes(value.lifecycleStatus as string))) return false;
 
   const businessFit = value.businessFit;
   if (!isTemplateRecord(businessFit) || typeof businessFit.summary !== "string" ||
@@ -111,6 +113,8 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
           typeof group.name === "string" && typeof group.purpose === "string" &&
           typeof group.rationale === "string" && isTemplateStringArray(group.keywordThemes) &&
           group.keywordThemesRecommendationOnly === true &&
+          (group.negativeKeywordThemes === undefined || isTemplateStringArray(group.negativeKeywordThemes)) &&
+          (group.negativeKeywordRationale === undefined || typeof group.negativeKeywordRationale === "string") &&
           ["SINGLE_AD", "COPY_VARIANTS"].includes(group.adVariantMode as string)))) ||
       (google.assetGroup !== undefined && (
         !isTemplateRecord(google.assetGroup) ||

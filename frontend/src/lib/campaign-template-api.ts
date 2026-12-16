@@ -7,6 +7,7 @@ import type {
 export interface CampaignTemplateSearchInput {
   businessName?: string;
   businessDescription: string;
+  productOrService?: string;
   objective?: CampaignTemplateObjective | "ALL";
   query?: string;
   provider?: CampaignTemplateProvider;
@@ -28,6 +29,9 @@ export async function fetchCampaignTemplates(
 
   if (input.businessName?.trim()) {
     params.set("businessName", input.businessName.trim());
+  }
+  if (input.productOrService?.trim()) {
+    params.set("productOrService", input.productOrService.trim());
   }
   if (input.objective && input.objective !== "ALL") {
     params.set("objective", input.objective);

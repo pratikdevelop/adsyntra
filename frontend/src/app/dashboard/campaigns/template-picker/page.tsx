@@ -865,6 +865,7 @@ export default function CampaignTemplatePickerPage() {
     const initialKey = JSON.stringify({
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
+      productOrService: productOrService.trim(),
       objective: "ALL",
       search: "",
     });
@@ -872,6 +873,7 @@ export default function CampaignTemplatePickerPage() {
       const result = await fetchCampaignTemplates({
         businessName: businessName.trim(),
         businessDescription: businessDescription.trim(),
+        productOrService: productOrService.trim(),
       });
       lastLoadedQueryKey.current = initialKey;
       setIndustry(result.matching.industry);
@@ -890,6 +892,7 @@ export default function CampaignTemplatePickerPage() {
     const requestKey = JSON.stringify({
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
+      productOrService: productOrService.trim(),
       objective: objectiveFilter,
       search: query.trim(),
     });
@@ -900,11 +903,12 @@ export default function CampaignTemplatePickerPage() {
       setCatalogError("");
       try {
         const result = await fetchCampaignTemplates(
-          { businessName: businessName.trim(), businessDescription: businessDescription.trim(), objective: objectiveFilter, query },
+          { businessName: businessName.trim(), businessDescription: businessDescription.trim(), productOrService: productOrService.trim(), objective: objectiveFilter, query },
           controller.signal,
         );
         if (!controller.signal.aborted) {
           lastLoadedQueryKey.current = requestKey;
+          setIndustry(result.matching.industry);
           setIndustryLabel(result.matching.industryLabel);
           setTemplates(safeArray(result.templates));
         }
@@ -922,7 +926,7 @@ export default function CampaignTemplatePickerPage() {
       controller.abort();
       setLoadingTemplates(false);
     };
-  }, [industry, businessName, businessDescription, objectiveFilter, query]);
+  }, [industry, businessName, businessDescription, productOrService, objectiveFilter, query]);
 
   const openTemplate = (item: CampaignStarterTemplate) => {
     if (navigating) return;

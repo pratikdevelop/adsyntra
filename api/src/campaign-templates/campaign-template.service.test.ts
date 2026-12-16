@@ -16,6 +16,18 @@ const clothingBusiness = {
 };
 
 
+
+test("product or service input can identify an apparel vertical when the saved business context is generic", () => {
+  const result = searchCampaignTemplates({
+    businessName: "Acme Studio",
+    businessDescription: "A customer-facing retail business based in Indore, Madhya Pradesh.",
+    productOrService: "Clothing and fashion apparel",
+  });
+  assert.equal(result.matching.industry, "ECOMMERCE");
+  assert.equal(result.matching.verticalId, "APPAREL_FASHION");
+  assert.equal(result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION").length, 4);
+});
+
 test("apparel vertical resolves to four differentiated playbooks", () => {
   const business = {
     businessName: "Northstar Apparel",

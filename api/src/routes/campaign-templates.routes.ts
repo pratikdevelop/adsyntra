@@ -42,6 +42,7 @@ router.get("/", (req: Request, res: Response) => {
     }
 
     const businessName = readOptionalQueryString(req.query.businessName, "businessName");
+    const productOrService = readOptionalQueryString(req.query.productOrService, "productOrService");
     const objectiveValue = readOptionalQueryString(req.query.objective, "objective");
     const search = readOptionalQueryString(req.query.q, "q");
     const providerValue = readOptionalQueryString(req.query.provider, "provider");
@@ -62,6 +63,7 @@ router.get("/", (req: Request, res: Response) => {
     const data = searchCampaignTemplates({
       businessDescription,
       ...(businessName !== undefined ? { businessName } : {}),
+      ...(productOrService !== undefined ? { productOrService } : {}),
       ...(objectiveValue ? { objective: objectiveValue } : {}),
       ...(search !== undefined ? { query: search } : {}),
       ...(providerValue ? { provider: providerValue } : {}),

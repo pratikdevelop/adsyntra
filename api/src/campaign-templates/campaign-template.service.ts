@@ -31,6 +31,8 @@ export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] 
 export interface CampaignTemplateQuery {
   businessName?: string;
   businessDescription: string;
+  /** Product or service supplied in Template Finder; included in vertical matching. */
+  productOrService?: string;
   objective?: CampaignTemplateObjective;
   query?: string;
   provider?: CampaignTemplateProvider;
@@ -114,6 +116,7 @@ export function validateCampaignTemplateQuery(
 ): CampaignTemplateQuery {
   const businessName = input.businessName?.trim() ?? "";
   const businessDescription = input.businessDescription.trim();
+  const productOrService = input.productOrService?.trim() ?? "";
   const query = input.query?.trim() ?? "";
 
   if (businessName.length > 120) {
@@ -124,6 +127,9 @@ export function validateCampaignTemplateQuery(
   }
   if (businessDescription.length > 500) {
     throw new CampaignTemplateValidationError("businessDescription must not exceed 500 characters.");
+  }
+  if (productOrService.length > 180) {
+    throw new CampaignTemplateValidationError("productOrService must not exceed 180 characters.");
   }
   if (query.length > 100) {
     throw new CampaignTemplateValidationError("q must not exceed 100 characters.");
@@ -138,6 +144,7 @@ export function validateCampaignTemplateQuery(
   return {
     ...(businessName ? { businessName } : {}),
     businessDescription,
+    ...(productOrService ? { productOrService } : {}),
     ...(input.objective ? { objective: input.objective } : {}),
     ...(query ? { query } : {}),
     ...(input.provider ? { provider: input.provider } : {}),
@@ -486,11 +493,14 @@ export function searchCampaignTemplates(
   if (hierarchyIssues.length > 0) {
     throw new Error(`Invalid campaign template catalog hierarchy: ${hierarchyIssues.join(" ")}`);
   }
+  // Product/service is often more specific than a saved business profile description.
+  // Include it in matching without treating audience/offer copy as business facts.
+  const matchingContext = [query.businessDescription, query.productOrService].filter(Boolean).join(" ");
   const industry = detectBusinessIndustry(
-    query.businessDescription,
+    matchingContext,
     query.businessName,
   );
-  const verticalId = detectBusinessVertical(query.businessDescription, query.businessName);
+  const verticalId = detectBusinessVertical(matchingContext, query.businessName);
   const searchTerm = query.query?.toLocaleLowerCase() ?? "";
 
   const templates = CAMPAIGN_STARTER_TEMPLATES

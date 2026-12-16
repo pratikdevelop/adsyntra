@@ -139,6 +139,30 @@ test("industry playbook recommendations are selected for each supported vertical
   }
 });
 
+test("explicit saved vertical codes select the specific playbook when the description is generic", () => {
+  const result = searchCampaignTemplates({
+    businessName: "Acme Studio",
+    businessDescription: "A customer-facing business serving customers across central India.",
+    industry: "APPAREL_FASHION",
+  });
+  assert.equal(result.matching.verticalId, "APPAREL_FASHION");
+  assert.ok(result.templates.some(template => template.id === "apparel-new-collection-launch"));
+  assert.equal(result.templates.some(template => template.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"), false);
+});
+
+test("SaaS B2B business-model input retains compatible demo playbooks", () => {
+  const result = searchCampaignTemplates({
+    businessName: "Northstar SaaS",
+    businessDescription: "We provide a SaaS software platform for business workflow subscriptions.",
+    businessModel: "B2B",
+  });
+  assert.equal(result.matching.verticalId, "SAAS");
+  assert.ok(result.templates.some(template => template.id === "saas-demo-leads"));
+  assert.ok(result.templates.every(template =>
+    template.marketingPlaybook?.businessFit.businessModels.includes("B2B") ||
+    template.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"));
+});
+
 test("unknown businesses receive the single clearly labelled General fallback", () => {
   const result = searchCampaignTemplates({
     businessName: "Northstar Ventures",

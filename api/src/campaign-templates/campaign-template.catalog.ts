@@ -1150,7 +1150,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     marketingPlaybook: searchPlaybook({
   verticalId: "SAAS", useCaseId: "SOFTWARE_DEMO_REQUESTS", useCaseLabel: "Software demo requests",
   fit: "For software providers with a defined product, verified use cases and a working demo/sales-contact process.",
-  categories: ["B2B software", "Business platforms", "Subscription software", "Workflow tools"], businessModels: ["ONLINE_ONLY","HYBRID"],
+  categories: ["B2B software", "Business platforms", "Subscription software", "Workflow tools"], businessModels: ["ONLINE_ONLY", "HYBRID", "B2B", "B2C"],
   notSuitableFor: ["Products without a live product page", "Advertisers unable to substantiate promoted features or outcomes"],
   problem: "Teams researching software need to understand whether the product supports their workflow before requesting a demo.",
   funnelStage: "CONSIDERATION", primaryAction: "Request a product demo or sales conversation.",

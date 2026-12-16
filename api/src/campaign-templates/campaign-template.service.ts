@@ -583,6 +583,24 @@ function normalizeIndustryInput(value: string | undefined): CampaignTemplateIndu
   return aliases[normalized];
 }
 
+function normalizeVerticalInput(value: string | undefined): CampaignTemplateVerticalId | undefined {
+  const normalized = value?.trim().toUpperCase().replace(/[ -]+/g, "_");
+  if (!normalized) return undefined;
+  const aliases: Record<string, CampaignTemplateVerticalId> = {
+    APPAREL: "APPAREL_FASHION",
+    APPAREL_FASHION: "APPAREL_FASHION",
+    ECOMMERCE_GENERAL: "ECOMMERCE_GENERAL",
+    LOCAL_SERVICES: "LOCAL_SERVICES",
+    EDUCATION: "EDUCATION",
+    REAL_ESTATE: "REAL_ESTATE",
+    SAAS: "SAAS",
+    HOSPITALITY: "HOSPITALITY",
+    GENERAL: "GENERAL_FALLBACK",
+    GENERAL_FALLBACK: "GENERAL_FALLBACK",
+  };
+  return aliases[normalized];
+}
+
 function normalizeBusinessModel(value: string | undefined): string | undefined {
   const normalized = value?.trim().toLowerCase().replace(/[ _-]+/g, " ");
   if (!normalized) return undefined;
@@ -723,7 +741,7 @@ export function searchCampaignTemplates(
   const detectedVertical = detectBusinessVertical(matchingContext, query.businessName);
   const industry = normalizeIndustryInput(query.industry) ??
     detectBusinessIndustry(matchingContext, query.businessName);
-  const verticalId = detectedVertical ?? (
+  const verticalId = detectedVertical ?? normalizeVerticalInput(query.industry) ?? (
     industry === "ECOMMERCE" ? "ECOMMERCE_GENERAL"
       : industry === "LOCAL_SERVICES" ? "LOCAL_SERVICES"
         : industry === "EDUCATION" ? "EDUCATION"

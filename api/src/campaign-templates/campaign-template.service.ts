@@ -672,6 +672,17 @@ export function validateCampaignTemplateCatalog(): string[] {
         !template.creative.imagePrompt.trim()) {
       issues.push(`Active template "${template.id}" has incomplete explicit source copy or creative content.`);
     }
+    if (template.googleHeadlines.length < 3 || template.googleHeadlines.length > 15 ||
+        template.googleHeadlines.some(headline => !headline.trim() || headline.length > 30)) {
+      issues.push(`Active template "${template.id}" must contain 3–15 Google headlines of at most 30 characters each.`);
+    }
+    if (template.googleDescriptions.length < 2 || template.googleDescriptions.length > 4 ||
+        template.googleDescriptions.some(description => !description.trim() || description.length > 90)) {
+      issues.push(`Active template "${template.id}" must contain 2–4 Google descriptions of at most 90 characters each.`);
+    }
+    if (template.googleLongHeadlines?.some(headline => !headline.trim() || headline.length > 90)) {
+      issues.push(`Active template "${template.id}" has Google long headlines exceeding 90 characters.`);
+    }
 
     if (template.providers.includes("googleAds")) {
       const capability = googleCapabilities.find(item => item.builderCampaignType === template.googleCampaignType);

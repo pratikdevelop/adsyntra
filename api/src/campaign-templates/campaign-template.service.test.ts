@@ -94,6 +94,17 @@ test("apparel provider hierarchy follows the playbook's intended architecture", 
   }
 });
 
+test("active catalog copy follows responsive search ad text constraints", () => {
+  const active = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "ACTIVE");
+  for (const template of active) {
+    assert.ok(template.googleHeadlines.length >= 3 && template.googleHeadlines.length <= 15);
+    assert.ok(template.googleHeadlines.every(headline => headline.trim().length > 0 && headline.length <= 30));
+    assert.ok(template.googleDescriptions.length >= 2 && template.googleDescriptions.length <= 4);
+    assert.ok(template.googleDescriptions.every(description => description.trim().length > 0 && description.length <= 90));
+    assert.ok((template.googleLongHeadlines ?? []).every(headline => headline.trim().length > 0 && headline.length <= 90));
+  }
+});
+
 test("catalog lifecycle and capability validation cover 17 vertical use cases plus one fallback", () => {
   assert.deepEqual(validateCampaignTemplateCatalog(), []);
   const active = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "ACTIVE");

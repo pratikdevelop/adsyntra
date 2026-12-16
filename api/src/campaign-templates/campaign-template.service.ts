@@ -86,7 +86,7 @@ export function detectBusinessIndustry(
 ): CampaignTemplateIndustry {
   const value = `${businessName} ${businessDescription}`.toLowerCase();
 
-  if (/\b(e-commerce|ecommerce|online store|shops?|shopping|sell products|product store|fashion|clothing|apparel|garments?|boutique|streetwear|footwear|shoes?|sneakers?|retail)\b/.test(value)) return "ECOMMERCE";
+  if (/\b(e-commerce|ecommerce|online store|shops?|shopping|sell products|product store|fashion|clothing|apparel|clothes|garments?|boutique|streetwear|footwear|shoes?|sneakers?|retail)\b/.test(value)) return "ECOMMERCE";
   if (/\b(real estate|realty|property|properties|flats|apartments|plots|builder|broker)\b/.test(value)) return "REAL_ESTATE";
   if (/\b(school|college|institute|education|courses?|training|coaching|academy|tuition)\b/.test(value)) return "EDUCATION";
   if (/\b(saas|software|apps?|platform|subscription|demo request|cloud product)\b/.test(value)) return "SAAS";

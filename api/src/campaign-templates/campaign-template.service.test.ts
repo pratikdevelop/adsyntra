@@ -40,7 +40,7 @@ test("apparel vertical resolves to four differentiated playbooks", () => {
   assert.deepEqual(
     result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION")
       .map(item => item.marketingPlaybook?.useCaseId).sort(),
-    ["CATEGORY_CATALOG_SALES", "LOCAL_STORE_ENQUIRIES", "NEW_COLLECTION_LAUNCH", "PRODUCT_DISCOVERY"],
+    ["CATEGORY_PRODUCT_SALES", "LOCAL_STYLING_ENQUIRIES", "NEW_COLLECTION_LAUNCH", "PRODUCT_DISCOVERY"],
   );
 });
 

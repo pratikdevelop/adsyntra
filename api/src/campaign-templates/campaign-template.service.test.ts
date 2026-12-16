@@ -7,6 +7,7 @@ import {
   searchCampaignTemplates,
   validateCampaignTemplateQuery,
   validateCampaignTemplateHierarchy,
+  validateCampaignTemplateCatalog,
 } from "./campaign-template.service.js";
 import { CAMPAIGN_STARTER_TEMPLATES } from "./campaign-template.catalog.js";
 
@@ -25,7 +26,7 @@ test("product or service input can identify an apparel vertical when the saved b
   });
   assert.equal(result.matching.industry, "ECOMMERCE");
   assert.equal(result.matching.verticalId, "APPAREL_FASHION");
-  assert.equal(result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION").length, 4);
+  assert.equal(result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION").length, 5);
 });
 
 test("apparel vertical resolves to four differentiated playbooks", () => {
@@ -40,13 +41,13 @@ test("apparel vertical resolves to four differentiated playbooks", () => {
   assert.deepEqual(
     result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION")
       .map(item => item.marketingPlaybook?.useCaseId).sort(),
-    ["CATEGORY_PRODUCT_SALES", "LOCAL_STYLING_ENQUIRIES", "NEW_COLLECTION_LAUNCH", "PRODUCT_DISCOVERY"],
+    ["CATEGORY_PRODUCT_SALES", "LOCAL_STYLING_ENQUIRIES", "NEW_COLLECTION_LAUNCH", "NEW_CUSTOMER_ACQUISITION", "PRODUCT_DISCOVERY"],
   );
 });
 
 test("apparel playbooks distinguish strategy, audience, requirements and provider support", () => {
   const apparel = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION");
-  assert.equal(apparel.length, 4);
+  assert.equal(apparel.length, 5);
   for (const template of apparel) {
     const playbook = template.marketingPlaybook;
     assert.ok(playbook);
@@ -93,6 +94,64 @@ test("apparel provider hierarchy follows the playbook's intended architecture", 
   }
 });
 
+test("catalog lifecycle and capability validation cover 17 vertical use cases plus one fallback", () => {
+  assert.deepEqual(validateCampaignTemplateCatalog(), []);
+  const active = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "ACTIVE");
+  const deprecated = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "DEPRECATED");
+  assert.equal(active.length, 18);
+  assert.equal(deprecated.length, 6);
+  assert.equal(active.filter(item => item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK").length, 1);
+  assert.ok(active.every(item => item.marketingPlaybook?.schemaVersion === 2));
+  assert.ok(active.every(item => item.marketingPlaybook?.supportedObjectives?.includes(item.objective)));
+  assert.ok(active.every(item => item.providers.includes("googleAds")));
+});
+
+test("industry playbook recommendations are selected for each supported vertical", () => {
+  const cases = [
+    { vertical: "ECOMMERCE_GENERAL", industry: "ECOMMERCE", description: "We run an online retail store selling household and lifestyle products.", templateId: "ecommerce-sales-search" },
+    { vertical: "LOCAL_SERVICES", industry: "LOCAL_SERVICES", description: "We provide plumbing, electrical repairs and home maintenance services in defined service areas.", templateId: "local-services-leads" },
+    { vertical: "EDUCATION", industry: "EDUCATION", description: "We are an institute offering professional courses, classroom training and admissions support.", templateId: "education-course-leads" },
+    { vertical: "REAL_ESTATE", industry: "REAL_ESTATE", description: "We are a real estate developer marketing residential property projects.", templateId: "real-estate-leads" },
+    { vertical: "SAAS", industry: "SAAS", description: "We provide a SaaS software platform for business workflows and subscriptions.", templateId: "saas-demo-leads" },
+    { vertical: "HOSPITALITY", industry: "HOSPITALITY", description: "We operate a hotel, restaurant and event venue with booking enquiries.", templateId: "hospitality-booking-leads" },
+  ] as const;
+  for (const item of cases) {
+    const result = searchCampaignTemplates({ businessDescription: item.description });
+    assert.equal(result.matching.verticalId, item.vertical);
+    assert.equal(result.matching.industry, item.industry);
+    const recommended = result.templates.find(template => template.id === item.templateId);
+    assert.ok(recommended, `Expected ${item.templateId} for ${item.vertical}`);
+    assert.equal(recommended.marketingPlaybook?.verticalId, item.vertical);
+    assert.equal(recommended.lifecycleStatus, "ACTIVE");
+    assert.ok(result.recommendations.some(recommendation => recommendation.templateId === item.templateId));
+    assert.equal(result.templates.some(template => template.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"), false);
+  }
+});
+
+test("unknown businesses receive the single clearly labelled General fallback", () => {
+  const result = searchCampaignTemplates({
+    businessName: "Northstar Ventures",
+    businessDescription: "We are a new mixed business and our exact product category is still being defined.",
+  });
+  assert.equal(result.matching.verticalId, "GENERAL_FALLBACK");
+  assert.equal(result.templates.length, 1);
+  assert.equal(result.templates[0]?.id, "general-website-traffic");
+  assert.match(result.templates[0]?.marketingPlaybook?.useCaseLabel ?? "", /fallback/i);
+});
+
+test("business model filtering excludes incompatible use cases without inventing a model", () => {
+  const local = searchCampaignTemplates({
+    businessName: "Indore Home Repairs",
+    businessDescription: "We provide plumbing, electrical repairs and home maintenance services in defined service areas.",
+    businessModel: "SERVICE_AREA",
+  });
+  assert.ok(local.templates.some(template => template.id === "local-services-leads"));
+  assert.ok(local.templates.some(template => template.id === "local-service-consultation-requests"));
+  assert.ok(local.templates.every(template =>
+    template.marketingPlaybook?.businessFit.businessModels.includes("SERVICE_AREA") ||
+    template.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"));
+});
+
 test("business description matching identifies supported industries", () => {
   assert.equal(detectBusinessIndustry(clothingBusiness.businessDescription, clothingBusiness.businessName), "ECOMMERCE");
   assert.equal(detectBusinessVertical("We sell everyday clothes and apparel."), "APPAREL_FASHION");
@@ -122,7 +181,7 @@ test("business matching ranks industry templates before general templates", () =
   assert.equal(result.matching.method, "KEYWORD_RULES");
   assert.ok(result.templates.length > 0);
   assert.equal(result.templates[0]?.industry, "ECOMMERCE");
-  assert.ok(result.templates.some((item) => item.industry === "GENERAL"));
+  assert.equal(result.templates.some((item) => item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"), false);
 });
 
 test("objective, provider and search filters are applied on the server", () => {

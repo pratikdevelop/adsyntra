@@ -3079,6 +3079,7 @@ function CampaignBuilder({
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
+  const templateMarketingPlaybook = start.kind === "restored" ? start.marketingPlaybook : undefined;
   const [aiCreativePrompt, setAiCreativePrompt] = useState(prefill.creativePrompt);
   const [aiCreativeStyle, setAiCreativeStyle] = useState<string>(prefill.creativeStyle);
   const [aiCreativeAspectRatio, setAiCreativeAspectRatio] =
@@ -13054,6 +13055,50 @@ function CampaignBuilder({
           </p>
         </div>
       </Paper>
+
+      {templateMarketingPlaybook && (
+        <Paper
+          elevation={0}
+          variant="outlined"
+          sx={{ mt: 2.5, p: { xs: 2, sm: 2.5 }, borderRadius: 3, borderColor: "primary.200", bgcolor: "background.paper" }}
+        >
+          <Stack spacing={1.25}>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+              <Chip size="small" color="primary" label={templateMarketingPlaybook.useCaseLabel} />
+              <Chip size="small" variant="outlined" label={templateMarketingPlaybook.strategy.funnelStage.toLowerCase() + " stage"} />
+              <Typography variant="caption" color="text.secondary">Template strategy</Typography>
+            </Stack>
+            <Typography variant="subtitle1" fontWeight={850}>{templateMarketingPlaybook.strategy.businessProblem}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {templateMarketingPlaybook.strategy.whyThisFits}
+            </Typography>
+            <Typography variant="body2">
+              <strong>Primary action:</strong> {templateMarketingPlaybook.strategy.primaryAction}
+            </Typography>
+            {templateMarketingPlaybook.providerPlans.googleAds?.adGroups?.map(group => (
+              <Box key={group.id} sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+                <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
+                <Typography variant="caption" color="text.secondary">{group.rationale}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Suggested keyword themes only — not applied as active keywords: {group.keywordThemes.join(" · ")}
+                </Typography>
+              </Box>
+            ))}
+            {templateMarketingPlaybook.providerPlans.googleAds?.assetGroup && (
+              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+                <Typography variant="body2" fontWeight={800}>{templateMarketingPlaybook.providerPlans.googleAds.assetGroup.name}</Typography>
+                <Typography variant="caption" color="text.secondary">{templateMarketingPlaybook.providerPlans.googleAds.assetGroup.rationale}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Suggested search themes only — not applied to Asset Group targeting: {templateMarketingPlaybook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ")}
+                </Typography>
+              </Box>
+            )}
+            <Alert severity="info" variant="outlined" sx={{ borderRadius: 2 }}>
+              This playbook is guidance, not an automatic campaign configuration. Confirm your account resources, conversion tracking, location, budget, bidding and targeting in the relevant steps. Nothing is launched by this panel.
+            </Alert>
+          </Stack>
+        </Paper>
+      )}
 
       {
         <div className="mt-8  pb-2">

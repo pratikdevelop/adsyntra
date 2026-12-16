@@ -198,7 +198,7 @@ test("business model filtering excludes incompatible use cases without inventing
 test("recommendation explanations are grounded in playbook fit and advertiser provenance", () => {
   const result = searchCampaignTemplates({
     ...clothingBusiness,
-    productOrService: "New autumn clothing collection",
+    productOrService: "New autumn apparel collection",
     objective: "SALES",
   });
   assert.ok(result.recommendations.length > 0);

@@ -127,6 +127,7 @@ function createRecommendation(
 
 function fallbackResult(
   result: CampaignTemplateSearchResult,
+  query: CampaignTemplateQuery,
 ): CampaignTemplateSearchResult {
   return {
     ...result,
@@ -147,7 +148,7 @@ function fallbackResult(
 export async function searchCampaignTemplatesWithRecommendations(
   query: CampaignTemplateQuery,
 ): Promise<CampaignTemplateSearchResult> {
-  const base = fallbackResult(searchCampaignTemplates(query));
+  const base = fallbackResult(searchCampaignTemplates(query), query);
   const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey || base.templates.length < 2 || query.query?.trim()) return base;
 

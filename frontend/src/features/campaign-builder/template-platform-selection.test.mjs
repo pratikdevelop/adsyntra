@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CAMPAIGN_STARTER_TEMPLATES as starters } from "../../../../api/src/campaign-templates/campaign-template.catalog.ts";
+import { CAMPAIGN_STARTER_TEMPLATES as allStarters } from "../../../../api/src/campaign-templates/campaign-template.catalog.ts";
+const starters = allStarters.filter(item => item.lifecycleStatus === "ACTIVE");
 import * as personalizers from "../campaign-template-picker/campaign-template-personalization.ts";
 import { prepareTemplateHandoff, resolveCampaignTemplate } from "../campaign-template-picker/campaign-template-handoff.ts";
 import { alternativeStarters, selectTemplatePlatforms, templatePrefill } from "./template-platform-selection.ts";
@@ -27,8 +28,8 @@ function restore(item, extra = "", builderParams = { providers: item.providers.j
   });
 }
 
-test("14 catalog starters × 4 account states select only supported, available providers", () => {
-  assert.equal(starters.length, 14);
+test("18 active catalog starters × 4 account states select only supported, available providers", () => {
+  assert.equal(starters.length, 18);
   const mismatches = [];
   for (const item of starters) {
     const { handoffPayload, handoffStorageKey, url } = prepareTemplateHandoff(item, {
@@ -53,8 +54,9 @@ test("14 catalog starters × 4 account states select only supported, available p
   assert.deepEqual(mismatches, []);
 });
 
-const dual = starters.find(item => item.id === "local-services-leads");
-const pmax = starters.find(item => item.id === "general-performance-max-sales");
+const legacyDual = allStarters.find(item => item.id === "general-lead-enquiries");
+const pmax = allStarters.find(item => item.id === "general-performance-max-sales");
+const dual = legacyDual;
 const both = connections([google, meta]);
 
 test("URL, stored list and hierarchy take precedence in order", () => {
@@ -119,7 +121,7 @@ test("flat copy and provider settings cannot leak into an added manual branch", 
     googleCampaignType: "DISPLAY", metaPrimaryText: "Original", metaOptimizationGoal: "LEAD_GENERATION",
   };
   const googleOnly = templatePrefill(restore(pmax, "", values));
-  const metaOnly = templatePrefill(restore(starters.find(item => item.id === "general-app-promotion"), "", values));
+  const metaOnly = templatePrefill(restore(allStarters.find(item => item.id === "general-app-promotion"), "", values));
   const manual = templatePrefill(resolveCampaignTemplate("", () => null));
   for (const key of Object.keys(manual)) {
     if (key.startsWith("meta")) assert.equal(googleOnly[key], manual[key], key);

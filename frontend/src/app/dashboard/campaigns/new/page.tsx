@@ -13076,6 +13076,23 @@ function CampaignBuilder({
             <Typography variant="body2">
               <strong>Primary action:</strong> {templateMarketingPlaybook.strategy.primaryAction}
             </Typography>
+            {templateMarketingPlaybook.audienceSegments.length > 0 && (
+              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+                <Typography variant="body2" fontWeight={800}>Audience hypotheses — review, not active targeting</Typography>
+                {templateMarketingPlaybook.audienceSegments.map(segment => (
+                  <Box key={segment.id} sx={{ mt: 0.9 }}>
+                    <Typography variant="body2" fontWeight={700}>{segment.label}</Typography>
+                    <Typography variant="caption" color="text.secondary" display="block">{segment.intent}</Typography>
+                    <Typography variant="caption" color="text.secondary" display="block">{segment.rationale}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            )}
+            {templateMarketingPlaybook.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+              <Alert severity="warning" variant="outlined" sx={{ borderRadius: 2 }}>
+                Meta preview only: {templateMarketingPlaybook.providerPlans.metaAds.limitation}
+              </Alert>
+            )}
             {templateMarketingPlaybook.providerPlans.googleAds?.adGroups?.map(group => (
               <Box key={group.id} sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
                 <Typography variant="body2" fontWeight={800}>{group.name}</Typography>

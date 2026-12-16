@@ -17,6 +17,8 @@ import type {
   GoogleAdsPlacementSuggestion,
   MetaAdsPlacementSuggestion,
   CampaignTemplateMarketingPlaybook,
+  CampaignTemplateGoogleAdGroupPlan,
+  CampaignTemplateVerticalId,
 } from "./campaign-template.types.js";
 
 export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
@@ -560,6 +562,86 @@ function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemp
   return value;
 }
 
+interface SearchPlaybookInput {
+  verticalId: CampaignTemplateVerticalId;
+  useCaseId: string;
+  useCaseLabel: string;
+  fit: string;
+  categories: string[];
+  businessModels: string[];
+  notSuitableFor: string[];
+  problem: string;
+  funnelStage: CampaignTemplateMarketingPlaybook["strategy"]["funnelStage"];
+  primaryAction: string;
+  why: string;
+  whenToUse: string[];
+  whenNotToUse: string[];
+  messageAngles: CampaignTemplateMarketingPlaybook["strategy"]["messageAngles"];
+  audiences: CampaignTemplateMarketingPlaybook["audienceSegments"];
+  performanceGoal: "CONVERSIONS" | "CLICKS";
+  destination: string;
+  prerequisites: string[];
+  adGroup: CampaignTemplateGoogleAdGroupPlan;
+  meta: Omit<NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]>, "availability">;
+  creativeConcept: string;
+  copyApproach: string;
+  formats: string[];
+  assets: string[];
+  setup: CampaignTemplateMarketingPlaybook["setupRequirements"];
+  outcome: string;
+  metrics: string[];
+  tracking: string[];
+}
+
+function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPlaybook {
+  return {
+    schemaVersion: 1,
+    verticalId: input.verticalId,
+    useCaseId: input.useCaseId,
+    useCaseLabel: input.useCaseLabel,
+    businessFit: {
+      summary: input.fit,
+      productCategories: input.categories,
+      businessModels: input.businessModels,
+      notSuitableFor: input.notSuitableFor,
+    },
+    strategy: {
+      businessProblem: input.problem,
+      funnelStage: input.funnelStage,
+      primaryAction: input.primaryAction,
+      whyThisFits: input.why,
+      whenToUse: input.whenToUse,
+      whenNotToUse: input.whenNotToUse,
+      messageAngles: input.messageAngles,
+    },
+    audienceSegments: input.audiences,
+    providerPlans: {
+      googleAds: {
+        availability: "SUPPORTED",
+        campaignType: "SEARCH",
+        performanceGoal: input.performanceGoal,
+        destinationIntent: input.destination,
+        prerequisites: input.prerequisites,
+        adGroups: [input.adGroup],
+      },
+      metaAds: { ...input.meta, availability: "PREVIEW_ONLY" },
+    },
+    creativePlan: {
+      concept: input.creativeConcept,
+      copyApproach: input.copyApproach,
+      formatRecommendations: input.formats,
+      requiredAssets: input.assets,
+      destinationIntent: input.destination,
+    },
+    setupRequirements: input.setup,
+    measurement: {
+      primaryOutcome: input.outcome,
+      supportingMetrics: input.metrics,
+      trackingRequirements: input.tracking,
+    },
+  };
+}
+
 type CampaignStarterTemplateInput = Omit<
   CampaignStarterTemplate,
   "googleHeadlines" | "googleDescriptions" | "googleLongHeadlines" | "metaPrimaryText" | "metaHeadline" |
@@ -806,7 +888,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Reach shoppers looking for products like yours and send them to a relevant product or collection page.",
     industry: "ECOMMERCE",
     objective: "SALES",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "OFFSITE_CONVERSIONS",
@@ -816,6 +898,41 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     metaPrimaryText: "Explore [Brand Name]'s [product category]. Browse product details and find an option that fits your needs.",
     metaHeadline: "Explore the collection",
     metaDescription: "See product details on the website.",
+    marketingPlaybook: searchPlaybook({
+  verticalId: "ECOMMERCE_GENERAL", useCaseId: "PRODUCT_CATEGORY_SEARCH_SALES", useCaseLabel: "Product category search sales",
+  fit: "For online retailers with current product pages and a clear purchase flow.",
+  categories: ["Consumer products", "Product categories", "Online retail collections"], businessModels: ["ONLINE_ONLY", "HYBRID"],
+  notSuitableFor: ["Businesses without an online checkout or approved purchase destination", "Service-only businesses without product pages"],
+  problem: "Shoppers researching a product category need a relevant page to evaluate products and complete a purchase.",
+  funnelStage: "CONVERSION", primaryAction: "Visit a product/category page and complete a purchase.",
+  why: "High-intent product and category searches can be matched to a specific landing page and measurable purchase action.",
+  whenToUse: ["Product pages are current", "Checkout works on mobile and desktop", "Purchase conversion tracking is verified"],
+  whenNotToUse: ["Product pages or checkout are unavailable", "Product availability or claims cannot be verified", "The business is primarily seeking offline enquiries"],
+  messageAngles: [
+    { id: "category-intent", label: "Category intent", angle: "Lead with the exact product category being searched.", proofRequired: ["Verified category and matching landing page"] },
+    { id: "product-detail", label: "Product detail", angle: "Highlight product information substantiated on the destination page.", proofRequired: ["Current product details and accurate claims"] },
+    { id: "offer-confirmed", label: "Confirmed offer", angle: "Mention an offer only after terms and eligibility are confirmed.", proofRequired: ["Advertiser-approved offer terms and dates"] }
+  ],
+  audiences: [
+    { id: "category-intent-shoppers", label: "Category-intent shoppers", intent: "Searching for a product type or category before purchase.", rationale: "Their query maps to a relevant category or product page.", exclusionsToConsider: ["Unavailable products", "Categories not sold by the retailer"] },
+    { id: "brand-product-searchers", label: "Brand and product searchers", intent: "Searching for a brand, product name or specification.", rationale: "Specific product intent should lead to its matching page.", exclusionsToConsider: ["Discontinued items", "Unsupported claims"] }
+  ],
+  performanceGoal: "CONVERSIONS", destination: "A live product or category page with a working purchase flow.",
+  prerequisites: ["Verified product/category URL", "Current product details and availability", "Purchase conversion action with value/currency tracking"],
+  adGroup: { id: "product-category-intent", name: "Product and category intent", purpose: "Capture product/category searches that share a relevant landing page.", rationale: "Split brand, category or product lines only when pages and intent materially differ.", keywordThemes: ["[product category] online", "buy [product type]", "[brand] [product name]", "shop [product category]"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "SALES", optimizationGoal: "OFFSITE_CONVERSIONS", rationale: "A Meta sales strategy can be reviewed, but the current general Meta creation path does not expose this standard workflow for launch.", destinationIntent: "Verified product/category page with working checkout.", prerequisites: ["Meta Pixel or Conversions API purchase event", "Verified product destination", "Page/Instagram identity"], limitation: "Preview only. No standard Meta sales campaign is submitted from this template." },
+  creativeConcept: "Show actual products or a coherent category selection using current imagery and clear product context.",
+  copyApproach: "Use accurate product/category names and verifiable details. Do not add price, discount, stock or delivery claims unless confirmed.",
+  formats: ["Google Responsive Search Ad copy", "Product-led imagery for supported media workflows"],
+  assets: ["Current product imagery", "Verified product/category landing page", "Brand assets when used"],
+  setup: [
+    { id: "product-category", label: "Advertised product category", whyNeeded: "Aligns search themes and copy with products actually sold.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "product-url", label: "Product or category URL", whyNeeded: "The landing page must contain advertised products.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "purchase-tracking", label: "Purchase conversion and value tracking", whyNeeded: "Measures and optimises a purchase-focused campaign.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+    { id: "offer-details", label: "Confirmed offer terms (if any)", whyNeeded: "Avoids unverified discounts or offer conditions.", requiredBeforeLaunch: false, inputType: "OPTIONAL_CONFIRMATION" }
+  ],
+  outcome: "Verified purchases and purchase conversion value.", metrics: ["Search term relevance", "Product page engagement", "Add-to-cart events", "Purchase conversion rate"], tracking: ["Verify purchase event, transaction value and currency before launch."]
+}),
   }),
   template({
     id: "ecommerce-website-traffic",
@@ -823,11 +940,44 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Introduce a product range and bring relevant visitors to a focused collection page.",
     industry: "ECOMMERCE",
     objective: "WEBSITE_TRAFFIC",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CLICKS",
     metaOptimizationGoal: "LANDING_PAGE_VIEWS",
     tags: ["collection", "website visits", "product range"],
+    marketingPlaybook: searchPlaybook({
+  verticalId: "ECOMMERCE_GENERAL", useCaseId: "COLLECTION_DISCOVERY_TRAFFIC", useCaseLabel: "Collection discovery traffic",
+  fit: "For retailers who want shoppers to discover a defined collection or category before selecting products.",
+  categories: ["Product collections", "Seasonal ranges", "Defined product categories"], businessModels: ["ONLINE_ONLY", "HYBRID"],
+  notSuitableFor: ["Businesses without a live collection/category page", "Campaigns ready to optimise for a measured purchase rather than discovery visits"],
+  problem: "Potential customers may be interested in a product category but need a relevant collection page to explore the range.",
+  funnelStage: "DISCOVERY", primaryAction: "Visit and browse a relevant collection or category page.",
+  why: "Category and collection discovery searches can be routed to a focused destination and measured as qualified site visits.",
+  whenToUse: ["A collection/category page is live", "The destination describes the range", "The business wants discovery traffic rather than direct purchase optimisation"],
+  whenNotToUse: ["The page is generic or unrelated to search intent", "Purchase optimisation is the stated goal and measurement is ready", "The collection is no longer available"],
+  messageAngles: [
+    { id: "collection-introduction", label: "Collection introduction", angle: "Introduce the actual collection and show what shoppers can browse.", proofRequired: ["Confirmed collection name and live URL"] },
+    { id: "category-exploration", label: "Category exploration", angle: "Describe the product category using the retailer's real taxonomy.", proofRequired: ["Accurate product/category details"] },
+    { id: "range-navigation", label: "Range navigation", angle: "Explain what shoppers will find on the collection page.", proofRequired: ["Current product selection and page content"] }
+  ],
+  audiences: [
+    { id: "category-researchers", label: "Category researchers", intent: "Exploring a product type, style or collection before choosing.", rationale: "A relevant category page helps compare products and browse the range.", exclusionsToConsider: ["Unrelated product categories", "Unavailable collections"] },
+    { id: "new-range-discoverers", label: "New-range discoverers", intent: "Looking for recent or seasonal product ranges.", rationale: "Collection messaging is relevant only while the range is current.", exclusionsToConsider: ["Expired seasonal collections"] }
+  ],
+  performanceGoal: "CLICKS", destination: "A live collection/category page matching the advertised range.",
+  prerequisites: ["Verified collection/category URL", "Current page content and products", "Mobile-friendly destination"],
+  adGroup: { id: "collection-discovery", name: "Collection and category discovery", purpose: "Capture research and discovery queries for one product range.", rationale: "Create separate groups only for materially different destinations.", keywordThemes: ["explore [product category]", "[product collection] online", "[brand] collections", "styles of [product type]"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "WEBSITE_TRAFFIC", optimizationGoal: "LANDING_PAGE_VIEWS", rationale: "A Meta traffic concept is useful for planning, but the current general Meta creation flow does not provide a standard launch path for this setup.", destinationIntent: "A live collection or category page.", prerequisites: ["Verified destination page", "Meta Page/Instagram identity", "Page-view measurement where used"], limitation: "Preview only. This template does not submit a general Meta traffic campaign." },
+  creativeConcept: "A collection overview that shows the range a shopper will discover after clicking.",
+  copyApproach: "Invite exploration and use current product/category information. Do not imply newness or limited availability without confirmation.",
+  formats: ["Google Responsive Search Ad copy", "Product/category imagery for supported media workflows"],
+  assets: ["Current collection photography", "Verified collection/category page", "Brand assets when used"],
+  setup: [
+    { id: "collection-page", label: "Collection/category page", whyNeeded: "The destination must match the product range described.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "category-details", label: "Products included in the range", whyNeeded: "Keeps the advertised category accurate and current.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" }
+  ],
+  outcome: "Relevant visits to the selected collection/category page.", metrics: ["Search term relevance", "Click-through rate", "Landing-page engagement", "Product detail page views"], tracking: ["Configure page-view and downstream events that match the business objective."]
+}),
   }),
   template({
     id: "local-services-leads",
@@ -835,7 +985,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Reach people looking for a local service and guide them to request a quote or contact your team.",
     industry: "LOCAL_SERVICES",
     objective: "LEADS",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "LEAD_GENERATION",
@@ -845,6 +995,41 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     metaPrimaryText: "Need help with [service]? Learn about the services offered by [Business Name] and send an enquiry.",
     metaHeadline: "Request service information",
     metaDescription: "Tell us what you need.",
+    marketingPlaybook: searchPlaybook({
+  verticalId: "LOCAL_SERVICES", useCaseId: "LOCAL_SERVICE_LEAD_CAPTURE", useCaseLabel: "Local service lead capture",
+  fit: "For service providers serving a defined area who can respond to calls, quote requests or forms.",
+  categories: ["Home services", "Repairs and maintenance", "Professional local services"], businessModels: ["SERVICE_AREA", "STORE_FRONT", "HYBRID"],
+  notSuitableFor: ["Online-only services with no contact path", "Businesses unable to serve or respond in the selected area"],
+  problem: "People with a current service need want to find an appropriate provider and understand how to request help.",
+  funnelStage: "CONVERSION", primaryAction: "Submit a service enquiry or contact the provider.",
+  why: "Local service queries indicate a clear need and can be routed to a service-specific page or enquiry path.",
+  whenToUse: ["The advertised service is currently offered", "Service areas and contact methods are confirmed", "Calls/forms can be measured and handled"],
+  whenNotToUse: ["The service is unavailable in the selected location", "The team cannot respond to enquiries", "The destination or contact details do not work"],
+  messageAngles: [
+    { id: "service-fit", label: "Service fit", angle: "Describe the exact service offered and request types accepted.", proofRequired: ["Confirmed service list and eligibility"] },
+    { id: "local-coverage", label: "Local coverage", angle: "Mention only verified service locations or coverage areas.", proofRequired: ["Current service-area list"] },
+    { id: "quote-process", label: "Quote/contact process", angle: "Explain how a customer can request information or a quote.", proofRequired: ["Working contact workflow and response process"] }
+  ],
+  audiences: [
+    { id: "active-service-seekers", label: "Active service seekers", intent: "Searching for the specific service or repair they need.", rationale: "Their need maps to the provider's service page and enquiry action.", exclusionsToConsider: ["Services not offered", "Areas outside confirmed coverage"] },
+    { id: "local-provider-comparers", label: "Local provider comparers", intent: "Comparing providers for a defined service in an area.", rationale: "Factual service details and a clear contact path support consideration.", exclusionsToConsider: ["Locations not served", "Unsupported credentials or guarantees"] }
+  ],
+  performanceGoal: "CONVERSIONS", destination: "A service-specific page with working call, quote or enquiry method.",
+  prerequisites: ["Verified service list and service areas", "Working phone/form destination", "Measurable call or lead conversion action"],
+  adGroup: { id: "service-intent", name: "Service and local intent", purpose: "Capture queries for one defined local service and its service area.", rationale: "Separate by service only when each has a distinct page and meaningful search intent.", keywordThemes: ["[service] near me", "[service] in [city]", "request [service] quote", "[business name] [service]"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "LEADS", optimizationGoal: "LEAD_GENERATION", rationale: "A Meta lead concept can be planned, but general Meta Lead Ads are not enabled through the current provider creation route.", destinationIntent: "Verified service enquiry page or approved contact path.", prerequisites: ["Verified Page identity", "Approved lead/contact destination", "Confirmed service area and lead-response process"], limitation: "Preview only. Do not present as a launch-ready general Meta Lead Ads campaign." },
+  creativeConcept: "Show the actual service being delivered in a credible setting, with a clear enquiry path.",
+  copyApproach: "Describe confirmed services and locations; do not invent response times, guarantees, licences or prices.",
+  formats: ["Google Responsive Search Ad copy", "Service-in-action imagery for supported formats"],
+  assets: ["Accurate service photography", "Verified service landing page", "Current business identity assets"],
+  setup: [
+    { id: "service-name", label: "Service being advertised", whyNeeded: "Ensures copy matches a service the business offers.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "service-areas", label: "Service areas", whyNeeded: "Prevents ads implying service where the business cannot operate.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "lead-tracking", label: "Lead/call conversion action", whyNeeded: "Measures the primary contact action.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+    { id: "credentials", label: "Credentials or guarantees (if mentioned)", whyNeeded: "Claims must be verified and appropriate to the market.", requiredBeforeLaunch: false, inputType: "OPTIONAL_CONFIRMATION" }
+  ],
+  outcome: "Qualified service leads or contact actions.", metrics: ["Calls and forms", "Search term relevance", "Lead qualification rate", "Cost per qualified enquiry"], tracking: ["Verify form/call tracking and prevent duplicate lead events."]
+}),
   }),
   template({
     id: "education-course-leads",
@@ -852,7 +1037,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Help prospective learners discover a course and request information about curriculum, eligibility or admissions.",
     industry: "EDUCATION",
     objective: "LEADS",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "LEAD_GENERATION",
@@ -862,6 +1047,41 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     metaPrimaryText: "Considering [subject or course]? Explore the programme details and request information from [Institute].",
     metaHeadline: "Explore course details",
     metaDescription: "Get course information.",
+    marketingPlaybook: searchPlaybook({
+  verticalId: "EDUCATION", useCaseId: "COURSE_ENQUIRY_CAPTURE", useCaseLabel: "Course and admissions enquiries",
+  fit: "For schools, institutes, universities and training providers with a current course page and admissions enquiry process.",
+  categories: ["Degree programmes", "Professional courses", "Training and coaching", "Short courses"], businessModels: ["ONLINE_ONLY", "IN_PERSON", "HYBRID"],
+  notSuitableFor: ["Providers without current course information", "Campaigns where admissions are closed or the team cannot respond"],
+  problem: "Prospective learners need curriculum, format and eligibility information before deciding whether to enquire.",
+  funnelStage: "CONSIDERATION", primaryAction: "Request course or admissions information.",
+  why: "Course-specific search intent can be matched to the correct programme page and measured as a qualified enquiry.",
+  whenToUse: ["Course details and admissions status are current", "Eligibility and delivery mode are described", "An admissions team can respond"],
+  whenNotToUse: ["Admissions are closed or the programme is unavailable", "Course claims or outcomes are unverified", "The page does not describe the advertised programme"],
+  messageAngles: [
+    { id: "curriculum", label: "Curriculum clarity", angle: "Describe verified subjects, modules or learning outcomes.", proofRequired: ["Approved course curriculum"] },
+    { id: "eligibility", label: "Eligibility and format", angle: "Explain eligibility, duration and delivery mode.", proofRequired: ["Current entry criteria, duration and format"] },
+    { id: "admissions", label: "Admissions enquiry", angle: "Explain the next step to request official course information.", proofRequired: ["Current admissions process and contact"] }
+  ],
+  audiences: [
+    { id: "course-researchers", label: "Course researchers", intent: "Comparing programmes, subjects or training options.", rationale: "Course queries should land on the exact programme page.", exclusionsToConsider: ["Courses not offered", "Unsupported locations or modes"] },
+    { id: "admissions-planners", label: "Admissions planners", intent: "Looking for admission requirements, course format or application steps.", rationale: "A clear admissions destination supports informed enquiries.", exclusionsToConsider: ["Expired admission periods", "Outdated programme details"] }
+  ],
+  performanceGoal: "CONVERSIONS", destination: "An official course/programme page with current curriculum, eligibility and enquiry details.",
+  prerequisites: ["Verified course page and programme name", "Current admissions and eligibility information", "Measurable enquiry conversion action"],
+  adGroup: { id: "course-intent", name: "Course and admissions intent", purpose: "Capture searches for one programme or closely related course topic.", rationale: "Separate by course when destination and eligibility differ.", keywordThemes: ["[course name] admission", "[subject] course in [city]", "[institute] [programme]", "[course type] eligibility"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "LEADS", optimizationGoal: "LEAD_GENERATION", rationale: "The education lead concept can be planned, but general Meta Lead Ads are not exposed by the current provider creation route.", destinationIntent: "Official course information or approved enquiry destination.", prerequisites: ["Verified Page identity", "Current programme/admissions information", "Approved enquiry workflow"], limitation: "Preview only. No general Meta Lead Ads campaign is submitted from this template." },
+  creativeConcept: "Show a real learning environment, course material or instructor-led session representing the advertised programme.",
+  copyApproach: "Use verified course names, curriculum and eligibility. Avoid unverified placement, ranking, salary or guaranteed outcome claims.",
+  formats: ["Google Responsive Search Ad copy", "Authentic course/classroom imagery for supported placements"],
+  assets: ["Approved course information", "Authentic learning imagery", "Official programme landing page"],
+  setup: [
+    { id: "course-name", label: "Course/programme name", whyNeeded: "Makes search intent and landing-page mapping specific.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "programme-page", label: "Official programme page", whyNeeded: "Course details must be available before an enquiry.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "admissions-status", label: "Current admissions status", whyNeeded: "Avoids promoting closed or unavailable programmes.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "lead-tracking", label: "Enquiry conversion action", whyNeeded: "Measures course or admissions enquiries.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" }
+  ],
+  outcome: "Qualified course/admissions enquiries.", metrics: ["Enquiry form submissions", "Lead qualification rate", "Course page engagement", "Search term relevance"], tracking: ["Verify enquiry events and define a qualified lead."]
+}),
   }),
   template({
     id: "real-estate-leads",
@@ -869,7 +1089,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Reach people researching property options and guide them to project details or a site-visit enquiry.",
     industry: "REAL_ESTATE",
     objective: "LEADS",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "LEAD_GENERATION",
@@ -879,6 +1099,41 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     metaPrimaryText: "Explore [Project Name]. Review the available property information and send an enquiry to learn more.",
     metaHeadline: "View project details",
     metaDescription: "Request more information.",
+    marketingPlaybook: searchPlaybook({
+  verticalId: "REAL_ESTATE", useCaseId: "PROPERTY_INFORMATION_LEADS", useCaseLabel: "Property information and site-visit enquiries",
+  fit: "For developers, brokers or property agencies advertising a specific project/listing with verified details and an enquiry process.",
+  categories: ["Residential property", "Commercial property", "Rental listings", "Property projects"], businessModels: ["DEVELOPER", "BROKERAGE", "AGENCY"],
+  notSuitableFor: ["Listings/projects without a verified destination", "Advertisers unable to substantiate location, price or availability claims"],
+  problem: "People researching a property or project need accurate information before requesting a discussion or site visit.",
+  funnelStage: "CONSIDERATION", primaryAction: "Request verified property information or a site-visit discussion.",
+  why: "Property-specific queries can route to a matching listing/project page with accurate information.",
+  whenToUse: ["The advertised property/project is active", "Location and listing details are verified", "The sales team can respond"],
+  whenNotToUse: ["The property is unavailable or information is outdated", "The page does not match the advertised project", "Material claims cannot be verified"],
+  messageAngles: [
+    { id: "project-details", label: "Project/listing details", angle: "Introduce the verified project or listing and location.", proofRequired: ["Current approved project/listing details and URL"] },
+    { id: "property-type", label: "Property type", angle: "State the actual property type without implying eligibility or suitability.", proofRequired: ["Accurate property category and listing details"] },
+    { id: "site-visit", label: "Site-visit enquiry", angle: "Invite an enquiry about visit arrangements without promising availability.", proofRequired: ["Confirmed enquiry and site-visit process"] }
+  ],
+  audiences: [
+    { id: "project-researchers", label: "Project and listing researchers", intent: "Searching for a defined property type, project or location.", rationale: "A matching page provides detail for informed consideration.", exclusionsToConsider: ["Expired/unavailable listings", "Locations outside the advertised project"] },
+    { id: "property-enquirers", label: "Property information enquirers", intent: "Looking for official information or a way to discuss a listing.", rationale: "A clear enquiry destination supports information requests without assumptions about purchasing capacity.", exclusionsToConsider: ["Unsupported financial or eligibility assumptions"] }
+  ],
+  performanceGoal: "CONVERSIONS", destination: "A project/listing page with current disclosures, location details and a working enquiry path.",
+  prerequisites: ["Verified project/listing page and advertiser identity", "Current location, availability and required disclosures", "Measurable enquiry conversion action", "Check applicable real-estate advertising rules for the target market"],
+  adGroup: { id: "property-project-intent", name: "Property and project intent", purpose: "Capture searches for the advertised property type, project or location.", rationale: "Keep queries together only when they refer to the same project/listing page.", keywordThemes: ["[project name] property", "[property type] in [location]", "[developer/agency] project", "property site visit [location]"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "LEADS", optimizationGoal: "LEAD_GENERATION", rationale: "The property lead concept can be reviewed, but current Meta launch support does not expose general lead workflow and target-market special-category rules need dedicated handling.", destinationIntent: "Verified project/listing page and compliant enquiry destination.", prerequisites: ["Verified Page identity and project details", "Confirm applicable Special Ad Category/geographic restrictions", "Approved enquiry destination"], limitation: "Preview only. Do not submit as general Meta property Lead Ads; perform market-specific policy checks before launch." },
+  creativeConcept: "Show the actual property/project or a factual location image; do not imply unbuilt or unverified features.",
+  copyApproach: "Use verified project details and disclosures. Do not invent prices, amenities, availability, approvals, returns or guarantees.",
+  formats: ["Google Responsive Search Ad copy", "Verified property/location imagery for eligible workflows"],
+  assets: ["Approved property images", "Verified project/listing page", "Required regulatory disclosures and identity assets"],
+  setup: [
+    { id: "project-listing", label: "Project or listing identity", whyNeeded: "Prevents mixing details from different properties.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "property-url", label: "Verified project/listing URL", whyNeeded: "The destination must contain advertised details and disclosures.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "regulatory-disclosures", label: "Required property registration/disclosures", whyNeeded: "Verify registration identifiers and disclosures required in the target jurisdiction.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "lead-tracking", label: "Enquiry conversion action", whyNeeded: "Measures property information or site-visit requests.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" }
+  ],
+  outcome: "Qualified property enquiries or site-visit requests.", metrics: ["Enquiry submissions", "Lead qualification rate", "Project page engagement", "Search term relevance"], tracking: ["Verify enquiry tracking and keep financial eligibility assumptions out of targeting/copy."]
+}),
   }),
   template({
     id: "saas-demo-leads",
@@ -886,7 +1141,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Reach teams researching a business solution and guide interested prospects to request a demo.",
     industry: "SAAS",
     objective: "LEADS",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "LEAD_GENERATION",
@@ -896,6 +1151,41 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     metaPrimaryText: "Looking to improve [workflow]? Explore [Product Name] and request a demo to see its available features.",
     metaHeadline: "Explore the product",
     metaDescription: "Request a product demo.",
+    marketingPlaybook: searchPlaybook({
+  verticalId: "SAAS", useCaseId: "SOFTWARE_DEMO_REQUESTS", useCaseLabel: "Software demo requests",
+  fit: "For software providers with a defined product, verified use cases and a working demo/sales-contact process.",
+  categories: ["B2B software", "Business platforms", "Subscription software", "Workflow tools"], businessModels: ["B2B", "B2C", "SELF_SERVE", "SALES_LED"],
+  notSuitableFor: ["Products without a live product page", "Advertisers unable to substantiate promoted features or outcomes"],
+  problem: "Teams researching software need to understand whether the product supports their workflow before requesting a demo.",
+  funnelStage: "CONSIDERATION", primaryAction: "Request a product demo or sales conversation.",
+  why: "Solution and workflow searches can be matched to a product/use-case page and a measurable demo request.",
+  whenToUse: ["A product/use-case page is live", "Advertised features exist in the current product", "Demo requests are handled and measured"],
+  whenNotToUse: ["The advertised workflow is not supported", "Product details are outdated", "The team cannot follow up on demo enquiries"],
+  messageAngles: [
+    { id: "workflow-fit", label: "Workflow fit", angle: "Describe the workflow and how the existing product supports it.", proofRequired: ["Current product documentation or feature evidence"] },
+    { id: "product-capability", label: "Product capability", angle: "Explain an available capability without implying unsupported outcomes.", proofRequired: ["Current product feature details"] },
+    { id: "demo-next-step", label: "Demo next step", angle: "Invite teams to see relevant functionality in a walkthrough.", proofRequired: ["Working demo request and sales follow-up"] }
+  ],
+  audiences: [
+    { id: "solution-researchers", label: "Solution researchers", intent: "Researching software for a defined business problem or workflow.", rationale: "Their query can be matched to an explicit product/use-case page.", exclusionsToConsider: ["Unsupported use cases", "Irrelevant consumer/developer searches"] },
+    { id: "demo-considerers", label: "Demo considerers", intent: "Comparing tools and evaluating product capabilities.", rationale: "A demo is a useful next step when feature details and availability are confirmed.", exclusionsToConsider: ["Unsupported features", "Unavailable regions"] }
+  ],
+  performanceGoal: "CONVERSIONS", destination: "A product/use-case page with verified features and working demo request form.",
+  prerequisites: ["Verified product and use-case page", "Accurate feature claims and availability", "Measurable demo-request conversion action"],
+  adGroup: { id: "solution-intent", name: "Software solution and workflow intent", purpose: "Capture queries for a defined software category or workflow.", rationale: "Split modules or use cases when the destination page differs.", keywordThemes: ["[software category] for business", "[workflow] software", "[product name] demo", "software for [use case]"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "LEADS", optimizationGoal: "LEAD_GENERATION", rationale: "A Meta demo-lead concept is useful for planning, but general Meta Lead Ads are not enabled by the current creation route.", destinationIntent: "Verified product/use-case page and demo request form.", prerequisites: ["Verified Page identity", "Current product messaging", "Working demo lead workflow"], limitation: "Preview only. No general Meta software demo Lead Ads campaign is submitted." },
+  creativeConcept: "Show a real product workflow or interface only where it reflects the current software.",
+  copyApproach: "Describe verified features and workflow relevance. Avoid unsupported savings, productivity, security or ROI claims.",
+  formats: ["Google Responsive Search Ad copy", "Product interface visuals for eligible formats"],
+  assets: ["Current product screenshots/recorded workflow", "Verified product/use-case page", "Brand assets"],
+  setup: [
+    { id: "product-name", label: "Product name", whyNeeded: "Keeps ads and landing page aligned with the actual product.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "workflow", label: "Verified workflow/use case", whyNeeded: "Prevents generic or unsupported claims.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "demo-form", label: "Working demo request path", whyNeeded: "The action promoted in the ad must be available.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "lead-tracking", label: "Demo request conversion action", whyNeeded: "Measures completed demo requests.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" }
+  ],
+  outcome: "Qualified demo requests.", metrics: ["Demo form completion rate", "Lead qualification rate", "Product page engagement", "Search term relevance"], tracking: ["Verify form submission and CRM/lead handoff measurement."]
+}),
   }),
   template({
     id: "hospitality-booking-leads",
@@ -903,11 +1193,46 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     description: "Showcase your venue or experience and help interested customers enquire about a booking.",
     industry: "HOSPITALITY",
     objective: "LEADS",
-    providers: BOTH,
+    providers: ["googleAds"],
     googleCampaignType: "SEARCH",
     googlePerformanceGoal: "CONVERSIONS",
     metaOptimizationGoal: "LEAD_GENERATION",
     tags: ["hospitality", "reservations", "bookings"],
+    marketingPlaybook: searchPlaybook({
+  verticalId: "HOSPITALITY", useCaseId: "HOSPITALITY_BOOKING_ENQUIRIES", useCaseLabel: "Hospitality booking enquiries",
+  fit: "For hotels, restaurants, venues and experience providers with a current booking or enquiry path.",
+  categories: ["Hotel stays", "Restaurant reservations", "Event venues", "Experiences and activities"], businessModels: ["HOTEL", "RESTAURANT", "VENUE", "EXPERIENCE_PROVIDER"],
+  notSuitableFor: ["Businesses without a live booking/contact path", "Promotions relying on unverified rates, dates or availability"],
+  problem: "Customers comparing a stay, table, venue or experience need accurate details and a clear way to enquire or check availability.",
+  funnelStage: "CONVERSION", primaryAction: "Submit a booking enquiry or continue to the verified booking path.",
+  why: "Venue, stay or experience searches can be routed to matching details and a booking/contact action.",
+  whenToUse: ["The advertised venue or experience is active", "Booking details and destination are current", "The business can respond to enquiries"],
+  whenNotToUse: ["The venue or experience is closed/unavailable", "Rates, dates or terms cannot be verified", "The page does not match the venue or experience"],
+  messageAngles: [
+    { id: "venue-experience", label: "Venue or experience", angle: "Introduce the actual venue, stay or experience with factual details.", proofRequired: ["Current approved venue/experience information"] },
+    { id: "booking-details", label: "Booking details", angle: "Explain the next step for checking a date or making an enquiry.", proofRequired: ["Working booking path and current terms"] },
+    { id: "location-information", label: "Location information", angle: "Use verified location and contact details to help customers plan.", proofRequired: ["Verified address, directions or service area"] }
+  ],
+  audiences: [
+    { id: "booking-researchers", label: "Booking researchers", intent: "Searching for a hotel, restaurant, venue or experience in a defined location.", rationale: "They need matching venue information and a relevant booking destination.", exclusionsToConsider: ["Closed venues/unavailable experiences", "Locations not served"] },
+    { id: "reservation-enquirers", label: "Reservation enquirers", intent: "Looking for reservation, event or stay information before contacting the provider.", rationale: "A clear enquiry action supports the next step without promising availability.", exclusionsToConsider: ["Dates or services the business cannot accept"] }
+  ],
+  performanceGoal: "CONVERSIONS", destination: "A verified venue/stay/experience page with current booking information and working enquiry path.",
+  prerequisites: ["Verified venue/experience details and URL", "Current contact and booking process", "Measurable booking/enquiry conversion action"],
+  adGroup: { id: "booking-intent", name: "Venue and booking intent", purpose: "Capture searches for a specific venue, stay, reservation or experience.", rationale: "Separate locations or services when destination pages differ.", keywordThemes: ["[venue/hotel] in [city]", "restaurant reservation [city]", "event venue booking [city]", "[experience] booking"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" },
+  meta: { objective: "LEADS", optimizationGoal: "LEAD_GENERATION", rationale: "A Meta booking-enquiry concept can be reviewed, but general Meta Lead Ads are not enabled by the current creation route.", destinationIntent: "Verified venue or booking enquiry destination.", prerequisites: ["Verified Page identity", "Current venue/experience details", "Working booking/contact workflow"], limitation: "Preview only. This template does not submit a general Meta booking Lead Ads campaign." },
+  creativeConcept: "Show the real venue, stay or experience in a way that reflects the actual offering.",
+  copyApproach: "Use verified features, location and booking terms. Do not invent ratings, awards, amenities, rates or availability.",
+  formats: ["Google Responsive Search Ad copy", "Authentic venue/experience images for eligible formats"],
+  assets: ["Current venue/experience photography", "Verified booking/enquiry page", "Accurate location and business identity assets"],
+  setup: [
+    { id: "venue-name", label: "Venue, hotel or experience name", whyNeeded: "Keeps the ad and booking destination consistent.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "booking-url", label: "Booking/enquiry URL", whyNeeded: "Customers need a working path to check details or enquire.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+    { id: "availability-terms", label: "Current availability and booking terms (if mentioned)", whyNeeded: "Prevents unverified date, rate or availability claims.", requiredBeforeLaunch: false, inputType: "OPTIONAL_CONFIRMATION" },
+    { id: "lead-tracking", label: "Booking or enquiry conversion action", whyNeeded: "Measures the intended action.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" }
+  ],
+  outcome: "Qualified booking enquiries or completed bookings where tracked.", metrics: ["Booking/enquiry submissions", "Lead qualification rate", "Booking page engagement", "Search term relevance"], tracking: ["Define whether the primary conversion is an enquiry, reservation or confirmed booking and track it consistently."]
+}),
   }),
   template({
     id: "general-website-traffic",

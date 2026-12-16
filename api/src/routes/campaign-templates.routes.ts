@@ -4,8 +4,9 @@ import {
   CampaignTemplateValidationError,
   isCampaignTemplateObjective,
   isCampaignTemplateProvider,
-  searchCampaignTemplates,
+
 } from "../campaign-templates/campaign-template.service.js";
+import { searchCampaignTemplatesWithRecommendations } from "../campaign-templates/campaign-template-recommendation.service.js";
 
 const router = Router();
 
@@ -20,7 +21,7 @@ function readOptionalQueryString(
   return value;
 }
 
-router.get("/", (req: Request, res: Response) => {
+router.get("/", async (req: Request, res: Response) => {
   const { userId } = getAuth(req);
   if (!userId) {
     return res.status(401).json({
@@ -62,7 +63,7 @@ router.get("/", (req: Request, res: Response) => {
       });
     }
 
-    const data = searchCampaignTemplates({
+    const data = await searchCampaignTemplatesWithRecommendations({
       businessDescription,
       ...(businessName !== undefined ? { businessName } : {}),
       ...(productOrService !== undefined ? { productOrService } : {}),

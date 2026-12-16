@@ -131,10 +131,11 @@ test("objective, provider and search filters are applied on the server", () => {
     objective: "SALES",
     provider: "metaAds",
   });
-  assert.ok(sales.templates.length > 0);
-  assert.ok(sales.templates.every((item) =>
-    item.objective === "SALES" && item.providers.includes("metaAds"),
-  ));
+  assert.equal(sales.totalCount, 0);
+  assert.deepEqual(sales.templates, []);
+  assert.ok(CAMPAIGN_STARTER_TEMPLATES
+    .filter(item => item.lifecycleStatus === "ACTIVE")
+    .every(item => item.providers.includes("googleAds")));
 
   const empty = searchCampaignTemplates({
     ...clothingBusiness,

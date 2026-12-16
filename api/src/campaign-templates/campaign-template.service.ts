@@ -105,7 +105,7 @@ export function detectBusinessVertical(
   businessName = "",
 ): CampaignTemplateVerticalId | null {
   const value = `${businessName} ${businessDescription}`.toLowerCase();
-  if (/\b(apparel|clothing|fashion|garments?|boutique|streetwear|footwear|shoes?|sneakers?|denim|activewear)\b/.test(value)) {
+  if (/\b(apparel|clothing|clothes|fashion|garments?|boutique|streetwear|footwear|shoes?|sneakers?|denim|activewear)\b/.test(value)) {
     return "APPAREL_FASHION";
   }
   return null;

@@ -95,6 +95,7 @@ test("apparel provider hierarchy follows the playbook's intended architecture", 
 
 test("business description matching identifies supported industries", () => {
   assert.equal(detectBusinessIndustry(clothingBusiness.businessDescription, clothingBusiness.businessName), "ECOMMERCE");
+  assert.equal(detectBusinessVertical("We sell everyday clothes and apparel."), "APPAREL_FASHION");
   assert.equal(detectBusinessIndustry("We provide plumbing, electrical repairs and home maintenance services."), "LOCAL_SERVICES");
   assert.equal(detectBusinessIndustry("We run an institute offering online courses and classroom coaching."), "EDUCATION");
   assert.equal(detectBusinessIndustry("We operate a hotel and restaurant for travellers."), "HOSPITALITY");

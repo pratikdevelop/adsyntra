@@ -28,8 +28,8 @@ function restore(item, extra = "", builderParams = { providers: item.providers.j
   });
 }
 
-test("18 active catalog starters × 4 account states select only supported, available providers", () => {
-  assert.equal(starters.length, 18);
+test("23 active catalog starters × 4 account states select only supported, available providers", () => {
+  assert.equal(starters.length, 23);
   const mismatches = [];
   for (const item of starters) {
     const { handoffPayload, handoffStorageKey, url } = prepareTemplateHandoff(item, {

@@ -131,7 +131,7 @@ test("catalog lifecycle and capability validation cover 22 vertical use cases pl
 test("industry playbook recommendations are selected for each supported vertical", () => {
   const cases = [
     { vertical: "ECOMMERCE_GENERAL", industry: "ECOMMERCE", description: "We run an online retail store selling household and lifestyle products.", templateId: "ecommerce-sales-search" },
-    { vertical: "LOCAL_SERVICES", industry: "LOCAL_SERVICES", description: "We provide plumbing, electrical repairs and home maintenance services in defined service areas.", templateId: "local-services-leads" },
+    { vertical: "LOCAL_SERVICES", industry: "HOME_SERVICES", description: "We provide plumbing, electrical repairs and home maintenance services in defined service areas.", templateId: "local-services-leads" },
     { vertical: "EDUCATION", industry: "EDUCATION", description: "We are an institute offering professional courses, classroom training and admissions support.", templateId: "education-course-leads" },
     { vertical: "REAL_ESTATE", industry: "REAL_ESTATE", description: "We are a real estate developer marketing residential property projects.", templateId: "real-estate-leads" },
     { vertical: "SAAS", industry: "SAAS", description: "We provide a SaaS software platform for business workflows and subscriptions.", templateId: "saas-demo-leads" },

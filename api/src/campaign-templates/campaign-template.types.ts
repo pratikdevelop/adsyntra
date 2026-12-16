@@ -13,7 +13,32 @@ export type CampaignTemplateIndustry =
   | "REAL_ESTATE"
   | "SAAS"
   | "HOSPITALITY"
-  | "GENERAL";
+  | "GENERAL"
+  | "DIGITAL_MARKETING"
+  | "HR_SERVICES"
+  | "TRANSLATION"
+  | "ARCHITECTURE"
+  | "CONSTRUCTION"
+  | "HEALTHCARE"
+  | "LEGAL_SERVICES"
+  | "TRAVEL"
+  | "FASHION"
+  | "FOOD_AND_BEVERAGE"
+  | "BEAUTY"
+  | "SPORTS"
+  | "ENTERTAINMENT"
+  | "TECHNOLOGY"
+  | "FINANCIAL_SERVICES"
+  | "AUTOMOTIVE"
+  | "HOME_SERVICES"
+  | "PET_CARE"
+  | "LOGISTICS"
+  | "MANUFACTURING"
+  | "ENERGY"
+  | "AGRICULTURE"
+  | "TELECOMMUNICATIONS"
+  | "OTHER";
+
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
 export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY";

@@ -29,19 +29,54 @@ export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
   SAAS: "Software & SaaS",
   HOSPITALITY: "Hospitality",
   GENERAL: "All businesses",
+  DIGITAL_MARKETING: "Digital marketing",
+  HR_SERVICES: "Human resources",
+  TRANSLATION: "Translation",
+  ARCHITECTURE: "Architecture",
+  CONSTRUCTION: "Construction",
+  HEALTHCARE: "Healthcare",
+  LEGAL_SERVICES: "Legal services",
+  TRAVEL: "Travel",
+  FASHION: "Fashion",
+  FOOD_AND_BEVERAGE: "Food & beverage",
+  BEAUTY: "Beauty & wellness",
+  SPORTS: "Sports & fitness",
+  ENTERTAINMENT: "Entertainment",
+  TECHNOLOGY: "Technology",
+  FINANCIAL_SERVICES: "Financial services",
+  AUTOMOTIVE: "Automotive",
+  HOME_SERVICES: "Home services & interiors",
+  PET_CARE: "Pet care",
+  LOGISTICS: "Logistics",
+  MANUFACTURING: "Manufacturing",
+  ENERGY: "Energy",
+  AGRICULTURE: "Agriculture",
+  TELECOMMUNICATIONS: "Telecommunications",
+  OTHER: "Other",
 };
 
 const BOTH = ["googleAds", "metaAds"] as CampaignTemplateProvider[];
 const META = ["metaAds"] as CampaignTemplateProvider[];
 
-const CREATIVE_VISUAL_DIRECTIONS: Record<CampaignTemplateIndustry, {
+type CreativeVisualDirection = {
   layout: CampaignCreativeLayout;
   style: CampaignCreativeStyle;
   direction: string;
   backgroundColor: string;
   accentColor: string;
   textColor: string;
-}> = {
+};
+
+const GENERAL_CREATIVE_VISUAL_DIRECTION: CreativeVisualDirection = {
+  layout: "BRAND_EDITORIAL",
+  style: "Bold promotional",
+  direction: "A clear, polished brand campaign photograph that communicates the product or service benefit at a glance, with a single strong focal point and uncluttered composition.",
+  backgroundColor: "#edf0f2",
+  accentColor: "#496a7a",
+  textColor: "#1e3038",
+};
+
+const CREATIVE_VISUAL_DIRECTIONS: Partial<Record<CampaignTemplateIndustry, CreativeVisualDirection>> = {
   ECOMMERCE: {
     layout: "PRODUCT_HERO",
     style: "Minimal product focus",
@@ -90,20 +125,13 @@ const CREATIVE_VISUAL_DIRECTIONS: Record<CampaignTemplateIndustry, {
     accentColor: "#b8794f",
     textColor: "#3f2b20",
   },
-  GENERAL: {
-    layout: "BRAND_EDITORIAL",
-    style: "Bold promotional",
-    direction: "A clear, polished brand campaign photograph that communicates the product or service benefit at a glance, with a single strong focal point and uncluttered composition.",
-    backgroundColor: "#edf0f2",
-    accentColor: "#496a7a",
-    textColor: "#1e3038",
-  },
+  GENERAL: GENERAL_CREATIVE_VISUAL_DIRECTION,
 };
 
 function buildCreativeBlueprint(
   item: Pick<CampaignStarterTemplate, "industry" | "objective" | "googleCampaignType" | "description">,
 ): CampaignCreativeBlueprint {
-  const visual = CREATIVE_VISUAL_DIRECTIONS[item.industry];
+  const visual = CREATIVE_VISUAL_DIRECTIONS[item.industry] ?? GENERAL_CREATIVE_VISUAL_DIRECTION;
   const objectiveCopy: Record<Objective, { headline: string; support: string; cta: string; metaCta: CampaignCreativeBlueprint["metaCallToAction"] }> = {
     SALES: { headline: "Find your next favourite", support: "Explore the collection", cta: "Shop now", metaCta: "SHOP_NOW" },
     LEADS: { headline: "Let's find the right fit", support: "Get the details you need", cta: "Get quote", metaCta: "GET_QUOTE" },

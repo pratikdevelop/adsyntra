@@ -85,13 +85,41 @@ export function detectBusinessIndustry(
   businessName = "",
 ): CampaignTemplateIndustry {
   const value = `${businessName} ${businessDescription}`.toLowerCase();
+  const industryRules: readonly [CampaignTemplateIndustry, RegExp][] = [
+    ["ECOMMERCE", /\b(e-commerce|ecommerce|online store|online retail|shops?|shopping|sell products|product store|fashion|clothing|apparel|clothes|garments?|boutique|streetwear|footwear|shoes?|sneakers?|retail)\b/],
+    ["REAL_ESTATE", /\b(real estate|realty|property|properties|flats?|apartments?|plots?|builder|broker)\b/],
+    ["EDUCATION", /\b(school|college|institute|education|courses?|training|coaching|academy|tuition|university)\b/],
+    ["SAAS", /\b(saas|software|apps?|platforms?|subscriptions?|cloud product|demo request)\b/],
+    ["TRAVEL", /\b(travel|tourism|holidays?|vacations?|tours?|tour operator|travel agency|airlines?|cruises?)\b/],
+    ["HOSPITALITY", /\b(hotels?|restaurants?|cafes?|café|cafés|resorts?|homestays?|hospitality|food service|venue booking)\b/],
+    ["HEALTHCARE", /\b(healthcare|health care|medical|doctors?|clinics?|hospitals?|pharmacies?|dentists?)\b/],
+    ["AUTOMOTIVE", /\b(automotive|cars?|vehicles?|garage|mechanics?|tyres?|tires?|dealership|auto repair)\b/],
+    ["FINANCIAL_SERVICES", /\b(financial services|finance|loans?|credit cards?|insurance|investment|banking|mutual funds?|stocks?)\b/],
+    ["LEGAL_SERVICES", /\b(legal services|legal|lawyers?|attorneys?|law firms?|solicitors?|advocates?)\b/],
+    ["DIGITAL_MARKETING", /\b(digital marketing|seo|sem|social media marketing)\b/],
+    ["HR_SERVICES", /\b(hr services?|human resources|recruitment|staffing)\b/],
+    ["TRANSLATION", /\b(translation|interpretation)\b/],
+    ["ARCHITECTURE", /\b(architecture|architectural design|architects?)\b/],
+    ["CONSTRUCTION", /\b(construction|building contractors?|building services|builders?)\b/],
+    ["LOGISTICS", /\b(logistics|shipping|courier|transportation|freight)\b/],
+    ["MANUFACTURING", /\b(manufacturing|manufacturer|factory|production line)\b/],
+    ["ENERGY", /\b(energy|renewables?|solar|wind power)\b/],
+    ["AGRICULTURE", /\b(agriculture|farming|agritech|farms?)\b/],
+    ["TELECOMMUNICATIONS", /\b(telecommunications?|telecom|internet provider|mobile network)\b/],
+    ["TECHNOLOGY", /\b(technology|it services?|it consulting|it solutions?|web development|website design|software development)\b/],
+    ["BEAUTY", /\b(beauty|cosmetics?|makeup|haircare|skincare|salons?|spa|wellness)\b/],
+    ["SPORTS", /\b(sports?|fitness equipment|sports goods?|gym|yoga|personal trainer)\b/],
+    ["PET_CARE", /\b(pets?|pet food|pet supplies?|pet grooming|veterinarians?|veterinary)\b/],
+    ["HOME_SERVICES", /\b(home decor|furniture|furnishings?|interior design|home services?|plumbing|plumbers?|electricians?|home repair|home maintenance|pest control|hvac|landscaping|appliance repair|local contractor)\b/],
+    ["FOOD_AND_BEVERAGE", /\b(food|beverages?|cafes?|bars?|delivery|takeaway|dine-in|foodpanda|swiggy|zomato)\b/],
+    ["ENTERTAINMENT", /\b(entertainment|weddings?|marriages?|events?|parties|event planners?|gaming|games?|esports?|music|musical instruments?|photography|videography|art galleries|crafts?)\b/],
+    ["FASHION", /\b(jewelry|jewellery|accessories|fashion accessories)\b/],
+    ["LOCAL_SERVICES", /\b(local business|service-area business|cleaning|repairs?|maintenance|agencies|consult\w*|local contractor|salon service)\b/],
+  ];
 
-  if (/\b(e-commerce|ecommerce|online store|shops?|shopping|sell products|product store|fashion|clothing|apparel|clothes|garments?|boutique|streetwear|footwear|shoes?|sneakers?|retail)\b/.test(value)) return "ECOMMERCE";
-  if (/\b(real estate|realty|property|properties|flats|apartments|plots|builder|broker)\b/.test(value)) return "REAL_ESTATE";
-  if (/\b(school|college|institute|education|courses?|training|coaching|academy|tuition)\b/.test(value)) return "EDUCATION";
-  if (/\b(saas|software|apps?|platform|subscription|demo request|cloud product)\b/.test(value)) return "SAAS";
-  if (/\b(hotels?|restaurants?|cafes?|café|cafés|resorts?|homestays?|hospitality|food service)\b/.test(value)) return "HOSPITALITY";
-  if (/\b(services?|cleaning|plumb\w*|electric\w*|repairs?|maintenance|agencies?|salons?|clinics?|consult\w*)\b/.test(value)) return "LOCAL_SERVICES";
+  for (const [industry, pattern] of industryRules) {
+    if (pattern.test(value)) return industry;
+  }
 
   return "GENERAL";
 }
@@ -132,6 +160,22 @@ export function detectBusinessVertical(
 export function validateCampaignTemplateQuery(
   input: CampaignTemplateQuery,
 ): CampaignTemplateQuery {
+  if (!input || typeof input !== "object") {
+    throw new CampaignTemplateValidationError("A campaign template query is required.");
+  }
+  if (typeof input.businessDescription !== "string") {
+    throw new CampaignTemplateValidationError("businessDescription must be a string.");
+  }
+  for (const [field, value] of [
+    ["businessName", input.businessName],
+    ["productOrService", input.productOrService],
+    ["query", input.query],
+  ] as const) {
+    if (value !== undefined && typeof value !== "string") {
+      throw new CampaignTemplateValidationError(`${field} must be a string.`);
+    }
+  }
+
   const businessName = input.businessName?.trim() ?? "";
   const businessDescription = input.businessDescription.trim();
   const productOrService = input.productOrService?.trim() ?? "";
@@ -152,10 +196,10 @@ export function validateCampaignTemplateQuery(
   if (query.length > 100) {
     throw new CampaignTemplateValidationError("q must not exceed 100 characters.");
   }
-  if (input.objective && !isCampaignTemplateObjective(input.objective)) {
+  if (input.objective !== undefined && !isCampaignTemplateObjective(input.objective)) {
     throw new CampaignTemplateValidationError("objective is not a supported campaign objective.");
   }
-  if (input.provider && !isCampaignTemplateProvider(input.provider)) {
+  if (input.provider !== undefined && !isCampaignTemplateProvider(input.provider)) {
     throw new CampaignTemplateValidationError("provider must be googleAds or metaAds.");
   }
 
@@ -204,7 +248,7 @@ function validateCreativeFormats(
       issues.push(`Template "${templateId}" has a creative format assigned to the wrong provider.`);
     }
     if (format.placements.length === 0 ||
-        format.placements.some((placement) => !SUPPORTED_CREATIVE_PLACEMENTS[expectedProvider][format.format].includes(placement))) {
+      format.placements.some((placement) => !SUPPORTED_CREATIVE_PLACEMENTS[expectedProvider][format.format].includes(placement))) {
       issues.push(`Template "${templateId}" has an unsupported ${expectedProvider} placement for ${format.format}.`);
     }
     const placementIds = new Set<string>();
@@ -222,10 +266,10 @@ function validateCreativeFormats(
       }
     } else if (format.format === "SINGLE_VIDEO") {
       if (format.media.minAssets < 0 ||
-          format.media.aspectRatios.length === 0 ||
-          (format.media.recommendedDurationSeconds !== undefined &&
-            (format.media.recommendedDurationSeconds.min <= 0 ||
-             format.media.recommendedDurationSeconds.max < format.media.recommendedDurationSeconds.min))) {
+        format.media.aspectRatios.length === 0 ||
+        (format.media.recommendedDurationSeconds !== undefined &&
+          (format.media.recommendedDurationSeconds.min <= 0 ||
+            format.media.recommendedDurationSeconds.max < format.media.recommendedDurationSeconds.min))) {
         issues.push(`Template "${templateId}" video formats need valid media, aspect ratios and duration recommendations.`);
       }
     } else if (format.format === "CAROUSEL") {
@@ -281,28 +325,28 @@ function validateTargetingSuggestions(
     issues.push(`Template "${templateId}" targeting suggestions must be recommendation-only and match ${provider}.`);
   }
   if (!Array.isArray(suggestions.audiencePersonas) || suggestions.audiencePersonas.length === 0 ||
-      suggestions.audiencePersonas.some((persona) =>
-        !persona.id.trim() || !persona.title.trim() || !persona.persona.trim() ||
-        !persona.rationale.trim() || !Array.isArray(persona.interestThemes))) {
+    suggestions.audiencePersonas.some((persona) =>
+      !persona.id.trim() || !persona.title.trim() || !persona.persona.trim() ||
+      !persona.rationale.trim() || !Array.isArray(persona.interestThemes))) {
     issues.push(`Template "${templateId}" needs editable audience persona guidance with a rationale.`);
   }
   if (!suggestions.location || suggestions.location.recommendationOnly !== true ||
-      !Array.isArray(suggestions.location.values)) {
+    !Array.isArray(suggestions.location.values)) {
     issues.push(`Template "${templateId}" location guidance must be recommendation-only and include a values array.`);
   } else if (suggestions.location.source === "NEEDS_ADVERTISER_INPUT" && suggestions.location.values.length > 0) {
     issues.push(`Template "${templateId}" cannot include location values without saved-profile or campaign input.`);
   }
   if (!suggestions.demographics || suggestions.demographics.recommendationOnly !== true ||
-      suggestions.demographics.source !== "ADVERTISER_INPUT_ONLY" ||
-      !Array.isArray(suggestions.demographics.ageRanges) ||
-      !Array.isArray(suggestions.demographics.genders)) {
+    suggestions.demographics.source !== "ADVERTISER_INPUT_ONLY" ||
+    !Array.isArray(suggestions.demographics.ageRanges) ||
+    !Array.isArray(suggestions.demographics.genders)) {
     issues.push(`Template "${templateId}" demographic guidance must be advertiser-supplied and recommendation-only.`);
   }
   const allowed = provider === "googleAds"
     ? GOOGLE_TARGETING_PLACEMENTS as readonly string[]
     : META_TARGETING_PLACEMENTS as readonly string[];
   if (!Array.isArray(suggestions.placements) || suggestions.placements.length === 0 ||
-      suggestions.placements.some((placement) => !allowed.includes(placement))) {
+    suggestions.placements.some((placement) => !allowed.includes(placement))) {
     issues.push(`Template "${templateId}" has missing or provider-incompatible targeting placement suggestions.`);
   }
   return issues;
@@ -410,22 +454,22 @@ export function validateCampaignTemplateHierarchy(
           issues.push(`Template "${template.id}" Performance Max asset groups need an ID and name.`);
         }
         if (assetGroup.headlines.length < 3 || assetGroup.headlines.length > 15 ||
-            assetGroup.headlines.some((headline) => !headline.trim() || headline.length > 30)) {
+          assetGroup.headlines.some((headline) => !headline.trim() || headline.length > 30)) {
           issues.push(`Template "${template.id}" Performance Max asset groups need 3–15 headlines of at most 30 characters each.`);
         }
         if (assetGroup.longHeadlines.length < 1 || assetGroup.longHeadlines.length > 5 ||
-            assetGroup.longHeadlines.some((headline) => !headline.trim() || headline.length > 90)) {
+          assetGroup.longHeadlines.some((headline) => !headline.trim() || headline.length > 90)) {
           issues.push(`Template "${template.id}" Performance Max asset groups need 1–5 long headlines of at most 90 characters each.`);
         }
         if (assetGroup.descriptions.length < 2 || assetGroup.descriptions.length > 5 ||
-            assetGroup.descriptions.some((description) => !description.trim() || description.length > 90)) {
+          assetGroup.descriptions.some((description) => !description.trim() || description.length > 90)) {
           issues.push(`Template "${template.id}" Performance Max asset groups need 2–5 descriptions of at most 90 characters each.`);
         }
         if (!assetGroup.businessName.trim()) {
           issues.push(`Template "${template.id}" Performance Max asset groups need a business name token.`);
         }
         if (assetGroup.mediaRequirements.length === 0 ||
-            assetGroup.mediaRequirements.some((requirement) => requirement.minAssets < 0)) {
+          assetGroup.mediaRequirements.some((requirement) => requirement.minAssets < 0)) {
           issues.push(`Template "${template.id}" Performance Max asset groups need valid media requirements.`);
         }
       }
@@ -445,7 +489,7 @@ export function validateCampaignTemplateHierarchy(
           issues.push(`Template "${template.id}" Google ads need a text creative requirement.`);
         }
         if (campaign.googleAds.campaignType !== "SEARCH" &&
-            !ad.creativeRequirements.some((requirement: CampaignTemplateCreativeRequirement) => requirement.kind === "IMAGE")) {
+          !ad.creativeRequirements.some((requirement: CampaignTemplateCreativeRequirement) => requirement.kind === "IMAGE")) {
           issues.push(`Template "${template.id}" non-Search Google ads need an image creative requirement.`);
         }
         issues.push(...validateCreativeFormats(ad.creativeFormats, "googleAds", template.id));
@@ -453,13 +497,13 @@ export function validateCampaignTemplateHierarchy(
           issues.push(`Template "${template.id}" Search ads must not advertise image, video or carousel formats.`);
         }
         if (campaign.googleAds.campaignType === "DISPLAY" &&
-            !ad.creativeFormats.some((format) => format.format === "SINGLE_IMAGE")) {
+          !ad.creativeFormats.some((format) => format.format === "SINGLE_IMAGE")) {
           issues.push(`Template "${template.id}" Display ads need a supported single-image format.`);
         }
         if (campaign.googleAds.campaignType === "DEMAND_GEN" &&
-            !["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].every((requiredFormat) =>
-              ad.creativeFormats.some((format) => format.format === requiredFormat),
-            )) {
+          !["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].every((requiredFormat) =>
+            ad.creativeFormats.some((format) => format.format === requiredFormat),
+          )) {
           issues.push(`Template "${template.id}" Demand Gen ads must expose image, video and carousel formats.`);
         }
       }

@@ -8,7 +8,10 @@ import {
   validateCampaignTemplateQuery,
   validateCampaignTemplateHierarchy,
 } from "./campaign-template.service.js";
-import { CAMPAIGN_STARTER_TEMPLATES } from "./campaign-template.catalog.js";
+import {
+  CAMPAIGN_STARTER_TEMPLATES,
+  INDUSTRY_LABELS,
+} from "./campaign-template.catalog.js";
 
 const clothingBusiness = {
   businessName: "Northstar Clothing",
@@ -96,11 +99,34 @@ test("apparel provider hierarchy follows the playbook's intended architecture", 
 test("business description matching identifies supported industries", () => {
   assert.equal(detectBusinessIndustry(clothingBusiness.businessDescription, clothingBusiness.businessName), "ECOMMERCE");
   assert.equal(detectBusinessVertical("We sell everyday clothes and apparel."), "APPAREL_FASHION");
-  assert.equal(detectBusinessIndustry("We provide plumbing, electrical repairs and home maintenance services."), "LOCAL_SERVICES");
+  assert.equal(detectBusinessIndustry("We provide plumbing, electrical repairs and home maintenance services."), "HOME_SERVICES");
   assert.equal(detectBusinessIndustry("We run an institute offering online courses and classroom coaching."), "EDUCATION");
   assert.equal(detectBusinessIndustry("We operate a hotel and restaurant for travellers."), "HOSPITALITY");
   assert.equal(detectBusinessIndustry("We provide consulting to growing businesses."), "LOCAL_SERVICES");
   assert.equal(detectBusinessIndustry("We offer a specialised service platform for recurring subscriptions."), "SAAS");
+});
+
+test("industry detection only returns declared industries with display labels", () => {
+  const examples = [
+    ["We run a travel agency offering guided tours.", "TRAVEL"],
+    ["We provide healthcare through a dental clinic.", "HEALTHCARE"],
+    ["We sell automotive parts and provide garage services.", "AUTOMOTIVE"],
+    ["We deliver prepared meals and takeaway food.", "FOOD_AND_BEVERAGE"],
+    ["We provide financial services and insurance.", "FINANCIAL_SERVICES"],
+    ["We are a digital marketing agency.", "DIGITAL_MARKETING"],
+    ["We provide plumbing and home repair services.", "HOME_SERVICES"],
+    ["We provide veterinary care and pet grooming.", "PET_CARE"],
+    ["We build solar and renewable energy systems.", "ENERGY"],
+    ["We provide freight and logistics services.", "LOGISTICS"],
+    ["We make industrial products in a factory.", "MANUFACTURING"],
+    ["We are an internet provider and telecom operator.", "TELECOMMUNICATIONS"],
+  ] as const;
+
+  for (const [description, expectedIndustry] of examples) {
+    const industry = detectBusinessIndustry(description);
+    assert.equal(industry, expectedIndustry);
+    assert.ok(INDUSTRY_LABELS[industry]);
+  }
 });
 
 test("industry matching avoids substring collisions in ordinary business descriptions", () => {
@@ -180,6 +206,21 @@ test("query validation trims input and rejects undersized or oversized descripti
   );
   assert.throws(
     () => searchCampaignTemplates({ ...clothingBusiness, objective: "UNKNOWN" as never }),
+    /objective is not a supported/,
+  );
+});
+
+test("query validation reports malformed runtime input instead of throwing a TypeError", () => {
+  assert.throws(
+    () => validateCampaignTemplateQuery({ businessDescription: 12 } as never),
+    /businessDescription must be a string/,
+  );
+  assert.throws(
+    () => validateCampaignTemplateQuery({ ...clothingBusiness, businessName: 12 } as never),
+    /businessName must be a string/,
+  );
+  assert.throws(
+    () => validateCampaignTemplateQuery({ ...clothingBusiness, objective: "" } as never),
     /objective is not a supported/,
   );
 });
@@ -425,7 +466,7 @@ test("industry keyword matching avoids substring collisions while preserving val
   assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
   assert.equal(detectBusinessIndustry("We offer workshops and courses for professionals."), "EDUCATION");
   assert.equal(detectBusinessIndustry("We build apps for teams."), "SAAS");
-  assert.equal(detectBusinessIndustry("We provide plumbing and home repair services."), "LOCAL_SERVICES");
+  assert.equal(detectBusinessIndustry("We provide plumbing and home repair services."), "HOME_SERVICES");
 });
 
 test("targeting suggestions are scoped to provider groups and remain recommendation-only", () => {

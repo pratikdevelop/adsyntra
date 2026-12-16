@@ -457,6 +457,27 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
         <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.75 }}>Primary customer action</Typography>
         <Typography variant="body2">{playbook.strategy.primaryAction}</Typography>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div>
+            <Typography variant="caption" color="text.secondary" fontWeight={800}>USE THIS WHEN</Typography>
+            {playbook.strategy.whenToUse.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+          </div>
+          <div>
+            <Typography variant="caption" color="text.secondary" fontWeight={800}>AVOID WHEN</Typography>
+            {playbook.strategy.whenNotToUse.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+          </div>
+        </div>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.75 }}>MESSAGE ANGLES</Typography>
+        <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
+          {playbook.strategy.messageAngles.map(angle => (
+            <Box key={angle.id} sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
+              <Typography variant="body2" fontWeight={750}>{angle.label}</Typography>
+              <Typography variant="caption" color="text.secondary">{angle.angle}</Typography>
+              {angle.proofRequired.length > 0 &&
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Confirm: {angle.proofRequired.join(" · ")}</Typography>}
+            </Box>
+          ))}
+        </div>
       </Box>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
@@ -529,6 +550,7 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
               <Stack direction="row" spacing={1} alignItems="center">
                 <Typography variant="body2" fontWeight={750}>{requirement.label}</Typography>
                 <Chip size="small" variant="outlined" label={requirement.requiredBeforeLaunch ? "Required" : "Optional"} />
+                <Chip size="small" variant="outlined" label={requirement.inputType.replace(/_/g, " ").toLowerCase()} />
               </Stack>
               <Typography variant="caption" color="text.secondary">{requirement.whyNeeded}</Typography>
             </Box>
@@ -1493,7 +1515,7 @@ export default function CampaignTemplatePickerPage() {
           >
             {loadingTemplates
               ? Array.from({ length: 6 }).map((_, i) => <TemplateCardSkeleton key={i} />)
-              : templates.map((item, idx) => (
+              : templates.map((item) => (
                   <Card
                     key={item.id}
                     variant="outlined"
@@ -1518,28 +1540,6 @@ export default function CampaignTemplatePickerPage() {
                       },
                     }}
                   >
-                    {idx === 0 && (
-                      <Box
-                        sx={{
-                          position: "absolute",
-                          top: 12,
-                          right: -34,
-                          transform: "rotate(45deg)",
-                          background: "linear-gradient(135deg,#f59e0b,#ef4444)",
-                          color: "#fff",
-                          fontSize: 10,
-                          fontWeight: 800,
-                          px: 5,
-                          py: 0.5,
-                          zIndex: 5,
-                          boxShadow: "0 4px 12px rgba(239,68,68,.35)",
-                        }}
-                        aria-hidden="true"
-                      >
-                        Popular
-                      </Box>
-                    )}
-
                     <Box sx={{ p: 1.5, pb: 0 }}>
                       <TemplateCreativeArtwork
                         template={personalizers.personalizeCampaignTemplateStrings(item, currentPersonalization)}
@@ -1553,6 +1553,11 @@ export default function CampaignTemplatePickerPage() {
                       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
                         <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} />
                         <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
+                        {item.marketingPlaybook && <Chip size="small" color="secondary" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />}
+                        {item.marketingPlaybook?.strategy.funnelStage &&
+                          <Chip size="small" variant="outlined" label={`${item.marketingPlaybook.strategy.funnelStage.toLowerCase()} stage`} />}
+                        {item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
+                          <Chip size="small" color="warning" variant="outlined" label="Meta preview only" />}
                       </Stack>
 
                       <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>

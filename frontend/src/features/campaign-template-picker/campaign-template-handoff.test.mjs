@@ -169,6 +169,71 @@ test("version-two handoff preserves playbook governance metadata and v1 remains 
   assert.equal(legacyV1.kind, "restored");
 });
 
+
+test("version-two handoff preserves metadata and rejects incomplete v2 governance", () => {
+  const playbook = {
+    schemaVersion: 2,
+    version: "1.0.0",
+    lifecycleStatus: "ACTIVE",
+    subIndustry: "Apparel",
+    supportedObjectives: ["SALES"],
+    verticalId: "APPAREL_FASHION",
+    useCaseId: "PRODUCT_DISCOVERY",
+    useCaseLabel: "Product discovery",
+    businessFit: { summary: "For apparel retailers.", productCategories: ["Casual wear"], businessModels: ["ONLINE_ONLY"], notSuitableFor: ["No product page"] },
+    strategy: {
+      businessProblem: "Shoppers need a category page.",
+      funnelStage: "DISCOVERY",
+      primaryAction: "Visit the page.",
+      whyThisFits: "Search intent maps to the page.",
+      whenToUse: ["Page is live."],
+      whenNotToUse: ["Page is unavailable."],
+      messageAngles: [
+        { id: "category", label: "Category", angle: "Introduce the category.", proofRequired: ["Verified category"] },
+        { id: "range", label: "Range", angle: "Describe the range.", proofRequired: ["Current range"] },
+      ],
+    },
+    audienceSegments: [{ id: "researchers", label: "Researchers", intent: "Searching.", rationale: "Intent maps.", exclusionsToConsider: ["Unavailable items"] }],
+    providerPlans: {
+      googleAds: {
+        availability: "SUPPORTED", campaignType: "SEARCH", performanceGoal: "CLICKS",
+        destinationIntent: "Category page", prerequisites: ["Live page"],
+        adGroups: [{
+          id: "category", name: "Category intent", purpose: "Capture category intent.",
+          rationale: "One group per landing page.", keywordThemes: ["clothing category"],
+          keywordThemesRecommendationOnly: true, negativeKeywordThemes: [],
+          negativeKeywordRationale: "Review with search term evidence.", adVariantMode: "SINGLE_AD",
+        }],
+      },
+      metaAds: {
+        availability: "PREVIEW_ONLY", objective: "WEBSITE_TRAFFIC",
+        optimizationGoal: "LANDING_PAGE_VIEWS", rationale: "Preview only.",
+        destinationIntent: "Category page", prerequisites: ["Identity"],
+        limitation: "Not supported for live launch.",
+      },
+    },
+    creativePlan: { concept: "Product edit.", copyApproach: "Verified copy.", formatRecommendations: ["Search"], requiredAssets: ["Product image"], destinationIntent: "Category page" },
+    setupRequirements: [{ id: "category", label: "Category", whyNeeded: "Copy accuracy.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" }],
+    measurement: { primaryOutcome: "Visits", supportingMetrics: ["CTR"], trackingRequirements: ["Page view"] },
+  };
+  const payload = { ...stored, marketingPlaybook: playbook };
+  const restored = resolveCampaignTemplate(shortLink, () => JSON.stringify(payload));
+  assert.equal(restored.kind, "restored");
+  assert.equal(restored.marketingPlaybook?.schemaVersion, 2);
+  assert.equal(restored.marketingPlaybook?.version, "1.0.0");
+  assert.equal(restored.marketingPlaybook?.subIndustry, "Apparel");
+  assert.deepEqual(restored.marketingPlaybook?.supportedObjectives, ["SALES"]);
+
+  const invalid = resolveCampaignTemplate(shortLink, () => JSON.stringify({
+    ...payload,
+    marketingPlaybook: { ...playbook, supportedObjectives: undefined },
+  }));
+  assert.equal(invalid.kind, "invalid");
+
+  const legacyV1 = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
+  assert.equal(legacyV1.kind, "restored");
+});
+
 test("v1 handoff is read once and supports omitted optional fields", () => {
   const calls = [];
   const result = resolveCampaignTemplate(shortLink, key => {

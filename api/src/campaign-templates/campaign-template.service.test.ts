@@ -152,6 +152,24 @@ test("business model filtering excludes incompatible use cases without inventing
     template.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"));
 });
 
+
+test("recommendation explanations are grounded in playbook fit and advertiser provenance", () => {
+  const result = searchCampaignTemplates({
+    ...clothingBusiness,
+    productOrService: "New autumn clothing collection",
+    objective: "SALES",
+  });
+  assert.ok(result.recommendations.length > 0);
+  const top = result.recommendations[0];
+  assert.ok(top);
+  assert.equal(top.source, "KEYWORD_RULES");
+  assert.ok(top.fitReason.length > 20);
+  assert.ok(top.provenance.some(source => source.includes("business description")));
+  assert.ok(top.provenance.some(source => source.includes("product/service")));
+  assert.ok(top.requiredInputs.length > 0);
+  assert.ok(top.matchedSignals.some(signal => signal.toLowerCase().includes("apparel") || signal.toLowerCase().includes("collection")));
+});
+
 test("business description matching identifies supported industries", () => {
   assert.equal(detectBusinessIndustry(clothingBusiness.businessDescription, clothingBusiness.businessName), "ECOMMERCE");
   assert.equal(detectBusinessVertical("We sell everyday clothes and apparel."), "APPAREL_FASHION");

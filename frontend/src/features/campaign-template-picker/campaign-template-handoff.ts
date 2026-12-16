@@ -71,7 +71,13 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
       (value.version !== undefined && typeof value.version !== "string") ||
       (value.lifecycleStatus !== undefined && !["ACTIVE", "DEPRECATED"].includes(value.lifecycleStatus as string)) ||
       (value.subIndustry !== undefined && typeof value.subIndustry !== "string") ||
-      (value.supportedObjectives !== undefined && !isTemplateStringArray(value.supportedObjectives))) return false;
+      (value.supportedObjectives !== undefined && !isTemplateStringArray(value.supportedObjectives)) ||
+      (value.schemaVersion === 2 && (
+        typeof value.version !== "string" || !value.version.trim() ||
+        !["ACTIVE", "DEPRECATED"].includes(value.lifecycleStatus as string) ||
+        typeof value.subIndustry !== "string" || !value.subIndustry.trim() ||
+        !isTemplateStringArray(value.supportedObjectives) || value.supportedObjectives.length === 0
+      ))) return false;
 
   const businessFit = value.businessFit;
   if (!isTemplateRecord(businessFit) || typeof businessFit.summary !== "string" ||

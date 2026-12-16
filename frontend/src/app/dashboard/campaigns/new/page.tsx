@@ -13066,6 +13066,7 @@ function CampaignBuilder({
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <Chip size="small" color="primary" label={templateMarketingPlaybook.useCaseLabel} />
               <Chip size="small" variant="outlined" label={templateMarketingPlaybook.strategy.funnelStage.toLowerCase() + " stage"} />
+              {templateMarketingPlaybook.version && <Chip size="small" variant="outlined" label={"Playbook v" + templateMarketingPlaybook.version} />}
               <Typography variant="caption" color="text.secondary">Template strategy</Typography>
             </Stack>
             <Typography variant="subtitle1" fontWeight={850}>{templateMarketingPlaybook.strategy.businessProblem}</Typography>
@@ -13082,6 +13083,10 @@ function CampaignBuilder({
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
                   Suggested keyword themes only — not applied as active keywords: {group.keywordThemes.join(" · ")}
                 </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Negative keyword themes: {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "None pre-filled."}
+                </Typography>
+                {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block">{group.negativeKeywordRationale}</Typography>}
               </Box>
             ))}
             {templateMarketingPlaybook.providerPlans.googleAds?.assetGroup && (

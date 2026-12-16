@@ -4,7 +4,6 @@ import {
   CampaignTemplateValidationError,
   isCampaignTemplateObjective,
   isCampaignTemplateProvider,
-
 } from "../campaign-templates/campaign-template.service.js";
 import { searchCampaignTemplatesWithRecommendations } from "../campaign-templates/campaign-template-recommendation.service.js";
 

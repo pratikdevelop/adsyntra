@@ -574,11 +574,11 @@ function normalizeIndustryInput(value: string | undefined): CampaignTemplateIndu
   const normalized = value?.trim().toUpperCase().replace(/[ -]+/g, "_");
   if (!normalized) return undefined;
   const aliases: Record<string, CampaignTemplateIndustry> = {
-    ECOMMERCE: "ECOMMERCE", E_COMMERCE: "ECOMMERCE", RETAIL: "ECOMMERCE",
+    ECOMMERCE: "ECOMMERCE", E_COMMERCE: "ECOMMERCE", ECOMMERCE_GENERAL: "ECOMMERCE", RETAIL: "ECOMMERCE",
     APPAREL: "ECOMMERCE", APPAREL_FASHION: "ECOMMERCE",
     LOCAL_SERVICES: "LOCAL_SERVICES", SERVICE: "LOCAL_SERVICES", SERVICES: "LOCAL_SERVICES",
     EDUCATION: "EDUCATION", REAL_ESTATE: "REAL_ESTATE", PROPERTY: "REAL_ESTATE",
-    SAAS: "SAAS", SOFTWARE: "SAAS", HOSPITALITY: "HOSPITALITY", GENERAL: "GENERAL",
+    SAAS: "SAAS", SOFTWARE: "SAAS", HOSPITALITY: "HOSPITALITY", GENERAL: "GENERAL", GENERAL_FALLBACK: "GENERAL",
   };
   return aliases[normalized];
 }

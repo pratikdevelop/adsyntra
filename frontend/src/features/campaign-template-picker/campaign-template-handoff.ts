@@ -76,7 +76,8 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
         typeof value.version !== "string" || !value.version.trim() ||
         !["ACTIVE", "DEPRECATED"].includes(value.lifecycleStatus as string) ||
         typeof value.subIndustry !== "string" || !value.subIndustry.trim() ||
-        !isTemplateStringArray(value.supportedObjectives) || value.supportedObjectives.length === 0
+        !isTemplateStringArray(value.supportedObjectives) || value.supportedObjectives.length === 0 ||
+        !value.supportedObjectives.every(objective => ["SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_PROMOTION"].includes(objective))
       ))) return false;
 
   const businessFit = value.businessFit;

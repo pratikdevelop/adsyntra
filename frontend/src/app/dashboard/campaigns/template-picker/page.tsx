@@ -455,6 +455,7 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
           <Chip size="small" variant="outlined" label={playbook.verticalId.replace(/_/g, " ")} />
           {playbook.subIndustry && <Chip size="small" variant="outlined" label={playbook.subIndustry} />}
           {playbook.version && <Chip size="small" variant="outlined" label={`Playbook v${playbook.version}`} />}
+          {playbook.lifecycleStatus && <Chip size="small" variant="outlined" color={playbook.lifecycleStatus === "ACTIVE" ? "success" : "warning"} label={playbook.lifecycleStatus.toLowerCase()} />}
         </Stack>
         <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>

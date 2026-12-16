@@ -343,28 +343,68 @@ export function validateCampaignTemplateMarketingPlaybook(
   template: CampaignStarterTemplate,
 ): string[] {
   const playbook = template.marketingPlaybook;
-  if (!playbook) return [];
+  if (!playbook) {
+    return template.lifecycleStatus === "ACTIVE"
+      ? [`Template "${template.id}" is active but has no marketing playbook.`]
+      : [];
+  }
   const issues: string[] = [];
   const add = (message: string) => issues.push(`Template "${template.id}" playbook: ${message}`);
 
-  if (playbook.schemaVersion !== 1 || !playbook.verticalId || !playbook.useCaseId.trim() || !playbook.useCaseLabel.trim()) add("schema version, vertical and use-case identity are required.");
-  if (!playbook.businessFit.summary.trim() || !playbook.businessFit.productCategories.length || !playbook.businessFit.businessModels.length) add("business fit needs a summary, product categories and business models.");
-  if (!playbook.strategy.businessProblem.trim() || !playbook.strategy.primaryAction.trim() || !playbook.strategy.whyThisFits.trim() || !playbook.strategy.whenToUse.length || !playbook.strategy.whenNotToUse.length || !playbook.strategy.messageAngles.length) add("strategy must include the problem, action, rationale, fit boundaries and message angles.");
-  if (!playbook.audienceSegments.length || playbook.audienceSegments.some(segment => !segment.id.trim() || !segment.label.trim() || !segment.intent.trim() || !segment.rationale.trim())) add("audience segments need a distinct label, intent and rationale.");
-  if (!playbook.creativePlan.concept.trim() || !playbook.creativePlan.copyApproach.trim() || !playbook.creativePlan.formatRecommendations.length || !playbook.creativePlan.requiredAssets.length) add("creative plan must define a concept, copy approach, formats and assets.");
-  if (!playbook.setupRequirements.length || playbook.setupRequirements.some(requirement => !requirement.id.trim() || !requirement.label.trim() || !requirement.whyNeeded.trim())) add("setup requirements must explain what is needed and why.");
-  if (!playbook.measurement.primaryOutcome.trim() || !playbook.measurement.supportingMetrics.length || !playbook.measurement.trackingRequirements.length) add("measurement plan must define an outcome, metrics and tracking requirements.");
+  if (playbook.schemaVersion !== 2 || !playbook.version?.trim() ||
+      playbook.lifecycleStatus !== template.lifecycleStatus || !playbook.verticalId ||
+      !playbook.subIndustry?.trim() || !playbook.useCaseId.trim() || !playbook.useCaseLabel.trim()) {
+    add("schema version 2, semantic version, lifecycle, sub-industry and use-case identity are required.");
+  }
+  if (!playbook.supportedObjectives?.includes(template.objective)) {
+    add("supported objectives must explicitly include the template objective.");
+  }
+  if (!playbook.businessFit.summary.trim() || !playbook.businessFit.productCategories.length ||
+      !playbook.businessFit.businessModels.length || !playbook.businessFit.notSuitableFor.length) {
+    add("business fit needs a summary, product categories, business models and fit boundaries.");
+  }
+  if (!playbook.strategy.businessProblem.trim() || !playbook.strategy.primaryAction.trim() ||
+      !playbook.strategy.whyThisFits.trim() || !playbook.strategy.whenToUse.length ||
+      !playbook.strategy.whenNotToUse.length || playbook.strategy.messageAngles.length < 2) {
+    add("strategy must include problem, action, rationale, use/avoid rules and at least two message angles.");
+  }
+  if (!playbook.audienceSegments.length || playbook.audienceSegments.some(segment =>
+    !segment.id.trim() || !segment.label.trim() || !segment.intent.trim() ||
+    !segment.rationale.trim() || segment.exclusionsToConsider.length === 0)) {
+    add("audience segments need a label, intent, rationale and exclusion considerations.");
+  }
+  if (!playbook.creativePlan.concept.trim() || !playbook.creativePlan.copyApproach.trim() ||
+      !playbook.creativePlan.destinationIntent.trim() ||
+      !playbook.creativePlan.formatRecommendations.length || !playbook.creativePlan.requiredAssets.length) {
+    add("creative plan must define concept, copy approach, destination, formats and assets.");
+  }
+  if (!playbook.setupRequirements.length || playbook.setupRequirements.some(requirement =>
+    !requirement.id.trim() || !requirement.label.trim() || !requirement.whyNeeded.trim())) {
+    add("setup requirements must explain what is needed and why.");
+  }
+  if (!playbook.measurement.primaryOutcome.trim() || !playbook.measurement.supportingMetrics.length ||
+      !playbook.measurement.trackingRequirements.length) {
+    add("measurement plan must define outcome, supporting metrics and tracking requirements.");
+  }
 
   const google = playbook.providerPlans.googleAds;
   if (google) {
-    if (google.availability !== "SUPPORTED" || !template.providers.includes("googleAds")) add("Google can be marked supported only when it is in the executable provider list.");
-    if (google.campaignType !== template.googleCampaignType || google.performanceGoal !== template.googlePerformanceGoal) add("Google campaign type and performance goal must match the provider configuration.");
-    if (!google.destinationIntent.trim() || !google.prerequisites.length) add("Google plan needs a destination intent and prerequisites.");
+    if (google.availability !== "SUPPORTED" || !template.providers.includes("googleAds")) {
+      add("Google can be supported only when it is in the executable provider list.");
+    }
+    if (google.campaignType !== template.googleCampaignType || google.performanceGoal !== template.googlePerformanceGoal) {
+      add("Google campaign type and performance goal must match the provider configuration.");
+    }
+    if (!google.destinationIntent.trim() || !google.prerequisites.length) add("Google plan needs a destination intent and setup prerequisites.");
     if (google.campaignType === "PERFORMANCE_MAX") {
-      if (!google.assetGroup || (google.adGroups?.length ?? 0) > 0) add("Performance Max must define an Asset Group plan, not standard Ad Groups.");
-    } else if (!google.adGroups?.length) add("a supported non-Performance Max plan needs at least one purposeful Ad Group.");
+      if (!google.assetGroup || (google.adGroups?.length ?? 0) > 0) add("Performance Max must define an Asset Group plan and no standard Ad Groups.");
+    } else if (!google.adGroups?.length) add("a supported non-Performance Max plan needs a purposeful Ad Group.");
     for (const group of google.adGroups ?? []) {
-      if (!group.id.trim() || !group.name.trim() || !group.purpose.trim() || !group.rationale.trim() || !group.keywordThemes.length || group.keywordThemesRecommendationOnly !== true) add("Google Ad Group plans need purpose, rationale and recommendation-only keyword themes.");
+      if (!group.id.trim() || !group.name.trim() || !group.purpose.trim() || !group.rationale.trim() ||
+          !group.keywordThemes.length || group.keywordThemesRecommendationOnly !== true ||
+          !group.negativeKeywordRationale?.trim()) {
+        add("Google Ad Group plans need purpose, rationale and recommendation-only keyword/negative-keyword guidance.");
+      }
     }
   } else if (template.providers.includes("googleAds")) {
     add("a Google provider template needs a matching Google playbook plan.");
@@ -375,6 +415,7 @@ export function validateCampaignTemplateMarketingPlaybook(
     if (!meta.rationale.trim() || !meta.destinationIntent.trim() || !meta.prerequisites.length) add("Meta plan needs rationale, destination intent and prerequisites.");
     if (meta.availability === "PREVIEW_ONLY" && template.providers.includes("metaAds")) add("preview-only Meta plans must not appear in the executable provider list.");
     if (meta.availability === "SUPPORTED" && !template.providers.includes("metaAds")) add("supported Meta plans must appear in the executable provider list.");
+    if (meta.availability === "PREVIEW_ONLY" && !meta.limitation?.trim()) add("preview-only Meta plans must explain the launch limitation.");
   }
 
   const hierarchyGroups = template.hierarchy.campaign.googleAds?.adGroups ?? [];
@@ -382,13 +423,16 @@ export function validateCampaignTemplateMarketingPlaybook(
     if (hierarchyGroups.length !== google.adGroups.length) add("generated Google Ad Groups must match the documented provider plan.");
     for (const planned of google.adGroups) {
       const group = hierarchyGroups.find(candidate => candidate.id === `${template.id}-google-${planned.id}`);
-      if (!group || group.strategy?.recommendationOnly !== true || group.strategy.keywordThemes.join("|") !== planned.keywordThemes.join("|") || group.strategy.purpose !== planned.purpose) {
+      if (!group || group.strategy?.recommendationOnly !== true ||
+          group.strategy.keywordThemes.join("|") !== planned.keywordThemes.join("|") ||
+          group.strategy.purpose !== planned.purpose) {
         add(`Google Ad Group "${planned.id}" does not preserve its rationale and recommendation-only themes.`);
       }
     }
   }
   return issues;
 }
+
 
 export function validateCampaignTemplateHierarchy(
 

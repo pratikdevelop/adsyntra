@@ -108,6 +108,24 @@ export function detectBusinessVertical(
   if (/\b(apparel|clothing|clothes|fashion|garments?|boutique|streetwear|footwear|shoes?|sneakers?|denim|activewear)\b/.test(value)) {
     return "APPAREL_FASHION";
   }
+  if (/\b(saas|software platform|business software|crm|erp|workflow software|subscription software)\b/.test(value)) {
+    return "SAAS";
+  }
+  if (/\b(education|school|college|university|institute|academy|coaching|tuition|training centre|training center|course provider|admissions)\b/.test(value)) {
+    return "EDUCATION";
+  }
+  if (/\b(real estate|realty|property developer|property broker|property agent|housing project|residential project|commercial property|properties)\b/.test(value)) {
+    return "REAL_ESTATE";
+  }
+  if (/\b(hospitality|hotel|resort|restaurant|cafe|guest house|homestay|venue booking|banquet|stay booking)\b/.test(value)) {
+    return "HOSPITALITY";
+  }
+  if (/\b(local service business|service-area business|plumbing|plumber|electrician|electrical repair|home repair|home maintenance|cleaning service|pest control|hvac|landscaping|appliance repair|local contractor|salon service)\b/.test(value)) {
+    return "LOCAL_SERVICES";
+  }
+  if (/\b(e-commerce|ecommerce|online store|online retailer|online retail|online shopping|product retailer|retail store)\b/.test(value)) {
+    return "ECOMMERCE_GENERAL";
+  }
   return null;
 }
 

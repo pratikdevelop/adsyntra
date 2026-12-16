@@ -16,7 +16,7 @@ export type CampaignTemplateIndustry =
   | "GENERAL";
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
-export type CampaignTemplateVerticalId = "APPAREL_FASHION";
+export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY";
 export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
 
 export interface CampaignTemplateMessageAngle {

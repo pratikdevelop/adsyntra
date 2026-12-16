@@ -1,0 +1,73 @@
+name: PRA-25 campaign template validation
+
+on:
+  push:
+    branches:
+      - pratikraut88895/pra-25-p1-rebuild-default-campaign-templates
+  pull_request:
+    branches:
+      - main
+      - feature/default-campaign-template-catalog
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pra-25-campaign-template-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API tests, typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+      - name: API campaign-template regression suite
+        working-directory: api
+        run: npm run test:campaign-template-backlog
+      - name: API typecheck
+        working-directory: api
+        run: npm run typecheck
+      - name: API build
+        working-directory: api
+        run: npm run build
+
+  frontend:
+    name: Frontend tests, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Frontend campaign-template regression suite
+        working-directory: frontend
+        run: npm run test:campaign-template-backlog
+      - name: Frontend lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Frontend build
+        working-directory: frontend
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build

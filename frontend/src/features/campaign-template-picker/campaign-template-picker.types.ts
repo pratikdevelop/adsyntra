@@ -16,16 +16,19 @@ export type CampaignTemplateIndustry =
   | "GENERAL";
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
-export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY";
+export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY" | "GENERAL_FALLBACK";
 export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
 export interface CampaignTemplateMessageAngle { id: string; label: string; angle: string; proofRequired: string[]; }
 export interface CampaignTemplateAudienceSegment { id: string; label: string; intent: string; rationale: string; exclusionsToConsider: string[]; }
 export interface CampaignTemplateGoogleAdGroupPlan {
   id: string; name: string; purpose: string; rationale: string; keywordThemes: string[];
-  keywordThemesRecommendationOnly: true; adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
+  keywordThemesRecommendationOnly: true; negativeKeywordThemes?: string[]; negativeKeywordRationale?: string;
+  adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
 }
 export interface CampaignTemplateMarketingPlaybook {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  version?: string; lifecycleStatus?: "ACTIVE" | "DEPRECATED"; subIndustry?: string;
+  supportedObjectives?: CampaignTemplateObjective[];
   verticalId: CampaignTemplateVerticalId;
   useCaseId: string;
   useCaseLabel: string;
@@ -377,6 +380,8 @@ export interface CampaignStarterTemplate {
   metaHeadline: string;
   metaDescription: string;
   creative: CampaignCreativeBlueprint;
+  version: string;
+  lifecycleStatus: "ACTIVE" | "DEPRECATED";
   marketingPlaybook?: CampaignTemplateMarketingPlaybook;
   hierarchy: CampaignTemplateHierarchy;
 }
@@ -420,13 +425,27 @@ export interface CampaignTemplateHandoffPayload {
   builderParams?: Record<string, string>;
 }
 
+
+export type CampaignTemplateRecommendationSource = "AI_ASSISTED" | "KEYWORD_RULES";
+
+export interface CampaignTemplateRecommendation {
+  templateId: string;
+  rank: number;
+  source: CampaignTemplateRecommendationSource;
+  fitReason: string;
+  matchedSignals: string[];
+  requiredInputs: string[];
+  provenance: string[];
+}
+
 export interface CampaignTemplateSearchResult {
   catalogVersion: string;
   matching: {
     industry: CampaignTemplateIndustry;
     industryLabel: string;
     verticalId: CampaignTemplateVerticalId | null;
-    method: "KEYWORD_RULES";
+    method: "KEYWORD_RULES" | "AI_ASSISTED";
+    explanation: string;
   };
   filters: {
     objective: CampaignTemplateObjective | null;
@@ -435,6 +454,7 @@ export interface CampaignTemplateSearchResult {
   };
   totalCount: number;
   templates: CampaignStarterTemplate[];
+  recommendations: CampaignTemplateRecommendation[];
 }
 
 export const CAMPAIGN_TEMPLATE_INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {

@@ -13066,6 +13066,7 @@ function CampaignBuilder({
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <Chip size="small" color="primary" label={templateMarketingPlaybook.useCaseLabel} />
               <Chip size="small" variant="outlined" label={templateMarketingPlaybook.strategy.funnelStage.toLowerCase() + " stage"} />
+              {templateMarketingPlaybook.version && <Chip size="small" variant="outlined" label={"Playbook v" + templateMarketingPlaybook.version} />}
               <Typography variant="caption" color="text.secondary">Template strategy</Typography>
             </Stack>
             <Typography variant="subtitle1" fontWeight={850}>{templateMarketingPlaybook.strategy.businessProblem}</Typography>
@@ -13075,6 +13076,23 @@ function CampaignBuilder({
             <Typography variant="body2">
               <strong>Primary action:</strong> {templateMarketingPlaybook.strategy.primaryAction}
             </Typography>
+            {templateMarketingPlaybook.audienceSegments.length > 0 && (
+              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+                <Typography variant="body2" fontWeight={800}>Audience hypotheses — review, not active targeting</Typography>
+                {templateMarketingPlaybook.audienceSegments.map(segment => (
+                  <Box key={segment.id} sx={{ mt: 0.9 }}>
+                    <Typography variant="body2" fontWeight={700}>{segment.label}</Typography>
+                    <Typography variant="caption" color="text.secondary" display="block">{segment.intent}</Typography>
+                    <Typography variant="caption" color="text.secondary" display="block">{segment.rationale}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            )}
+            {templateMarketingPlaybook.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+              <Alert severity="warning" variant="outlined" sx={{ borderRadius: 2 }}>
+                Meta preview only: {templateMarketingPlaybook.providerPlans.metaAds.limitation}
+              </Alert>
+            )}
             {templateMarketingPlaybook.providerPlans.googleAds?.adGroups?.map(group => (
               <Box key={group.id} sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
                 <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
@@ -13082,6 +13100,10 @@ function CampaignBuilder({
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
                   Suggested keyword themes only — not applied as active keywords: {group.keywordThemes.join(" · ")}
                 </Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Negative keyword themes: {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "None pre-filled."}
+                </Typography>
+                {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block">{group.negativeKeywordRationale}</Typography>}
               </Box>
             ))}
             {templateMarketingPlaybook.providerPlans.googleAds?.assetGroup && (

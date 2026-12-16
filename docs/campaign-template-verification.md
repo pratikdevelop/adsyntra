@@ -80,3 +80,53 @@ From `api`, run `npm run test:campaign-template-backlog`, `npm run typecheck` an
 From `frontend`, run `npm run test:campaign-template-backlog`, `npm run lint` and `npm run build`.
 
 Record the exact runtime versions, test counts and failed commands. A Vercel success badge alone is not evidence that API tests, frontend lint/build, database integration or Meta/Google provider calls passed.
+
+
+## PRA-25 verification — production playbook catalog
+
+This section covers the versioned industry-playbook system and replaces the older starter-only coverage when verifying PR #20.
+
+### Catalog and recommendation contract
+
+- Confirm the active catalog contains **17 vertical use cases plus exactly one General fallback**. Six legacy generic General starter IDs remain deprecated and resolvable for existing drafts, but must not appear as new recommendations.
+- Confirm each active playbook has schema v2, semantic version, lifecycle, sub-industry, supported objective, business fit, strategy/use-avoid criteria, at least two message angles with proof requirements, audience segments/exclusions, provider plan, creative plan, setup requirements and measurement.
+- Confirm product category, audience and keyword recommendations remain suggestions. Negative keyword themes are not applied automatically.
+- Confirm unknown or mixed businesses receive only the clearly labelled General fallback. A recognized vertical must not receive that fallback alongside its specific playbooks.
+- Confirm a saved industry code such as `APPAREL_FASHION` works when the free-text business description is generic. Confirm `SERVICE_AREA`, `STORE_FRONT`, `ONLINE_ONLY`, `HYBRID` and SaaS `B2B` model filters retain compatible playbooks.
+- Confirm every active Google Search source has 3–15 headlines (maximum 30 characters) and 2–4 descriptions (maximum 90 characters). PMax headline/long-headline/description limits and asset requirements are validated by the catalog hierarchy checks.
+- Confirm active provider types and performance goals are checked against the same capability registry used by the builder. Meta concepts marked preview-only must not be included in executable provider lists.
+
+### AI-assisted ranking and fallback
+
+- With `GROQ_API_KEY` unset, the search endpoint must return rules-based recommendations and keep working without an outbound LLM call.
+- With a valid Groq key, AI may reorder only IDs already returned by deterministic vertical/objective/provider/business-model filters.
+- Verify valid ranking output includes a verbatim evidence quote from advertiser-supplied fields. The server, not the model, supplies fit reasons, required inputs and provenance.
+- Verify invented template IDs, duplicate IDs, invalid JSON, empty/unbounded lists and evidence not present in advertiser input are rejected and the result falls back to keyword rules.
+- Confirm the AI output cannot change campaign type, objective, budget, bid, audience IDs, locations, account resources, creative claims or provider execution settings.
+
+### UI and handoff
+
+- Template cards show match source, rank, fit rationale, matched advertiser signals, required inputs and provenance.
+- Playbook preview shows version/lifecycle, business fit, funnel/action, use/avoid rules, message angles/proof, audience segments, provider limitations, group/asset-group rationale, positive and negative keyword guidance, creative assets, setup requirements and measurement.
+- Campaign Builder retains the versioned playbook guidance after selection. Nothing in the guidance panel auto-enables targeting or publishes a campaign.
+- A v2 handoff restores its semantic version, sub-industry, supported objective and strategy fields. Older v1 session handoffs and legacy URLs still restore as before. Malformed/incomplete v2 governance metadata is rejected.
+
+### Combined commands
+
+From `api/`:
+
+```sh
+npm run test:campaign-template-backlog
+npm run typecheck
+npm run build
+```
+
+From `frontend/`:
+
+```sh
+npm run test:campaign-template-backlog
+npm run lint
+npm run build
+```
+
+Record actual runtime versions and command results. Browser checks must additionally verify all verticals and business-model combinations above, AI-key/no-key behavior, template preview → builder handoff, refresh persistence, and no unexpected preflight/live provider writes. Run provider validate-only in connected test accounts where credentials and safe test data are available; do not create or publish live campaigns as part of catalog verification.

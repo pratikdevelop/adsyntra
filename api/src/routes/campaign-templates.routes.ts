@@ -4,8 +4,8 @@ import {
   CampaignTemplateValidationError,
   isCampaignTemplateObjective,
   isCampaignTemplateProvider,
-  searchCampaignTemplates,
 } from "../campaign-templates/campaign-template.service.js";
+import { searchCampaignTemplatesWithRecommendations } from "../campaign-templates/campaign-template-recommendation.service.js";
 
 const router = Router();
 
@@ -20,7 +20,7 @@ function readOptionalQueryString(
   return value;
 }
 
-router.get("/", (req: Request, res: Response) => {
+router.get("/", async (req: Request, res: Response) => {
   const { userId } = getAuth(req);
   if (!userId) {
     return res.status(401).json({
@@ -43,6 +43,8 @@ router.get("/", (req: Request, res: Response) => {
 
     const businessName = readOptionalQueryString(req.query.businessName, "businessName");
     const productOrService = readOptionalQueryString(req.query.productOrService, "productOrService");
+    const industry = readOptionalQueryString(req.query.industry, "industry");
+    const businessModel = readOptionalQueryString(req.query.businessModel, "businessModel");
     const objectiveValue = readOptionalQueryString(req.query.objective, "objective");
     const search = readOptionalQueryString(req.query.q, "q");
     const providerValue = readOptionalQueryString(req.query.provider, "provider");
@@ -60,13 +62,22 @@ router.get("/", (req: Request, res: Response) => {
       });
     }
 
-    const data = searchCampaignTemplates({
+    const objective = objectiveValue && isCampaignTemplateObjective(objectiveValue)
+      ? objectiveValue
+      : undefined;
+    const provider = providerValue && isCampaignTemplateProvider(providerValue)
+      ? providerValue
+      : undefined;
+
+    const data = await searchCampaignTemplatesWithRecommendations({
       businessDescription,
       ...(businessName !== undefined ? { businessName } : {}),
       ...(productOrService !== undefined ? { productOrService } : {}),
-      ...(objectiveValue ? { objective: objectiveValue } : {}),
+      ...(industry !== undefined ? { industry } : {}),
+      ...(businessModel !== undefined ? { businessModel } : {}),
+      ...(objective ? { objective } : {}),
       ...(search !== undefined ? { query: search } : {}),
-      ...(providerValue ? { provider: providerValue } : {}),
+      ...(provider ? { provider } : {}),
     });
 
     res.setHeader("Cache-Control", "private, no-store");

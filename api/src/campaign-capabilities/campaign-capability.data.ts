@@ -92,7 +92,6 @@ const googleCampaigns: CampaignCapabilityDefinition[] = [
         { value: "CONVERSIONS", label: "Conversions" },
         { value: "CONVERSION_VALUE", label: "Conversion Value" },
         { value: "CLICKS", label: "Website Clicks" },
-        { value: "IMPRESSION_SHARE", label: "Search Impression Share" },
       ],
       biddingStrategies: [
         { value: "MANUAL_CPC", label: "Manual CPC" },

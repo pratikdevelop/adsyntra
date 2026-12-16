@@ -5,6 +5,9 @@ import { auth } from "@clerk/nextjs/server";
 const ALLOWED_QUERY_KEYS = [
   "businessDescription",
   "businessName",
+  "businessModel",
+  "industry",
+  "productOrService",
   "objective",
   "q",
   "provider",

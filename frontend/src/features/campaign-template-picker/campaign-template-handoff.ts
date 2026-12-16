@@ -64,10 +64,21 @@ function isTemplateStringArray(value: unknown): value is string[] {
 }
 
 function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateMarketingPlaybook {
-  if (!isTemplateRecord(value) || value.schemaVersion !== 1 ||
+  if (!isTemplateRecord(value) || ![1, 2].includes(value.schemaVersion as number) ||
       typeof value.verticalId !== "string" || !value.verticalId.trim() ||
       typeof value.useCaseId !== "string" || !value.useCaseId.trim() ||
-      typeof value.useCaseLabel !== "string" || !value.useCaseLabel.trim()) return false;
+      typeof value.useCaseLabel !== "string" || !value.useCaseLabel.trim() ||
+      (value.version !== undefined && typeof value.version !== "string") ||
+      (value.lifecycleStatus !== undefined && !["ACTIVE", "DEPRECATED"].includes(value.lifecycleStatus as string)) ||
+      (value.subIndustry !== undefined && typeof value.subIndustry !== "string") ||
+      (value.supportedObjectives !== undefined && !isTemplateStringArray(value.supportedObjectives)) ||
+      (value.schemaVersion === 2 && (
+        typeof value.version !== "string" || !value.version.trim() ||
+        !["ACTIVE", "DEPRECATED"].includes(value.lifecycleStatus as string) ||
+        typeof value.subIndustry !== "string" || !value.subIndustry.trim() ||
+        !isTemplateStringArray(value.supportedObjectives) || value.supportedObjectives.length === 0 ||
+        !value.supportedObjectives.every(objective => ["SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_PROMOTION"].includes(objective))
+      ))) return false;
 
   const businessFit = value.businessFit;
   if (!isTemplateRecord(businessFit) || typeof businessFit.summary !== "string" ||
@@ -111,6 +122,8 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
           typeof group.name === "string" && typeof group.purpose === "string" &&
           typeof group.rationale === "string" && isTemplateStringArray(group.keywordThemes) &&
           group.keywordThemesRecommendationOnly === true &&
+          (group.negativeKeywordThemes === undefined || isTemplateStringArray(group.negativeKeywordThemes)) &&
+          (group.negativeKeywordRationale === undefined || typeof group.negativeKeywordRationale === "string") &&
           ["SINGLE_AD", "COPY_VARIANTS"].includes(group.adVariantMode as string)))) ||
       (google.assetGroup !== undefined && (
         !isTemplateRecord(google.assetGroup) ||

@@ -56,6 +56,7 @@ import {
   type CampaignTemplateObjective,
   type CampaignTemplatePersonalizationData,
   type CampaignTemplateMarketingPlaybook,
+  type CampaignTemplateRecommendation,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
 
 import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/template-ad-preview-gallery";
@@ -452,6 +453,9 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
           <Chip size="small" color="primary" label={playbook.useCaseLabel} />
           <Chip size="small" variant="outlined" label={playbook.strategy.funnelStage.toLowerCase()} />
           <Chip size="small" variant="outlined" label={playbook.verticalId.replace(/_/g, " ")} />
+          {playbook.subIndustry && <Chip size="small" variant="outlined" label={playbook.subIndustry} />}
+          {playbook.version && <Chip size="small" variant="outlined" label={`Playbook v${playbook.version}`} />}
+          {playbook.lifecycleStatus && <Chip size="small" variant="outlined" color={playbook.lifecycleStatus === "ACTIVE" ? "success" : "warning"} label={playbook.lifecycleStatus.toLowerCase()} />}
         </Stack>
         <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
@@ -523,6 +527,10 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
             <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
             <Typography variant="body2" color="text.secondary">{group.purpose} {group.rationale}</Typography>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (not active): {group.keywordThemes.join(" · ")}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+              Negative keyword themes: {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "None pre-filled."}
+            </Typography>
+            {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{group.negativeKeywordRationale}</Typography>}
           </Box>
         ))}
         {playbook.providerPlans.googleAds?.assetGroup &&
@@ -777,6 +785,8 @@ export default function CampaignTemplatePickerPage() {
   const [objectiveFilter, setObjectiveFilter] = useState<CampaignTemplateObjective | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
+  const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
+  const [matchingExplanation, setMatchingExplanation] = useState("");
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
@@ -866,6 +876,8 @@ export default function CampaignTemplatePickerPage() {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
       productOrService: productOrService.trim(),
+      industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
+      businessModel: savedBusinessProfile?.businessModel || "",
       objective: "ALL",
       search: "",
     });
@@ -874,11 +886,15 @@ export default function CampaignTemplatePickerPage() {
         businessName: businessName.trim(),
         businessDescription: businessDescription.trim(),
         productOrService: productOrService.trim(),
+        industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
+        businessModel: savedBusinessProfile?.businessModel,
       });
       lastLoadedQueryKey.current = initialKey;
       setIndustry(result.matching.industry);
       setIndustryLabel(result.matching.industryLabel);
+      setMatchingExplanation(result.matching.explanation);
       setTemplates(safeArray(result.templates));
+      setRecommendations(safeArray(result.recommendations));
     } catch (error) {
       lastLoadedQueryKey.current = "";
       setCatalogError(error instanceof Error ? error.message : "Unable to load campaign templates.");
@@ -893,6 +909,8 @@ export default function CampaignTemplatePickerPage() {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
       productOrService: productOrService.trim(),
+      industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
+      businessModel: savedBusinessProfile?.businessModel || "",
       objective: objectiveFilter,
       search: query.trim(),
     });
@@ -903,14 +921,16 @@ export default function CampaignTemplatePickerPage() {
       setCatalogError("");
       try {
         const result = await fetchCampaignTemplates(
-          { businessName: businessName.trim(), businessDescription: businessDescription.trim(), productOrService: productOrService.trim(), objective: objectiveFilter, query },
+          { businessName: businessName.trim(), businessDescription: businessDescription.trim(), productOrService: productOrService.trim(), industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label, businessModel: savedBusinessProfile?.businessModel, objective: objectiveFilter, query },
           controller.signal,
         );
         if (!controller.signal.aborted) {
           lastLoadedQueryKey.current = requestKey;
           setIndustry(result.matching.industry);
           setIndustryLabel(result.matching.industryLabel);
+          setMatchingExplanation(result.matching.explanation);
           setTemplates(safeArray(result.templates));
+          setRecommendations(safeArray(result.recommendations));
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -926,7 +946,7 @@ export default function CampaignTemplatePickerPage() {
       controller.abort();
       setLoadingTemplates(false);
     };
-  }, [industry, businessName, businessDescription, productOrService, objectiveFilter, query]);
+  }, [industry, businessName, businessDescription, productOrService, objectiveFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
 
   const openTemplate = (item: CampaignStarterTemplate) => {
     if (navigating) return;
@@ -1508,6 +1528,11 @@ export default function CampaignTemplatePickerPage() {
             )}
           </div>
 
+          {matchingExplanation && !loadingTemplates && (
+            <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
+              {matchingExplanation}
+            </Alert>
+          )}
           <Box
             aria-busy={loadingTemplates}
             aria-live="polite"
@@ -1584,6 +1609,31 @@ export default function CampaignTemplatePickerPage() {
                         {personalizers.personalizeCampaignTemplateCopy(item.description, currentPersonalization)}
                       </Typography>
 
+                      {(() => {
+                        const recommendation = recommendations.find(candidate => candidate.templateId === item.id);
+                        return recommendation ? (
+                          <Box sx={{ mt: 1.75, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.default" }}>
+                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+                              <Chip size="small" color={recommendation.source === "AI_ASSISTED" ? "secondary" : "default"} label={recommendation.source === "AI_ASSISTED" ? "AI-assisted match" : "Rules-based match"} />
+                              <Typography variant="caption" color="text.secondary">Match #{recommendation.rank}</Typography>
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 0.8, lineHeight: 1.55 }}>{recommendation.fitReason}</Typography>
+                            {recommendation.matchedSignals.length > 0 && (
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                                Matched: {recommendation.matchedSignals.join(" · ")}
+                              </Typography>
+                            )}
+                            {recommendation.requiredInputs.length > 0 && (
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                                Required before launch: {recommendation.requiredInputs.join(" · ")}
+                              </Typography>
+                            )}
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                              Sources: {recommendation.provenance.join(" · ")}
+                            </Typography>
+                          </Box>
+                        ) : null;
+                      })()}
                       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {getProviderCreativeFormatGroups(item).map((group) => (
                           <div key={group.provider} className="min-w-0 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">

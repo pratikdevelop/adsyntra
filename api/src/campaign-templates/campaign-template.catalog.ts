@@ -312,12 +312,23 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
 
 
 function buildAudiencePersonaSuggestions(
-  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
+  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry" | "marketingPlaybook">,
 ) {
   const themes = [...new Set([
     INDUSTRY_LABELS[item.industry].toLowerCase(),
     ...item.tags.map((tag) => tag.trim().toLowerCase()),
-  ].filter(Boolean))].slice(0, 5);
+    ...(item.marketingPlaybook?.businessFit.productCategories ?? []).map((category) => category.trim().toLowerCase()),
+  ].filter(Boolean))].slice(0, 6);
+
+  if (item.marketingPlaybook?.audienceSegments.length) {
+    return item.marketingPlaybook.audienceSegments.map((segment) => ({
+      id: `${item.id}-${segment.id}`,
+      title: segment.label,
+      persona: segment.intent,
+      rationale: segment.rationale,
+      interestThemes: themes,
+    }));
+  }
 
   return [{
     id: `${item.id}-audience-primary`,
@@ -329,7 +340,7 @@ function buildAudiencePersonaSuggestions(
 }
 
 function buildGoogleTargetingSuggestions(
-  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
+  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry" | "marketingPlaybook">,
   placements: GoogleAdsPlacementSuggestion[],
 ): GoogleAdsTargetingSuggestions {
   return {
@@ -349,7 +360,7 @@ function buildGoogleTargetingSuggestions(
 }
 
 function buildMetaTargetingSuggestions(
-  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry">,
+  item: Pick<CampaignStarterTemplate, "id" | "tags" | "industry" | "marketingPlaybook">,
   placements: MetaAdsPlacementSuggestion[],
 ): MetaAdsTargetingSuggestions {
   return {

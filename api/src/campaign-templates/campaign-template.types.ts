@@ -16,6 +16,101 @@ export type CampaignTemplateIndustry =
   | "GENERAL";
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
+export type CampaignTemplateVerticalId = "APPAREL_FASHION";
+export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
+
+export interface CampaignTemplateMessageAngle {
+  id: string;
+  label: string;
+  angle: string;
+  proofRequired: string[];
+}
+
+export interface CampaignTemplateAudienceSegment {
+  id: string;
+  label: string;
+  intent: string;
+  rationale: string;
+  exclusionsToConsider: string[];
+}
+
+export interface CampaignTemplateGoogleAdGroupPlan {
+  id: string;
+  name: string;
+  purpose: string;
+  rationale: string;
+  keywordThemes: string[];
+  /** Planning themes only; never copied into active provider targeting automatically. */
+  keywordThemesRecommendationOnly: true;
+  adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
+}
+
+export interface CampaignTemplateMarketingPlaybook {
+  schemaVersion: 1;
+  verticalId: CampaignTemplateVerticalId;
+  useCaseId: string;
+  useCaseLabel: string;
+  businessFit: {
+    summary: string;
+    productCategories: string[];
+    businessModels: string[];
+    notSuitableFor: string[];
+  };
+  strategy: {
+    businessProblem: string;
+    funnelStage: CampaignTemplateFunnelStage;
+    primaryAction: string;
+    whyThisFits: string;
+    whenToUse: string[];
+    whenNotToUse: string[];
+    messageAngles: CampaignTemplateMessageAngle[];
+  };
+  audienceSegments: CampaignTemplateAudienceSegment[];
+  providerPlans: {
+    googleAds?: {
+      availability: "SUPPORTED";
+      campaignType: string;
+      performanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
+      destinationIntent: string;
+      prerequisites: string[];
+      adGroups?: CampaignTemplateGoogleAdGroupPlan[];
+      assetGroup?: {
+        name: string;
+        purpose: string;
+        rationale: string;
+        searchThemeSuggestions: string[];
+      };
+    };
+    metaAds?: {
+      availability: "SUPPORTED" | "PREVIEW_ONLY" | "UNSUPPORTED";
+      objective: CampaignTemplateObjective;
+      optimizationGoal: string;
+      rationale: string;
+      destinationIntent: string;
+      prerequisites: string[];
+      limitation?: string;
+    };
+  };
+  creativePlan: {
+    concept: string;
+    copyApproach: string;
+    formatRecommendations: string[];
+    requiredAssets: string[];
+    destinationIntent: string;
+  };
+  setupRequirements: Array<{
+    id: string;
+    label: string;
+    whyNeeded: string;
+    requiredBeforeLaunch: boolean;
+    inputType: "ADVERTISER_INPUT" | "ACCOUNT_RESOURCE" | "OPTIONAL_CONFIRMATION";
+  }>;
+  measurement: {
+    primaryOutcome: string;
+    supportingMetrics: string[];
+    trackingRequirements: string[];
+  };
+}
 
 export type GoogleAdsPlacementSuggestion =
   | "GOOGLE_SEARCH_NETWORK"
@@ -250,6 +345,13 @@ export interface GoogleAdGroupTemplate {
   name: string;
   description: string;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
+  /** Playbook rationale. Any keyword themes remain recommendation-only. */
+  strategy?: {
+    purpose: string;
+    rationale: string;
+    keywordThemes: string[];
+    recommendationOnly: true;
+  };
   ads: GoogleCampaignAdTemplate[];
 }
 
@@ -326,7 +428,7 @@ export interface CampaignStarterTemplate {
   objective: CampaignTemplateObjective;
   providers: CampaignTemplateProvider[];
   googleCampaignType: string;
-  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS";
+  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
   metaOptimizationGoal: string;
   tags: string[];
   googleHeadlines: string[];
@@ -336,5 +438,7 @@ export interface CampaignStarterTemplate {
   metaHeadline: string;
   metaDescription: string;
   creative: CampaignCreativeBlueprint;
+  /** Strategy-first playbook metadata. Optional while legacy entries are migrated. */
+  marketingPlaybook?: CampaignTemplateMarketingPlaybook;
   hierarchy: CampaignTemplateHierarchy;
 }

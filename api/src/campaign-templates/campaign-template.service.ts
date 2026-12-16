@@ -4,6 +4,8 @@ import {
 } from "./campaign-template.catalog.js";
 import type {
   CampaignStarterTemplate,
+  CampaignTemplateMarketingPlaybook,
+  CampaignTemplateVerticalId,
   CampaignTemplateIndustry,
   CampaignTemplateObjective,
   CampaignTemplateProvider,
@@ -16,7 +18,7 @@ import type {
   MetaAdsPlacementSuggestion,
 } from "./campaign-template.types.js";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.3.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "1.4.0";
 
 export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] = [
   "SALES",
@@ -40,6 +42,7 @@ export interface CampaignTemplateSearchResult {
   matching: {
     industry: CampaignTemplateIndustry;
     industryLabel: string;
+    verticalId: CampaignTemplateVerticalId | null;
     method: "KEYWORD_RULES";
   };
   filters: {
@@ -82,7 +85,7 @@ export function detectBusinessIndustry(
 ): CampaignTemplateIndustry {
   const value = `${businessName} ${businessDescription}`.toLowerCase();
 
-  if (/\b(e-commerce|ecommerce|online store|shops?|shopping|sell products|product store|fashion|clothing|retail)\b/.test(value)) return "ECOMMERCE";
+  if (/\b(e-commerce|ecommerce|online store|shops?|shopping|sell products|product store|fashion|clothing|apparel|garments?|boutique|streetwear|footwear|shoes?|sneakers?|retail)\b/.test(value)) return "ECOMMERCE";
   if (/\b(real estate|realty|property|properties|flats|apartments|plots|builder|broker)\b/.test(value)) return "REAL_ESTATE";
   if (/\b(school|college|institute|education|courses?|training|coaching|academy|tuition)\b/.test(value)) return "EDUCATION";
   if (/\b(saas|software|apps?|platform|subscription|demo request|cloud product)\b/.test(value)) return "SAAS";
@@ -90,6 +93,21 @@ export function detectBusinessIndustry(
   if (/\b(services?|cleaning|plumb\w*|electric\w*|repairs?|maintenance|agencies?|salons?|clinics?|consult\w*)\b/.test(value)) return "LOCAL_SERVICES";
 
   return "GENERAL";
+}
+
+/**
+ * More specific deterministic classification for verticals with distinct buying journeys.
+ * This is rules-based matching, not AI inference.
+ */
+export function detectBusinessVertical(
+  businessDescription: string,
+  businessName = "",
+): CampaignTemplateVerticalId | null {
+  const value = `${businessName} ${businessDescription}`.toLowerCase();
+  if (/\b(apparel|clothing|fashion|garments?|boutique|streetwear|footwear|shoes?|sneakers?|denim|activewear)\b/.test(value)) {
+    return "APPAREL_FASHION";
+  }
+  return null;
 }
 
 export function validateCampaignTemplateQuery(
@@ -271,6 +289,61 @@ function validateTargetingSuggestions(
  * static defaults today; validating them here prevents an incomplete hierarchy
  * from being returned to the builder if a future edit bypasses the typed helper.
  */
+/**
+ * Validates strategic content separately from executable provider payloads.
+ * Planning suggestions are never promoted into active targeting by this schema.
+ */
+export function validateCampaignTemplateMarketingPlaybook(
+  template: CampaignStarterTemplate,
+): string[] {
+  const playbook = template.marketingPlaybook;
+  if (!playbook) return [];
+  const issues: string[] = [];
+  const add = (message: string) => issues.push(`Template "${template.id}" playbook: ${message}`);
+
+  if (playbook.schemaVersion !== 1 || !playbook.verticalId || !playbook.useCaseId.trim() || !playbook.useCaseLabel.trim()) add("schema version, vertical and use-case identity are required.");
+  if (!playbook.businessFit.summary.trim() || !playbook.businessFit.productCategories.length || !playbook.businessFit.businessModels.length) add("business fit needs a summary, product categories and business models.");
+  if (!playbook.strategy.businessProblem.trim() || !playbook.strategy.primaryAction.trim() || !playbook.strategy.whyThisFits.trim() || !playbook.strategy.whenToUse.length || !playbook.strategy.whenNotToUse.length || !playbook.strategy.messageAngles.length) add("strategy must include the problem, action, rationale, fit boundaries and message angles.");
+  if (!playbook.audienceSegments.length || playbook.audienceSegments.some(segment => !segment.id.trim() || !segment.label.trim() || !segment.intent.trim() || !segment.rationale.trim())) add("audience segments need a distinct label, intent and rationale.");
+  if (!playbook.creativePlan.concept.trim() || !playbook.creativePlan.copyApproach.trim() || !playbook.creativePlan.formatRecommendations.length || !playbook.creativePlan.requiredAssets.length) add("creative plan must define a concept, copy approach, formats and assets.");
+  if (!playbook.setupRequirements.length || playbook.setupRequirements.some(requirement => !requirement.id.trim() || !requirement.label.trim() || !requirement.whyNeeded.trim())) add("setup requirements must explain what is needed and why.");
+  if (!playbook.measurement.primaryOutcome.trim() || !playbook.measurement.supportingMetrics.length || !playbook.measurement.trackingRequirements.length) add("measurement plan must define an outcome, metrics and tracking requirements.");
+
+  const google = playbook.providerPlans.googleAds;
+  if (google) {
+    if (google.availability !== "SUPPORTED" || !template.providers.includes("googleAds")) add("Google can be marked supported only when it is in the executable provider list.");
+    if (google.campaignType !== template.googleCampaignType || google.performanceGoal !== template.googlePerformanceGoal) add("Google campaign type and performance goal must match the provider configuration.");
+    if (!google.destinationIntent.trim() || !google.prerequisites.length) add("Google plan needs a destination intent and prerequisites.");
+    if (google.campaignType === "PERFORMANCE_MAX") {
+      if (!google.assetGroup || (google.adGroups?.length ?? 0) > 0) add("Performance Max must define an Asset Group plan, not standard Ad Groups.");
+    } else if (!google.adGroups?.length) add("a supported non-Performance Max plan needs at least one purposeful Ad Group.");
+    for (const group of google.adGroups ?? []) {
+      if (!group.id.trim() || !group.name.trim() || !group.purpose.trim() || !group.rationale.trim() || !group.keywordThemes.length || group.keywordThemesRecommendationOnly !== true) add("Google Ad Group plans need purpose, rationale and recommendation-only keyword themes.");
+    }
+  } else if (template.providers.includes("googleAds")) {
+    add("a Google provider template needs a matching Google playbook plan.");
+  }
+
+  const meta = playbook.providerPlans.metaAds;
+  if (meta) {
+    if (!meta.rationale.trim() || !meta.destinationIntent.trim() || !meta.prerequisites.length) add("Meta plan needs rationale, destination intent and prerequisites.");
+    if (meta.availability === "PREVIEW_ONLY" && template.providers.includes("metaAds")) add("preview-only Meta plans must not appear in the executable provider list.");
+    if (meta.availability === "SUPPORTED" && !template.providers.includes("metaAds")) add("supported Meta plans must appear in the executable provider list.");
+  }
+
+  const hierarchyGroups = template.hierarchy.campaign.googleAds?.adGroups ?? [];
+  if (google?.adGroups) {
+    if (hierarchyGroups.length !== google.adGroups.length) add("generated Google Ad Groups must match the documented provider plan.");
+    for (const planned of google.adGroups) {
+      const group = hierarchyGroups.find(candidate => candidate.id === `${template.id}-google-${planned.id}`);
+      if (!group || group.strategy?.recommendationOnly !== true || group.strategy.keywordThemes.join("|") !== planned.keywordThemes.join("|") || group.strategy.purpose !== planned.purpose) {
+        add(`Google Ad Group "${planned.id}" does not preserve its rationale and recommendation-only themes.`);
+      }
+    }
+  }
+  return issues;
+}
+
 export function validateCampaignTemplateHierarchy(
 
   template: CampaignStarterTemplate,
@@ -402,6 +475,7 @@ export function validateCampaignTemplateHierarchy(
     }
   }
 
+  issues.push(...validateCampaignTemplateMarketingPlaybook(template));
   return issues;
 }
 
@@ -417,30 +491,31 @@ export function searchCampaignTemplates(
     query.businessDescription,
     query.businessName,
   );
+  const verticalId = detectBusinessVertical(query.businessDescription, query.businessName);
   const searchTerm = query.query?.toLocaleLowerCase() ?? "";
 
   const templates = CAMPAIGN_STARTER_TEMPLATES
-    .filter((item) => industry === "GENERAL" ||
-      item.industry === industry ||
-      item.industry === "GENERAL")
+    .filter((item) => verticalId
+      ? item.marketingPlaybook?.verticalId === verticalId || item.industry === "GENERAL"
+      : industry === "GENERAL" || item.industry === industry || item.industry === "GENERAL")
     .filter((item) => !query.objective || item.objective === query.objective)
     .filter((item) => !query.provider || item.providers.includes(query.provider))
     .filter((item) => {
       if (!searchTerm) return true;
       const haystack = [
-        item.name,
-        item.description,
-        item.industry,
-        item.objective,
-        item.googleCampaignType,
+        item.name, item.description, item.industry, item.objective, item.googleCampaignType,
+        item.marketingPlaybook?.useCaseLabel ?? "",
+        item.marketingPlaybook?.strategy.businessProblem ?? "",
         ...item.tags,
       ].join(" ").toLocaleLowerCase();
       return haystack.includes(searchTerm);
     })
     .sort((left, right) => {
-      const leftRank = left.industry === industry ? 0 : 1;
-      const rightRank = right.industry === industry ? 0 : 1;
-      return leftRank - rightRank || left.name.localeCompare(right.name);
+      const rank = (item: CampaignStarterTemplate) =>
+        verticalId && item.marketingPlaybook?.verticalId === verticalId ? 0
+          : item.industry === industry ? 1
+            : item.industry === "GENERAL" ? 2 : 3;
+      return rank(left) - rank(right) || left.name.localeCompare(right.name);
     });
 
   return {
@@ -448,6 +523,7 @@ export function searchCampaignTemplates(
     matching: {
       industry,
       industryLabel: INDUSTRY_LABELS[industry],
+      verticalId,
       method: "KEYWORD_RULES",
     },
     filters: {

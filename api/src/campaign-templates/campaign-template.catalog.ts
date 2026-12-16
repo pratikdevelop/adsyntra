@@ -16,6 +16,7 @@ import type {
   MetaAdsTargetingSuggestions,
   GoogleAdsPlacementSuggestion,
   MetaAdsPlacementSuggestion,
+  CampaignTemplateMarketingPlaybook,
 } from "./campaign-template.types.js";
 
 export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
@@ -391,7 +392,7 @@ function buildCampaignTemplateHierarchy(
           adGroups: [],
           assetGroups: [{
             id: `${item.id}-google-asset-group-primary`,
-            name: "Primary Asset Group",
+            name: item.marketingPlaybook?.providerPlans.googleAds?.assetGroup?.name ?? "Primary Asset Group",
             headlines: [...item.googleHeadlines].slice(0, 15),
             longHeadlines: (item.googleLongHeadlines?.length
               ? item.googleLongHeadlines
@@ -412,48 +413,62 @@ function buildCampaignTemplateHierarchy(
       : {
           campaignType: item.googleCampaignType,
           performanceGoal: item.googlePerformanceGoal,
-          adGroups: ["core", "alternative"].map((groupKey, groupIndex) => {
-            const buildAd = (variant: "primary" | "alternative"): GoogleCampaignAdTemplate => {
-              const requirements: CampaignTemplateCreativeRequirement[] = [{
-                id: `${item.id}-google-${groupKey}-${variant}-copy`,
-                kind: "TEXT",
-                required: true,
-                minHeadlines: 3,
-                minDescriptions: 2,
-              }];
-              if (item.googleCampaignType !== "SEARCH") {
-                requirements.push({
-                  id: `${item.id}-google-${groupKey}-${variant}-image`,
-                  kind: "IMAGE",
+          adGroups: (() => {
+            const playbookGroups = item.marketingPlaybook?.providerPlans.googleAds?.adGroups;
+            const groupDefinitions = playbookGroups?.length
+              ? playbookGroups
+              : [
+                  { id: "core", name: "Core messaging", purpose: "Primary message variations", rationale: "Primary message variations for this campaign objective.", keywordThemes: [], adVariantMode: "COPY_VARIANTS" as const },
+                  { id: "alternative", name: "Alternative messaging", purpose: "Controlled creative test", rationale: "A separate message group for controlled creative testing.", keywordThemes: [], adVariantMode: "COPY_VARIANTS" as const },
+                ];
+            return groupDefinitions.map((groupPlan) => {
+              const variants: Array<"primary" | "alternative"> =
+                groupPlan.adVariantMode === "SINGLE_AD" ? ["primary"] : ["primary", "alternative"];
+              const ads = variants.map((variant): GoogleCampaignAdTemplate => {
+                const requirements: CampaignTemplateCreativeRequirement[] = [{
+                  id: `${item.id}-google-${groupPlan.id}-${variant}-copy`,
+                  kind: "TEXT",
                   required: true,
-                  minAssets: 1,
-                  aspectRatios: [item.creative.googleAspectRatio],
-                  creativeBrief: item.creative,
-                });
-              }
+                  minHeadlines: 3,
+                  minDescriptions: 2,
+                }];
+                if (item.googleCampaignType !== "SEARCH") {
+                  requirements.push({
+                    id: `${item.id}-google-${groupPlan.id}-${variant}-image`,
+                    kind: "IMAGE",
+                    required: true,
+                    minAssets: 1,
+                    aspectRatios: [item.creative.googleAspectRatio],
+                    creativeBrief: item.creative,
+                  });
+                }
+                return {
+                  id: `${item.id}-google-${groupPlan.id}-${variant}`,
+                  name: variant === "primary" ? "Primary ad" : "Alternative ad",
+                  format: googleAdFormat(item.googleCampaignType),
+                  headlines: variant === "primary" ? [...item.googleHeadlines] : [...item.googleHeadlines].reverse(),
+                  descriptions: variant === "primary" ? [...item.googleDescriptions] : [...item.googleDescriptions].reverse(),
+                  creativeRequirements: requirements,
+                  creativeFormats: buildGoogleCreativeFormats(item, `${item.id}-google-${groupPlan.id}-${variant}`),
+                };
+              });
               return {
-                id: `${item.id}-google-${groupKey}-${variant}`,
-                name: variant === "primary" ? "Primary ad" : "Alternative ad",
-                format: googleAdFormat(item.googleCampaignType),
-                headlines: variant === "primary" ? [...item.googleHeadlines] : [...item.googleHeadlines].reverse(),
-                descriptions: variant === "primary" ? [...item.googleDescriptions] : [...item.googleDescriptions].reverse(),
-                creativeRequirements: requirements,
-                creativeFormats: buildGoogleCreativeFormats(
-                  item,
-                  `${item.id}-google-${groupKey}-${variant}`,
-                ),
+                id: `${item.id}-google-${groupPlan.id}`,
+                name: groupPlan.name,
+                description: groupPlan.rationale,
+                ...(playbookGroups?.length ? {
+                  strategy: {
+                    purpose: groupPlan.purpose,
+                    rationale: groupPlan.rationale,
+                    keywordThemes: [...groupPlan.keywordThemes],
+                    recommendationOnly: true as const,
+                  },
+                } : {}),
+                targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
+                ads,
               };
-            };
-            return {
-              id: `${item.id}-google-${groupKey}`,
-              name: groupIndex === 0 ? "Core messaging" : "Alternative messaging",
-              description: groupIndex === 0
-                ? "Primary message variations for this campaign objective."
-                : "A separate message group for controlled creative testing.",
-              targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
-              ads: [buildAd("primary"), buildAd("alternative")],
-            };
-          }),
+            });
+          })(),
         }
     : undefined;
 
@@ -505,6 +520,35 @@ function buildCampaignTemplateHierarchy(
   };
 }
 
+function apparelCreative(
+  visualDirection: string,
+  overlayHeadline: string,
+  overlaySupport: string,
+  layout: CampaignCreativeBlueprint["layout"] = "PRODUCT_HERO",
+): CampaignCreativeBlueprint {
+  return {
+    format: "SINGLE_IMAGE",
+    formatLabel: "Single image · paid social",
+    aspectRatio: "4:5",
+    googleAspectRatio: "1.91:1",
+    style: "Editorial / magazine",
+    layout,
+    visualDirection,
+    overlayHeadline,
+    overlaySupport,
+    cta: "Learn more",
+    metaCallToAction: "LEARN_MORE",
+    backgroundColor: "#f3eee7",
+    accentColor: "#8b5e45",
+    textColor: "#30251f",
+    imagePrompt: `Create an original fashion campaign image. ${visualDirection} Use realistic garment details, natural lighting and negative space for ad copy. Do not invent brand claims, prices, offers, discounts or logos.`,
+  };
+}
+
+function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemplateMarketingPlaybook {
+  return value;
+}
+
 type CampaignStarterTemplateInput = Omit<
   CampaignStarterTemplate,
   "googleHeadlines" | "googleDescriptions" | "googleLongHeadlines" | "metaPrimaryText" | "metaHeadline" |
@@ -546,6 +590,206 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
  * audience IDs, tracking IDs or publishable media placeholders.
  */
 export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
+  template({
+    id: "apparel-new-collection-launch",
+    name: "Launch a new clothing collection",
+    description: "Introduce a newly released apparel collection to shoppers exploring new arrivals and relevant clothing categories.",
+    industry: "ECOMMERCE",
+    objective: "SALES",
+    providers: ["googleAds"],
+    googleCampaignType: "SEARCH",
+    googlePerformanceGoal: "CONVERSIONS",
+    metaOptimizationGoal: "OFFSITE_CONVERSIONS",
+    tags: ["apparel", "fashion", "new collection", "new arrivals", "collection launch"],
+    googleHeadlines: ["Explore [Collection Name]", "Discover New Arrivals", "Shop [Clothing Category]", "View the Latest Collection"],
+    googleDescriptions: ["Explore [Brand Name]'s [collection name] and review styles, sizes and product details.", "Browse the [clothing category] collection and choose products that match your preferences."],
+    metaPrimaryText: "Discover [Collection Name] from [Brand Name]. Explore the styles, review product details and find pieces for your wardrobe.",
+    metaHeadline: "Explore the new collection",
+    metaDescription: "View collection details.",
+    creative: apparelCreative("Show a coherent edit of new apparel pieces styled for the collection's real audience. Use product-led fashion photography, visible garment details and a clean retail or studio environment. Do not imply a discount or unverified product claim.", "Meet the new collection", "Explore the latest styles"),
+    marketingPlaybook: apparelPlaybook({
+      schemaVersion: 1, verticalId: "APPAREL_FASHION", useCaseId: "NEW_COLLECTION_LAUNCH", useCaseLabel: "New collection launch",
+      businessFit: { summary: "For apparel brands or retailers introducing a defined new collection with a dedicated collection page.", productCategories: ["Casual wear", "Everyday apparel", "Seasonal collections", "Brand collections"], businessModels: ["ONLINE_ONLY", "HYBRID", "STORE_FRONT"], notSuitableFor: ["A single-product offer with no collection page", "Businesses without current collection or product information"] },
+      strategy: {
+        businessProblem: "Potential shoppers may not know a new collection is available or where to explore its products.",
+        funnelStage: "CONSIDERATION", primaryAction: "Visit the collection page and review available products.",
+        whyThisFits: "Collection-level search intent maps to a focused landing page while messaging introduces the collection without assuming a discount or product claim.",
+        whenToUse: ["A new collection or range is ready to browse", "A dedicated collection page is live", "Product availability and destination URLs are verified"],
+        whenNotToUse: ["The collection page is not published", "Advertised products are unavailable", "The business cannot confirm that the range is new"],
+        messageAngles: [
+          { id: "collection-introduction", label: "Collection introduction", angle: "Introduce the verified collection name and invite shoppers to explore its range.", proofRequired: ["Confirmed collection name", "Live collection URL"] },
+          { id: "category-relevance", label: "Category relevance", angle: "Lead with the actual apparel category or style being searched.", proofRequired: ["Accurate product/category taxonomy"] },
+          { id: "product-detail", label: "Product detail", angle: "Help shoppers understand which products are included before visiting.", proofRequired: ["Current product titles, imagery and availability"] },
+        ],
+      },
+      audienceSegments: [
+        { id: "new-arrival-searchers", label: "New-arrival and collection searchers", intent: "Actively searching for new arrivals or a relevant clothing collection.", rationale: "This intent aligns with a collection-level destination and consideration of available products.", exclusionsToConsider: ["Irrelevant clothing categories", "Locations the business cannot serve"] },
+        { id: "brand-category-considerers", label: "Brand and category considerers", intent: "Comparing brands or exploring a defined apparel category.", rationale: "Use category-specific messaging and a matching collection destination.", exclusionsToConsider: ["Existing customers only when a separate acquisition strategy is intended"] },
+      ],
+      providerPlans: {
+        googleAds: { availability: "SUPPORTED", campaignType: "SEARCH", performanceGoal: "CONVERSIONS", destinationIntent: "A live collection page containing the advertised apparel range.", prerequisites: ["Verified collection page URL", "Accurate product/category details", "A valid purchase or advertiser-approved conversion action"], adGroups: [{ id: "collection-intent", name: "Collection and new-arrival intent", purpose: "Keep collection-level and new-arrival searches together.", rationale: "These search themes share one landing page and customer action; separate groups are unnecessary until categories have distinct destinations or a test hypothesis.", keywordThemes: ["new clothing collection", "new arrivals [clothing category]", "[brand] collection", "shop [clothing category]"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" }] },
+        metaAds: { availability: "PREVIEW_ONLY", objective: "SALES", optimizationGoal: "OFFSITE_CONVERSIONS", rationale: "A Meta sales concept is useful for planning, but the current general Meta campaign creation route does not support this standard sales setup.", destinationIntent: "A live collection page.", prerequisites: ["Meta Pixel or Conversions API purchase event", "Verified collection page URL", "Page and Instagram identity where applicable"], limitation: "Preview only. Do not hand off as a launch-ready standard Meta sales campaign; current live Meta creation is restricted to the Catalog Dynamic Product Ads allowlist." },
+      },
+      creativePlan: { concept: "A product-led collection introduction with clear garment detail and one consistent styling direction.", copyApproach: "Name the verified collection/category and explain what shoppers can browse. Leave unverified claims and offers unresolved.", formatRecommendations: ["Responsive Search Ad copy for Google Search", "4:5 single-image social concept for preview"], requiredAssets: ["Current collection/product photography", "Verified collection landing page", "Brand identity assets if used"], destinationIntent: "Collection landing page." },
+      setupRequirements: [
+        { id: "collection-name", label: "Collection name", whyNeeded: "Keeps copy and landing-page context specific.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "collection-url", label: "Collection page URL", whyNeeded: "The destination must show the products described in the ad.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "purchase-event", label: "Purchase conversion action", whyNeeded: "Required to optimise and measure a conversion-focused campaign.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+        { id: "offer-confirmation", label: "Confirmed offer (if any)", whyNeeded: "Only include an offer after the advertiser verifies its terms.", requiredBeforeLaunch: false, inputType: "OPTIONAL_CONFIRMATION" },
+      ],
+      measurement: { primaryOutcome: "Purchases or the advertiser-approved conversion action.", supportingMetrics: ["Search term relevance", "Landing-page engagement", "Click-through rate", "Conversion rate"], trackingRequirements: ["Verify the selected conversion action and attribution settings before launch."] },
+    }),
+  }),
+  template({
+    id: "apparel-category-catalog-sales",
+    name: "Promote an apparel category catalogue",
+    description: "Build a product-discovery and sales plan for a defined apparel category using a product feed where account and provider setup support it.",
+    industry: "ECOMMERCE",
+    objective: "SALES",
+    providers: ["googleAds"],
+    googleCampaignType: "PERFORMANCE_MAX",
+    googlePerformanceGoal: "CONVERSION_VALUE",
+    metaOptimizationGoal: "OFFSITE_CONVERSIONS",
+    tags: ["apparel", "fashion", "product catalogue", "category sales", "performance max"],
+    googleHeadlines: ["Shop [Clothing Category]", "Explore [Brand Name]", "View [Product Category]"],
+    googleLongHeadlines: ["Explore [Brand Name]'s [clothing category] and review available product details"],
+    googleDescriptions: ["Browse [Brand Name]'s [clothing category] and review product information.", "Explore available products and visit the website for details."],
+    metaPrimaryText: "Explore [Brand Name]'s [clothing category]. Browse product details and view the available range.",
+    metaHeadline: "Explore the product range",
+    metaDescription: "View product details.",
+    creative: apparelCreative("Present a coherent category-level product selection with accurate product imagery and clear visual distinction between items. Keep product details consistent with feed and landing page; avoid unsupported price, sale or quality claims.", "Explore the collection", "Browse [Clothing Category]"),
+    marketingPlaybook: apparelPlaybook({
+      schemaVersion: 1, verticalId: "APPAREL_FASHION", useCaseId: "CATEGORY_CATALOG_SALES", useCaseLabel: "Category and catalogue sales",
+      businessFit: { summary: "For online apparel retailers with a maintained product catalogue and category-specific product data.", productCategories: ["Apparel categories", "Footwear", "Accessories", "Product collections"], businessModels: ["ONLINE_ONLY", "HYBRID"], notSuitableFor: ["Businesses with no product feed or verified product pages", "Store-only businesses without eligible online product destinations"] },
+      strategy: {
+        businessProblem: "Shoppers need to discover products in a category and compare current catalogue items before purchasing.",
+        funnelStage: "CONVERSION", primaryAction: "Visit a product detail page and complete a purchase.",
+        whyThisFits: "A feed-backed campaign can connect product information and creative assets to a category, provided Merchant Center and website data are eligible and accurate.",
+        whenToUse: ["Product feed is maintained and approved where required", "Category pages and product URLs are live", "Purchase tracking is verified"],
+        whenNotToUse: ["Product feed is missing, disapproved or out of date", "Product availability, prices or destinations cannot be verified", "The business only wants offline enquiries"],
+        messageAngles: [
+          { id: "category-range", label: "Category range", angle: "Introduce the selected apparel category and make the range easy to explore.", proofRequired: ["Verified category taxonomy", "Live category page"] },
+          { id: "product-discovery", label: "Product discovery", angle: "Use accurate product imagery and descriptions to support browsing.", proofRequired: ["Current catalogue items", "Accurate product titles and images"] },
+          { id: "catalogue-relevance", label: "Catalogue relevance", angle: "Match product detail pages and feed attributes to the advertised category.", proofRequired: ["Feed-to-landing-page consistency", "Current product availability"] },
+        ],
+      },
+      audienceSegments: [
+        { id: "category-shoppers", label: "Category-intent shoppers", intent: "Looking for a specific apparel category or product type.", rationale: "A category feed and destination align product selection with the shopper's intent.", exclusionsToConsider: ["Out-of-stock products", "Categories not carried by the retailer"] },
+        { id: "product-comparers", label: "Product comparers", intent: "Comparing styles, product details and options.", rationale: "Accurate item-level information supports consideration before purchase.", exclusionsToConsider: ["Invalid or discontinued product URLs"] },
+      ],
+      providerPlans: {
+        googleAds: { availability: "SUPPORTED", campaignType: "PERFORMANCE_MAX", performanceGoal: "CONVERSION_VALUE", destinationIntent: "Verified category page and eligible product detail pages connected to the Merchant Center feed.", prerequisites: ["Eligible Google Ads account and Performance Max capability", "Merchant Center account and approved product feed for Shopping inventory", "Verified website and purchase conversion tracking", "Current product URLs, images and availability"], assetGroup: { name: "Apparel category product assets", purpose: "Group assets and product context for one coherent apparel category.", rationale: "One focused asset group keeps creative and landing-page intent consistent; another group needs a genuinely distinct category or strategy.", searchThemeSuggestions: ["[clothing category] online", "shop [product type]", "[brand] [clothing category]"] } },
+        metaAds: { availability: "PREVIEW_ONLY", objective: "SALES", optimizationGoal: "OFFSITE_CONVERSIONS", rationale: "A Meta catalogue sales concept is relevant only when catalogue and product event setup exist; the current app does not expose general catalogue sales launch through this template route.", destinationIntent: "Product catalogue and matching product detail pages.", prerequisites: ["Meta catalogue with current items", "Pixel or Conversions API events", "Verified Page / Instagram identity"], limitation: "Preview only. Current live Meta creation remains restricted to the existing Catalog Dynamic Product Ads allowlist and its dedicated checks." },
+      },
+      creativePlan: { concept: "Feed-consistent product discovery with a focused category-level creative system.", copyApproach: "Use verified category and product names. Do not add sale prices, availability claims or discounts unless sourced from a current approved record.", formatRecommendations: ["Google Performance Max Asset Group with eligible feed and creative assets", "Feed-backed product inventory where approved", "Meta catalogue concept for review only"], requiredAssets: ["Merchant Center catalogue and approved feed", "Landscape and square creative assets", "Logo asset", "Verified category and product URLs"], destinationIntent: "Product detail or category landing page consistent with the feed." },
+      setupRequirements: [
+        { id: "merchant-center", label: "Merchant Center account and approved feed", whyNeeded: "Required for Shopping product inventory in this catalogue-led approach.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+        { id: "category-destination", label: "Category landing page", whyNeeded: "The destination must correspond to the advertised product group.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "purchase-tracking", label: "Purchase conversion tracking", whyNeeded: "The campaign uses conversion value as its optimisation goal.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+        { id: "catalogue-scope", label: "Products included in the category", whyNeeded: "Prevents unrelated products from appearing in the same strategy.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+      ],
+      measurement: { primaryOutcome: "Purchase conversion value.", supportingMetrics: ["Product detail page visits", "Add-to-cart events", "Purchase conversion rate", "Feed item approval and diagnostics"], trackingRequirements: ["Verify purchase value/currency parameters", "Check Merchant Center feed freshness and policy status."] },
+    }),
+  }),
+  template({
+    id: "apparel-product-discovery",
+    name: "Drive discovery for clothing products",
+    description: "Reach shoppers researching a clothing type or style and direct them to a focused category or product information page.",
+    industry: "ECOMMERCE",
+    objective: "WEBSITE_TRAFFIC",
+    providers: ["googleAds"],
+    googleCampaignType: "SEARCH",
+    googlePerformanceGoal: "CLICKS",
+    metaOptimizationGoal: "LANDING_PAGE_VIEWS",
+    tags: ["apparel", "fashion", "product discovery", "clothing categories", "website traffic"],
+    googleHeadlines: ["Explore [Clothing Category]", "Find [Product Type]", "View [Brand Name] Styles", "Browse Clothing Options"],
+    googleDescriptions: ["Explore [clothing category] options from [Brand Name] and review product details.", "Visit the category page to browse styles and available products."],
+    metaPrimaryText: "Looking for [clothing category]? Explore the range from [Brand Name] and review product details before choosing.",
+    metaHeadline: "Discover clothing styles",
+    metaDescription: "Browse the product range.",
+    creative: apparelCreative("Show one apparel category or product type in a clear lifestyle or product-detail context. Use the actual category; avoid broad claims about quality, comfort or sustainability unless verified by the advertiser.", "Find your style", "Explore [Clothing Category]"),
+    marketingPlaybook: apparelPlaybook({
+      schemaVersion: 1, verticalId: "APPAREL_FASHION", useCaseId: "PRODUCT_DISCOVERY", useCaseLabel: "Product discovery and category traffic",
+      businessFit: { summary: "For clothing retailers who want relevant visitors to discover a product type or category before a purchase decision.", productCategories: ["Casual wear", "Ethnic wear", "Formal wear", "Streetwear", "Footwear", "Accessories"], businessModels: ["ONLINE_ONLY", "HYBRID", "STORE_FRONT"], notSuitableFor: ["Lead-only businesses with no product destination", "A product category without a live page or accurate information"] },
+      strategy: {
+        businessProblem: "People researching a clothing type or style need a relevant destination where they can compare the available range.",
+        funnelStage: "DISCOVERY", primaryAction: "Visit a relevant category or product page.",
+        whyThisFits: "Search themes reflect category research and route visitors to a matching page without assuming purchase intent or a particular offer.",
+        whenToUse: ["A category or product page is live", "The business wants relevant visits and product discovery", "The destination matches the keyword themes"],
+        whenNotToUse: ["The primary goal is a tracked purchase and conversion optimisation is the stated objective", "The destination is generic or unrelated to the advertised category"],
+        messageAngles: [
+          { id: "category-exploration", label: "Category exploration", angle: "Invite shoppers to browse a clearly named apparel category.", proofRequired: ["Verified category name", "Relevant destination URL"] },
+          { id: "style-discovery", label: "Style discovery", angle: "Describe a style or garment type using the retailer's actual taxonomy.", proofRequired: ["Accurate product taxonomy and examples"] },
+          { id: "range-navigation", label: "Range navigation", angle: "Help visitors find the right section of the product range.", proofRequired: ["Working category navigation"] },
+        ],
+      },
+      audienceSegments: [
+        { id: "category-researchers", label: "Category researchers", intent: "Searching for a clothing category or product type.", rationale: "The query indicates an information or discovery need served by a focused category page.", exclusionsToConsider: ["Unrelated garment types", "Locations outside the store/delivery footprint when relevant"] },
+        { id: "style-explorers", label: "Style explorers", intent: "Exploring different styles before choosing a product.", rationale: "Creative helps visitors understand the actual range without unsupported claims.", exclusionsToConsider: ["Search themes unrelated to the catalogue"] },
+      ],
+      providerPlans: {
+        googleAds: { availability: "SUPPORTED", campaignType: "SEARCH", performanceGoal: "CLICKS", destinationIntent: "A relevant category page or product discovery landing page.", prerequisites: ["Relevant live category page", "Accurate product/category naming", "Destination page works on mobile"], adGroups: [{ id: "category-discovery", name: "Clothing category discovery", purpose: "Capture non-brand category and product-type research.", rationale: "One intent cluster is sufficient initially. Split by category only when there are distinct destinations and different search intent.", keywordThemes: ["[clothing category] styles", "types of [clothing category]", "shop [product type]", "[style] clothing"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" }] },
+        metaAds: { availability: "PREVIEW_ONLY", objective: "WEBSITE_TRAFFIC", optimizationGoal: "LANDING_PAGE_VIEWS", rationale: "A Meta traffic concept can be reviewed, but it is not a supported standard live launch route in the current campaign creation implementation.", destinationIntent: "The same relevant category or product discovery landing page.", prerequisites: ["Verified destination page", "Meta Page / Instagram identity", "Page-view measurement where used"], limitation: "Preview only. Do not present as a launch-ready general Meta traffic campaign." },
+      },
+      creativePlan: { concept: "A category introduction that helps a shopper understand what apparel they will find after clicking.", copyApproach: "Use exact product categories and direct browsing language. Keep benefits, fabric claims and discounts out unless verified.", formatRecommendations: ["Responsive Search Ad copy", "4:5 single-image concept for social preview", "Video concept only when an approved uploaded-video workflow is available"], requiredAssets: ["Product/category photography", "Mobile-ready category page", "Accurate product taxonomy"], destinationIntent: "Category or product discovery page." },
+      setupRequirements: [
+        { id: "category", label: "Clothing category or product type", whyNeeded: "Keeps keywords and ad copy aligned with the actual catalogue.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "category-url", label: "Category destination URL", whyNeeded: "Ensures visitors land on the section described in the ad.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "delivery-area", label: "Delivery or store service area (if restricted)", whyNeeded: "The advertiser must define where products can be purchased or collected.", requiredBeforeLaunch: false, inputType: "OPTIONAL_CONFIRMATION" },
+      ],
+      measurement: { primaryOutcome: "Relevant visits to the selected category or product page.", supportingMetrics: ["Search term relevance", "Click-through rate", "Landing-page engagement", "Product detail page views"], trackingRequirements: ["Configure page-view and downstream events appropriate to the business model."] },
+    }),
+  }),
+  template({
+    id: "apparel-local-store-enquiries",
+    name: "Generate local clothing store enquiries",
+    description: "Help nearby shoppers discover a physical clothing store and contact the team or request store information.",
+    industry: "ECOMMERCE",
+    objective: "LEADS",
+    providers: ["googleAds"],
+    googleCampaignType: "SEARCH",
+    googlePerformanceGoal: "CONVERSIONS",
+    metaOptimizationGoal: "LEAD_GENERATION",
+    tags: ["apparel", "fashion", "local store", "store enquiries", "retail"],
+    googleHeadlines: ["Visit [Store Name]", "Explore [Clothing Category]", "Contact [Brand Name]", "Get Store Information"],
+    googleDescriptions: ["Explore store information for [Brand Name] and contact the team about products or availability.", "Review store details and ask the team about the clothing range."],
+    metaPrimaryText: "Looking for [clothing category] nearby? Contact [Brand Name] for store information and product enquiries.",
+    metaHeadline: "Get store information",
+    metaDescription: "Contact the store team.",
+    creative: apparelCreative("Show a real apparel specialist or store associate helping a shopper explore clothing in a bright, accessible retail setting. Do not invent store features, guarantees or opening hours.", "Find your next fit", "Ask our team for details", "SERVICE_IN_ACTION"),
+    marketingPlaybook: apparelPlaybook({
+      schemaVersion: 1, verticalId: "APPAREL_FASHION", useCaseId: "LOCAL_STORE_ENQUIRIES", useCaseLabel: "Local store enquiries",
+      businessFit: { summary: "For clothing retailers with a physical store that can receive local enquiries or visits.", productCategories: ["Clothing retail", "Apparel boutiques", "Footwear and accessories stores"], businessModels: ["STORE_FRONT", "HYBRID"], notSuitableFor: ["Online-only retailers with no local contact or collection point", "Stores unable to verify location, contact details or opening information"] },
+      strategy: {
+        businessProblem: "Nearby shoppers may need store information or help confirming whether a clothing category is available.",
+        funnelStage: "CONVERSION", primaryAction: "Call, message or request information from the store.",
+        whyThisFits: "Local high-intent search themes can connect shoppers to accurate store details and a measurable contact action.",
+        whenToUse: ["A physical store address and contact method are verified", "The retailer can respond to enquiries", "Location and call assets are eligible and configured"],
+        whenNotToUse: ["There is no physical storefront", "The advertised area is not served", "The business cannot answer or measure enquiries"],
+        messageAngles: [
+          { id: "store-discovery", label: "Store discovery", angle: "Help shoppers find verified store information.", proofRequired: ["Verified store address", "Current opening hours if shown"] },
+          { id: "product-enquiry", label: "Product enquiry", angle: "Invite shoppers to ask about a clothing category or product.", proofRequired: ["Accurate category names", "Store process for confirming availability"] },
+          { id: "contact-action", label: "Contact the team", angle: "Make the next contact step clear and easy.", proofRequired: ["Working phone or enquiry path", "Response process"] },
+        ],
+      },
+      audienceSegments: [
+        { id: "nearby-store-searchers", label: "Nearby store searchers", intent: "Searching for a clothing store or category in a chosen area.", rationale: "The shopper wants local information, so location settings must match the real store footprint.", exclusionsToConsider: ["Areas outside the confirmed store catchment", "Online-only shoppers when no online destination is available"] },
+        { id: "local-category-enquirers", label: "Local category enquirers", intent: "Looking for a clothing category and checking store availability or details.", rationale: "A contact-focused message supports enquiries without promising inventory availability.", exclusionsToConsider: ["Product categories the store does not carry"] },
+      ],
+      providerPlans: {
+        googleAds: { availability: "SUPPORTED", campaignType: "SEARCH", performanceGoal: "CONVERSIONS", destinationIntent: "Verified store-location/contact page or a configured call asset.", prerequisites: ["Verified physical address and contact details", "Advertiser-selected target areas", "Eligible location/call assets where used", "A measurable contact or enquiry conversion action"], adGroups: [{ id: "local-store-intent", name: "Local clothing store intent", purpose: "Capture local searches for a store, clothing category or product enquiry.", rationale: "One local-intent group is suitable initially; split by location or category only when distinct destinations and evidence justify it.", keywordThemes: ["clothing store near me", "[clothing category] store in [city]", "apparel shop [city]", "visit [brand] store"], keywordThemesRecommendationOnly: true, adVariantMode: "SINGLE_AD" }] },
+        metaAds: { availability: "PREVIEW_ONLY", objective: "LEADS", optimizationGoal: "LEAD_GENERATION", rationale: "The local lead concept is useful for planning, but standard Meta lead generation is not an available general live-creation route in the current app.", destinationIntent: "A verified contact or store-information destination.", prerequisites: ["Verified Page / Instagram identity", "Approved enquiry destination", "Advertiser-confirmed service area"], limitation: "Preview only. Do not imply that the current Meta integration can launch this general lead campaign." },
+      },
+      creativePlan: { concept: "A real store-assistance moment showing a customer asking for help with a clothing choice.", copyApproach: "Invite local shoppers to contact the store. Include address, opening hours and stock availability only after verification.", formatRecommendations: ["Responsive Search Ad with local contact intent", "4:5 service-in-action image concept for social preview"], requiredAssets: ["Storefront or staff photography", "Verified store/contact page", "Accurate store identity assets where used"], destinationIntent: "Store-information or contact page." },
+      setupRequirements: [
+        { id: "store-address", label: "Verified store address", whyNeeded: "Location targeting must reflect a real storefront and approved service area.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "contact-method", label: "Working phone or enquiry method", whyNeeded: "The advertised action must be available to customers.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "contact-conversion", label: "Contact or enquiry conversion action", whyNeeded: "Measures the action the campaign intends to drive.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+        { id: "store-hours", label: "Store opening hours (if shown)", whyNeeded: "Hours must be current before inclusion in ad copy or assets.", requiredBeforeLaunch: false, inputType: "OPTIONAL_CONFIRMATION" },
+      ],
+      measurement: { primaryOutcome: "Qualified store enquiries or contact actions.", supportingMetrics: ["Calls or contact clicks", "Enquiry form submissions", "Local search term relevance", "Store-information page engagement"], trackingRequirements: ["Verify call and form conversion actions", "Confirm address and location settings before activation."] },
+    }),
+  }),
   template({
     id: "ecommerce-sales-search",
     name: "Drive product sales",

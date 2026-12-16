@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   CAMPAIGN_TEMPLATE_OBJECTIVES,
   detectBusinessIndustry,
+  detectBusinessVertical,
   searchCampaignTemplates,
   validateCampaignTemplateQuery,
   validateCampaignTemplateHierarchy,
@@ -13,6 +14,64 @@ const clothingBusiness = {
   businessName: "Northstar Clothing",
   businessDescription: "We are an online clothing brand selling casual wear, shirts and jeans to young adults across India.",
 };
+
+
+test("apparel vertical resolves to four differentiated playbooks", () => {
+  const business = {
+    businessName: "Northstar Apparel",
+    businessDescription: "We sell everyday clothing, fashion apparel, streetwear and footwear through an online store and a physical boutique.",
+  };
+  assert.equal(detectBusinessVertical(business.businessDescription, business.businessName), "APPAREL_FASHION");
+  assert.equal(detectBusinessIndustry(business.businessDescription, business.businessName), "ECOMMERCE");
+  const result = searchCampaignTemplates(business);
+  assert.equal(result.matching.verticalId, "APPAREL_FASHION");
+  assert.deepEqual(
+    result.templates.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION")
+      .map(item => item.marketingPlaybook?.useCaseId).sort(),
+    ["CATEGORY_CATALOG_SALES", "LOCAL_STORE_ENQUIRIES", "NEW_COLLECTION_LAUNCH", "PRODUCT_DISCOVERY"],
+  );
+});
+
+test("apparel playbooks distinguish strategy, audience, requirements and provider support", () => {
+  const apparel = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION");
+  assert.equal(apparel.length, 4);
+  for (const template of apparel) {
+    const playbook = template.marketingPlaybook;
+    assert.ok(playbook);
+    assert.ok(playbook.strategy.whenToUse.length > 0);
+    assert.ok(playbook.strategy.whenNotToUse.length > 0);
+    assert.ok(playbook.strategy.messageAngles.length >= 2);
+    assert.ok(playbook.audienceSegments.length > 0);
+    assert.ok(playbook.setupRequirements.length > 0);
+    assert.ok(playbook.measurement.primaryOutcome);
+    assert.ok(template.providers.includes("googleAds"));
+    assert.equal(playbook.providerPlans.googleAds?.availability, "SUPPORTED");
+    assert.equal(playbook.providerPlans.metaAds?.availability, "PREVIEW_ONLY");
+    assert.equal(template.providers.includes("metaAds"), false);
+    for (const group of playbook.providerPlans.googleAds?.adGroups ?? []) {
+      assert.equal(group.keywordThemesRecommendationOnly, true);
+      assert.ok(group.keywordThemes.length > 0);
+    }
+  }
+});
+
+test("apparel provider hierarchy follows the playbook's intended architecture", () => {
+  const apparel = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.marketingPlaybook?.verticalId === "APPAREL_FASHION");
+  for (const template of apparel) {
+    const google = template.hierarchy.campaign.googleAds;
+    assert.ok(google);
+    if (google.campaignType === "PERFORMANCE_MAX") {
+      assert.equal(google.adGroups.length, 0);
+      assert.equal(google.assetGroups?.length, 1);
+      assert.equal(google.assetGroups?.[0]?.name, "Apparel category product assets");
+      assert.deepEqual(google.assetGroups?.[0]?.searchThemes, []);
+    } else {
+      assert.equal(google.adGroups.length, 1);
+      assert.equal(google.adGroups[0]?.ads.length, 1);
+      assert.equal(google.adGroups[0]?.strategy?.recommendationOnly, true);
+    }
+  }
+});
 
 test("business description matching identifies supported industries", () => {
   assert.equal(detectBusinessIndustry(clothingBusiness.businessDescription, clothingBusiness.businessName), "ECOMMERCE");
@@ -132,11 +191,18 @@ test("templates expose a full provider-specific campaign hierarchy", () => {
           assert.ok(assetGroup.descriptions.length >= 2);
           assert.ok(assetGroup.mediaRequirements.length >= 1);
         }
+      } else if (template.marketingPlaybook?.providerPlans.googleAds?.adGroups) {
+        assert.equal(campaign.googleAds.adGroups.length, template.marketingPlaybook.providerPlans.googleAds.adGroups.length);
       } else {
         assert.ok(campaign.googleAds.adGroups.length >= 2);
       }
       for (const group of campaign.googleAds.adGroups) {
-        assert.ok(group.ads.length >= 2);
+        if (template.marketingPlaybook?.providerPlans.googleAds?.adGroups) {
+          assert.equal(group.ads.length, 1);
+          assert.equal(group.strategy?.recommendationOnly, true);
+        } else {
+          assert.ok(group.ads.length >= 2);
+        }
         for (const ad of group.ads) {
           assert.ok(ad.id);
           assert.ok(ad.creativeRequirements.some((requirement) => requirement.kind === "TEXT"));

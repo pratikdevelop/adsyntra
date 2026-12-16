@@ -412,6 +412,8 @@ export interface CampaignTemplateHandoffPayload {
   templateName: string;
   hierarchy: CampaignTemplateHierarchy;
   creativeFormats: CampaignCreativeFormatSummary[];
+  /** Strategy metadata is optional so existing version-one handoffs remain valid. */
+  marketingPlaybook?: CampaignTemplateMarketingPlaybook;
   /** Optional to keep older session-storage handoffs backward compatible. */
   personalization?: CampaignTemplatePersonalizationData;
   /** Builder prefill fields stay in session storage instead of inflating the URL. */

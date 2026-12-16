@@ -4,7 +4,6 @@ import {
 } from "./campaign-template.catalog.js";
 import type {
   CampaignStarterTemplate,
-  CampaignTemplateMarketingPlaybook,
   CampaignTemplateVerticalId,
   CampaignTemplateIndustry,
   CampaignTemplateObjective,

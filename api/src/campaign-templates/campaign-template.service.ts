@@ -690,15 +690,24 @@ export function validateCampaignTemplateCatalog(): string[] {
         !template.creative.imagePrompt.trim()) {
       issues.push(`Active template "${template.id}" has incomplete explicit source copy or creative content.`);
     }
+    const isPerformanceMax = template.googleCampaignType === "PERFORMANCE_MAX";
+    const maximumDescriptions = isPerformanceMax ? 5 : 4;
     if (template.googleHeadlines.length < 3 || template.googleHeadlines.length > 15 ||
         template.googleHeadlines.some(headline => !headline.trim() || headline.length > 30)) {
       issues.push(`Active template "${template.id}" must contain 3–15 Google headlines of at most 30 characters each.`);
     }
-    if (template.googleDescriptions.length < 2 || template.googleDescriptions.length > 4 ||
-        template.googleDescriptions.some(description => !description.trim() || description.length > 90)) {
-      issues.push(`Active template "${template.id}" must contain 2–4 Google descriptions of at most 90 characters each.`);
+    if (isPerformanceMax && !template.googleHeadlines.some(headline => headline.length <= 15)) {
+      issues.push(`Performance Max template "${template.id}" must include at least one short headline of 15 characters or fewer.`);
     }
-    if (template.googleLongHeadlines?.some(headline => !headline.trim() || headline.length > 90)) {
+    if (template.googleDescriptions.length < 2 || template.googleDescriptions.length > maximumDescriptions ||
+        template.googleDescriptions.some(description => !description.trim() || description.length > 90)) {
+      issues.push(`Active template "${template.id}" must contain 2–${maximumDescriptions} Google descriptions of at most 90 characters each.`);
+    }
+    const longHeadlines = template.googleLongHeadlines ?? [];
+    if (isPerformanceMax && (longHeadlines.length < 1 || longHeadlines.length > 5)) {
+      issues.push(`Performance Max template "${template.id}" must contain 1–5 long headlines.`);
+    }
+    if (longHeadlines.some(headline => !headline.trim() || headline.length > 90)) {
       issues.push(`Active template "${template.id}" has Google long headlines exceeding 90 characters.`);
     }
 

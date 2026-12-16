@@ -705,7 +705,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     googlePerformanceGoal: "CONVERSION_VALUE",
     metaOptimizationGoal: "OFFSITE_CONVERSIONS",
     tags: ["apparel", "fashion", "category sales", "product discovery", "performance max"],
-    googleHeadlines: ["Shop [Clothing Category]", "Explore [Brand Name]", "View [Product Category]"],
+    googleHeadlines: ["Shop now", "Shop [Clothing Category]", "Explore [Brand Name]", "View [Product Category]"],
     googleLongHeadlines: ["Explore [Brand Name]'s [clothing category] and review available product details"],
     googleDescriptions: ["Browse [Brand Name]'s [clothing category] and review product information.", "Explore available products and visit the website for details."],
     metaPrimaryText: "Explore [Brand Name]'s [clothing category]. Browse product details and view the available range.",

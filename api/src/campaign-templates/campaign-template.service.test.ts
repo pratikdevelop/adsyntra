@@ -94,12 +94,19 @@ test("apparel provider hierarchy follows the playbook's intended architecture", 
   }
 });
 
-test("active catalog copy follows responsive search ad text constraints", () => {
+test("active catalog copy follows campaign-type-specific Google text constraints", () => {
   const active = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "ACTIVE");
   for (const template of active) {
+    const isPmax = template.googleCampaignType === "PERFORMANCE_MAX";
     assert.ok(template.googleHeadlines.length >= 3 && template.googleHeadlines.length <= 15);
     assert.ok(template.googleHeadlines.every(headline => headline.trim().length > 0 && headline.length <= 30));
-    assert.ok(template.googleDescriptions.length >= 2 && template.googleDescriptions.length <= 4);
+    if (isPmax) {
+      assert.ok(template.googleHeadlines.some(headline => headline.length <= 15));
+      assert.ok(template.googleLongHeadlines?.length >= 1 && template.googleLongHeadlines.length <= 5);
+      assert.ok(template.googleDescriptions.length >= 2 && template.googleDescriptions.length <= 5);
+    } else {
+      assert.ok(template.googleDescriptions.length >= 2 && template.googleDescriptions.length <= 4);
+    }
     assert.ok(template.googleDescriptions.every(description => description.trim().length > 0 && description.length <= 90));
     assert.ok((template.googleLongHeadlines ?? []).every(headline => headline.trim().length > 0 && headline.length <= 90));
   }

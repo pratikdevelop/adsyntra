@@ -427,7 +427,7 @@ export default function DashboardLayout({
     {
       label: "Campaign",
       description: "Choose a template or start from scratch",
-      href: "/dashboard/campaigns?create=1",
+      href: "/dashboard/campaigns/start",
       icon: CampaignOutlinedIcon,
     },
     {
@@ -754,13 +754,7 @@ export default function DashboardLayout({
                 key={item.href}
                 component={Link}
                 href={item.href}
-                onClick={(event) => {
-                  closeCreateMenu();
-                  if (item.label === "Campaign" && pathname === "/dashboard/campaigns") {
-                    event.preventDefault();
-                    window.dispatchEvent(new Event("adsyntra:open-create-campaign"));
-                  }
-                }}
+                onClick={closeCreateMenu}
                 sx={{
                   mx: 0.5,
                   my: 0.5,

@@ -5,6 +5,7 @@ import type {
   CampaignCreativeFormatSummary,
   CampaignTemplateHierarchy,
   CampaignTemplatePersonalizationData,
+  CampaignTemplateMarketingPlaybook,
 } from "./campaign-template-picker.types";
 
 /**
@@ -56,6 +57,43 @@ const TEMPLATE_ASPECT_RATIOS = ["1:1", "4:5", "9:16", "16:9", "1.91:1", "2:3"] a
 
 function isTemplateRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateMarketingPlaybook {
+  if (!isTemplateRecord(value) || value.schemaVersion !== 1 ||
+      value.verticalId !== "APPAREL_FASHION" ||
+      typeof value.useCaseId !== "string" || !value.useCaseId.trim() ||
+      typeof value.useCaseLabel !== "string" || !value.useCaseLabel.trim()) return false;
+  if (!isTemplateRecord(value.businessFit) || typeof value.businessFit.summary !== "string" ||
+      !Array.isArray(value.businessFit.productCategories) ||
+      !Array.isArray(value.businessFit.businessModels) ||
+      !Array.isArray(value.businessFit.notSuitableFor)) return false;
+  if (!isTemplateRecord(value.strategy) ||
+      typeof value.strategy.businessProblem !== "string" ||
+      !["DISCOVERY", "CONSIDERATION", "CONVERSION"].includes(value.strategy.funnelStage as string) ||
+      typeof value.strategy.primaryAction !== "string" ||
+      typeof value.strategy.whyThisFits !== "string" ||
+      !Array.isArray(value.strategy.whenToUse) ||
+      !Array.isArray(value.strategy.whenNotToUse) ||
+      !Array.isArray(value.strategy.messageAngles)) return false;
+  if (!Array.isArray(value.audienceSegments) || !isTemplateRecord(value.providerPlans) ||
+      !isTemplateRecord(value.creativePlan) ||
+      !Array.isArray(value.setupRequirements) || !isTemplateRecord(value.measurement)) return false;
+  const google = value.providerPlans.googleAds;
+  if (google !== undefined && (!isTemplateRecord(google) ||
+      google.availability !== "SUPPORTED" ||
+      typeof google.campaignType !== "string" ||
+      typeof google.performanceGoal !== "string" ||
+      typeof google.destinationIntent !== "string" ||
+      !Array.isArray(google.prerequisites))) return false;
+  const meta = value.providerPlans.metaAds;
+  if (meta !== undefined && (!isTemplateRecord(meta) ||
+      !["SUPPORTED", "PREVIEW_ONLY", "UNSUPPORTED"].includes(meta.availability as string) ||
+      typeof meta.objective !== "string" ||
+      typeof meta.optimizationGoal !== "string" ||
+      typeof meta.rationale !== "string" ||
+      !Array.isArray(meta.prerequisites))) return false;
+  return true;
 }
 
 function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateHierarchy {
@@ -239,6 +277,7 @@ export type CampaignStart =
       hierarchy: CampaignTemplateHierarchy;
       personalization: CampaignTemplatePersonalizationData | null;
       creativeFormats: CampaignCreativeFormatSummary[];
+      marketingPlaybook?: CampaignTemplateMarketingPlaybook;
     };
 
 export function resolveCampaignTemplate(
@@ -269,7 +308,8 @@ export function resolveCampaignTemplate(
     if (!raw) return { kind: "invalid", message: "This template is no longer available in this tab." };
     const data: unknown = JSON.parse(raw);
     if (!isTemplateRecord(data) || data.version !== 1 || data.templateId !== expected ||
-        !isTemplateCampaignHierarchy(data.hierarchy)) {
+        !isTemplateCampaignHierarchy(data.hierarchy) ||
+        ("marketingPlaybook" in data && !isTemplateMarketingPlaybook(data.marketingPlaybook))) {
       return { kind: "invalid", message: "The saved template is invalid or does not match this link." };
     }
     applyCampaignTemplateBuilderParams(params, data.builderParams);
@@ -294,6 +334,7 @@ export function resolveCampaignTemplate(
       hierarchy: data.hierarchy,
       creativeFormats: parseTemplateCreativeFormatSummaries(data.creativeFormats),
       personalization: isTemplateRecord(data.personalization) ? data.personalization : null,
+      ...(isTemplateMarketingPlaybook(data.marketingPlaybook) ? { marketingPlaybook: data.marketingPlaybook } : {}),
     };
   } catch {
     return { kind: "invalid", message: "The saved template could not be read from this browser." };
@@ -442,6 +483,7 @@ export function prepareTemplateHandoff(
     templateName: personalizedTemplate.name,
     hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
     creativeFormats: getCreativeFormatSummaries(item),
+    ...(personalizedTemplate.marketingPlaybook ? { marketingPlaybook: personalizedTemplate.marketingPlaybook } : {}),
     personalization,
     builderParams: Object.fromEntries(params.entries()),
   };

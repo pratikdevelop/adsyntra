@@ -69,6 +69,43 @@ const stored = {
   creativeFormats: [],
 };
 
+
+test("version-one handoff preserves a validated marketing playbook without breaking legacy payloads", () => {
+  const marketingPlaybook = {
+    schemaVersion: 1,
+    verticalId: "APPAREL_FASHION",
+    useCaseId: "PRODUCT_DISCOVERY",
+    useCaseLabel: "Product discovery and category traffic",
+    businessFit: { summary: "For apparel retailers.", productCategories: ["Casual wear"], businessModels: ["ONLINE_ONLY"], notSuitableFor: [] },
+    strategy: {
+      businessProblem: "Shoppers need a category page.",
+      funnelStage: "DISCOVERY",
+      primaryAction: "Visit the category page.",
+      whyThisFits: "The search intent maps to the page.",
+      whenToUse: ["The page is live."],
+      whenNotToUse: ["The page is unavailable."],
+      messageAngles: [{ id: "category", label: "Category", angle: "Introduce the category.", proofRequired: ["Verified category"] }],
+    },
+    audienceSegments: [{ id: "researchers", label: "Category researchers", intent: "Searching for a category.", rationale: "Intent matches the destination.", exclusionsToConsider: [] }],
+    providerPlans: {
+      googleAds: { availability: "SUPPORTED", campaignType: "SEARCH", performanceGoal: "CLICKS", destinationIntent: "Category page", prerequisites: ["Live page"], adGroups: [] },
+      metaAds: { availability: "PREVIEW_ONLY", objective: "WEBSITE_TRAFFIC", optimizationGoal: "LANDING_PAGE_VIEWS", rationale: "Preview only.", destinationIntent: "Category page", prerequisites: ["Verified identity"], limitation: "Not launch-ready." },
+    },
+    creativePlan: { concept: "Category edit.", copyApproach: "Use verified category.", formatRecommendations: ["Search copy"], requiredAssets: ["Category imagery"], destinationIntent: "Category page" },
+    setupRequirements: [{ id: "category", label: "Category", whyNeeded: "Copy accuracy.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" }],
+    measurement: { primaryOutcome: "Category visits", supportingMetrics: ["CTR"], trackingRequirements: ["Configure page view tracking."] },
+  };
+  const withPlaybook = { ...stored, marketingPlaybook };
+  const result = resolveCampaignTemplate(shortLink, () => JSON.stringify(withPlaybook));
+  assert.equal(result.kind, "restored");
+  assert.equal(result.marketingPlaybook?.useCaseId, "PRODUCT_DISCOVERY");
+  const legacy = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
+  assert.equal(legacy.kind, "restored");
+  assert.equal("marketingPlaybook" in legacy, false);
+  const invalid = resolveCampaignTemplate(shortLink, () => JSON.stringify({ ...withPlaybook, marketingPlaybook: { schemaVersion: 9 } }));
+  assert.equal(invalid.kind, "invalid");
+});
+
 test("v1 handoff is read once and supports omitted optional fields", () => {
   const calls = [];
   const result = resolveCampaignTemplate(shortLink, key => {

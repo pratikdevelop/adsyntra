@@ -55,6 +55,7 @@ import {
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
   type CampaignTemplatePersonalizationData,
+  type CampaignTemplateMarketingPlaybook,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
 
 import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/template-ad-preview-gallery";
@@ -424,6 +425,126 @@ function CopyBlock({ label, value, multiline }: { label: string; value: string; 
 // Preview dialog
 // ---------------------------------------------------------------------------
 
+function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMarketingPlaybook }) {
+  const providerRows = [
+    ...(playbook.providerPlans.googleAds ? [{
+      provider: "Google Ads",
+      availability: playbook.providerPlans.googleAds.availability,
+      summary: `${playbook.providerPlans.googleAds.campaignType.replace(/_/g, " ")} · ${playbook.providerPlans.googleAds.performanceGoal.replace(/_/g, " ")}`,
+      destination: playbook.providerPlans.googleAds.destinationIntent,
+      prerequisites: playbook.providerPlans.googleAds.prerequisites,
+    }] : []),
+    ...(playbook.providerPlans.metaAds ? [{
+      provider: "Meta Ads",
+      availability: playbook.providerPlans.metaAds.availability,
+      summary: `${playbook.providerPlans.metaAds.objective.replace(/_/g, " ")} · ${playbook.providerPlans.metaAds.optimizationGoal.replace(/_/g, " ")}`,
+      destination: playbook.providerPlans.metaAds.destinationIntent,
+      prerequisites: playbook.providerPlans.metaAds.prerequisites,
+    }] : []),
+  ];
+  return (
+    <Stack spacing={2.25}>
+      <Alert severity="info" variant="outlined">
+        This is a strategy blueprint. Audience, keyword and placement ideas are recommendations only; budgets, locations, bids, account resources and tracking selections still need advertiser confirmation.
+      </Alert>
+      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+          <Chip size="small" color="primary" label={playbook.useCaseLabel} />
+          <Chip size="small" variant="outlined" label={playbook.strategy.funnelStage.toLowerCase()} />
+          <Chip size="small" variant="outlined" label={playbook.verticalId.replace(/_/g, " ")} />
+        </Stack>
+        <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
+        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.75 }}>Primary customer action</Typography>
+        <Typography variant="body2">{playbook.strategy.primaryAction}</Typography>
+      </Box>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+          <Typography variant="subtitle2" fontWeight={850}>Best-fit business</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{playbook.businessFit.summary}</Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>PRODUCT CATEGORIES</Typography>
+          <Typography variant="body2">{playbook.businessFit.productCategories.join(" · ")}</Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>BUSINESS MODELS</Typography>
+          <Typography variant="body2">{playbook.businessFit.businessModels.map(v => v.replace(/_/g, " ")).join(" · ")}</Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>NOT A FIT WHEN</Typography>
+          {playbook.businessFit.notSuitableFor.map(item => <Typography key={item} variant="body2" color="text.secondary">• {item}</Typography>)}
+        </Box>
+        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+          <Typography variant="subtitle2" fontWeight={850}>Audience segments</Typography>
+          {playbook.audienceSegments.map(segment => (
+            <Box key={segment.id} sx={{ mt: 1.25 }}>
+              <Typography variant="body2" fontWeight={750}>{segment.label}</Typography>
+              <Typography variant="body2" color="text.secondary">{segment.intent}</Typography>
+              <Typography variant="caption" color="text.secondary">{segment.rationale}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </div>
+      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+        <Typography variant="subtitle2" fontWeight={850}>Provider plan</Typography>
+        <Stack spacing={1.5} sx={{ mt: 1.25 }}>
+          {providerRows.map(row => (
+            <Box key={row.provider} sx={{ p: 1.5, borderRadius: 2, bgcolor: "background.default" }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                <Typography variant="body2" fontWeight={800}>{row.provider}</Typography>
+                <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
+              </Stack>
+              <Typography variant="body2" sx={{ mt: 0.5 }}>{row.summary}</Typography>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Destination: {row.destination}</Typography>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Prerequisites: {row.prerequisites.join(" · ")}</Typography>
+              {row.provider === "Meta Ads" && playbook.providerPlans.metaAds?.limitation &&
+                <Alert severity="warning" sx={{ mt: 1 }}>{playbook.providerPlans.metaAds.limitation}</Alert>}
+            </Box>
+          ))}
+        </Stack>
+        {playbook.providerPlans.googleAds?.adGroups?.map(group => (
+          <Box key={group.id} sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
+            <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
+            <Typography variant="body2" color="text.secondary">{group.purpose} {group.rationale}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (not active): {group.keywordThemes.join(" · ")}</Typography>
+          </Box>
+        ))}
+        {playbook.providerPlans.googleAds?.assetGroup &&
+          <Box sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
+            <Typography variant="body2" fontWeight={800}>{playbook.providerPlans.googleAds.assetGroup.name}</Typography>
+            <Typography variant="body2" color="text.secondary">{playbook.providerPlans.googleAds.assetGroup.rationale}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Search-theme suggestions (not active): {playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ")}</Typography>
+          </Box>}
+      </Box>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+          <Typography variant="subtitle2" fontWeight={850}>Creative direction</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{playbook.creativePlan.concept}</Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>COPY APPROACH</Typography>
+          <Typography variant="body2">{playbook.creativePlan.copyApproach}</Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>FORMAT IDEAS</Typography>
+          {playbook.creativePlan.formatRecommendations.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>ASSETS TO PREPARE</Typography>
+          {playbook.creativePlan.requiredAssets.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+        </Box>
+        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+          <Typography variant="subtitle2" fontWeight={850}>Setup checklist</Typography>
+          {playbook.setupRequirements.map(requirement => (
+            <Box key={requirement.id} sx={{ mt: 1 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="body2" fontWeight={750}>{requirement.label}</Typography>
+                <Chip size="small" variant="outlined" label={requirement.requiredBeforeLaunch ? "Required" : "Optional"} />
+              </Stack>
+              <Typography variant="caption" color="text.secondary">{requirement.whyNeeded}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </div>
+      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+        <Typography variant="subtitle2" fontWeight={850}>Measurement plan</Typography>
+        <Typography variant="body2" sx={{ mt: 0.5 }}>{playbook.measurement.primaryOutcome}</Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>Supporting metrics: {playbook.measurement.supportingMetrics.join(" · ")}</Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Tracking to verify: {playbook.measurement.trackingRequirements.join(" · ")}</Typography>
+      </Box>
+    </Stack>
+  );
+}
+
 function PreviewDialog({
   open,
   template,
@@ -463,6 +584,8 @@ function PreviewDialog({
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
               {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
+              {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
+                <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta · preview only" color="warning" variant="outlined" />}
             </div>
             <Typography component="div" variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 780, lineHeight: 1.6 }}>{template.description}</Typography>
@@ -473,6 +596,7 @@ function PreviewDialog({
           <Box sx={{ px: { xs: 1, sm: 3 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
             <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 54, "& .MuiTab-root": { minHeight: 54, textTransform: "none", fontWeight: 800, fontSize: 13 } }}>
               <Tab label="Ad preview" /><Tab label="Copy & messaging" /><Tab label="Creative requirements" />
+              {template.marketingPlaybook && <Tab label="Strategy & setup" />}
             </Tabs>
           </Box>
           <DialogContent dividers sx={{ minHeight: 420, maxHeight: { sm: "66vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
@@ -580,6 +704,9 @@ function PreviewDialog({
                   These are template recommendations. They do not attach media or bypass provider and connected-account capability checks.
                 </Alert>
               </Stack>
+            )}
+            {tab === 3 && template.marketingPlaybook && (
+              <MarketingPlaybookPreview playbook={template.marketingPlaybook} />
             )}
           </DialogContent>
           <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>

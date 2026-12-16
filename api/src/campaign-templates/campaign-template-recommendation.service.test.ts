@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateAiTemplateRankingResponse } from "./campaign-template-recommendation.service.js";
+import { searchCampaignTemplatesWithRecommendations, validateAiTemplateRankingResponse } from "./campaign-template-recommendation.service.js";
 
 const candidateIds = ["apparel-new-collection-launch", "apparel-product-discovery"];
 const facts = [
@@ -55,3 +55,23 @@ test("AI ranking rejects unbounded or empty ranking payloads", () => {
     })),
   }), candidateIds, facts), null);
 });
+
+test("recommendation service falls back to deterministic rules when Groq is not configured", async () => {
+  const prior = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const result = await searchCampaignTemplatesWithRecommendations({
+      businessName: "Northstar Clothing",
+      businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
+      productOrService: "New autumn clothing collection",
+    });
+    assert.equal(result.matching.method, "KEYWORD_RULES");
+    assert.ok(result.recommendations.length > 0);
+    assert.ok(result.recommendations.every(item => item.source === "KEYWORD_RULES"));
+    assert.ok(result.templates.every(item => item.lifecycleStatus === "ACTIVE"));
+  } finally {
+    if (prior === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prior;
+  }
+});
+

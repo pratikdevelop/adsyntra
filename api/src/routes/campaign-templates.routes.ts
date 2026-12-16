@@ -62,15 +62,22 @@ router.get("/", async (req: Request, res: Response) => {
       });
     }
 
+    const objective = objectiveValue && isCampaignTemplateObjective(objectiveValue)
+      ? objectiveValue
+      : undefined;
+    const provider = providerValue && isCampaignTemplateProvider(providerValue)
+      ? providerValue
+      : undefined;
+
     const data = await searchCampaignTemplatesWithRecommendations({
       businessDescription,
       ...(businessName !== undefined ? { businessName } : {}),
       ...(productOrService !== undefined ? { productOrService } : {}),
       ...(industry !== undefined ? { industry } : {}),
       ...(businessModel !== undefined ? { businessModel } : {}),
-      ...(objectiveValue ? { objective: objectiveValue } : {}),
+      ...(objective ? { objective } : {}),
       ...(search !== undefined ? { query: search } : {}),
-      ...(providerValue ? { provider: providerValue } : {}),
+      ...(provider ? { provider } : {}),
     });
 
     res.setHeader("Cache-Control", "private, no-store");

@@ -5,11 +5,11 @@ import {
 } from "../types/ai-creative.types.js";
 import {
   searchCampaignTemplates,
-  type CampaignStarterTemplate,
   type CampaignTemplateQuery,
   type CampaignTemplateRecommendation,
   type CampaignTemplateSearchResult,
 } from "./campaign-template.service.js";
+import type { CampaignStarterTemplate } from "./campaign-template.types.js";
 
 interface EvidenceFact {
   label: string;

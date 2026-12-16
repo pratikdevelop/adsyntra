@@ -102,7 +102,8 @@ test("active catalog copy follows campaign-type-specific Google text constraints
     assert.ok(template.googleHeadlines.every(headline => headline.trim().length > 0 && headline.length <= 30));
     if (isPmax) {
       assert.ok(template.googleHeadlines.some(headline => headline.length <= 15));
-      assert.ok(template.googleLongHeadlines?.length >= 1 && template.googleLongHeadlines.length <= 5);
+      const longHeadlines = template.googleLongHeadlines ?? [];
+      assert.ok(longHeadlines.length >= 1 && longHeadlines.length <= 5);
       assert.ok(template.googleDescriptions.length >= 2 && template.googleDescriptions.length <= 5);
     } else {
       assert.ok(template.googleDescriptions.length >= 2 && template.googleDescriptions.length <= 4);

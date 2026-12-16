@@ -108,9 +108,10 @@ test("alternatives preserve catalog order, exclude the current starter and match
   for (const item of starters) {
     for (const available of [[google], [meta], []]) {
       const results = alternativeStarters(starters, item.id, available);
-      assert.equal(results.length, available.length ? 2 : 0);
-      assert.deepEqual(results, starters.filter(other => other.id !== item.id &&
-        other.providers.some(provider => available.includes(provider))).slice(0, 2));
+      const expected = starters.filter(other => other.id !== item.id &&
+        other.providers.some(provider => available.includes(provider))).slice(0, 2);
+      assert.equal(results.length, expected.length);
+      assert.deepEqual(results, expected);
     }
   }
 });

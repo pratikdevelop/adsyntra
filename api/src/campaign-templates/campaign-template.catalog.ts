@@ -558,8 +558,53 @@ function apparelCreative(
   };
 }
 
+function verticalCreative(input: {
+  layout: CampaignCreativeLayout;
+  style: CampaignCreativeStyle;
+  visualDirection: string;
+  overlayHeadline: string;
+  overlaySupport: string;
+  cta: string;
+  metaCallToAction: CampaignCreativeBlueprint["metaCallToAction"];
+  backgroundColor: string;
+  accentColor: string;
+  textColor: string;
+  aspectRatio?: CampaignCreativeBlueprint["aspectRatio"];
+  googleAspectRatio?: CampaignCreativeBlueprint["googleAspectRatio"];
+}): CampaignCreativeBlueprint {
+  return {
+    format: "SINGLE_IMAGE",
+    formatLabel: "Single image · strategy preview",
+    aspectRatio: input.aspectRatio ?? "4:5",
+    googleAspectRatio: input.googleAspectRatio ?? "1.91:1",
+    style: input.style,
+    layout: input.layout,
+    visualDirection: input.visualDirection,
+    overlayHeadline: input.overlayHeadline,
+    overlaySupport: input.overlaySupport,
+    cta: input.cta,
+    metaCallToAction: input.metaCallToAction,
+    backgroundColor: input.backgroundColor,
+    accentColor: input.accentColor,
+    textColor: input.textColor,
+    imagePrompt: [
+      "Create an original paid-ad image using the supplied creative direction.",
+      input.visualDirection,
+      "Use only visual details that do not make factual business claims.",
+      "Do not invent prices, offers, ratings, testimonials, guarantees, awards, product features, logos or text.",
+      "Keep clear negative space for editable ad copy.",
+    ].join(" "),
+  };
+}
+
 function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemplateMarketingPlaybook {
-  return value;
+  return {
+    ...value,
+    schemaVersion: 2,
+    version: "1.0.0",
+    lifecycleStatus: "ACTIVE",
+    subIndustry: value.subIndustry ?? value.useCaseLabel,
+  };
 }
 
 interface SearchPlaybookInput {
@@ -595,7 +640,11 @@ interface SearchPlaybookInput {
 
 function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPlaybook {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    version: "1.0.0",
+    lifecycleStatus: "ACTIVE",
+    subIndustry: input.useCaseLabel,
+    supportedObjectives: [],
     verticalId: input.verticalId,
     useCaseId: input.useCaseId,
     useCaseLabel: input.useCaseLabel,
@@ -642,34 +691,41 @@ function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPl
   };
 }
 
-type CampaignStarterTemplateInput = Omit<
-  CampaignStarterTemplate,
-  "googleHeadlines" | "googleDescriptions" | "googleLongHeadlines" | "metaPrimaryText" | "metaHeadline" |
-  "metaDescription" | "creative" | "hierarchy"
-> & Partial<Pick<
-  CampaignStarterTemplate,
-  "googleHeadlines" | "googleDescriptions" | "googleLongHeadlines" | "metaPrimaryText" | "metaHeadline" |
-  "metaDescription" | "creative"
->>;
-
+type CampaignStarterTemplateInput = Omit<CampaignStarterTemplate, "hierarchy" | "version" | "lifecycleStatus">;
 
 function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
+  const missing = [
+    ["Google headlines", item.googleHeadlines.length > 0],
+    ["Google descriptions", item.googleDescriptions.length > 0],
+    ["Meta primary text", typeof item.metaPrimaryText === "string" && item.metaPrimaryText.length > 0],
+    ["Meta headline", typeof item.metaHeadline === "string" && item.metaHeadline.length > 0],
+    ["Meta description", typeof item.metaDescription === "string" && item.metaDescription.length > 0],
+    ["creative blueprint", Boolean(item.creative?.visualDirection.trim() && item.creative.imagePrompt.trim())],
+  ].filter(([, present]) => !present).map(([field]) => field);
+
+  if (missing.length > 0) {
+    throw new Error(`Campaign template "${item.id}" is missing explicit author content: ${missing.join(", ")}.`);
+  }
+
+  const hasPlaybook = Boolean(item.marketingPlaybook);
+  const lifecycleStatus = item.marketingPlaybook?.lifecycleStatus ??
+    (hasPlaybook || item.id === "general-website-traffic" ? "ACTIVE" as const : "DEPRECATED" as const);
+  const marketingPlaybook = item.marketingPlaybook
+    ? {
+        ...item.marketingPlaybook,
+        schemaVersion: 2 as const,
+        version: item.marketingPlaybook.version ?? "1.0.0",
+        lifecycleStatus,
+        subIndustry: item.marketingPlaybook.subIndustry ?? item.marketingPlaybook.useCaseLabel,
+        supportedObjectives: item.marketingPlaybook.supportedObjectives ?? [item.objective],
+      }
+    : undefined;
   const normalized = {
     ...item,
-    googleHeadlines: item.googleHeadlines ?? [
-      "Discover [Brand Name]",
-      "Explore [Product or Service]",
-      "Learn More About [Offer]",
-    ],
-    googleDescriptions: item.googleDescriptions ?? [
-      "Explore [Brand Name]'s [product or service] and find the information you need.",
-      "Learn more about [product or service] and choose the next step that works for you.",
-    ],
+    version: "1.0.0",
+    lifecycleStatus,
+    ...(marketingPlaybook ? { marketingPlaybook } : {}),
     googleLongHeadlines: item.googleLongHeadlines ?? [],
-    metaPrimaryText: item.metaPrimaryText ?? "Looking for [product or service]? Explore what [Brand Name] offers and learn more.",
-    metaHeadline: item.metaHeadline ?? "Explore [Brand Name]",
-    metaDescription: item.metaDescription ?? "View details and learn more.",
-    creative: item.creative ?? buildCreativeBlueprint(item),
   };
   return {
     ...normalized,
@@ -933,6 +989,12 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Verified purchases and purchase conversion value.", metrics: ["Search term relevance", "Product page engagement", "Add-to-cart events", "Purchase conversion rate"], tracking: ["Verify purchase event, transaction value and currency before launch."]
 }),
+    creative: verticalCreative({
+      layout: "PRODUCT_HERO", style: "Minimal product focus",
+      visualDirection: "Show the actual product category using current product imagery, accurate material detail and a clean ecommerce setting. Keep the product identifiable without invented labels or feature claims.",
+      overlayHeadline: "Explore the product range", overlaySupport: "Review product details",
+      cta: "Shop now", metaCallToAction: "SHOP_NOW", backgroundColor: "#f3eee7", accentColor: "#b86b4b", textColor: "#30251f",
+    }),
   }),
   template({
     id: "ecommerce-website-traffic",
@@ -978,6 +1040,17 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Relevant visits to the selected collection/category page.", metrics: ["Search term relevance", "Click-through rate", "Landing-page engagement", "Product detail page views"], tracking: ["Configure page-view and downstream events that match the business objective."]
 }),
+    googleHeadlines: ["Explore [Collection Name]", "Browse [Product Category]", "Discover [Brand Name]"],
+    googleDescriptions: ["Browse the [product category] range and review current product information.", "Visit [Brand Name] to explore the collection and its available options."],
+    metaPrimaryText: "Explore [Collection Name] from [Brand Name]. Browse the range and review the product information.",
+    metaHeadline: "Explore the collection",
+    metaDescription: "Browse the product range.",
+    creative: verticalCreative({
+      layout: "PRODUCT_HERO", style: "Editorial / magazine",
+      visualDirection: "Show a coherent edit of products from one real collection. Use current product imagery and a clear visual hierarchy that supports browsing.",
+      overlayHeadline: "Explore the collection", overlaySupport: "Browse the available range",
+      cta: "Learn more", metaCallToAction: "LEARN_MORE", backgroundColor: "#f3eee7", accentColor: "#8b5e45", textColor: "#30251f",
+    }),
   }),
   template({
     id: "local-services-leads",
@@ -1030,6 +1103,12 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Qualified service leads or contact actions.", metrics: ["Calls and forms", "Search term relevance", "Lead qualification rate", "Cost per qualified enquiry"], tracking: ["Verify form/call tracking and prevent duplicate lead events."]
 }),
+    creative: verticalCreative({
+      layout: "SERVICE_IN_ACTION", style: "Premium lifestyle",
+      visualDirection: "Show a real local-service professional performing the specific service in a credible customer environment. Avoid guarantees, before/after claims, invented uniforms or certifications.",
+      overlayHeadline: "Get service information", overlaySupport: "Tell us what you need",
+      cta: "Get quote", metaCallToAction: "GET_QUOTE", backgroundColor: "#e9f0ec", accentColor: "#34745e", textColor: "#183b30",
+    }),
   }),
   template({
     id: "education-course-leads",
@@ -1082,6 +1161,12 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Qualified course/admissions enquiries.", metrics: ["Enquiry form submissions", "Lead qualification rate", "Course page engagement", "Search term relevance"], tracking: ["Verify enquiry events and define a qualified lead."]
 }),
+    creative: verticalCreative({
+      layout: "LEARNING_MOMENT", style: "Premium lifestyle",
+      visualDirection: "Show an authentic learning moment representing the advertised course: learner, instructor or real course material in an appropriate study environment. Do not imply job placement or guaranteed outcomes.",
+      overlayHeadline: "Explore course details", overlaySupport: "Request programme information",
+      cta: "Learn more", metaCallToAction: "LEARN_MORE", backgroundColor: "#edf0f8", accentColor: "#586da8", textColor: "#202d54",
+    }),
   }),
   template({
     id: "real-estate-leads",
@@ -1134,6 +1219,12 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Qualified property enquiries or site-visit requests.", metrics: ["Enquiry submissions", "Lead qualification rate", "Project page engagement", "Search term relevance"], tracking: ["Verify enquiry tracking and keep financial eligibility assumptions out of targeting/copy."]
 }),
+    creative: verticalCreative({
+      layout: "PROPERTY_SHOWCASE", style: "Editorial / magazine",
+      visualDirection: "Show the actual advertised property or a factual location context image. Do not use aspirational renderings as evidence of unbuilt or unverified features.",
+      overlayHeadline: "Explore property details", overlaySupport: "Request verified information",
+      cta: "Learn more", metaCallToAction: "LEARN_MORE", backgroundColor: "#eeeae3", accentColor: "#8b7654", textColor: "#302b23",
+    }),
   }),
   template({
     id: "saas-demo-leads",
@@ -1186,6 +1277,12 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Qualified demo requests.", metrics: ["Demo form completion rate", "Lead qualification rate", "Product page engagement", "Search term relevance"], tracking: ["Verify form submission and CRM/lead handoff measurement."]
 }),
+    creative: verticalCreative({
+      layout: "SOFTWARE_WORKFLOW", style: "Minimal product focus",
+      visualDirection: "Show a real current software workflow or interface in a clean workspace. Do not invent UI functions, customer results, savings or security claims.",
+      overlayHeadline: "See the workflow", overlaySupport: "Request a product demo",
+      cta: "Sign up", metaCallToAction: "SIGN_UP", backgroundColor: "#eaf0f8", accentColor: "#5278b9", textColor: "#1d2b43",
+    }),
   }),
   template({
     id: "hospitality-booking-leads",
@@ -1233,6 +1330,17 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
   ],
   outcome: "Qualified booking enquiries or completed bookings where tracked.", metrics: ["Booking/enquiry submissions", "Lead qualification rate", "Booking page engagement", "Search term relevance"], tracking: ["Define whether the primary conversion is an enquiry, reservation or confirmed booking and track it consistently."]
 }),
+    googleHeadlines: ["Explore [Venue Name]", "View Booking Details", "Discover [Experience Name]"],
+    googleDescriptions: ["Review current details for [Venue Name] and use the verified booking or enquiry path.", "Explore the venue or experience and contact the team about available options."],
+    metaPrimaryText: "Explore [Venue Name] and review the current booking information. Contact the team to ask about details.",
+    metaHeadline: "Explore booking details",
+    metaDescription: "View venue information.",
+    creative: verticalCreative({
+      layout: "VENUE_EXPERIENCE", style: "Premium lifestyle",
+      visualDirection: "Show the actual venue, stay or experience with an accurate depiction of its current setting. Avoid invented amenities, ratings, awards or availability.",
+      overlayHeadline: "Explore the experience", overlaySupport: "Review booking information",
+      cta: "Learn more", metaCallToAction: "LEARN_MORE", backgroundColor: "#f2e9df", accentColor: "#b8794f", textColor: "#3f2b20",
+    }),
   }),
   template({
     id: "general-website-traffic",

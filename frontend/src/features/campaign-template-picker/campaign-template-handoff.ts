@@ -379,9 +379,13 @@ export function resolveCampaignTemplate(
     const raw = read(templateHandoffKey(id));
     if (!raw) return { kind: "invalid", message: "This template is no longer available in this tab." };
     const data: unknown = JSON.parse(raw);
-    if (!isTemplateRecord(data) || data.version !== 1 || data.templateId !== expected ||
+    const validPlaybook = isTemplateRecord(data) && isTemplateMarketingPlaybook(data.marketingPlaybook)
+      ? data.marketingPlaybook
+      : undefined;
+    if (!isTemplateRecord(data) || (data.version !== 1 && data.version !== 2) || data.templateId !== expected ||
         !isTemplateCampaignHierarchy(data.hierarchy) ||
-        ("marketingPlaybook" in data && !isTemplateMarketingPlaybook(data.marketingPlaybook))) {
+        ("marketingPlaybook" in data && !isTemplateMarketingPlaybook(data.marketingPlaybook)) ||
+        (data.version === 2 && (!validPlaybook || validPlaybook.schemaVersion !== 2))) {
       return { kind: "invalid", message: "The saved template is invalid or does not match this link." };
     }
     applyCampaignTemplateBuilderParams(params, data.builderParams);
@@ -468,6 +472,23 @@ function getCreativeFormatSummaries(
 }
 
 // The picker and the recovery buttons must create exactly the same v1 payload.
+function isVersionTwoMarketingPlaybook(
+  value: CampaignTemplateMarketingPlaybook | undefined,
+): value is CampaignTemplateMarketingPlaybook & {
+  schemaVersion: 2;
+  version: string;
+  lifecycleStatus: "ACTIVE" | "DEPRECATED";
+  subIndustry: string;
+  supportedObjectives: NonNullable<CampaignTemplateMarketingPlaybook["supportedObjectives"]>;
+} {
+  return Boolean(value &&
+    value.schemaVersion === 2 &&
+    typeof value.version === "string" && value.version.trim() &&
+    (value.lifecycleStatus === "ACTIVE" || value.lifecycleStatus === "DEPRECATED") &&
+    typeof value.subIndustry === "string" && value.subIndustry.trim() &&
+    Array.isArray(value.supportedObjectives) && value.supportedObjectives.length > 0);
+}
+
 export function prepareTemplateHandoff(
   item: CampaignStarterTemplate,
   personalization: CampaignTemplatePersonalizationData,
@@ -549,16 +570,25 @@ export function prepareTemplateHandoff(
       ? globalThis.crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const handoffStorageKey = templateHandoffKey(handoffId);
-  const handoffPayload: CampaignTemplateHandoffPayload = {
-    version: 1,
+  const handoffFields = {
     templateId: item.id,
     templateName: personalizedTemplate.name,
     hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
     creativeFormats: getCreativeFormatSummaries(item),
-    ...(personalizedTemplate.marketingPlaybook ? { marketingPlaybook: personalizedTemplate.marketingPlaybook } : {}),
     personalization,
     builderParams: Object.fromEntries(params.entries()),
   };
+  const handoffPayload: CampaignTemplateHandoffPayload = isVersionTwoMarketingPlaybook(personalizedTemplate.marketingPlaybook)
+    ? {
+        version: 2,
+        ...handoffFields,
+        marketingPlaybook: personalizedTemplate.marketingPlaybook,
+      }
+    : {
+        version: 1,
+        ...handoffFields,
+        ...(personalizedTemplate.marketingPlaybook ? { marketingPlaybook: personalizedTemplate.marketingPlaybook } : {}),
+      };
   const query = new URLSearchParams({
     fromTemplate: "1", templateId: item.id, templateHandoffId: handoffId,
   });

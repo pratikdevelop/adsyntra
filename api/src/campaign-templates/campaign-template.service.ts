@@ -185,6 +185,8 @@ export function validateCampaignTemplateQuery(
   for (const [field, value] of [
     ["businessName", input.businessName],
     ["productOrService", input.productOrService],
+    ["industry", input.industry],
+    ["businessModel", input.businessModel],
     ["query", input.query],
   ] as const) {
     if (value !== undefined && typeof value !== "string") {
@@ -213,6 +215,9 @@ export function validateCampaignTemplateQuery(
   }
   if (industryInput.length > 80 || businessModel.length > 80) {
     throw new CampaignTemplateValidationError("industry and businessModel must not exceed 80 characters.");
+  }
+  if (businessModel && !normalizeBusinessModel(businessModel)) {
+    throw new CampaignTemplateValidationError("businessModel must be a supported model: ONLINE_ONLY, SERVICE_AREA, STORE_FRONT, HYBRID, B2B or B2C.");
   }
   if (query.length > 100) {
     throw new CampaignTemplateValidationError("q must not exceed 100 characters.");
@@ -648,15 +653,23 @@ function normalizeVerticalInput(value: string | undefined): CampaignTemplateVert
 }
 
 function normalizeBusinessModel(value: string | undefined): string | undefined {
-  const normalized = value?.trim().toLowerCase().replace(/[ _-]+/g, " ");
+  const normalized = value?.trim().toUpperCase().replace(/[ -]+/g, "_");
   if (!normalized) return undefined;
-  if (/online|ecommerce|e commerce|internet store/.test(normalized)) return "ONLINE_ONLY";
-  if (/service area|field service|mobile service|on site service/.test(normalized)) return "SERVICE_AREA";
-  if (/store|retail|brick|physical|shopfront/.test(normalized)) return "STORE_FRONT";
-  if (/hybrid|online and offline|omnichannel/.test(normalized)) return "HYBRID";
-  if (/b2b|business to business/.test(normalized)) return "B2B";
-  if (/b2c|consumer/.test(normalized)) return "B2C";
-  return undefined;
+  const aliases: Record<string, string> = {
+    ONLINE: "ONLINE_ONLY", ONLINE_ONLY: "ONLINE_ONLY", ECOMMERCE: "ONLINE_ONLY",
+    E_COMMERCE: "ONLINE_ONLY", INTERNET_STORE: "ONLINE_ONLY",
+    SERVICE_AREA: "SERVICE_AREA", SERVICE_AREA_BUSINESS: "SERVICE_AREA",
+    FIELD_SERVICE: "SERVICE_AREA", MOBILE_SERVICE: "SERVICE_AREA",
+    STORE: "STORE_FRONT", STOREFRONT: "STORE_FRONT", STORE_FRONT: "STORE_FRONT",
+    PHYSICAL_STORE: "STORE_FRONT", PHYSICAL_STOREFRONT: "STORE_FRONT",
+    "PHYSICAL STOREFRONT": "STORE_FRONT", RETAIL: "STORE_FRONT",
+    HYBRID: "HYBRID", OMNICHANNEL: "HYBRID",
+    ONLINE_ONLY_BUSINESS: "ONLINE_ONLY",
+    ONLINE_AND_PHYSICAL_BUSINESS: "HYBRID",
+    B2B: "B2B", BUSINESS_TO_BUSINESS: "B2B",
+    B2C: "B2C", BUSINESS_TO_CONSUMER: "B2C",
+  };
+  return aliases[normalized];
 }
 
 function buildRulesRecommendations(
@@ -813,8 +826,8 @@ export function searchCampaignTemplates(
     .filter(item => {
       const itemVertical = item.marketingPlaybook?.verticalId;
       if (verticalId) return itemVertical === verticalId;
-      if (industry === "GENERAL") return itemVertical === "GENERAL_FALLBACK";
-      return item.industry === industry;
+      // Recognised but unsupported industries must not receive unrelated playbooks.
+      return itemVertical === "GENERAL_FALLBACK";
     })
     .filter(item => !query.objective ||
       (item.marketingPlaybook?.supportedObjectives?.includes(query.objective) ?? item.objective === query.objective))
@@ -849,9 +862,11 @@ export function searchCampaignTemplates(
       industryLabel: INDUSTRY_LABELS[industry],
       verticalId: verticalId ?? "GENERAL_FALLBACK",
       method: "KEYWORD_RULES",
-      explanation: verticalId
+      explanation: verticalId && verticalId !== "GENERAL_FALLBACK"
         ? `Rules-based match for ${verticalId.replace(/_/g, " ").toLowerCase()}; only active playbooks with compatible objective and business model metadata are shown.`
-        : "No specific vertical was identified. The clearly labelled General fallback is shown; confirm the business and customer inputs before building.",
+        : industry !== "GENERAL"
+          ? `No dedicated playbook is currently available for the detected ${INDUSTRY_LABELS[industry]} category. The clearly labelled General fallback is shown instead.`
+          : "No specific vertical was identified. The clearly labelled General fallback is shown; confirm the business and customer inputs before building.",
     },
     filters: {
       objective: query.objective ?? null,

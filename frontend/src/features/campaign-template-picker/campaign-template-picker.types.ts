@@ -411,19 +411,30 @@ export interface CampaignTemplatePersonalizationData {
   };
 }
 
-export interface CampaignTemplateHandoffPayload {
-  version: 1;
+interface CampaignTemplateHandoffPayloadBase {
   templateId: string;
   templateName: string;
   hierarchy: CampaignTemplateHierarchy;
   creativeFormats: CampaignCreativeFormatSummary[];
-  /** Strategy metadata is optional so existing version-one handoffs remain valid. */
-  marketingPlaybook?: CampaignTemplateMarketingPlaybook;
-  /** Optional to keep older session-storage handoffs backward compatible. */
   personalization?: CampaignTemplatePersonalizationData;
-  /** Builder prefill fields stay in session storage instead of inflating the URL. */
   builderParams?: Record<string, string>;
 }
+
+export type CampaignTemplateHandoffPayload =
+  | (CampaignTemplateHandoffPayloadBase & {
+      version: 1;
+      marketingPlaybook?: CampaignTemplateMarketingPlaybook;
+    })
+  | (CampaignTemplateHandoffPayloadBase & {
+      version: 2;
+      marketingPlaybook: CampaignTemplateMarketingPlaybook & {
+        schemaVersion: 2;
+        version: string;
+        lifecycleStatus: "ACTIVE" | "DEPRECATED";
+        subIndustry: string;
+        supportedObjectives: CampaignTemplateObjective[];
+      };
+    });
 
 
 export type CampaignTemplateRecommendationSource = "AI_ASSISTED" | "KEYWORD_RULES";

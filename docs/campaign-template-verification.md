@@ -88,11 +88,11 @@ This section covers the versioned industry-playbook system and replaces the olde
 
 ### Catalog and recommendation contract
 
-- Confirm the active catalog contains **17 vertical use cases plus exactly one General fallback**. Six legacy generic General starter IDs remain deprecated and resolvable for existing drafts, but must not appear as new recommendations.
+- Confirm the active catalog contains **22 vertical use cases plus exactly one General fallback**. Six legacy generic General starter IDs remain deprecated and resolvable for existing drafts, but must not appear as new recommendations.
 - Confirm each active playbook has schema v2, semantic version, lifecycle, sub-industry, supported objective, business fit, strategy/use-avoid criteria, at least two message angles with proof requirements, audience segments/exclusions, provider plan, creative plan, setup requirements and measurement.
 - Confirm product category, audience and keyword recommendations remain suggestions. Negative keyword themes are not applied automatically.
 - Confirm unknown or mixed businesses receive only the clearly labelled General fallback. A recognized vertical must not receive that fallback alongside its specific playbooks.
-- Confirm a saved industry code such as `APPAREL_FASHION` works when the free-text business description is generic. Confirm `SERVICE_AREA`, `STORE_FRONT`, `ONLINE_ONLY`, `HYBRID` and SaaS `B2B` model filters retain compatible playbooks.
+- Confirm a saved industry code such as `APPAREL_FASHION` works when the free-text business description is generic. Confirm `SERVICE_AREA`, `STORE_FRONT`, `ONLINE_ONLY`, `HYBRID`, `B2B` and `B2C` filters retain compatible playbooks; unsupported non-empty business-model codes are rejected. A recognised but unsupported category such as Healthcare must show only the General fallback, not unrelated vertical templates.
 - Confirm every active Google Search source has 3–15 headlines (maximum 30 characters) and 2–4 descriptions (maximum 90 characters). PMax headline/long-headline/description limits and asset requirements are validated by the catalog hierarchy checks.
 - Confirm active provider types and performance goals are checked against the same capability registry used by the builder. Meta concepts marked preview-only must not be included in executable provider lists.
 
@@ -129,4 +129,4 @@ npm run lint
 npm run build
 ```
 
-Record actual runtime versions and command results. Browser checks must additionally verify all verticals and business-model combinations above, AI-key/no-key behavior, template preview → builder handoff, refresh persistence, and no unexpected preflight/live provider writes. Run provider validate-only in connected test accounts where credentials and safe test data are available; do not create or publish live campaigns as part of catalog verification.
+Record actual runtime versions and command results. Browser checks must additionally verify all verticals and business-model combinations above, AI-key/no-key behavior, v1 session restoration plus the v2 handoff envelope, template preview → builder handoff, refresh persistence, and no unexpected preflight/live provider writes. Run provider validate-only in connected test accounts where credentials and safe test data are available; do not create or publish live campaigns as part of catalog verification.

@@ -141,16 +141,28 @@ function fallbackResult(
   };
 }
 
+export interface CampaignTemplateAiRankingPayload {
+  advertiserFacts: EvidenceFact[];
+  eligibleCandidates: ReturnType<typeof templateCandidate>[];
+  allowedTemplateIds: string[];
+}
+
+export type CampaignTemplateAiRankingRequester = (
+  payload: CampaignTemplateAiRankingPayload,
+) => Promise<string>;
+
 /**
  * Rules-based hard filters run first. Optional AI can only reorder up to five
  * candidate IDs and must cite verbatim evidence from advertiser-supplied fields.
  */
 export async function searchCampaignTemplatesWithRecommendations(
   query: CampaignTemplateQuery,
+  dependencies: { requestRanking?: CampaignTemplateAiRankingRequester } = {},
 ): Promise<CampaignTemplateSearchResult> {
   const base = fallbackResult(searchCampaignTemplates(query), query);
   const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey || base.templates.length < 2 || query.query?.trim()) return base;
+  const requestRanking = dependencies.requestRanking;
+  if ((!apiKey && !requestRanking) || base.templates.length < 2 || query.query?.trim()) return base;
 
   const facts = getEvidenceFacts(query);
   if (facts.length === 0) return base;
@@ -164,34 +176,39 @@ export async function searchCampaignTemplatesWithRecommendations(
     "Return JSON only in this shape: { \"ranked\": [{ \"templateId\": \"candidate-id\", \"evidenceQuote\": \"exact quote from advertiser fact\" }] }.",
     "Return between one and five unique candidate IDs. If there is insufficient evidence, return an empty ranked array.",
   ].join(" ");
-  const userPayload = {
+  const userPayload: CampaignTemplateAiRankingPayload = {
     advertiserFacts: facts,
     eligibleCandidates: candidates.map(templateCandidate),
     allowedTemplateIds: candidateIds,
   };
 
   try {
-    const response = await axios.post(
-      `${GROQ_BASE_URL}/chat/completions`,
-      {
-        model: GROQ_TEXT_MODEL,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: JSON.stringify(userPayload) },
-        ],
-        temperature: 0,
-        max_tokens: 700,
-        response_format: { type: "json_object" },
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
+    let raw: string | undefined;
+    if (requestRanking) {
+      raw = await requestRanking(userPayload);
+    } else {
+      const response = await axios.post(
+        `${GROQ_BASE_URL}/chat/completions`,
+        {
+          model: GROQ_TEXT_MODEL,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: JSON.stringify(userPayload) },
+          ],
+          temperature: 0,
+          max_tokens: 700,
+          response_format: { type: "json_object" },
         },
-        timeout: 4500,
-      },
-    );
-    const raw = response.data?.choices?.[0]?.message?.content;
+        {
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          timeout: 4500,
+        },
+      );
+      raw = response.data?.choices?.[0]?.message?.content;
+    }
     if (typeof raw !== "string") return base;
     const validated = validateAiTemplateRankingResponse(raw, candidateIds, facts);
     if (!validated) return base;

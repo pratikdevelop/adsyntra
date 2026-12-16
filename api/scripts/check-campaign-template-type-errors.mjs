@@ -21,7 +21,7 @@ if (result.error) {
   console.error(result.error);
   process.exit(1);
 }
-const diagnostics = output.split(/\r?\n/).filter(line => /error TS\\d+/.test(line));
+const diagnostics = output.split(/\r?\n/).filter(line => /error TS\d+/.test(line));
 const owned = diagnostics.filter(line => ownedFiles.some(file => line.includes(file)));
 if (owned.length) {
   console.error("TypeScript diagnostics in PRA-25-owned API files:");

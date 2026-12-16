@@ -116,11 +116,11 @@ test("active catalog copy follows campaign-type-specific Google text constraints
   }
 });
 
-test("catalog lifecycle and capability validation cover 17 vertical use cases plus one fallback", () => {
+test("catalog lifecycle and capability validation cover 22 vertical use cases plus one fallback", () => {
   assert.deepEqual(validateCampaignTemplateCatalog(), []);
   const active = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "ACTIVE");
   const deprecated = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "DEPRECATED");
-  assert.equal(active.length, 18);
+  assert.equal(active.length, 23);
   assert.equal(deprecated.length, 6);
   assert.equal(active.filter(item => item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK").length, 1);
   assert.ok(active.every(item => item.marketingPlaybook?.schemaVersion === 2));
@@ -214,6 +214,62 @@ test("recommendation explanations are grounded in playbook fit and advertiser pr
   assert.ok(top.provenance.some(source => source.includes("product/service")));
   assert.ok(top.requiredInputs.length > 0);
   assert.ok(top.matchedSignals.some(signal => signal.toLowerCase().includes("apparel") || signal.toLowerCase().includes("collection")));
+});
+
+test("remaining service, education, real estate and SaaS playbooks are distinct and provider-scoped", () => {
+  const cases = [
+    { description: "We provide mobile appliance repair and maintenance across several suburbs.", model: "SERVICE_AREA", templateId: "local-service-area-lead-generation", useCase: "SERVICE_AREA_LEAD_GENERATION" },
+    { description: "We are an institute offering degree programmes and professional courses.", model: "STORE_FRONT", templateId: "education-programme-lead-generation", useCase: "PROGRAMME_SPECIFIC_LEAD_GENERATION" },
+    { description: "We are a real estate developer marketing an active residential project.", model: "HYBRID", templateId: "real-estate-project-discovery", useCase: "PROPERTY_PROJECT_DISCOVERY" },
+    { description: "We are a real estate developer marketing an active residential project.", model: "HYBRID", templateId: "real-estate-site-visit-requests", useCase: "PROPERTY_SITE_VISIT_LEADS" },
+    { description: "We provide B2B SaaS software for operations and business workflows.", model: "B2B", templateId: "saas-workflow-demand-capture", useCase: "B2B_WORKFLOW_DEMAND_CAPTURE" },
+  ] as const;
+  for (const item of cases) {
+    const result = searchCampaignTemplates({ businessDescription: item.description, businessModel: item.model });
+    const selected = result.templates.find(template => template.id === item.templateId);
+    assert.ok(selected, `Missing ${item.templateId}`);
+    assert.equal(selected.marketingPlaybook?.useCaseId, item.useCase);
+    assert.equal(selected.marketingPlaybook?.providerPlans.metaAds?.availability, "PREVIEW_ONLY");
+    assert.deepEqual(selected.providers, ["googleAds"]);
+    assert.equal(selected.marketingPlaybook?.providerPlans.googleAds?.adGroups?.length, 1);
+  }
+});
+
+test("unsupported recognized industries receive only the General fallback", () => {
+  const result = searchCampaignTemplates({
+    businessName: "Northstar Medical",
+    businessDescription: "We operate a healthcare clinic and provide medical consultations to patients.",
+    industry: "HEALTHCARE",
+  });
+  assert.equal(result.matching.verticalId, "GENERAL_FALLBACK");
+  assert.deepEqual(result.templates.map(template => template.id), ["general-website-traffic"]);
+  assert.match(result.matching.explanation, /No dedicated playbook/);
+});
+
+test("business model aliases match the saved-profile labels and unsupported non-empty values are rejected", () => {
+  const cases = [
+    { description: clothingBusiness.businessDescription, businessName: clothingBusiness.businessName, value: "online-only business", expected: "ONLINE_ONLY" },
+    { description: "We provide mobile appliance repair and maintenance across several suburbs.", businessName: "Indore Repairs", value: "service-area business", expected: "SERVICE_AREA" },
+    { description: "We operate a clothing store with a physical retail location.", businessName: "Northstar Retail", value: "physical storefront", expected: "STORE_FRONT" },
+    { description: "We sell products online and through local stores.", businessName: "Omni Retail", value: "online and physical business", expected: "HYBRID" },
+    { description: "We provide a SaaS platform for business workflows and subscriptions.", businessName: "Workflow Tools", value: "B2B", expected: "B2B" },
+    { description: "We provide a SaaS product for individual consumers.", businessName: "Consumer Tools", value: "business to consumer", expected: "B2C" },
+  ] as const;
+  for (const item of cases) {
+    const result = searchCampaignTemplates({
+      businessDescription: item.description,
+      businessName: item.businessName,
+      businessModel: item.value,
+    });
+    assert.ok(result.templates.length > 0, `No compatible playbooks for ${item.expected}`);
+    assert.ok(result.templates.every(template =>
+      template.marketingPlaybook?.businessFit.businessModels.includes(item.expected) ||
+      template.marketingPlaybook?.verticalId === "GENERAL_FALLBACK"));
+  }
+  assert.throws(
+    () => searchCampaignTemplates({ ...clothingBusiness, businessModel: "FRANCHISE_UNKNOWN" }),
+    /businessModel must be a supported model/,
+  );
 });
 
 test("business description matching identifies supported industries", () => {

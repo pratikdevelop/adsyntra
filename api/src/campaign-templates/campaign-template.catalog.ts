@@ -737,6 +737,102 @@ function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPl
   };
 }
 
+interface FocusedSearchPlaybookInput {
+  verticalId: CampaignTemplateVerticalId;
+  useCaseId: string;
+  useCaseLabel: string;
+  summary: string;
+  categories: string[];
+  businessModels: string[];
+  notSuitableFor: string[];
+  problem: string;
+  funnelStage: CampaignTemplateMarketingPlaybook["strategy"]["funnelStage"];
+  action: string;
+  why: string;
+  whenToUse: string[];
+  whenNotToUse: string[];
+  angles: Array<{ label: string; angle: string; proof: string[] }>;
+  audiences: Array<{ label: string; intent: string; rationale: string; exclusions: string[] }>;
+  goal: "CONVERSIONS" | "CLICKS";
+  destination: string;
+  prerequisites: string[];
+  keywords: string[];
+  negativeKeywords: string[];
+  metaObjective: CampaignTemplateObjective;
+  metaGoal: string;
+  metaLimitation: string;
+  concept: string;
+  copyApproach: string;
+  formats: string[];
+  assets: string[];
+  setup: CampaignTemplateMarketingPlaybook["setupRequirements"];
+  outcome: string;
+  metrics: string[];
+  tracking: string[];
+}
+
+function focusedSearchPlaybook(input: FocusedSearchPlaybookInput): CampaignTemplateMarketingPlaybook {
+  const idPrefix = input.useCaseId.toLowerCase().replace(/_/g, "-");
+  return searchPlaybook({
+    verticalId: input.verticalId,
+    useCaseId: input.useCaseId,
+    useCaseLabel: input.useCaseLabel,
+    fit: input.summary,
+    categories: input.categories,
+    businessModels: input.businessModels,
+    notSuitableFor: input.notSuitableFor,
+    problem: input.problem,
+    funnelStage: input.funnelStage,
+    primaryAction: input.action,
+    why: input.why,
+    whenToUse: input.whenToUse,
+    whenNotToUse: input.whenNotToUse,
+    messageAngles: input.angles.map((angle, index) => ({
+      id: `${idPrefix}-angle-${index + 1}`,
+      label: angle.label,
+      angle: angle.angle,
+      proofRequired: angle.proof,
+    })),
+    audiences: input.audiences.map((audience, index) => ({
+      id: `${idPrefix}-audience-${index + 1}`,
+      label: audience.label,
+      intent: audience.intent,
+      rationale: audience.rationale,
+      exclusionsToConsider: audience.exclusions,
+    })),
+    performanceGoal: input.goal,
+    destination: input.destination,
+    prerequisites: input.prerequisites,
+    adGroup: {
+      id: `${idPrefix}-intent`,
+      name: input.useCaseLabel,
+      purpose: input.action,
+      rationale: input.why,
+      keywordThemes: input.keywords,
+      keywordThemesRecommendationOnly: true,
+      negativeKeywordThemes: input.negativeKeywords,
+      negativeKeywordRationale: "Review against actual search terms and advertiser intent before applying; these remain suggestions and are never pre-applied.",
+      adVariantMode: "SINGLE_AD",
+    },
+    meta: {
+      objective: input.metaObjective,
+      optimizationGoal: input.metaGoal,
+      rationale: "This provider concept is included for planning only because the current general Meta campaign creation route does not support this setup for live launch.",
+      destinationIntent: input.destination,
+      prerequisites: ["Verified Meta identity", "Approved destination", "Required measurement setup"],
+      limitation: input.metaLimitation,
+    },
+    creativeConcept: input.concept,
+    copyApproach: input.copyApproach,
+    formats: input.formats,
+    assets: input.assets,
+    setup: input.setup,
+    outcome: input.outcome,
+    metrics: input.metrics,
+    tracking: input.tracking,
+  });
+}
+
 type CampaignStarterTemplateInput = Omit<CampaignStarterTemplate, "hierarchy" | "version" | "lifecycleStatus">;
 
 function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
@@ -1867,6 +1963,254 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
       outcome: "Relevant venue-information visits.",
       metrics: ["Venue page visits", "Search term relevance", "Directions/contact interactions"],
       tracking: ["Track booking enquiries separately if the business later optimises for reservations."],
+    }),
+  }),
+  template({
+    id: "local-service-area-lead-generation",
+    name: "Generate enquiries across a service area",
+    description: "Reach customers in verified service areas who need a specific local service and guide them to a working enquiry path.",
+    industry: "LOCAL_SERVICES", objective: "LEADS", providers: ["googleAds"],
+    googleCampaignType: "SEARCH", googlePerformanceGoal: "CONVERSIONS", metaOptimizationGoal: "LEAD_GENERATION",
+    tags: ["local services", "service area", "quote requests", "local enquiries"],
+    googleHeadlines: ["[Service] in [City]", "Request [Service] Details", "Contact [Business Name]", "Explore Service Options"],
+    googleDescriptions: ["Review [Business Name]'s [service] and confirm whether your location is covered.", "Send an enquiry about [service] and share your requirements."],
+    metaPrimaryText: "Need [service] in [service area]? Review [Business Name]'s information and contact the team.",
+    metaHeadline: "Ask about local coverage", metaDescription: "Confirm the service area.",
+    creative: verticalCreative({ layout: "SERVICE_IN_ACTION", style: "Premium lifestyle", visualDirection: "Show a real service professional delivering the advertised service in a credible local setting. Do not invent response times, licences, prices or guarantees.", overlayHeadline: "Service where you need it", overlaySupport: "Confirm local coverage", cta: "Get quote", metaCallToAction: "GET_QUOTE", backgroundColor: "#e9f0ec", accentColor: "#34745e", textColor: "#183b30" }),
+    marketingPlaybook: focusedSearchPlaybook({
+      verticalId: "LOCAL_SERVICES", useCaseId: "SERVICE_AREA_LEAD_GENERATION", useCaseLabel: "Service-area lead generation",
+      summary: "For mobile, field-service or local providers that serve multiple confirmed areas and can respond to leads from each location.",
+      categories: ["Home services", "Repairs and maintenance", "Mobile and field services"],
+      businessModels: ["SERVICE_AREA", "HYBRID"],
+      notSuitableFor: ["The business does not serve the advertised area", "The service is unavailable or the team cannot respond to leads"],
+      problem: "Customers need to know whether a provider serves their location before submitting a service request.",
+      funnelStage: "CONVERSION", action: "Submit a service enquiry from a confirmed coverage area.",
+      why: "Location-specific service searches map to the actual coverage footprint and a measurable enquiry action.",
+      whenToUse: ["Current service-area list exists", "The service is offered in each selected area", "Calls/forms can be handled and measured"],
+      whenNotToUse: ["Coverage is uncertain or out of date", "The provider cannot serve the advertised areas", "The page describes a different service"],
+      angles: [
+        { label: "Verified coverage", angle: "Name only the areas where the business can currently deliver the service.", proof: ["Current approved service-area list"] },
+        { label: "Local service intent", angle: "Match the advertised service and location to the right enquiry destination.", proof: ["Service-specific page and location mapping"] },
+      ],
+      audiences: [
+        { label: "Area-specific service seekers", intent: "Searching for the service in a particular city, suburb or coverage area.", rationale: "Location-modified intent must map to an area the provider actually serves.", exclusions: ["Locations outside verified coverage", "Services not offered in the area"] },
+        { label: "Local quote requesters", intent: "Comparing providers and looking for a way to request a quote.", rationale: "A verified contact path is the next meaningful action when coverage is confirmed.", exclusions: ["Irrelevant employment/DIY searches where appropriate"] },
+      ],
+      goal: "CONVERSIONS", destination: "A service-specific page confirming covered areas with a working enquiry route.",
+      prerequisites: ["Current service list", "Verified service-area records", "Working contact/form", "Lead or call conversion action"],
+      keywords: ["[service] in [city]", "[service] near [area]", "request [service] quote [city]", "[business name] [service]"],
+      negativeKeywords: ["jobs", "careers", "DIY"],
+      metaObjective: "LEADS", metaGoal: "LEAD_GENERATION",
+      metaLimitation: "Preview only. No general Meta Lead Ads campaign is submitted from this playbook.",
+      concept: "A real service-in-action image that helps customers recognise the advertised service.",
+      copyApproach: "Use verified service and coverage details; never imply universal coverage or an unverified response time.",
+      formats: ["Google Responsive Search Ad copy", "Authentic service imagery for supported media workflows"],
+      assets: ["Current service photography", "Verified service-area page", "Accurate business identity assets"],
+      setup: [
+        { id: "service-name", label: "Service being advertised", whyNeeded: "Aligns search themes and copy with a real service.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "coverage-list", label: "Confirmed service areas", whyNeeded: "Prevents advertising locations the business cannot serve.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "enquiry-route", label: "Working quote/contact path", whyNeeded: "The advertised action must be available.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "lead-event", label: "Lead or call conversion action", whyNeeded: "Measures completed enquiries.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+      ],
+      outcome: "Qualified enquiries from locations the business serves.", metrics: ["Calls/forms by service area", "Lead qualification rate", "Search term relevance"], tracking: ["Verify lead/call tracking and assess lead quality by confirmed coverage area."],
+    }),
+  }),
+  template({
+    id: "education-programme-lead-generation",
+    name: "Generate enquiries for a specific programme",
+    description: "Reach prospective learners researching a defined programme and guide them to an official admissions enquiry.",
+    industry: "EDUCATION", objective: "LEADS", providers: ["googleAds"],
+    googleCampaignType: "SEARCH", googlePerformanceGoal: "CONVERSIONS", metaOptimizationGoal: "LEAD_GENERATION",
+    tags: ["education", "programme leads", "admissions", "course enquiries"],
+    googleHeadlines: ["Enquire About [Programme]", "Explore [Institute]", "Review Entry Details", "Request Programme Info"],
+    googleDescriptions: ["Review official details for [Programme] at [Institute] and request information.", "Check current eligibility before contacting the admissions team."],
+    metaPrimaryText: "Considering [Programme] at [Institute]? Review the current course information and contact admissions.",
+    metaHeadline: "Request programme details", metaDescription: "Contact the admissions team.",
+    creative: verticalCreative({ layout: "LEARNING_MOMENT", style: "Premium lifestyle", visualDirection: "Show an authentic learner or instructor in a real programme-related setting. Do not imply guaranteed admission, placement, salary or academic outcomes.", overlayHeadline: "Explore your next step", overlaySupport: "Ask about programme details", cta: "Get quote", metaCallToAction: "GET_QUOTE", backgroundColor: "#edf0f8", accentColor: "#586da8", textColor: "#202d54" }),
+    marketingPlaybook: focusedSearchPlaybook({
+      verticalId: "EDUCATION", useCaseId: "PROGRAMME_SPECIFIC_LEAD_GENERATION", useCaseLabel: "Programme-specific admissions leads",
+      summary: "For institutes and training providers with one defined programme, current admission status and an admissions team.",
+      categories: ["Degree programmes", "Professional programmes", "Vocational training", "Certification courses"],
+      businessModels: ["ONLINE_ONLY", "STORE_FRONT", "HYBRID"],
+      notSuitableFor: ["The programme or admission period is closed", "Eligibility or official programme details cannot be verified"],
+      problem: "Prospective learners need programme-specific details and an official contact route before making an enquiry.",
+      funnelStage: "CONVERSION", action: "Submit a programme-specific enquiry to the admissions team.",
+      why: "Programme-name and eligibility searches map to the exact official programme page and a measurable enquiry action.",
+      whenToUse: ["The programme is currently offered", "Admissions and eligibility details are current", "The admissions team can respond"],
+      whenNotToUse: ["Admissions are closed", "The landing page describes a different programme", "Outcome or eligibility claims cannot be verified"],
+      angles: [
+        { label: "Programme fit", angle: "Describe the programme using the approved curriculum and official name.", proof: ["Current programme page and curriculum"] },
+        { label: "Entry requirements", angle: "Explain eligibility and prerequisites only as stated by the provider.", proof: ["Approved entry requirements"] },
+      ],
+      audiences: [
+        { label: "Programme-specific researchers", intent: "Searching for a named programme and comparing curriculum or entry requirements.", rationale: "The programme-specific page provides accurate detail for an informed enquiry.", exclusions: ["Programmes not currently offered", "Expired admission periods"] },
+        { label: "Admissions enquirers", intent: "Looking for official information about applying to a particular programme.", rationale: "An admissions contact route supports the next meaningful action.", exclusions: ["Unverified eligibility assumptions", "Unsupported modes/locations"] },
+      ],
+      goal: "CONVERSIONS", destination: "Official programme page with current entry criteria and working admissions enquiry.",
+      prerequisites: ["Official programme page", "Current admissions and eligibility", "Working response process", "Lead conversion action"],
+      keywords: ["[programme name] admission", "[programme name] eligibility", "[institute] [programme]", "[programme type] application [city]"],
+      negativeKeywords: ["jobs", "careers", "salary"],
+      metaObjective: "LEADS", metaGoal: "LEAD_GENERATION",
+      metaLimitation: "Preview only. No general Meta Lead Ads campaign is submitted from this playbook.",
+      concept: "An authentic learning environment tied to the programme's actual subject or delivery format.",
+      copyApproach: "Use approved programme details; avoid job, salary, placement, ranking or guaranteed admission claims.",
+      formats: ["Google Responsive Search Ad copy", "Authentic programme/classroom imagery for supported workflows"],
+      assets: ["Official programme information", "Authentic learning imagery", "Admissions enquiry page"],
+      setup: [
+        { id: "programme-name", label: "Programme name", whyNeeded: "Aligns search, copy and landing page.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "programme-url", label: "Official programme URL", whyNeeded: "Must describe the exact advertised programme.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "admissions-status", label: "Admission status and entry criteria", whyNeeded: "Avoids promoting closed or inaccurate information.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "enquiry-event", label: "Admissions enquiry conversion action", whyNeeded: "Measures completed programme enquiries.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+      ],
+      outcome: "Qualified enquiries for the named programme.", metrics: ["Programme enquiry submissions", "Lead qualification rate", "Programme-page engagement"], tracking: ["Define a completed admissions enquiry and avoid duplicate form events."],
+    }),
+  }),
+  template({
+    id: "real-estate-project-discovery",
+    name: "Drive discovery for a property project",
+    description: "Reach people researching a named property project and direct them to verified project details and disclosures.",
+    industry: "REAL_ESTATE", objective: "WEBSITE_TRAFFIC", providers: ["googleAds"],
+    googleCampaignType: "SEARCH", googlePerformanceGoal: "CLICKS", metaOptimizationGoal: "LANDING_PAGE_VIEWS",
+    tags: ["real estate", "project discovery", "property information"],
+    googleHeadlines: ["Explore [Project Name]", "View [Property Type]", "Project Details in [City]", "Official Project Details"],
+    googleDescriptions: ["Review verified information for [Project Name] at the official project page.", "Explore property details, location information and required disclosures."],
+    metaPrimaryText: "Explore [Project Name]. Review the current project information and official details.",
+    metaHeadline: "Explore project details", metaDescription: "Visit the official project page.",
+    creative: verticalCreative({ layout: "PROPERTY_SHOWCASE", style: "Premium lifestyle", visualDirection: "Show an approved image of the actual property or factual location context. Do not imply unbuilt amenities, approvals, returns, price or availability unless verified.", overlayHeadline: "Explore the project", overlaySupport: "Review verified details", cta: "Learn more", metaCallToAction: "LEARN_MORE", backgroundColor: "#eeeae4", accentColor: "#7d776a", textColor: "#322f2a" }),
+    marketingPlaybook: focusedSearchPlaybook({
+      verticalId: "REAL_ESTATE", useCaseId: "PROPERTY_PROJECT_DISCOVERY", useCaseLabel: "Property project discovery",
+      summary: "For developers or agencies with an active project and an official destination containing current disclosures.",
+      categories: ["Residential projects", "Commercial projects", "Property developments"],
+      businessModels: ["ONLINE_ONLY", "HYBRID", "STORE_FRONT"],
+      notSuitableFor: ["The project is inactive or details are outdated", "Required disclosures or approved destination details are missing"],
+      problem: "People researching property projects need a reliable source of current details before contacting the advertiser.",
+      funnelStage: "DISCOVERY", action: "Visit the official project page and review verified details.",
+      why: "Project-name and location searches map to a project-specific page without assumptions about eligibility or purchasing capacity.",
+      whenToUse: ["The project is active and accurately represented", "Location and disclosures are current", "The goal is discovery rather than lead submission"],
+      whenNotToUse: ["The project page is missing or unrelated", "The project is unavailable", "Material claims cannot be substantiated"],
+      angles: [
+        { label: "Project introduction", angle: "Introduce the named project and verified location.", proof: ["Approved project name and official URL"] },
+        { label: "Verified property details", angle: "Direct visitors to current official information and disclosures.", proof: ["Current disclosures and registration details where required"] },
+      ],
+      audiences: [
+        { label: "Project researchers", intent: "Searching for a specific development or project in a location.", rationale: "The query should lead to that project's official information page.", exclusions: ["Expired/unavailable projects", "Locations unrelated to the project"] },
+        { label: "Property category explorers", intent: "Exploring a property type or development in a particular location.", rationale: "A project-specific page gives context without assuming buyer suitability.", exclusions: ["Unverified property categories", "Unsupported eligibility assumptions"] },
+      ],
+      goal: "CLICKS", destination: "Official project page with current location information and required disclosures.",
+      prerequisites: ["Verified project name and advertiser identity", "Official project URL", "Current details and applicable disclosures"],
+      keywords: ["[project name] in [city]", "[developer] project [location]", "[property type] project [city]", "official details [project name]"],
+      negativeKeywords: ["jobs", "careers", "rental"],
+      metaObjective: "WEBSITE_TRAFFIC", metaGoal: "LANDING_PAGE_VIEWS",
+      metaLimitation: "Preview only. Do not submit a general Meta property traffic campaign; verify current market-specific Special Ad Category requirements separately.",
+      concept: "An accurate project or location visual matching current approved project information.",
+      copyApproach: "Use verified project name, location and property type; never invent price, amenities, approvals, returns or availability.",
+      formats: ["Google Responsive Search Ad copy", "Approved property imagery for supported workflows"],
+      assets: ["Approved project imagery", "Official project page", "Required regulatory disclosures"],
+      setup: [
+        { id: "project-name", label: "Project name and type", whyNeeded: "Prevents mixing different properties.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "project-url", label: "Official project URL", whyNeeded: "Must contain advertised information and disclosures.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "project-disclosures", label: "Required property disclosures", whyNeeded: "Verify the jurisdiction's required registration and notices.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+      ],
+      outcome: "Relevant visits to the official project page.", metrics: ["Project page visits", "Search term relevance", "Engagement with location/details"], tracking: ["Track downstream enquiries separately if the objective changes to leads."],
+    }),
+  }),
+  template({
+    id: "real-estate-site-visit-requests",
+    name: "Generate qualified property site-visit requests",
+    description: "Reach people searching for a specific project or listing and guide them to a verified site-visit enquiry.",
+    industry: "REAL_ESTATE", objective: "LEADS", providers: ["googleAds"],
+    googleCampaignType: "SEARCH", googlePerformanceGoal: "CONVERSIONS", metaOptimizationGoal: "LEAD_GENERATION",
+    tags: ["real estate", "site visit", "property enquiries"],
+    googleHeadlines: ["Ask About [Project Name]", "Request a Site Visit", "View Project Information", "Contact [Developer]"],
+    googleDescriptions: ["Review project details and ask [Developer] about a possible site visit.", "Send an enquiry about [Project Name] using the official contact process."],
+    metaPrimaryText: "Interested in [Project Name]? Review the details and contact the team to ask about site-visit arrangements.",
+    metaHeadline: "Ask about a site visit", metaDescription: "Request official information.",
+    creative: verticalCreative({ layout: "PROPERTY_SHOWCASE", style: "Premium lifestyle", visualDirection: "Show an approved view of the actual property or site context. Do not imply visit availability on a particular date, or invent price, approvals, amenities or investment outcomes.", overlayHeadline: "Ask about a site visit", overlaySupport: "Review official project details", cta: "Get quote", metaCallToAction: "GET_QUOTE", backgroundColor: "#eeeae4", accentColor: "#7d776a", textColor: "#322f2a" }),
+    marketingPlaybook: focusedSearchPlaybook({
+      verticalId: "REAL_ESTATE", useCaseId: "PROPERTY_SITE_VISIT_LEADS", useCaseLabel: "Property site-visit enquiries",
+      summary: "For property developers or agencies with an active project/listing and a team that can handle site-visit requests.",
+      categories: ["Residential projects", "Commercial projects", "Property listings"],
+      businessModels: ["ONLINE_ONLY", "HYBRID", "STORE_FRONT"],
+      notSuitableFor: ["The project is not open for enquiries", "The advertiser cannot verify project details or visit process"],
+      problem: "Interested property researchers need a reliable way to ask questions and discuss a possible visit.",
+      funnelStage: "CONVERSION", action: "Submit a qualified site-visit or project-information enquiry.",
+      why: "Project-specific searches can route to an approved enquiry page without promising visit availability.",
+      whenToUse: ["The project/listing is active", "The advertiser can respond", "The visit process and disclosures are confirmed"],
+      whenNotToUse: ["The project/listing is unavailable", "The sales team cannot respond", "The destination or disclosures are missing"],
+      angles: [
+        { label: "Site-visit enquiry", angle: "Explain how to ask about a visit without promising a date or availability.", proof: ["Confirmed site-visit enquiry workflow"] },
+        { label: "Project details", angle: "Direct prospects to verified project information before an enquiry.", proof: ["Official project page and current details"] },
+      ],
+      audiences: [
+        { label: "Project visit enquirers", intent: "Searching for site-visit information for a named project or listing.", rationale: "The action maps to the exact advertised property.", exclusions: ["Unavailable projects", "Unverified appointment dates"] },
+        { label: "Property information leads", intent: "Seeking official project information and a way to contact the advertiser.", rationale: "A verified enquiry path supports the next action.", exclusions: ["Unsupported financial assumptions", "Unavailable listings"] },
+      ],
+      goal: "CONVERSIONS", destination: "Official project page with a working site-visit enquiry/contact route.",
+      prerequisites: ["Verified project/listing details", "Current disclosures", "Working lead response process", "Enquiry conversion action"],
+      keywords: ["site visit [project name]", "enquire [project name]", "[developer] project visit [city]", "property enquiry [project name]"],
+      negativeKeywords: ["jobs", "careers", "rental"],
+      metaObjective: "LEADS", metaGoal: "LEAD_GENERATION",
+      metaLimitation: "Preview only. No general Meta property Lead Ads campaign is submitted; check market-specific Special Ad Category requirements before launch.",
+      concept: "An approved property visual paired with an invitation to request project information.",
+      copyApproach: "Invite a site-visit enquiry; do not promise availability, pricing, returns, financing or eligibility.",
+      formats: ["Google Responsive Search Ad copy", "Approved property imagery for supported workflows"],
+      assets: ["Approved project photography", "Official project enquiry page", "Required disclosures"],
+      setup: [
+        { id: "project", label: "Project/listing identity", whyNeeded: "Keeps the ad tied to the intended property.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "visit-process", label: "Site-visit enquiry process", whyNeeded: "The promoted action must be available and handled.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "disclosures", label: "Required property disclosures", whyNeeded: "Ensures the destination reflects jurisdictional requirements.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "lead-event", label: "Site-visit enquiry conversion action", whyNeeded: "Measures completed visit requests.", requiredBeforeLaunch: true, inputType: "ACCOUNT_RESOURCE" },
+      ],
+      outcome: "Qualified site-visit or project-information enquiries.", metrics: ["Site-visit request submissions", "Lead qualification rate", "Project page engagement"], tracking: ["Measure a completed request, not a page view or call click, as the primary lead event."],
+    }),
+  }),
+  template({
+    id: "saas-workflow-demand-capture",
+    name: "Capture demand for a specific B2B workflow",
+    description: "Reach business teams researching a defined workflow problem and guide them to a relevant product/use-case page.",
+    industry: "SAAS", objective: "WEBSITE_TRAFFIC", providers: ["googleAds"],
+    googleCampaignType: "SEARCH", googlePerformanceGoal: "CLICKS", metaOptimizationGoal: "LANDING_PAGE_VIEWS",
+    tags: ["saas", "B2B", "workflow demand", "software research"],
+    googleHeadlines: ["Explore [Workflow] Software", "Solutions for [Workflow]", "See [Product Name] Details", "Review Workflow Options"],
+    googleDescriptions: ["Explore how [Product Name] supports [verified workflow] and review product details.", "Visit the use-case page to understand current software capabilities."],
+    metaPrimaryText: "Researching [workflow]? Explore how [Product Name] supports the use case and review product information.",
+    metaHeadline: "Explore the workflow", metaDescription: "Review product capabilities.",
+    creative: verticalCreative({ layout: "SOFTWARE_WORKFLOW", style: "Minimal product focus", visualDirection: "Show an actual software workflow or current interface for the stated use case. Do not invent automation, savings, integrations, security certifications or productivity claims.", overlayHeadline: "Explore the workflow", overlaySupport: "Review verified capabilities", cta: "Learn more", metaCallToAction: "LEARN_MORE", backgroundColor: "#eaf0f8", accentColor: "#5278b9", textColor: "#1d2b43" }),
+    marketingPlaybook: focusedSearchPlaybook({
+      verticalId: "SAAS", useCaseId: "B2B_WORKFLOW_DEMAND_CAPTURE", useCaseLabel: "B2B workflow demand capture",
+      summary: "For B2B software providers with a verified workflow/use-case page and a clear description of current product capabilities.",
+      categories: ["B2B software", "Workflow platforms", "Business process software"],
+      businessModels: ["B2B"],
+      notSuitableFor: ["The workflow is not supported by the current product", "The use-case page is generic or lacks current capability information"],
+      problem: "Business teams researching a workflow need relevant information before deciding whether to evaluate a product.",
+      funnelStage: "CONSIDERATION", action: "Visit a workflow-specific product page and review documented capabilities.",
+      why: "Workflow searches can be matched to the right use-case page, creating qualified demand without assuming readiness for a demo.",
+      whenToUse: ["The workflow is supported by the current product", "A specific use-case page is live", "The goal is discovery rather than demo/trial conversion"],
+      whenNotToUse: ["The capability is unavailable", "The use-case page is missing or generic", "The primary goal is a demo/trial and a measurable conversion route exists"],
+      angles: [
+        { label: "Workflow problem", angle: "Describe the business workflow using advertiser-verified language.", proof: ["Approved workflow description"] },
+        { label: "Product capability", angle: "Show only current software functionality relevant to the workflow.", proof: ["Current product documentation or interface evidence"] },
+      ],
+      audiences: [
+        { label: "B2B workflow researchers", intent: "Business users researching software for a defined operational workflow.", rationale: "Use-case intent should lead to a page documenting the relevant workflow.", exclusions: ["Consumer-only searches", "Unsupported workflows"] },
+        { label: "Software category evaluators", intent: "Comparing approaches or tools for a business software category.", rationale: "A factual product page can educate before a demo request.", exclusions: ["Unsupported features", "Unverified ROI claims"] },
+      ],
+      goal: "CLICKS", destination: "A dedicated B2B workflow/use-case page with current capability information.",
+      prerequisites: ["Verified B2B workflow and product page", "Current capability evidence", "Mobile-friendly destination"],
+      keywords: ["[business workflow] software", "[workflow] platform for businesses", "[software category] for B2B teams", "[industry] workflow tools"],
+      negativeKeywords: ["jobs", "careers", "cracked software"],
+      metaObjective: "WEBSITE_TRAFFIC", metaGoal: "LANDING_PAGE_VIEWS",
+      metaLimitation: "Preview only. No general Meta traffic campaign is submitted from this playbook.",
+      concept: "A software workflow visual based on the current product interface or a real process illustration.",
+      copyApproach: "Explain the verified workflow and documented capabilities. Avoid unsupported ROI or time-saving claims.",
+      formats: ["Google Responsive Search Ad copy", "Current product interface visual for supported workflows"],
+      assets: ["Current product screenshot/workflow diagram", "Verified use-case page", "Brand identity assets"],
+      setup: [
+        { id: "workflow", label: "Advertised B2B workflow", whyNeeded: "Keeps the message specific to a process the product supports.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "use-case-url", label: "Workflow/use-case destination", whyNeeded: "The page must document the advertised workflow.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+        { id: "capability-proof", label: "Current capability evidence", whyNeeded: "Prevents unsupported software claims.", requiredBeforeLaunch: true, inputType: "ADVERTISER_INPUT" },
+      ],
+      outcome: "Qualified visits to the selected B2B workflow/use-case page.", metrics: ["Use-case page engagement", "Search term relevance", "Product page progression"], tracking: ["Track downstream demos/sign-ups separately; do not treat page visits as qualified leads."],
     }),
   }),
   template({

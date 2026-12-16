@@ -56,6 +56,72 @@ test("AI ranking rejects unbounded or empty ranking payloads", () => {
   }), candidateIds, facts), null);
 });
 
+test("AI-assisted search reorders only already-filtered candidate IDs and retains server-owned rationale", async () => {
+  const query = {
+    businessName: "Northstar Clothing",
+    businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
+    productOrService: "New autumn clothing collection",
+    businessModel: "online-only business",
+    objective: "SALES",
+  };
+  const originalKey = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    let allowedIds = [];
+    const result = await searchCampaignTemplatesWithRecommendations(query, {
+      requestRanking: async payload => {
+        allowedIds = payload.allowedTemplateIds;
+        assert.ok(payload.eligibleCandidates.length > 1);
+        assert.ok(payload.advertiserFacts.some(fact => fact.value === query.productOrService));
+        return JSON.stringify({
+          ranked: [{
+            templateId: payload.allowedTemplateIds[1],
+            evidenceQuote: "New autumn clothing collection",
+          }],
+        });
+      },
+    });
+    assert.equal(result.matching.method, "AI_ASSISTED");
+    assert.deepEqual(result.templates.map(template => template.id).filter((id, index) => index < allowedIds.length),
+      result.templates.filter(template => allowedIds.includes(template.id)).map(template => template.id));
+    assert.equal(result.templates[0]?.id, allowedIds[1]);
+    assert.equal(result.recommendations[0]?.source, "AI_ASSISTED");
+    assert.equal(result.recommendations[0]?.fitReason, result.templates[0]?.marketingPlaybook?.strategy.whyThisFits);
+    assert.ok(result.recommendations[0]?.provenance.some(item => item.includes("New autumn clothing collection")));
+  } finally {
+    if (originalKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalKey;
+  }
+});
+
+test("AI request failures and invalid candidate IDs fall back to deterministic rules", async () => {
+  const query = {
+    businessName: "Northstar Clothing",
+    businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
+    productOrService: "New autumn clothing collection",
+    objective: "SALES",
+  };
+  const originalKey = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const malformed = await searchCampaignTemplatesWithRecommendations(query, {
+      requestRanking: async () => JSON.stringify({
+        ranked: [{ templateId: "invented-template-id", evidenceQuote: "New autumn clothing collection" }],
+      }),
+    });
+    assert.equal(malformed.matching.method, "KEYWORD_RULES");
+    assert.ok(malformed.recommendations.every(item => item.source === "KEYWORD_RULES"));
+    const failed = await searchCampaignTemplatesWithRecommendations(query, {
+      requestRanking: async () => { throw new Error("simulated provider timeout"); },
+    });
+    assert.equal(failed.matching.method, "KEYWORD_RULES");
+    assert.deepEqual(failed.templates.map(template => template.id), malformed.templates.map(template => template.id));
+  } finally {
+    if (originalKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalKey;
+  }
+});
+
 test("recommendation service falls back to deterministic rules when Groq is not configured", async () => {
   const prior = process.env.GROQ_API_KEY;
   delete process.env.GROQ_API_KEY;

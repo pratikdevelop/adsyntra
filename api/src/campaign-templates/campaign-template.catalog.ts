@@ -598,8 +598,23 @@ function verticalCreative(input: {
 }
 
 function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemplateMarketingPlaybook {
+  const google = value.providerPlans.googleAds;
   return {
     ...value,
+    ...(google?.adGroups ? {
+      providerPlans: {
+        ...value.providerPlans,
+        googleAds: {
+          ...google,
+          adGroups: google.adGroups.map(group => ({
+            ...group,
+            negativeKeywordThemes: group.negativeKeywordThemes ?? [],
+            negativeKeywordRationale: group.negativeKeywordRationale ??
+              "Negative themes require review against advertiser-supplied search intent; none are pre-applied.",
+          })),
+        },
+      },
+    } : {}),
     schemaVersion: 2,
     version: "1.0.0",
     lifecycleStatus: "ACTIVE",

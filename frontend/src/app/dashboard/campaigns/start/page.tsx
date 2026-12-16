@@ -3,193 +3,287 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowBackRounded,
   ArrowForwardRounded,
   AutoAwesomeRounded,
+  CheckCircleOutlineRounded,
   EditNoteRounded,
 } from "@mui/icons-material";
 import {
   Box,
+  Breadcrumbs,
   Button,
   Card,
   CardContent,
-  Container,
+  Chip,
   Stack,
   Typography,
 } from "@mui/material";
+
+const startOptions = [
+  {
+    title: "Start with a template",
+    description:
+      "Answer a few questions about your business and choose a campaign blueprint that fits your goal.",
+    icon: AutoAwesomeRounded,
+    accent: "primary" as const,
+    badge: "Template-assisted setup",
+    features: [
+      "Business-personalized template suggestions",
+      "Suggested campaign structure and ad copy",
+      "Creative formats and targeting ideas",
+    ],
+    action: "Browse templates",
+    onChoose: (router: ReturnType<typeof useRouter>) =>
+      router.push("/dashboard/campaigns/template-picker"),
+  },
+  {
+    title: "Build from scratch",
+    description:
+      "Create your campaign manually and choose the provider settings and details you want to use.",
+    icon: EditNoteRounded,
+    accent: "default" as const,
+    badge: "Full manual control",
+    features: [
+      "Choose Google Ads, Meta Ads or both",
+      "Configure budget, bidding and targeting",
+      "Add your own ad copy and creative assets",
+    ],
+    action: "Open campaign builder",
+    onChoose: (router: ReturnType<typeof useRouter>) =>
+      router.push("/dashboard/campaigns/new"),
+  },
+];
 
 export default function CampaignStartPage() {
   const router = useRouter();
 
   return (
-    <Container maxWidth="md" sx={{ py: { xs: 3, md: 6 } }}>
+    <Box
+      className="min-h-full w-full bg-slate-50/70 px-3 py-5 sm:px-5 lg:px-7"
+      sx={{
+        width: "100%",
+        maxWidth: 1800,
+        mx: "auto",
+        boxSizing: "border-box",
+      }}
+    >
       <Stack spacing={{ xs: 3, md: 4 }}>
-        <Box>
-          <Button
-            component={Link}
+        <Breadcrumbs
+          separator="›"
+          aria-label="Breadcrumb"
+          sx={{
+            "& .MuiBreadcrumbs-separator": { color: "text.disabled", mx: 1 },
+          }}
+        >
+          <Link
             href="/dashboard/campaigns"
-            color="inherit"
-            startIcon={<ArrowBackRounded />}
-            sx={{
-              mb: 3,
-              px: 0,
-              textTransform: "none",
-              fontWeight: 600,
-              color: "text.secondary",
-              "&:hover": { bgcolor: "transparent", color: "text.primary" },
-            }}
+            className="text-sm font-medium text-slate-500 no-underline hover:text-slate-800"
           >
-            Back to campaigns
-          </Button>
-
-          <Typography
-            variant="overline"
-            sx={{ color: "primary.main", fontWeight: 800, letterSpacing: 1.2 }}
-          >
-            CAMPAIGN CREATION
+            Campaigns
+          </Link>
+          <Typography color="text.primary" sx={{ fontSize: 13, fontWeight: 600 }}>
+            New campaign
           </Typography>
-          <Typography
-            component="h1"
-            variant="h4"
-            sx={{ mt: 0.5, fontWeight: 800, letterSpacing: "-0.03em" }}
-          >
-            How would you like to create your campaign?
-          </Typography>
-          <Typography
-            color="text.secondary"
-            sx={{ mt: 1, maxWidth: 650, lineHeight: 1.7 }}
-          >
-            Start with a ready-made campaign template tailored to your business,
-            or build a campaign from a blank setup.
-          </Typography>
-        </Box>
+        </Breadcrumbs>
 
         <Box
           sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-            gap: 2.5,
+            display: "flex",
+            flexDirection: { xs: "column", sm: "row" },
+            alignItems: { xs: "flex-start", sm: "center" },
+            justifyContent: "space-between",
+            gap: 2,
+            borderBottom: "1px solid",
+            borderColor: "divider",
+            pb: 3,
           }}
         >
-          <Card
-            variant="outlined"
-            sx={{
-              display: "flex",
-              minHeight: 280,
-              borderRadius: 3,
-              borderColor: "divider",
-              transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
-              "&:hover": {
-                borderColor: "primary.main",
-                boxShadow: "0 12px 32px rgba(37, 99, 235, 0.10)",
-                transform: "translateY(-2px)",
-              },
-            }}
-          >
-            <CardContent
+          <Box>
+            <Typography
+              component="h1"
+              variant="h4"
               sx={{
-                display: "flex",
-                flex: 1,
-                flexDirection: "column",
-                alignItems: "flex-start",
-                p: { xs: 2.5, md: 3 },
-                "&:last-child": { pb: { xs: 2.5, md: 3 } },
+                fontSize: { xs: "1.65rem", md: "2rem" },
+                fontWeight: 800,
+                letterSpacing: "-0.035em",
+                color: "text.primary",
               }}
             >
-              <Box
-                sx={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: 48,
-                  height: 48,
-                  mb: 2.5,
-                  borderRadius: 2.5,
-                  color: "primary.main",
-                  bgcolor: "primary.50",
-                }}
-              >
-                <AutoAwesomeRounded />
-              </Box>
-              <Typography variant="h6" sx={{ fontWeight: 800 }}>
-                Use an existing template
-              </Typography>
-              <Typography color="text.secondary" sx={{ mt: 1, mb: 3, lineHeight: 1.7 }}>
-                Tell us briefly about your business and browse campaign templates
-                with suggested structure, messaging and creative direction.
-              </Typography>
-              <Box sx={{ flex: 1 }} />
-              <Button
-                variant="contained"
-                endIcon={<ArrowForwardRounded />}
-                onClick={() => router.push("/dashboard/campaigns/template-picker")}
-                disableElevation
-                sx={{ borderRadius: 2.5, px: 2.5, py: 1, textTransform: "none", fontWeight: 700 }}
-              >
-                Browse templates
-              </Button>
-            </CardContent>
-          </Card>
+              Create a campaign
+            </Typography>
+            <Typography
+              color="text.secondary"
+              sx={{ mt: 0.75, maxWidth: 680, fontSize: 14, lineHeight: 1.7 }}
+            >
+              Choose how you want to get started. You can review your campaign
+              settings before sending anything to an advertising platform.
+            </Typography>
+          </Box>
+        </Box>
 
-          <Card
-            variant="outlined"
+        <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
+          <Box sx={{ mb: 2.5 }}>
+            <Typography variant="h6" sx={{ fontWeight: 750, fontSize: 17 }}>
+              Choose a starting point
+            </Typography>
+            <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 13 }}>
+              Select the workflow that best matches how you want to create your campaign.
+            </Typography>
+          </Box>
+
+          <Box
             sx={{
-              display: "flex",
-              minHeight: 280,
-              borderRadius: 3,
-              borderColor: "divider",
-              transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
-              "&:hover": {
-                borderColor: "text.secondary",
-                boxShadow: "0 12px 32px rgba(15, 23, 42, 0.08)",
-                transform: "translateY(-2px)",
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "minmax(0, 1fr)",
+                md: "repeat(2, minmax(0, 1fr))",
               },
+              gap: 2.5,
+              alignItems: "stretch",
             }}
           >
-            <CardContent
-              sx={{
-                display: "flex",
-                flex: 1,
-                flexDirection: "column",
-                alignItems: "flex-start",
-                p: { xs: 2.5, md: 3 },
-                "&:last-child": { pb: { xs: 2.5, md: 3 } },
-              }}
-            >
-              <Box
-                sx={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: 48,
-                  height: 48,
-                  mb: 2.5,
-                  borderRadius: 2.5,
-                  color: "text.secondary",
-                  bgcolor: "action.hover",
-                }}
-              >
-                <EditNoteRounded />
-              </Box>
-              <Typography variant="h6" sx={{ fontWeight: 800 }}>
-                Start from scratch
-              </Typography>
-              <Typography color="text.secondary" sx={{ mt: 1, mb: 3, lineHeight: 1.7 }}>
-                Open the campaign builder with a blank setup and configure the
-                campaign, providers, targeting, budget and creatives yourself.
-              </Typography>
-              <Box sx={{ flex: 1 }} />
-              <Button
-                variant="outlined"
-                color="inherit"
-                endIcon={<ArrowForwardRounded />}
-                onClick={() => router.push("/dashboard/campaigns/new")}
-                sx={{ borderRadius: 2.5, px: 2.5, py: 1, textTransform: "none", fontWeight: 700 }}
-              >
-                Start building
-              </Button>
-            </CardContent>
-          </Card>
+            {startOptions.map((option) => {
+              const OptionIcon = option.icon;
+              return (
+                <Card
+                  key={option.title}
+                  variant="outlined"
+                  sx={{
+                    display: "flex",
+                    height: "100%",
+                    minHeight: { xs: 0, md: 340 },
+                    borderRadius: 3,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                    boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
+                    transition:
+                      "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
+                    "&:hover": {
+                      borderColor:
+                        option.accent === "primary" ? "primary.main" : "text.secondary",
+                      boxShadow: "0 10px 28px rgba(15, 23, 42, 0.08)",
+                      transform: "translateY(-2px)",
+                    },
+                  }}
+                >
+                  <CardContent
+                    sx={{
+                      display: "flex",
+                      flex: 1,
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                      p: { xs: 2.5, md: 3 },
+                      "&:last-child": { pb: { xs: 2.5, md: 3 } },
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      spacing={2}
+                      sx={{ mb: 2.5 }}
+                    >
+                      <Box
+                        sx={{
+                          display: "grid",
+                          placeItems: "center",
+                          width: 46,
+                          height: 46,
+                          borderRadius: 2.5,
+                          color:
+                            option.accent === "primary"
+                              ? "primary.main"
+                              : "text.secondary",
+                          bgcolor:
+                            option.accent === "primary"
+                              ? "action.selected"
+                              : "action.hover",
+                        }}
+                      >
+                        <OptionIcon sx={{ fontSize: 23 }} />
+                      </Box>
+                      <Chip
+                        size="small"
+                        label={option.badge}
+                        variant="outlined"
+                        color={option.accent === "primary" ? "primary" : "default"}
+                        sx={{ fontWeight: 600, fontSize: 11 }}
+                      />
+                    </Stack>
+
+                    <Typography
+                      component="h2"
+                      variant="h6"
+                      sx={{ fontSize: 18, fontWeight: 800, color: "text.primary" }}
+                    >
+                      {option.title}
+                    </Typography>
+                    <Typography
+                      color="text.secondary"
+                      sx={{ mt: 1, minHeight: { md: 48 }, fontSize: 13.5, lineHeight: 1.7 }}
+                    >
+                      {option.description}
+                    </Typography>
+
+                    <Stack spacing={1.35} sx={{ mt: 2.5, mb: 3, flex: 1 }}>
+                      {option.features.map((feature) => (
+                        <Stack
+                          key={feature}
+                          direction="row"
+                          spacing={1.1}
+                          alignItems="flex-start"
+                        >
+                          <CheckCircleOutlineRounded
+                            sx={{
+                              mt: "2px",
+                              flexShrink: 0,
+                              fontSize: 17,
+                              color:
+                                option.accent === "primary"
+                                  ? "primary.main"
+                                  : "success.main",
+                            }}
+                          />
+                          <Typography
+                            color="text.secondary"
+                            sx={{ fontSize: 13, lineHeight: 1.5 }}
+                          >
+                            {feature}
+                          </Typography>
+                        </Stack>
+                      ))}
+                    </Stack>
+
+                    <Button
+                      fullWidth
+                      variant={option.accent === "primary" ? "contained" : "outlined"}
+                      color={option.accent === "primary" ? "primary" : "inherit"}
+                      endIcon={<ArrowForwardRounded />}
+                      onClick={() => option.onChoose(router)}
+                      disableElevation
+                      sx={{
+                        minHeight: 44,
+                        borderRadius: 2,
+                        textTransform: "none",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {option.action}
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </Box>
+
+          <Typography
+            color="text.secondary"
+            sx={{ mt: 2.5, textAlign: "center", fontSize: 12 }}
+          >
+            Both options let you review campaign details before launch.
+          </Typography>
         </Box>
       </Stack>
-    </Container>
+    </Box>
   );
 }

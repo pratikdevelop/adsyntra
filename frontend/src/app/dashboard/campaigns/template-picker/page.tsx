@@ -46,22 +46,17 @@ import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import { authenticatedApiRequest } from "@/lib/api";
+import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
+import { saveTemplateHandoff, prepareTemplateHandoff, truncateSafe, getTemplateCreativeFormats } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import {
   CAMPAIGN_TEMPLATE_INDUSTRY_LABELS,
   type CampaignStarterTemplate,
-  type CampaignCreativeFormatTemplate,
-  type CampaignCreativeFormatSummary,
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
-  type CampaignTemplateHandoffPayload,
   type CampaignTemplatePersonalizationData,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
-import {
-  personalizeCampaignTemplateCopy,
-  personalizeCampaignTemplateStrings,
-  personalizeCampaignTemplateHierarchy,
-} from "@/features/campaign-template-picker/campaign-template-personalization";
+
 import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/template-ad-preview-gallery";
 
 // ---------------------------------------------------------------------------
@@ -87,7 +82,6 @@ const OBJECTIVE_LABELS: Record<string, string> = {
   APP_PROMOTION: "App promotion",
 };
 
-const TEMPLATE_HANDOFF_STORAGE_PREFIX = "adsyntra:campaign-template-handoff:";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -114,12 +108,6 @@ type ToastState = { msg: string; severity: "success" | "error" | "info" | "warni
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function truncateSafe(input: string, max: number): string {
-  if (!input) return "";
-  const chars = Array.from(input);
-  return chars.length <= max ? input : chars.slice(0, max).join("");
-}
 
 function withAlpha(hex: string, a: number): string {
   const h = (hex || "").replace("#", "");
@@ -175,7 +163,7 @@ function getSavedProfileServiceAreas(profile: SavedBusinessProfile | null): stri
 }
 
 function personalizeTemplateCopy(value: string, businessName?: string): string {
-  return personalizeCampaignTemplateCopy(value, {
+  return personalizers.personalizeCampaignTemplateCopy(value, {
     profile: { businessName },
   });
 }
@@ -331,54 +319,6 @@ function TemplateCreativeArtwork({
       </Box>
     </div>
   );
-}
-
-function getTemplateCreativeFormats(
-  template: CampaignStarterTemplate,
-): CampaignCreativeFormatTemplate[] {
-  const campaign = template.hierarchy?.campaign;
-  const google = campaign?.googleAds?.adGroups.flatMap((group) =>
-    group.ads.flatMap((ad) => ad.creativeFormats ?? []),
-  ) ?? [];
-  const meta = campaign?.metaAds?.adSets.flatMap((adSet) =>
-    adSet.ads.flatMap((ad) => ad.creativeFormats ?? []),
-  ) ?? [];
-  const unique = new Map<string, CampaignCreativeFormatTemplate>();
-  for (const format of [...google, ...meta]) {
-    const key = `${format.provider}:${format.format}:${format.placements.join(",")}`;
-    if (!unique.has(key)) unique.set(key, format);
-  }
-  return [...unique.values()];
-}
-
-function getCreativeFormatSummaries(
-  template: CampaignStarterTemplate,
-): CampaignCreativeFormatSummary[] {
-  return getTemplateCreativeFormats(template).map((format) => ({
-    provider: format.provider,
-    format: format.format,
-    placements: format.placements,
-    placementRequirements: format.placementRequirements,
-    copyRequirements: format.copyRequirements,
-    deliveryModel: format.deliveryModel,
-    aspectRatios: format.format === "CAROUSEL"
-      ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
-      : format.media.aspectRatios,
-    ...(format.format === "SINGLE_VIDEO" && format.media.recommendedDurationSeconds
-      ? { recommendedDurationSeconds: format.media.recommendedDurationSeconds }
-      : {}),
-    ...(format.format === "CAROUSEL"
-      ? {
-          carouselCards: {
-            min: format.media.minCards,
-            max: format.media.maxCards,
-            ...(format.media.maxCardsWithMultiShareOptimization
-              ? { maxWithMultiShareOptimization: format.media.maxCardsWithMultiShareOptimization }
-              : {}),
-          },
-        }
-      : {}),
-  }));
 }
 
 function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
@@ -835,7 +775,7 @@ export default function CampaignTemplatePickerPage() {
     };
   }, [industry, businessName, businessDescription, objectiveFilter, query]);
 
-  const useTemplate = (item: CampaignStarterTemplate) => {
+  const openTemplate = (item: CampaignStarterTemplate) => {
     if (navigating) return;
 
     const missing: string[] = [];
@@ -854,98 +794,12 @@ export default function CampaignTemplatePickerPage() {
     setNavigating(true);
     trackEvent("template_use_clicked", { templateId: item.id, objective: item.objective, industry: item.industry });
 
-    const params = new URLSearchParams();
-    const personalization = currentPersonalization;
-    const personalizedTemplate = personalizeCampaignTemplateStrings(item, personalization);
-    const brandName = businessName.trim();
-    const personalize = (v: string) => personalizeCampaignTemplateCopy(v, personalization);
-    const setParam = (k: string, v: string | number | undefined | null, max = 2000) => {
-      if (v === undefined || v === null) return;
-      const s = String(v);
-      if (!s.trim()) return;
-      params.set(k, truncateSafe(s, max));
-    };
-    const buildCreativePrompt = () =>
-      [
-        truncateSafe(personalizedTemplate.creative?.imagePrompt ?? "", 420),
-        personalizedTemplate.creative?.visualDirection
-          ? `Visual direction: ${truncateSafe(personalizedTemplate.creative.visualDirection, 220)}`
-          : "",
-        brandName ? `Business name: ${brandName}.` : "",
-        businessDescription.trim() ? `Business context: ${truncateSafe(businessDescription.trim(), 380)}` : "",
-        personalization.profile?.industry ? `Industry from saved profile: ${personalization.profile.industry}` : "",
-        personalization.profile?.businessModel ? `Business model from saved profile: ${personalization.profile.businessModel}` : "",
-        personalization.campaign?.locationOverride?.trim()
-          ? `Campaign location override: ${personalization.campaign.locationOverride.trim()}`
-          : personalization.profile?.location ? `Business location: ${personalization.profile.location}` : "",
-        !personalization.campaign?.locationOverride?.trim() && personalization.profile?.serviceAreas?.length
-          ? `Service areas: ${personalization.profile.serviceAreas.join(", ")}`
-          : "",
-        personalization.campaign?.productOrService ? `Product or service: ${personalization.campaign.productOrService}` : "",
-        personalization.campaign?.targetCustomer ? `Target customer: ${personalization.campaign.targetCustomer}` : "",
-        personalization.campaign?.differentiator ? `Differentiator: ${personalization.campaign.differentiator}` : "",
-        personalization.campaign?.workflow ? `Workflow or use case: ${personalization.campaign.workflow}` : "",
-        personalization.campaign?.offer ? `Confirmed offer: ${personalization.campaign.offer}` : "",
-        `Campaign objective: ${personalizedTemplate.objective.replace(/_/g, " ").toLowerCase()}.`,
-        `Suggested artwork headline: ${truncateSafe(personalize(personalizedTemplate.creative?.overlayHeadline ?? ""), 130)}`,
-        `Suggested artwork supporting text: ${truncateSafe(personalize(personalizedTemplate.creative?.overlaySupport ?? ""), 130)}`,
-        personalization.campaign?.locationOverride?.trim()
-          ? "The campaign location override is authoritative and replaces saved profile location or service-area suggestions."
-          : "",
-        "Use only the supplied profile values and campaign details. Leave unknown product, audience, offer and location details unresolved.",
-        "Never invent prices, free offers, discounts, guarantees, awards, testimonials, product features or performance claims.",
-      ].filter(Boolean).join("\n");
-
-    params.set("fromTemplate", "1");
-    setParam("templateId", item.id);
-    setParam("templateName", personalizedTemplate.name, 200);
-    setParam("industry", item.industry);
-    setParam("objective", item.objective);
-    setParam("providers", safeArray(item.providers).join(","), 100);
-    setParam("campaignName", personalizedTemplate.name + (businessName.trim() ? " - " + businessName.trim() : ""), 200);
-    setParam("businessName", businessName.trim(), 200);
-    setParam("businessDescription", businessDescription.trim(), 500);
-    setParam("websiteUrl", websiteUrl.trim(), 500);
-    if (item.providers.includes("googleAds")) {
-      setParam("googleCampaignType", item.googleCampaignType);
-      setParam("googlePerformanceGoal", item.googlePerformanceGoal);
-    }
-    setParam("metaOptimizationGoal", item.metaOptimizationGoal);
-    setParam("googleHeadlines", safeArray(personalizedTemplate.googleHeadlines).join("\n"), 2000);
-    setParam("googleDescriptions", safeArray(personalizedTemplate.googleDescriptions).join("\n"), 2000);
-    setParam("metaPrimaryText", personalizedTemplate.metaPrimaryText, 2000);
-    setParam("metaHeadline", personalizedTemplate.metaHeadline, 200);
-    setParam("metaDescription", personalizedTemplate.metaDescription, 500);
-    setParam("metaCreativeFormat", personalizedTemplate.creative?.format);
-    setParam("metaCallToAction", personalizedTemplate.creative?.metaCallToAction);
-    setParam("creativePrompt", buildCreativePrompt(), 2000);
-    setParam("creativeStyle", personalizedTemplate.creative?.style);
-    setParam("creativeAspectRatio", personalizedTemplate.creative?.aspectRatio);
-    setParam("googleCreativeAspectRatio", personalizedTemplate.creative?.googleAspectRatio);
-    const handoffId =
-      typeof window.crypto?.randomUUID === "function"
-        ? window.crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const handoffStorageKey = `${TEMPLATE_HANDOFF_STORAGE_PREFIX}${handoffId}`;
-    const handoffPayload: CampaignTemplateHandoffPayload = {
-      version: 1,
-      templateId: item.id,
-      templateName: personalizedTemplate.name,
-      hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
-      creativeFormats: getCreativeFormatSummaries(item),
-      personalization,
-      builderParams: Object.fromEntries(params.entries()),
-    };
+    const handoff = prepareTemplateHandoff(item, currentPersonalization, {
+      businessName, businessDescription, websiteUrl,
+    }, personalizers);
 
     try {
-      // Keep only the latest pending handoff in this tab; the Builder may be refreshed.
-      for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
-        const key = window.sessionStorage.key(index);
-        if (key?.startsWith(TEMPLATE_HANDOFF_STORAGE_PREFIX)) {
-          window.sessionStorage.removeItem(key);
-        }
-      }
-      window.sessionStorage.setItem(handoffStorageKey, JSON.stringify(handoffPayload));
+      saveTemplateHandoff(handoff);
     } catch {
       setNavigating(false);
       setToast({
@@ -956,18 +810,12 @@ export default function CampaignTemplatePickerPage() {
       return;
     }
 
-    const base = "/dashboard/campaigns/new?";
-    const navigationParams = new URLSearchParams({
-      fromTemplate: "1",
-      templateId: item.id,
-      templateHandoffId: handoffId,
-    });
     try {
       // Keep bulky prefill fields in session storage and navigate with a short URL.
       // A same-tab document navigation preserves access to the handoff.
-      window.location.assign(base + navigationParams.toString());
+      window.location.assign(new URL(handoff.url, window.location.origin).href);
     } catch (err) {
-      window.sessionStorage.removeItem(handoffStorageKey);
+      window.sessionStorage.removeItem(handoff.handoffStorageKey);
       setNavigating(false);
       setToast({ msg: err instanceof Error ? err.message : "Could not open the campaign builder.", severity: "error" });
       trackEvent("template_use_failed", { templateId: item.id, reason: "campaign_builder_navigation_failed" });
@@ -976,7 +824,7 @@ export default function CampaignTemplatePickerPage() {
 
   const handleUseTemplate = (item: CampaignStarterTemplate) => {
     try {
-      useTemplate(item);
+      openTemplate(item);
     } catch (error) {
       setNavigating(false);
       setToast({
@@ -1567,7 +1415,7 @@ export default function CampaignTemplatePickerPage() {
 
                     <Box sx={{ p: 1.5, pb: 0 }}>
                       <TemplateCreativeArtwork
-                        template={personalizeCampaignTemplateStrings(item, currentPersonalization)}
+                        template={personalizers.personalizeCampaignTemplateStrings(item, currentPersonalization)}
                         businessName={businessName}
                         compact
                         onClick={() => setPreview(item)}
@@ -1581,7 +1429,7 @@ export default function CampaignTemplatePickerPage() {
                       </Stack>
 
                       <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>
-                        {personalizeCampaignTemplateCopy(item.name, currentPersonalization)}
+                        {personalizers.personalizeCampaignTemplateCopy(item.name, currentPersonalization)}
                       </Typography>
 
                       <Typography
@@ -1597,7 +1445,7 @@ export default function CampaignTemplatePickerPage() {
                           overflow: "hidden",
                         }}
                       >
-                        {personalizeCampaignTemplateCopy(item.description, currentPersonalization)}
+                        {personalizers.personalizeCampaignTemplateCopy(item.description, currentPersonalization)}
                       </Typography>
 
                       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1652,7 +1500,7 @@ export default function CampaignTemplatePickerPage() {
 
         <PreviewDialog
           open={Boolean(preview)}
-          template={preview ? personalizeCampaignTemplateStrings(preview, currentPersonalization) : null}
+          template={preview ? personalizers.personalizeCampaignTemplateStrings(preview, currentPersonalization) : null}
           businessName={businessName}
           onClose={() => setPreview(null)}
           onUse={handleUseTemplate}

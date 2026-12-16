@@ -2,6 +2,46 @@
 
 This checklist is the final integration pass for PR #14. These are live/manual scenarios; unit tests and a deployment status do not replace them.
 
+## Phase 2 verification — shared template initialization
+
+Checked against `bf9e295` using Node.js 26.13.1 and npm 11.20.0. The frontend selection and recovery checks passed. Full-page lint remains open. No live campaign, provider, database or authenticated deployment was used.
+
+| Check | Result |
+| --- | --- |
+| Initial regression | Replaying the original connection effect against short links reproduced 6 mismatches out of 56. The affected starters were Performance Max, engagement and app promotion. |
+| Picker to builder | With a mocked saved profile, Chrome opened Find templates → Preview → Customize this template for Performance Max. The URL contained only the three expected keys, the campaign name retained the business name, and Google alone was selected with both accounts connected. |
+| Final selection | **0 mismatches out of 56** in both the Node suite and headless Chrome. All 14 catalog starters went through the v1 writer and reader with Google only, Meta only, both and neither. Node also checked stale account IDs and connections without a selected ID. |
+| Compatibility | Node covered absent optional v1 fields, URL precedence, duplicates, unknown and disjoint restrictions, empty lists, denied storage, malformed JSON, invalid hierarchy, identity mismatch and unsupported versions. Chrome verified legacy and manual starts, manual additions with empty platform-specific copy, and recovery links without a creative prompt. |
+| Missing-account guidance | Chrome checked each unavailable platform and the starter outcome in the alert. With one connected platform, the two buttons matched that platform and excluded the current starter. With neither connected, no alternative appeared. Switching to an alternative produced a fresh short link and selected the connected platform. |
+| Interaction | Chrome exercised both arrival orders, a stale account response after navigation, failed fetch and retry, explicit choice, account removal and refresh after editing the campaign name. Budgets, start times and Meta image URL started empty. Node checked campaign location overrides, recommendation-only targeting and unresolved copy. |
+| Request boundary | Chrome used `general-website-traffic` with simulated form inputs. For Google, Meta and both, the six intercepted preflight and validation requests each contained exactly the selected provider keys, matching template draft hierarchies, `validateOnly: true` and `confirm: false`. Switching platforms cleared the preview, ignored a late preflight response and blocked resubmission without preparation. |
+
+### Commands and results
+
+From `frontend/` run the following checks.
+
+```sh
+npm run test:campaign-template-backlog
+node --test --test-isolation=none src/features/campaign-template-picker/*.test.mjs src/features/campaign-builder/template-platform-selection.test.mjs
+node --no-opt node_modules/.bin/eslint src/app/dashboard/campaigns/{new,template-picker}/page.tsx src/features/campaign-template-picker/campaign-template-handoff{.ts,.test.mjs} src/features/campaign-builder/template-platform-selection{.ts,.test.mjs} -f json -o /tmp/ads-lint-after.json
+```
+
+- The package script passed all 3 test files. The second command reported **23 passed, 0 failed**.
+- ESLint reported **0 errors and 0 warnings** in the four feature and test files. The builder had 95 errors and 48 warnings, the picker 4 errors and 0 warnings. The two pages started at 105 errors and 50 warnings combined. No finding was on an added or modified line. The full command exited 1. No lint rule was disabled.
+- A frontend TypeScript compiler comparison with emit and incremental writes disabled found 362 diagnostics against 446 on the baseline. No additional file, diagnostic code and message combination appeared.
+- From `api/`, `node --import tsx --test --test-isolation=none src/campaign-templates/campaign-template.service.test.ts` matched the baseline at **15 passed, 1 failed**. The provider-omission fixture removes the campaign name before the validator calls `.trim()`.
+
+### Repeating the browser checks
+
+The browser checks used a temporary headless Chrome 158 harness around the bundled picker and builder components. It substituted auth and navigation, blocked network connections, mocked fetch responses and exposed the form setters and request handlers to the test. It controlled handoff timing and intercepted navigation. It did not exercise the deployed Next.js router, real sign-in or a provider integration.
+
+1. Mock `/api/connections/me` for each account combination. Select each catalog starter through the picker and compare the selected Step 1 cards with the intersection of its hierarchy and the connected accounts with selected IDs.
+2. For a missing account, check the platform, lost outcome, account management link and up to two alternatives. Open an alternative and verify the new three-key URL. Clear the matching session entry and reload. Verify that only recovery actions are available.
+3. Delay account loading, retry a failed fetch and refresh after choosing a platform and editing the campaign name. Remove the selected account. Confirm the name survives and another platform is never added automatically.
+4. Intercept both POST routes before preparing a draft. Inspect `platforms`, `providers`, `templateCreativeDrafts` and `execution`. Delay preflight, change the platform, then release the response. Confirm the old result stays hidden and a new preparation is required.
+
+The remaining sections describe the broader integration checklist. They were not signed off as part of Phase 2.
+
 ## Template selection and profile personalization
 
 - Sign in with a saved business profile containing name, description, industry and location. Open Create Campaign → Existing Template, confirm matching templates and profile-source indicators, preview a template and select Customize Template.

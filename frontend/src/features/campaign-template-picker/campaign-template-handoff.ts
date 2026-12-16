@@ -1,3 +1,12 @@
+import type {
+  CampaignStarterTemplate,
+  CampaignTemplateHandoffPayload,
+  CampaignCreativeFormatTemplate,
+  CampaignCreativeFormatSummary,
+  CampaignTemplateHierarchy,
+  CampaignTemplatePersonalizationData,
+} from "./campaign-template-picker.types";
+
 /**
  * Restores prefill fields stored outside the URL by Template Finder.
  *
@@ -23,4 +32,431 @@ export function applyCampaignTemplateBuilderParams(
   }
 
   return params;
+}
+
+const TEMPLATE_HANDOFF_STORAGE_PREFIX = "adsyntra:campaign-template-handoff:";
+const TEMPLATE_OBJECTIVES = [
+  "SALES",
+  "LEADS",
+  "WEBSITE_TRAFFIC",
+  "AWARENESS",
+  "ENGAGEMENT",
+  "APP_PROMOTION",
+] as const;
+const TEMPLATE_PLACEMENTS = [
+  "GOOGLE_DISPLAY",
+  "GOOGLE_DEMAND_GEN",
+  "GOOGLE_APP_CAMPAIGN",
+  "META_FEED",
+  "META_STORIES",
+  "META_REELS",
+  "META_MARKETPLACE",
+] as const;
+const TEMPLATE_ASPECT_RATIOS = ["1:1", "4:5", "9:16", "16:9", "1.91:1", "2:3"] as const;
+
+function isTemplateRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateHierarchy {
+  if (!isTemplateRecord(value) || !isTemplateRecord(value.campaign)) return false;
+  const campaign = value.campaign;
+  if (
+    typeof campaign.name !== "string" ||
+    typeof campaign.description !== "string" ||
+    typeof campaign.objective !== "string" ||
+    !TEMPLATE_OBJECTIVES.includes(campaign.objective as (typeof TEMPLATE_OBJECTIVES)[number])
+  ) return false;
+
+  const strings = (items: unknown) => Array.isArray(items) && items.every(item => typeof item === "string");
+  const validTargeting = (value: unknown) => value === undefined || (
+    isTemplateRecord(value) && Array.isArray(value.audiencePersonas) &&
+    value.audiencePersonas.every(persona => isTemplateRecord(persona) && strings(persona.interestThemes)) &&
+    isTemplateRecord(value.location) && strings(value.location.values) &&
+    isTemplateRecord(value.demographics) && strings(value.demographics.ageRanges) &&
+    strings(value.demographics.genders) && strings(value.placements)
+  );
+  const validGroups = (providerValue: unknown, collectionKey: "adGroups" | "adSets") => {
+    if (!isTemplateRecord(providerValue)) return false;
+    const groups = providerValue[collectionKey];
+    if (!Array.isArray(groups) || !groups.length) return false;
+    return groups.every((group: unknown) => {
+      if (!isTemplateRecord(group) || typeof group.id !== "string" || !validTargeting(group.targetingSuggestions) ||
+          typeof group.name !== "string" ||
+          typeof group.description !== "string" || !Array.isArray(group.ads) || !group.ads.length) return false;
+      return group.ads.every((ad: unknown) =>
+        isTemplateRecord(ad) && typeof ad.id === "string" &&
+        typeof ad.name === "string" && typeof ad.format === "string" &&
+        (collectionKey === "adGroups"
+          ? strings(ad.headlines) && strings(ad.descriptions)
+          : typeof ad.headline === "string" && typeof ad.primaryText === "string" &&
+            typeof ad.description === "string" && typeof ad.callToAction === "string")
+      );
+    });
+  };
+  const validPmaxAssetGroups = (providerValue: unknown) => {
+    if (!isTemplateRecord(providerValue) || !Array.isArray(providerValue.assetGroups)) return false;
+    return providerValue.assetGroups.length > 0 && providerValue.assetGroups.every((group: unknown) =>
+      isTemplateRecord(group) &&
+      typeof group.id === "string" &&
+      typeof group.name === "string" &&
+      validTargeting(group.targetingSuggestions) && strings(group.headlines) &&
+      strings(group.longHeadlines) &&
+      strings(group.descriptions) &&
+      typeof group.businessName === "string" &&
+      strings(group.searchThemes) &&
+      Array.isArray(group.mediaRequirements)
+    );
+  };
+
+  const hasGoogle = campaign.googleAds === undefined ||
+    (isTemplateRecord(campaign.googleAds) &&
+      typeof campaign.googleAds.campaignType === "string" &&
+      (campaign.googleAds.campaignType === "PERFORMANCE_MAX"
+        ? validPmaxAssetGroups(campaign.googleAds) &&
+          Array.isArray(campaign.googleAds.adGroups) &&
+          campaign.googleAds.adGroups.length === 0
+        : (campaign.googleAds.assetGroups === undefined ||
+             (Array.isArray(campaign.googleAds.assetGroups) && !campaign.googleAds.assetGroups.length)) &&
+            validGroups(campaign.googleAds, "adGroups")));
+  const hasMeta = campaign.metaAds === undefined ||
+    (isTemplateRecord(campaign.metaAds) &&
+      typeof campaign.metaAds.optimizationGoal === "string" &&
+      validGroups(campaign.metaAds, "adSets"));
+
+  return hasGoogle && hasMeta &&
+    (campaign.googleAds !== undefined || campaign.metaAds !== undefined);
+}
+
+function parseTemplateCreativeFormatSummaries(value: unknown): CampaignCreativeFormatSummary[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((candidate): CampaignCreativeFormatSummary[] => {
+    if (!isTemplateRecord(candidate)) return [];
+    if (
+      (candidate.provider !== "googleAds" && candidate.provider !== "metaAds") ||
+      (candidate.format !== "SINGLE_IMAGE" &&
+        candidate.format !== "SINGLE_VIDEO" && candidate.format !== "CAROUSEL") ||
+      (candidate.deliveryModel !== "AD_FORMAT" && candidate.deliveryModel !== "ASSET_INPUT")
+    ) return [];
+
+    const placements = Array.isArray(candidate.placements)
+      ? candidate.placements.filter((placement): placement is CampaignCreativeFormatSummary["placements"][number] =>
+          typeof placement === "string" &&
+          TEMPLATE_PLACEMENTS.includes(placement as (typeof TEMPLATE_PLACEMENTS)[number])
+        )
+      : [];
+    const aspectRatios = Array.isArray(candidate.aspectRatios)
+      ? candidate.aspectRatios.filter((ratio): ratio is CampaignCreativeFormatSummary["aspectRatios"][number] =>
+          typeof ratio === "string" &&
+          TEMPLATE_ASPECT_RATIOS.includes(ratio as (typeof TEMPLATE_ASPECT_RATIOS)[number])
+        )
+      : [];
+    if (!placements.length || !aspectRatios.length) return [];
+
+    const rawCopyRequirements = candidate.copyRequirements;
+    if (!isTemplateRecord(rawCopyRequirements) ||
+        typeof rawCopyRequirements.primaryTextRequired !== "boolean" ||
+        typeof rawCopyRequirements.headlineRequired !== "boolean" ||
+        typeof rawCopyRequirements.descriptionRequired !== "boolean" ||
+        typeof rawCopyRequirements.callToActionRequired !== "boolean" ||
+        typeof rawCopyRequirements.destinationUrlRequired !== "boolean") return [];
+    const copyRequirements: CampaignCreativeFormatSummary["copyRequirements"] = {
+      primaryTextRequired: rawCopyRequirements.primaryTextRequired,
+      headlineRequired: rawCopyRequirements.headlineRequired,
+      descriptionRequired: rawCopyRequirements.descriptionRequired,
+      callToActionRequired: rawCopyRequirements.callToActionRequired,
+      destinationUrlRequired: rawCopyRequirements.destinationUrlRequired,
+    };
+
+    const rawRequirements = Array.isArray(candidate.placementRequirements)
+      ? candidate.placementRequirements
+      : placements.map((placement) => ({ placement, aspectRatios }));
+    const placementRequirements = rawRequirements.flatMap((requirement) => {
+      if (!isTemplateRecord(requirement) ||
+          !placements.includes(requirement.placement as CampaignCreativeFormatSummary["placements"][number]) ||
+          !Array.isArray(requirement.aspectRatios)) return [];
+      const ratios = requirement.aspectRatios.filter((ratio): ratio is CampaignCreativeFormatSummary["aspectRatios"][number] =>
+        typeof ratio === "string" &&
+        TEMPLATE_ASPECT_RATIOS.includes(ratio as (typeof TEMPLATE_ASPECT_RATIOS)[number])
+      );
+      if (!ratios.length) return [];
+      if (requirement.minAssets !== undefined &&
+          (typeof requirement.minAssets !== "number" || requirement.minAssets < 0)) return [];
+      return [{
+        placement: requirement.placement as CampaignCreativeFormatSummary["placements"][number],
+        aspectRatios: ratios,
+        ...(typeof requirement.minAssets === "number" ? { minAssets: requirement.minAssets } : {}),
+      }];
+    });
+    if (placementRequirements.length !== placements.length) return [];
+
+    const recommendedDuration = isTemplateRecord(candidate.recommendedDurationSeconds) &&
+      typeof candidate.recommendedDurationSeconds.min === "number" &&
+      typeof candidate.recommendedDurationSeconds.max === "number"
+      ? {
+          min: candidate.recommendedDurationSeconds.min,
+          max: candidate.recommendedDurationSeconds.max,
+        }
+      : undefined;
+    const carouselCards = isTemplateRecord(candidate.carouselCards) &&
+      typeof candidate.carouselCards.min === "number" &&
+      typeof candidate.carouselCards.max === "number"
+      ? {
+          min: candidate.carouselCards.min,
+          max: candidate.carouselCards.max,
+          ...(typeof candidate.carouselCards.maxWithMultiShareOptimization === "number"
+            ? { maxWithMultiShareOptimization: candidate.carouselCards.maxWithMultiShareOptimization }
+            : {}),
+        }
+      : undefined;
+
+    return [{
+      provider: candidate.provider,
+      format: candidate.format,
+      placements,
+      placementRequirements,
+      copyRequirements,
+      deliveryModel: candidate.deliveryModel,
+      aspectRatios,
+      ...(recommendedDuration ? { recommendedDurationSeconds: recommendedDuration } : {}),
+      ...(carouselCards ? { carouselCards } : {}),
+    }];
+  });
+}
+
+export function templateHandoffKey(id: string): string {
+  return TEMPLATE_HANDOFF_STORAGE_PREFIX + id;
+}
+
+export type CampaignStart =
+  | { kind: "manual"; params: URLSearchParams }
+  | { kind: "invalid"; message: string }
+  | { kind: "legacy"; params: URLSearchParams; creativeFormats: CampaignCreativeFormatSummary[] }
+  | {
+      kind: "restored";
+      params: URLSearchParams;
+      hierarchy: CampaignTemplateHierarchy;
+      personalization: CampaignTemplatePersonalizationData | null;
+      creativeFormats: CampaignCreativeFormatSummary[];
+    };
+
+export function resolveCampaignTemplate(
+  search: string,
+  read: (key: string) => string | null,
+): CampaignStart {
+  const params = new URLSearchParams(search);
+  if (params.get("fromTemplate") !== "1") return { kind: "manual", params };
+
+  if (!params.has("templateHandoffId")) {
+    let creativeFormats: CampaignCreativeFormatSummary[] = [];
+    const raw = params.get("creativeFormats");
+    if (raw) {
+      try {
+        creativeFormats = parseTemplateCreativeFormatSummaries(JSON.parse(raw));
+      } catch {
+        // Old links can still supply useful fields without a format preview.
+      }
+    }
+    return { kind: "legacy", params, creativeFormats };
+  }
+
+  const id = params.get("templateHandoffId")?.trim();
+  const expected = params.get("templateId")?.trim();
+  if (!id || !expected) return { kind: "invalid", message: "This template link is incomplete." };
+  try {
+    const raw = read(templateHandoffKey(id));
+    if (!raw) return { kind: "invalid", message: "This template is no longer available in this tab." };
+    const data: unknown = JSON.parse(raw);
+    if (!isTemplateRecord(data) || data.version !== 1 || data.templateId !== expected ||
+        !isTemplateCampaignHierarchy(data.hierarchy)) {
+      return { kind: "invalid", message: "The saved template is invalid or does not match this link." };
+    }
+    applyCampaignTemplateBuilderParams(params, data.builderParams);
+    // An explicitly malformed restriction must never become an unrestricted default.
+    if (!params.has("providers") && isTemplateRecord(data.builderParams) && "providers" in data.builderParams) {
+      params.set("providers", "");
+    }
+    const campaign = data.hierarchy.campaign;
+    const fallbacks = {
+      templateName: campaign.name,
+      objective: campaign.objective,
+      googleCampaignType: campaign.googleAds?.campaignType,
+      googlePerformanceGoal: campaign.googleAds?.performanceGoal,
+      metaOptimizationGoal: campaign.metaAds?.optimizationGoal,
+    };
+    for (const [key, value] of Object.entries(fallbacks)) {
+      if (!params.has(key) && typeof value === "string") params.set(key, value);
+    }
+    return {
+      kind: "restored",
+      params,
+      hierarchy: data.hierarchy,
+      creativeFormats: parseTemplateCreativeFormatSummaries(data.creativeFormats),
+      personalization: isTemplateRecord(data.personalization) ? data.personalization : null,
+    };
+  } catch {
+    return { kind: "invalid", message: "The saved template could not be read from this browser." };
+  }
+}
+
+export function truncateSafe(input: string, max: number): string {
+  if (!input) return "";
+  const chars = Array.from(input);
+  return chars.length <= max ? input : chars.slice(0, max).join("");
+}
+
+export function getTemplateCreativeFormats(
+  template: CampaignStarterTemplate,
+): CampaignCreativeFormatTemplate[] {
+  const campaign = template.hierarchy?.campaign;
+  const google = campaign?.googleAds?.adGroups.flatMap((group) =>
+    group.ads.flatMap((ad) => ad.creativeFormats ?? []),
+  ) ?? [];
+  const meta = campaign?.metaAds?.adSets.flatMap((adSet) =>
+    adSet.ads.flatMap((ad) => ad.creativeFormats ?? []),
+  ) ?? [];
+  const unique = new Map<string, CampaignCreativeFormatTemplate>();
+  for (const format of [...google, ...meta]) {
+    const key = `${format.provider}:${format.format}:${format.placements.join(",")}`;
+    if (!unique.has(key)) unique.set(key, format);
+  }
+  return [...unique.values()];
+}
+
+function getCreativeFormatSummaries(
+  template: CampaignStarterTemplate,
+): CampaignCreativeFormatSummary[] {
+  return getTemplateCreativeFormats(template).map((format) => ({
+    provider: format.provider,
+    format: format.format,
+    placements: format.placements,
+    placementRequirements: format.placementRequirements,
+    copyRequirements: format.copyRequirements,
+    deliveryModel: format.deliveryModel,
+    aspectRatios: format.format === "CAROUSEL"
+      ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
+      : format.media.aspectRatios,
+    ...(format.format === "SINGLE_VIDEO" && format.media.recommendedDurationSeconds
+      ? { recommendedDurationSeconds: format.media.recommendedDurationSeconds }
+      : {}),
+    ...(format.format === "CAROUSEL"
+      ? {
+          carouselCards: {
+            min: format.media.minCards,
+            max: format.media.maxCards,
+            ...(format.media.maxCardsWithMultiShareOptimization
+              ? { maxWithMultiShareOptimization: format.media.maxCardsWithMultiShareOptimization }
+              : {}),
+          },
+        }
+      : {}),
+  }));
+}
+
+// The picker and the recovery buttons must create exactly the same v1 payload.
+export function prepareTemplateHandoff(
+  item: CampaignStarterTemplate,
+  personalization: CampaignTemplatePersonalizationData,
+  { businessName, businessDescription, websiteUrl }: {
+    businessName: string; businessDescription: string; websiteUrl: string;
+  },
+  { personalizeCampaignTemplateStrings, personalizeCampaignTemplateHierarchy, personalizeCampaignTemplateCopy }:
+    typeof import("./campaign-template-personalization"),
+) {
+  const params = new URLSearchParams();
+  const personalizedTemplate = personalizeCampaignTemplateStrings(item, personalization);
+  const brandName = businessName.trim();
+  const personalize = (v: string) => personalizeCampaignTemplateCopy(v, personalization);
+  const setParam = (k: string, v: string | number | undefined | null, max = 2000) => {
+    if (v === undefined || v === null) return;
+    const s = String(v);
+    if (!s.trim()) return;
+    params.set(k, truncateSafe(s, max));
+  };
+  const buildCreativePrompt = () =>
+    [
+      truncateSafe(personalizedTemplate.creative?.imagePrompt ?? "", 420),
+      personalizedTemplate.creative?.visualDirection
+        ? `Visual direction: ${truncateSafe(personalizedTemplate.creative.visualDirection, 220)}`
+        : "",
+      brandName ? `Business name: ${brandName}.` : "",
+      businessDescription.trim() ? `Business context: ${truncateSafe(businessDescription.trim(), 380)}` : "",
+      personalization.profile?.industry ? `Industry from saved profile: ${personalization.profile.industry}` : "",
+      personalization.profile?.businessModel ? `Business model from saved profile: ${personalization.profile.businessModel}` : "",
+      personalization.campaign?.locationOverride?.trim()
+        ? `Campaign location override: ${personalization.campaign.locationOverride.trim()}`
+        : personalization.profile?.location ? `Business location: ${personalization.profile.location}` : "",
+      !personalization.campaign?.locationOverride?.trim() && personalization.profile?.serviceAreas?.length
+        ? `Service areas: ${personalization.profile.serviceAreas.join(", ")}`
+        : "",
+      personalization.campaign?.productOrService ? `Product or service: ${personalization.campaign.productOrService}` : "",
+      personalization.campaign?.targetCustomer ? `Target customer: ${personalization.campaign.targetCustomer}` : "",
+      personalization.campaign?.differentiator ? `Differentiator: ${personalization.campaign.differentiator}` : "",
+      personalization.campaign?.workflow ? `Workflow or use case: ${personalization.campaign.workflow}` : "",
+      personalization.campaign?.offer ? `Confirmed offer: ${personalization.campaign.offer}` : "",
+      `Campaign objective: ${personalizedTemplate.objective.replace(/_/g, " ").toLowerCase()}.`,
+      `Suggested artwork headline: ${truncateSafe(personalize(personalizedTemplate.creative?.overlayHeadline ?? ""), 130)}`,
+      `Suggested artwork supporting text: ${truncateSafe(personalize(personalizedTemplate.creative?.overlaySupport ?? ""), 130)}`,
+      personalization.campaign?.locationOverride?.trim()
+        ? "The campaign location override is authoritative and replaces saved profile location or service-area suggestions."
+        : "",
+      "Use only the supplied profile values and campaign details. Leave unknown product, audience, offer and location details unresolved.",
+      "Never invent prices, free offers, discounts, guarantees, awards, testimonials, product features or performance claims.",
+    ].filter(Boolean).join("\n");
+
+  params.set("fromTemplate", "1");
+  setParam("templateId", item.id);
+  setParam("templateName", personalizedTemplate.name, 200);
+  setParam("industry", item.industry);
+  setParam("objective", item.objective);
+  setParam("providers", item.providers.join(","), 100);
+  setParam("campaignName", personalizedTemplate.name + (businessName.trim() ? " - " + businessName.trim() : ""), 200);
+  setParam("businessName", businessName.trim(), 200);
+  setParam("businessDescription", businessDescription.trim(), 500);
+  setParam("websiteUrl", websiteUrl.trim(), 500);
+  if (item.providers.includes("googleAds")) {
+    setParam("googleCampaignType", item.googleCampaignType);
+    setParam("googlePerformanceGoal", item.googlePerformanceGoal);
+  }
+  setParam("metaOptimizationGoal", item.metaOptimizationGoal);
+  setParam("googleHeadlines", (personalizedTemplate.googleHeadlines ?? []).join("\n"), 2000);
+  setParam("googleDescriptions", (personalizedTemplate.googleDescriptions ?? []).join("\n"), 2000);
+  setParam("metaPrimaryText", personalizedTemplate.metaPrimaryText, 2000);
+  setParam("metaHeadline", personalizedTemplate.metaHeadline, 200);
+  setParam("metaDescription", personalizedTemplate.metaDescription, 500);
+  setParam("metaCreativeFormat", personalizedTemplate.creative?.format);
+  setParam("metaCallToAction", personalizedTemplate.creative?.metaCallToAction);
+  setParam("creativePrompt", buildCreativePrompt(), 2000);
+  setParam("creativeStyle", personalizedTemplate.creative?.style);
+  setParam("creativeAspectRatio", personalizedTemplate.creative?.aspectRatio);
+  setParam("googleCreativeAspectRatio", personalizedTemplate.creative?.googleAspectRatio);
+  const handoffId =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const handoffStorageKey = templateHandoffKey(handoffId);
+  const handoffPayload: CampaignTemplateHandoffPayload = {
+    version: 1,
+    templateId: item.id,
+    templateName: personalizedTemplate.name,
+    hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
+    creativeFormats: getCreativeFormatSummaries(item),
+    personalization,
+    builderParams: Object.fromEntries(params.entries()),
+  };
+  const query = new URLSearchParams({
+    fromTemplate: "1", templateId: item.id, templateHandoffId: handoffId,
+  });
+  return { handoffStorageKey, handoffPayload, url: "/dashboard/campaigns/new?" + query.toString() };
+}
+
+export function saveTemplateHandoff({ handoffStorageKey, handoffPayload }: ReturnType<typeof prepareTemplateHandoff>) {
+  const storage = window.sessionStorage;
+  // Keep the existing one-pending-handoff policy for this tab.
+  for (let index = storage.length - 1; index >= 0; index -= 1) {
+    const key = storage.key(index);
+    if (key?.startsWith(TEMPLATE_HANDOFF_STORAGE_PREFIX)) storage.removeItem(key);
+  }
+  storage.setItem(handoffStorageKey, JSON.stringify(handoffPayload));
 }

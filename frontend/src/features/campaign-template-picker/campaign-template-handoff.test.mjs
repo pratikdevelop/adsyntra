@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyCampaignTemplateBuilderParams } from "./campaign-template-handoff.ts";
+import { applyCampaignTemplateBuilderParams, resolveCampaignTemplate } from "./campaign-template-handoff.ts";
 
 test("restores session-stored builder fields when the short handoff URL omits them", () => {
   const params = new URLSearchParams("fromTemplate=1&templateId=local-service-leads");
@@ -52,4 +52,66 @@ test("invalid stored values and non-string fields are ignored safely", () => {
   assert.equal(params.get("empty"), "");
   assert.equal(applyCampaignTemplateBuilderParams(params, null), params);
   assert.equal(applyCampaignTemplateBuilderParams(params, []), params);
+});
+
+const shortLink = "?fromTemplate=1&templateId=sample&templateHandoffId=abcd";
+const stored = {
+  version: 1, templateId: "sample", templateName: "Sample",
+  hierarchy: { campaign: {
+    name: "Sample", description: "Example", objective: "LEADS",
+    metaAds: { optimizationGoal: "LEAD_GENERATION", adSets: [{
+      id: "s", name: "Set", description: "Set", ads: [{
+        id: "a", name: "Ad", format: "SINGLE_IMAGE", headline: "Hi",
+        primaryText: "Text", description: "Copy", callToAction: "SIGN_UP",
+      }],
+    }] },
+  } },
+  creativeFormats: [],
+};
+
+test("v1 handoff is read once and supports omitted optional fields", () => {
+  const calls = [];
+  const result = resolveCampaignTemplate(shortLink, key => {
+    calls.push(key);
+    return JSON.stringify(stored);
+  });
+  assert.deepEqual(calls, ["adsyntra:campaign-template-handoff:abcd"]);
+  assert.equal(result.kind, "restored");
+  assert.equal(result.params.get("objective"), "LEADS");
+  assert.equal(result.params.has("providers"), false);
+  assert.equal(result.personalization, null);
+});
+
+test("URL overrides survive without writing to the original URL or session", () => {
+  const url = new URL("https://example.test/" + shortLink + "&businessName=Override");
+  const original = url.href;
+  const session = JSON.stringify({ ...stored, builderParams: { businessName: "Stored", websiteUrl: "test" } });
+  const result = resolveCampaignTemplate(url.search, () => session);
+  assert.equal(url.href, original);
+  assert.equal(result.params.get("businessName"), "Override");
+  assert.equal(result.params.get("websiteUrl"), "test");
+});
+
+test("invalid short links fail before prefill even without a creative prompt", () => {
+  const bad = [null, "{", "null", ...[
+    { templateId: "wrong" }, { version: 2 }, { hierarchy: {} },
+    { hierarchy: { campaign: { ...stored.hierarchy.campaign, metaAds: { optimizationGoal: "x", adSets: [] } } } },
+  ].map(change => JSON.stringify({ ...stored, ...change }))];
+  for (const raw of bad) {
+    const result = resolveCampaignTemplate(shortLink, () => raw);
+    assert.equal(result.kind, "invalid");
+    assert.ok(result.message);
+    assert.equal("params" in result, false);
+  }
+  assert.equal(resolveCampaignTemplate(shortLink, () => { throw new Error("Denied"); }).kind, "invalid");
+  assert.equal(resolveCampaignTemplate(shortLink.replace("abcd", ""), () => null).kind, "invalid");
+});
+
+test("manual and legacy links need no storage access", () => {
+  const read = () => assert.fail("unexpected read");
+  assert.equal(resolveCampaignTemplate("", read).kind, "manual");
+  const legacy = resolveCampaignTemplate("?fromTemplate=1&objective=SALES&creativeFormats=bad", read);
+  assert.equal(legacy.kind, "legacy");
+  assert.deepEqual(legacy.creativeFormats, []);
+  assert.equal(legacy.params.get("objective"), "SALES");
 });

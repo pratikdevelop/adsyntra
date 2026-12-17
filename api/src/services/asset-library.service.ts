@@ -1573,42 +1573,31 @@ export async function createTextAsset(
   let created;
   try {
     created = await AssetModel.create({
-    ownerUserId,
-    name,
-    kind: "TEXT",
-    ...(generationKey ? { generationKey } : {}),
-
-    storageProvider: null,
-    storageKey: null,
-
-    originalFileName: null,
-    mimeType: "text/plain",
-
-    sizeBytes: textContent
-      ? Buffer.byteLength(textContent, "utf8")
-      : null,
-
-    width: null,
-    height: null,
-    aspectRatio: null,
-
-    textContent: textContent || null,
-
-    origin: input.origin ?? "MANUAL",
-    reviewStatus: input.reviewStatus ?? "APPROVED",
-    reviewedAt: null,
-    reviewedByUserId: null,
-    prompt,
-
-    platformTargets: validatePlatformTargets(
-      input.platformTargets,
-    ),
-
-    googlePack: input.googlePack ?? null,
-
-    providerAsset: null,
-    providerCreative: null,
-    providerExtension: null,
+      ownerUserId,
+      name,
+      kind: "TEXT",
+      ...(generationKey ? { generationKey } : {}),
+      storageProvider: null,
+      storageKey: null,
+      originalFileName: null,
+      mimeType: "text/plain",
+      sizeBytes: textContent
+        ? Buffer.byteLength(textContent, "utf8")
+        : null,
+      width: null,
+      height: null,
+      aspectRatio: null,
+      textContent: textContent || null,
+      origin: input.origin ?? "MANUAL",
+      reviewStatus: input.reviewStatus ?? "APPROVED",
+      reviewedAt: null,
+      reviewedByUserId: null,
+      prompt,
+      platformTargets: validatePlatformTargets(input.platformTargets),
+      googlePack: input.googlePack ?? null,
+      providerAsset: null,
+      providerCreative: null,
+      providerExtension: null,
     });
   } catch (error) {
     if (

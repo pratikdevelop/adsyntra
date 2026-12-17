@@ -7,11 +7,13 @@ import AiCampaignGenerationJobModel, {
 } from "../models/ai-campaign-generation-job.model.js";
 import {
   validateAiCampaignSetupIntake,
+  validateAiCampaignGenerationCampaignContext,
   AiCampaignSetupValidationError,
 } from "../ai-campaign-setup/ai-campaign-setup.validation.js";
 import type {
   AiCampaignSetupIntake,
   AiCampaignSetupProvider,
+  AiCampaignGenerationCampaignContext,
 } from "../ai-campaign-setup/ai-campaign-setup.types.js";
 
 export class GenerationJobConflictError extends Error {
@@ -34,6 +36,7 @@ export interface StartGenerationJobInput {
   templateVersion: string;
   idempotencyKey: string;
   intake: AiCampaignSetupIntake;
+  campaignContext?: AiCampaignGenerationCampaignContext;
 }
 
 function requiredString(value: unknown, field: string, maxLength: number): string {
@@ -52,7 +55,7 @@ export function parseStartGenerationJobInput(value: unknown): StartGenerationJob
     throw new AiCampaignSetupValidationError("Request body must be a JSON object.");
   }
   const body = value as Record<string, unknown>;
-  const allowed = ["draftId", "templateId", "templateVersion", "idempotencyKey", "intake"];
+  const allowed = ["draftId", "templateId", "templateVersion", "idempotencyKey", "intake", "campaignContext"];
   const unexpected = Object.keys(body).find((key) => !allowed.includes(key));
   if (unexpected) {
     throw new AiCampaignSetupValidationError(`Unsupported generation job field: ${unexpected}.`);
@@ -63,7 +66,15 @@ export function parseStartGenerationJobInput(value: unknown): StartGenerationJob
   const templateVersion = requiredString(body.templateVersion, "templateVersion", 64);
   const idempotencyKey = requiredString(body.idempotencyKey, "idempotencyKey", 128);
   const intake = validateAiCampaignSetupIntake(body.intake);
-  return { draftId, templateId, templateVersion, idempotencyKey, intake };
+  const campaignContext = validateAiCampaignGenerationCampaignContext(body.campaignContext);
+  return {
+    draftId,
+    templateId,
+    templateVersion,
+    idempotencyKey,
+    intake,
+    ...(campaignContext ? { campaignContext } : {}),
+  };
 }
 
 function fingerprint(input: StartGenerationJobInput, providers: AiCampaignSetupProvider[]): string {
@@ -75,6 +86,7 @@ function fingerprint(input: StartGenerationJobInput, providers: AiCampaignSetupP
       ...input.intake,
       selectedProviders: [...providers].sort(),
     },
+    campaignContext: input.campaignContext ?? {},
   });
   return createHash("sha256").update(canonical).digest("hex");
 }
@@ -180,6 +192,7 @@ export async function startOrResumeGenerationJob(
       requestFingerprint,
       status: "queued",
       intake: { ...input.intake, selectedProviders: providers },
+      ...(input.campaignContext ? { campaignContext: input.campaignContext } : {}),
       providerAccounts,
       tasks: {
         businessContext: emptyTask("queued"),

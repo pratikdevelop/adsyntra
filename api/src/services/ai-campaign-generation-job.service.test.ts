@@ -5,7 +5,7 @@ import AdAccountModel from "../models/ad-account.model.js";
 import AiCampaignGenerationJobModel from "../models/ai-campaign-generation-job.model.js";
 import ProviderConnectionModel from "../models/provider-connection.model.js";
 import AssetModel from "../models/asset.model.js";
-import { createTextAsset } from "./asset-library.service.js";
+import { createTextAsset, findGeneratedAssetsByKeys } from "./asset-library.service.js";
 import {
   parseStartGenerationJobInput,
   parseRetryGenerationJobInput,
@@ -266,6 +266,10 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     assert.equal(duplicateCopy.id, generatedCopy.id);
     assert.equal(duplicateCopy.name, "Google AI campaign copy");
     assert.equal(duplicateCopy.reviewStatus, "DRAFT");
+    const recoveredCopy = await findGeneratedAssetsByKeys("owner-a", [
+      "ai-campaign-integration:google-copy:1",
+    ]);
+    assert.deepEqual(recoveredCopy, [{ id: generatedCopy.id, generationKey: "ai-campaign-integration:google-copy:1" }]);
 
     const first = await startOrResumeGenerationJob("owner-a", input);
     const second = await startOrResumeGenerationJob("owner-a", input);

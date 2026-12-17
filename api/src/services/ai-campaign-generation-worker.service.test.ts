@@ -109,6 +109,10 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
   await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: prerequisiteTestOwnerId });
   try {
     const job = await createJob(prerequisiteTestOwnerId, "worker-prerequisite-flow");
+    await AiCampaignGenerationJobModel.updateOne(
+      { _id: job._id, ownerUserId: prerequisiteTestOwnerId },
+      { $set: { "tasks.businessContext.nextAttemptAt": null } },
+    ).exec();
 
     const contextLease = await claimForJob(String(job._id));
     assert.ok(contextLease);

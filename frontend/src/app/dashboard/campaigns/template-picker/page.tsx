@@ -790,6 +790,7 @@ export default function CampaignTemplatePickerPage() {
   const [savedTemplateFinderContext, setSavedTemplateFinderContext] = useState<SavedTemplateFinderContext | null>(null);
   const [businessProfileStatus, setBusinessProfileStatus] = useState<ProfileStatus>("LOADING");
   const [businessProfileError, setBusinessProfileError] = useState("");
+  const [profileLoadRetry, setProfileLoadRetry] = useState(0);
   const [templateFinderContextError, setTemplateFinderContextError] = useState("");
   const [profileAlertDismissed, setProfileAlertDismissed] = useState(false);
   const [savingBusinessDetails, setSavingBusinessDetails] = useState(false);
@@ -1028,6 +1029,7 @@ export default function CampaignTemplatePickerPage() {
       if (profileResult.status === "fulfilled") {
         profile = profileResult.value.profile ?? null;
         setSavedBusinessProfile(profile);
+        setBusinessProfileError("");
         setBusinessProfileStatus(profile ? "LOADED" : "MISSING");
       } else {
         setBusinessProfileError(
@@ -1079,7 +1081,7 @@ export default function CampaignTemplatePickerPage() {
 
     void load();
     return () => { cancelled = true; };
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, profileLoadRetry]);
 
   const startBrowsing = async () => {
     setDescriptionError("");
@@ -1390,7 +1392,7 @@ export default function CampaignTemplatePickerPage() {
                       severity="warning"
                       sx={{ borderRadius: 2 }}
                       action={
-                        <Button color="inherit" size="small" onClick={() => setBusinessProfileStatus("LOADING")}>
+                        <Button color="inherit" size="small" onClick={() => { setBusinessProfileStatus("LOADING"); setProfileLoadRetry((current) => current + 1); }}>
                           Retry
                         </Button>
                       }

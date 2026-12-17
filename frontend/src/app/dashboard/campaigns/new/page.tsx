@@ -2234,7 +2234,7 @@ function TemplateTargetingSuggestionsEditor({
           <div className="rounded-md border border-slate-200 bg-white p-2.5">
             <label className="block text-xs font-semibold text-slate-700">
               Location suggestions · {sourceLabel}
-              <textarea rows={3} value={draft.location.values.join("\\n")}
+              <textarea rows={3} value={draft.location.values.join("\n")}
                 onChange={(event) => updateLocations(event.target.value)}
                 placeholder="Add locations or service areas supplied by the advertiser"
                 className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
@@ -2270,7 +2270,7 @@ function TemplateTargetingSuggestionsEditor({
       <div className="rounded-md border border-slate-200 bg-white p-2.5">
         <label className="block text-xs font-semibold text-slate-700">
           Platform placement suggestions
-          <textarea rows={2} value={draft.placements.join("\\n")}
+          <textarea rows={2} value={draft.placements.join("\n")}
             onChange={(event) => onChange({
               ...draft,
               placements: event.target.value.split("\\n").map((item) => item.trim()).filter(Boolean),
@@ -13214,9 +13214,9 @@ function CampaignBuilder({
           applySafeText("Google Search headlines", googleSearchHeadlines, prefill.googleHeadlines, headlines, setGoogleSearchHeadlines);
           applySafeText("Google Search descriptions", googleSearchDescriptions, prefill.googleDescriptions, descriptions, setGoogleSearchDescriptions);
         } else if (googleCampaignType === "PERFORMANCE_MAX") {
-          applySafeText("Performance Max headlines", pmaxHeadlines, prefill.pmax?.headlines.join("\\n") ?? "", headlines, setPmaxHeadlines);
-          applySafeText("Performance Max long headline", pmaxLongHeadline, prefill.pmax?.longHeadlines.join("\\n") ?? "", longHeadlines, setPmaxLongHeadline);
-          applySafeText("Performance Max descriptions", pmaxDescriptions, prefill.pmax?.descriptions.join("\\n") ?? "", descriptions, setPmaxDescriptions);
+          applySafeText("Performance Max headlines", pmaxHeadlines, prefill.pmax?.headlines.join("\n") ?? "", headlines, setPmaxHeadlines);
+          applySafeText("Performance Max long headline", pmaxLongHeadline, prefill.pmax?.longHeadlines.join("\n") ?? "", longHeadlines, setPmaxLongHeadline);
+          applySafeText("Performance Max descriptions", pmaxDescriptions, prefill.pmax?.descriptions.join("\n") ?? "", descriptions, setPmaxDescriptions);
         } else if (googleCampaignType === "DISPLAY") {
           applySafeText("Google Display headlines", googleDisplayHeadlines, prefill.googleHeadlines, headlines, setGoogleDisplayHeadlines);
           applySafeText("Google Display long headline", googleDisplayLongHeadline, EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline, longHeadlines, setGoogleDisplayLongHeadline, true);

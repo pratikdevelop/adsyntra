@@ -1085,6 +1085,7 @@ export default function CampaignTemplatePickerPage() {
     setDescriptionError("");
     setUrlError("");
     setCatalogError("");
+
     if (businessDescription.trim().length < 20) {
       setDescriptionError("Add a short description of what your business offers and who it serves.");
       return;
@@ -1093,37 +1094,66 @@ export default function CampaignTemplatePickerPage() {
       try {
         const parsed = new URL(websiteUrl.trim());
         if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Invalid protocol");
+        if (parsed.username || parsed.password) throw new Error("Embedded credentials are not allowed");
       } catch {
-        setUrlError("Enter a valid website URL, including https://.");
+        setUrlError("Enter a valid public website URL, including https://.");
         return;
       }
     }
 
     trackEvent("template_browse_start", { hasName: Boolean(businessName.trim()) });
-
     setLoadingTemplates(true);
-    const initialKey = JSON.stringify({
+    setSavingBusinessDetails(true);
+
+    const savedContext = {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
-      productOrService: productOrService.trim(),
-      targetCustomer: targetCustomer.trim(),
-      differentiator: differentiator.trim(),
-      workflow: workflow.trim(),
-      offer: offer.trim(),
-      industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
-      businessModel: savedBusinessProfile?.businessModel || "",
-      objective: "ALL",
-      search: "",
-    });
-    try {
-      const result = await fetchCampaignTemplates({
-        businessName: businessName.trim(),
-        businessDescription: businessDescription.trim(),
+      websiteUrl: websiteUrl.trim(),
+      personalization: {
         productOrService: productOrService.trim(),
         targetCustomer: targetCustomer.trim(),
         differentiator: differentiator.trim(),
         workflow: workflow.trim(),
         offer: offer.trim(),
+        locationOverride: locationOverride.trim(),
+      },
+    };
+
+    const initialKey = JSON.stringify({
+      businessName: savedContext.businessName,
+      businessDescription: savedContext.businessDescription,
+      ...savedContext.personalization,
+      industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
+      businessModel: savedBusinessProfile?.businessModel || "",
+      objective: "ALL",
+      search: "",
+    });
+
+    try {
+      const saveResponse = await fetch("/api/campaign-templates/context", {
+        method: "PUT",
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(savedContext),
+      });
+      const savedPayload = await saveResponse.json().catch(() => null) as TemplateFinderContextApiResponse | null;
+      if (!saveResponse.ok || !savedPayload?.success) {
+        throw new Error(savedPayload?.message || "Unable to save your business details.");
+      }
+      setSavedTemplateFinderContext(savedPayload.context ?? savedContext);
+      setTemplateFinderContextError("");
+
+      const result = await fetchCampaignTemplates({
+        businessName: savedContext.businessName,
+        businessDescription: savedContext.businessDescription,
+        productOrService: savedContext.personalization.productOrService,
+        targetCustomer: savedContext.personalization.targetCustomer,
+        differentiator: savedContext.personalization.differentiator,
+        workflow: savedContext.personalization.workflow,
+        offer: savedContext.personalization.offer,
         industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
         businessModel: savedBusinessProfile?.businessModel,
       });
@@ -1135,8 +1165,9 @@ export default function CampaignTemplatePickerPage() {
       setRecommendations(safeArray(result.recommendations));
     } catch (error) {
       lastLoadedQueryKey.current = "";
-      setCatalogError(error instanceof Error ? error.message : "Unable to load campaign templates.");
+      setCatalogError(error instanceof Error ? error.message : "Unable to save your details or load campaign templates.");
     } finally {
+      setSavingBusinessDetails(false);
       setLoadingTemplates(false);
     }
   };

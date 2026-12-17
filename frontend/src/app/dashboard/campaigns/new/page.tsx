@@ -103,6 +103,10 @@ import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
 import AiCampaignGenerationPanel from "@/features/campaign-builder/AiCampaignGenerationPanel";
+import {
+  isBuilderFieldUnedited,
+  mergeGeneratedDraftLines,
+} from "@/features/campaign-builder/ai-campaign-draft-application";
 import type { AiCampaignGenerationJobResponse } from "@/lib/ai-campaign-generation-api";
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
@@ -13140,19 +13144,7 @@ function CampaignBuilder({
 
     const applied: string[] = [];
     const skipped: string[] = [];
-    const mergeLines = (current: string, values: string[]) => {
-      const lines = current.split(/\\r?\\n/).map((value) => value.trim()).filter(Boolean);
-      const seen = new Set(lines.map((value) => value.toLocaleLowerCase()));
-      for (const value of values) {
-        const normalized = value.trim();
-        const key = normalized.toLocaleLowerCase();
-        if (normalized && !seen.has(key)) {
-          lines.push(normalized);
-          seen.add(key);
-        }
-      }
-      return lines.join("\\n");
-    };
+
     const applySafeText = (
       label: string,
       current: string,
@@ -13163,11 +13155,11 @@ function CampaignBuilder({
     ) => {
       const normalized = values.map((value) => value.trim()).filter(Boolean);
       if (!normalized.length) return;
-      if (current !== initial) {
+      if (!isBuilderFieldUnedited(current, initial)) {
         skipped.push(label);
         return;
       }
-      setter(single ? normalized[0] : mergeLines(current, normalized));
+      setter(single ? normalized[0] : mergeGeneratedDraftLines(current, normalized));
       applied.push(label);
     };
 
@@ -13202,10 +13194,10 @@ function CampaignBuilder({
             "APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE",
             "SIGN_UP", "SUBSCRIBE", "SHOP_NOW", "CONTACT_US",
           ].includes(value.toUpperCase().replace(/[\\s-]+/g, "_")));
-          if (supported && metaCallToAction === prefill.metaCallToAction) {
+          if (supported && isBuilderFieldUnedited(metaCallToAction, prefill.metaCallToAction)) {
             setMetaCallToAction(supported.toUpperCase().replace(/[\\s-]+/g, "_"));
             applied.push("Meta call to action");
-          } else if (metaCallToAction !== prefill.metaCallToAction) {
+          } else if (!isBuilderFieldUnedited(metaCallToAction, prefill.metaCallToAction)) {
             skipped.push("Meta call to action");
           }
         }

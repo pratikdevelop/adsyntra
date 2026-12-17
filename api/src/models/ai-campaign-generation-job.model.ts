@@ -63,6 +63,7 @@ export interface AiCampaignGenerationJob {
     primaryGoal: AiCampaignSetupGoal;
     selectedProviders: AiCampaignSetupProvider[];
   };
+  providerAccounts?: Partial<Record<AiCampaignSetupProvider, GenerationProviderAccountSnapshot>>;
   tasks: {
     businessContext: GenerationTaskState;
     logo: GenerationTaskState;
@@ -137,6 +138,10 @@ const generationJobSchema = new Schema<AiCampaignGenerationJob>(
           message: "At least one unique provider is required.",
         },
       },
+    },
+    providerAccounts: {
+      googleAds: { type: providerAccountSnapshotSchema, default: undefined },
+      metaAds: { type: providerAccountSnapshotSchema, default: undefined },
     },
     tasks: {
       businessContext: { type: taskStateSchema, required: true },

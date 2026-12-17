@@ -197,7 +197,7 @@ function validateFieldEvidenceRules(
     );
   }
 
-  if (field === "locationOverride" && !citedSources.some((source) =>
+  if (field === "locationOverride" && basis === "EVIDENCE" && !citedSources.some((source) =>
     source.kind === "PROFILE_ADDRESS" ||
     source.kind === "PROFILE_SERVICE_AREA" ||
     source.kind === "WEBSITE_PAGE"

@@ -241,7 +241,7 @@ export async function suggestCampaignTemplatePersonalization(
       );
     }
   } else {
-    limitations.push("No website URL was available; suggestions use the saved Business Profile and advertiser-provided description only.");
+    limitations.push("No website URL was available; suggestions use the available Business Profile and advertiser-provided description only.");
   }
 
   const trustedEvidence = [...profileEvidence, ...websiteEvidence];

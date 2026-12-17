@@ -117,3 +117,22 @@ GitHub Actions [run 50025817972](https://github.com/pratikdevelop/adsyntra/actio
 - A missing template remains a distinct `NOT_FOUND` condition.
 - Added regression coverage for exact match, version mismatch and missing template.
 - This prevents a queued generation session from silently changing strategy because the catalog was updated after the advertiser selected the template.
+
+### PRA-31 integration — context review in Campaign Builder
+
+- Template handoffs now preserve the canonical catalog template version selected in Template Finder. Older handoffs remain readable and use the conservative legacy fallback when no version was stored.
+- The template-based Campaign Builder now exposes an authenticated AI campaign-generation panel. It sends saved-profile identity, campaign-scoped brief values, selected providers and the pinned template version through the existing owner-scoped generation-job API.
+- The panel restores a previously attached generation job, polls task state, and offers an explicit fresh-context/research action. Refresh creates a new idempotent generation session; it does not replace the previous job or update the saved Business Profile.
+- The context review displays resolved business identity, saved profile details, campaign-only brief values, selected template/version, research status and limitations, evidence provenance/trust, model hypotheses and evidence conflicts.
+- Model strategy hypotheses are now materialized only after the blueprint passes trusted-evidence validation. Added a pure mapping function and regression tests to ensure audience/channel/provider suggestions remain advertiser-confirmation items and geographic suggestions are not surfaced without an explicit evidence-backed status.
+- Generated campaign drafts remain separate from the manually edited Campaign Builder fields. This integration does not publish, activate or mutate provider campaigns.
+
+### PRA-31 verification
+
+GitHub Actions [run 50044733425](https://github.com/pratikdevelop/adsyntra/actions/runs/50044733425) passed on commit `02f6e48cd55351099cdd93871579e6f94643f801`:
+
+- API AI campaign setup, website-research, generation-job and worker tests passed, including the new context-hypothesis mapping regressions.
+- API focused TypeScript checks passed.
+- Frontend generation-session tests passed.
+- Campaign-template handoff and builder regression tests passed, including canonical template-version persistence and legacy fallback.
+- Frontend focused TypeScript checks and lint for the AI context review / builder integration passed.

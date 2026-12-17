@@ -844,7 +844,7 @@ export default function CampaignTemplatePickerPage() {
   const displayedBusinessProfileStatus: ProfileStatus =
     isLoaded && !isSignedIn ? "MISSING" : businessProfileStatus;
   const hasBusinessAnalysisContext = Boolean(
-    savedBusinessProfile || businessName.trim() || businessDescription.trim() || websiteUrl.trim(),
+    savedBusinessProfile || businessDescription.trim() || websiteUrl.trim(),
   );
 
   const currentPersonalizationValue = (field: CampaignTemplatePersonalizationField): string => {
@@ -1606,7 +1606,7 @@ export default function CampaignTemplatePickerPage() {
                           const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());
                           const applied = appliedSuggestionFields.has(suggestion.field);
                           const statusLabel: Record<CampaignTemplatePersonalizationSuggestion["status"], string> = {
-                            PROFILE_INFORMATION: "Business profile",
+                            PROFILE_INFORMATION: "Business information",
                             WEBSITE_EVIDENCE: "Website evidence",
                             AI_HYPOTHESIS: "AI hypothesis",
                             CONFIRMATION_REQUIRED: "Confirmation required",

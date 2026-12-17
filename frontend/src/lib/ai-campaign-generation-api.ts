@@ -411,6 +411,25 @@ export async function startOrResumeAiCampaignGeneration(
   return response;
 }
 
+/**
+ * Explicitly starts a fresh generation session so website research and the
+ * normalized business-context snapshot are rebuilt. The previous job and its
+ * reviewable assets remain untouched.
+ */
+export async function refreshAiCampaignGenerationContext(
+  ownerUserId: string,
+  token: string,
+  input: StartAiCampaignGenerationInput,
+  options: { storage?: StorageLike; handoffStorage?: StorageLike; apiBaseUrl?: string } = {},
+): Promise<AiCampaignGenerationJobResponse> {
+  return startOrResumeAiCampaignGeneration(
+    ownerUserId,
+    token,
+    { ...input, contextRefreshId: createAiCampaignContextRefreshId() },
+    options,
+  );
+}
+
 export async function getAiCampaignGenerationJob(
   token: string,
   generationSessionId: string,

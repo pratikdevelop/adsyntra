@@ -102,12 +102,6 @@ import { useRef, useState } from "react";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
-import AiCampaignGenerationPanel from "@/features/campaign-builder/AiCampaignGenerationPanel";
-import {
-  isBuilderFieldUnedited,
-  mergeGeneratedDraftLines,
-} from "@/features/campaign-builder/ai-campaign-draft-application";
-import type { AiCampaignGenerationJobResponse } from "@/lib/ai-campaign-generation-api";
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
@@ -2234,7 +2228,7 @@ function TemplateTargetingSuggestionsEditor({
           <div className="rounded-md border border-slate-200 bg-white p-2.5">
             <label className="block text-xs font-semibold text-slate-700">
               Location suggestions · {sourceLabel}
-              <textarea rows={3} value={draft.location.values.join("\n")}
+              <textarea rows={3} value={draft.location.values.join("\\n")}
                 onChange={(event) => updateLocations(event.target.value)}
                 placeholder="Add locations or service areas supplied by the advertiser"
                 className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
@@ -2270,7 +2264,7 @@ function TemplateTargetingSuggestionsEditor({
       <div className="rounded-md border border-slate-200 bg-white p-2.5">
         <label className="block text-xs font-semibold text-slate-700">
           Platform placement suggestions
-          <textarea rows={2} value={draft.placements.join("\n")}
+          <textarea rows={2} value={draft.placements.join("\\n")}
             onChange={(event) => onChange({
               ...draft,
               placements: event.target.value.split("\\n").map((item) => item.trim()).filter(Boolean),
@@ -2303,25 +2297,10 @@ function CampaignNavigation() {
 
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
-interface CampaignEntryBusinessProfile {
-  businessName?: string;
-  industry?: { code?: string; label?: string };
-  websiteUrl?: string;
-  description?: string;
-}
-
-interface CampaignEntryBusinessProfileResponse {
-  profile?: CampaignEntryBusinessProfile | null;
-}
-
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
-  const aiSetupRequested = new URLSearchParams(search).get("aiSetup") === "1";
   const [start, setStart] = useState<CampaignStart | null>(null);
   const [connections, setConnections] = useState<Connections | null>(null);
-  const [businessProfile, setBusinessProfile] = useState<CampaignEntryBusinessProfile | null>(null);
-  const [businessProfileLoading, setBusinessProfileLoading] = useState(aiSetupRequested);
-  const [businessProfileError, setBusinessProfileError] = useState("");
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -2329,47 +2308,12 @@ function CampaignEntry({ search }: { search: string }) {
 
   useEffect(() => {
     let active = true;
+    // Defer the storage read until after mount, including Strict Mode's setup replay.
     queueMicrotask(() => {
       if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
     });
     return () => { active = false; };
   }, [search]);
-
-  useEffect(() => {
-    if (!aiSetupRequested || !isLoaded || !isSignedIn) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function loadBusinessProfile() {
-      setBusinessProfileLoading(true);
-      setBusinessProfileError("");
-      try {
-        const token = await getToken();
-        if (signal.aborted) return;
-        if (!token) throw new Error("Unable to get your authentication token.");
-        const response = await fetch(`${API_BASE_URL}/api/onboarding/business-profile`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-          cache: "no-store",
-          signal,
-        });
-        const payload = await response.json().catch(() => null) as CampaignEntryBusinessProfileResponse | null;
-        if (signal.aborted) return;
-        if (!response.ok) throw new Error("Your Business Profile could not be loaded. Please try again.");
-        const profile = payload?.profile ?? null;
-        if (!profile?.businessName?.trim()) {
-          throw new Error("Complete your Business Profile with a business name before starting an AI-assisted campaign.");
-        }
-        setBusinessProfile(profile);
-      } catch (cause) {
-        if (!signal.aborted) {
-          setBusinessProfileError(cause instanceof Error ? cause.message : "Your Business Profile could not be loaded.");
-        }
-      } finally {
-        if (!signal.aborted) setBusinessProfileLoading(false);
-      }
-    }
-    void loadBusinessProfile();
-    return () => controller.abort();
-  }, [aiSetupRequested, getToken, isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -2422,54 +2366,17 @@ function CampaignEntry({ search }: { search: string }) {
     );
   }
   if (isLoaded && !isSignedIn) return <Alert severity="error">Please sign in to continue.</Alert>;
-  if (aiSetupRequested && businessProfileError) {
-    return (
-      <Alert severity="error" sx={{ borderRadius: 2 }}>
-        {businessProfileError}
-        <div className="mt-2 font-semibold underline">
-          <Link href="/dashboard/profile">Open Business Profile</Link>
-        </div>
-      </Alert>
-    );
-  }
   if (!connections && error) {
     return (
       <Alert severity="error">
         {error} <Button onClick={refresh}>Retry</Button>
-        <Link href="/dashboard/provider" className="underline">Manage advertising accounts</Link>
+        <Link href="/dashboard/provider" className="underline">Manage account connections</Link>
       </Alert>
     );
   }
-  if (!start || !connections || (aiSetupRequested && businessProfileLoading)) {
-    return (
-      <div className="flex min-h-[calc(100vh-120px)] w-full flex-col items-center justify-center gap-4 bg-white">
-        <CircularProgress size={40} />
-        <p className="text-sm text-slate-500">Preparing your campaign workspace…</p>
-      </div>
-    );
-  }
-
-  const builderStart: Exclude<CampaignStart, { kind: "invalid" }> = aiSetupRequested && start.kind === "manual" && businessProfile
-    ? (() => {
-        const params = new URLSearchParams(start.params);
-        const setDefault = (key: string, value: string | undefined) => {
-          if (value?.trim() && !params.get(key)?.trim()) params.set(key, value.trim());
-        };
-        setDefault("templateId", "manual");
-        setDefault("templateName", "AI-assisted campaign");
-        setDefault("templateVersion", "1.0.0");
-        setDefault("businessName", businessProfile.businessName);
-        setDefault("websiteUrl", businessProfile.websiteUrl);
-        setDefault("businessDescription", businessProfile.description);
-        setDefault("industry", businessProfile.industry?.label || businessProfile.industry?.code || "Not sure");
-        setDefault("campaignName", (businessProfile.businessName || "New") + " campaign");
-        setDefault("objective", "SALES");
-        return { ...start, params };
-      })()
-    : start;
-
+  if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
-    <CampaignBuilder start={builderStart} connections={connections} explicit={explicit}
+    <CampaignBuilder start={start} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh} />
   );
 }
@@ -2547,16 +2454,13 @@ function CampaignBuilder({
   refresh: () => void;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
-  const needsAiSetup = start.kind === "restored" || start.kind === "legacy" ||
-    (start.kind === "manual" && start.params.get("aiSetup") === "1");
-  const [aiSetupReady, setAiSetupReady] = useState(!needsAiSetup);
   // Refresh availability without silently adding a new platform to a draft.
   const [defaults] = useState(() => selectTemplatePlatforms(start, connections).selected);
   const selection = useMemo(() => selectTemplatePlatforms(start, connections, explicit ?? defaults),
     [start, connections, explicit, defaults]);
   const selectedPlatforms: ProviderName[] = selection.selected;
 
-  const { getToken, isLoaded, isSignedIn, userId } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const [campaignCapabilityRegistry, setCampaignCapabilityRegistry] =
     useState<CampaignCapabilityRegistry | null>(null);
   const [campaignCapabilityRegistryError, setCampaignCapabilityRegistryError] =
@@ -2987,7 +2891,7 @@ function CampaignBuilder({
   const [googleDisplayDescriptions, setGoogleDisplayDescriptions] = useState(prefill.googleDescriptions);
   const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);
   const [googleDisplaySquareImageUrl, setGoogleDisplaySquareImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplaySquareImageUrl);
-  const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
+  const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
   const [googleDisplayBusinessName, setGoogleDisplayBusinessName] = useState(prefill.googleBusinessName);
   const [googleDemandGenFormat, setGoogleDemandGenFormat] = useState<
     "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL" | "PRODUCT_FEED"
@@ -13164,274 +13068,6 @@ function CampaignBuilder({
       setGoogleMerchantRegistrationLoading(false);
     }
   };
-
-  const applyAiGeneratedOutputs = async (
-    generationJob: NonNullable<AiCampaignGenerationJobResponse["job"]>,
-  ): Promise<{ applied: string[]; skipped: string[]; assetCount: number }> => {
-    const requestedIds = new Set([
-      ...Object.values(generationJob.tasks ?? {}).flatMap((task) => task.assetIds ?? []),
-      ...(generationJob.sharedLogoAssetId ? [generationJob.sharedLogoAssetId] : []),
-    ]);
-    if (requestedIds.size === 0) {
-      return { applied: [], skipped: [], assetCount: 0 };
-    }
-
-    const token = await getToken();
-    if (!token) throw new Error("Your sign-in session has expired. Sign in again to import generated drafts.");
-
-    const response = await fetch(`${API_BASE_URL}/api/assets?page=1&pageSize=100`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-      },
-      cache: "no-store",
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok || payload?.success === false) {
-      throw new Error(payload?.message || `Asset Library request failed (${response.status}).`);
-    }
-    const rows = Array.isArray(payload?.assets)
-      ? payload.assets
-      : Array.isArray(payload?.data?.assets)
-        ? payload.data.assets
-        : [];
-    const mapped: CampaignLibraryAsset[] = rows
-      .filter((row: any) => row && typeof row.id === "string" && requestedIds.has(row.id))
-      .map((row: any) => ({
-        id: row.id,
-        name: String(row.name || "Untitled asset"),
-        kind: row.kind as AssetKind,
-        url: typeof row.mediaUrl === "string" ? row.mediaUrl : typeof row.url === "string" ? row.url : "",
-        addedAt: row.createdAt ? new Date(row.createdAt).toLocaleString() : "Saved asset",
-        origin: row.origin,
-        reviewStatus: row.reviewStatus === "APPROVED" || row.reviewStatus === "REJECTED" || row.reviewStatus === "DRAFT"
-          ? row.reviewStatus
-          : row.kind === "LOGO" && row.origin === "AI_STUDIO" ? "DRAFT" : "APPROVED",
-        reviewedAt: row.reviewedAt ?? null,
-        reviewedByUserId: row.reviewedByUserId ?? null,
-        prompt: row.prompt ?? undefined,
-        aspectRatio: row.aspectRatio ?? undefined,
-        platformTargets: Array.isArray(row.platformTargets) ? row.platformTargets : [],
-        googlePack: row.googlePack ?? undefined,
-        textContent: row.textContent ?? null,
-        contentUrl: row.contentUrl ?? null,
-        originalFileName: row.originalFileName ?? null,
-        mimeType: row.mimeType ?? null,
-        sizeBytes: row.sizeBytes ?? null,
-        width: row.width ?? null,
-        height: row.height ?? null,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        provider: row.provider ?? row.providerAsset?.provider ?? null,
-        providerAccountId: row.providerAccountId ?? row.providerAsset?.accountId ?? null,
-        providerAssetId: row.providerAssetId ?? row.providerAsset?.assetId ?? null,
-      }));
-
-    const refreshedIds = new Set(mapped.map((asset) => asset.id));
-    setAssetLibrary((current) => [
-      ...mapped,
-      ...current.filter((asset) => !refreshedIds.has(asset.id)),
-    ]);
-
-    const applied: string[] = [];
-    const skipped: string[] = [];
-    const restoredCopies: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]> = [];
-
-    const applySafeText = (
-      label: string,
-      current: string,
-      initial: string,
-      values: string[],
-      setter: (value: string) => void,
-      single = false,
-    ) => {
-      const normalized = values.map((value) => value.trim()).filter(Boolean);
-      if (!normalized.length) return;
-      if (!isBuilderFieldUnedited(current, initial)) {
-        skipped.push(label);
-        return;
-      }
-      setter(single ? normalized[0] : mergeGeneratedDraftLines(current, normalized));
-      applied.push(label);
-    };
-
-    for (const asset of mapped.filter((item) => item.kind === "TEXT" && item.textContent)) {
-      let copy: {
-        capabilityId?: string;
-        platform?: string;
-        campaignType?: string;
-        adFormat?: string;
-        targetId?: string;
-        templateAd?: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["templateAd"];
-        texts?: Array<{
-          capabilityId?: string;
-          requirementId?: string;
-          field?: string;
-          textIndex?: number;
-          text?: string;
-        }>;
-      };
-      try {
-        copy = JSON.parse(asset.textContent ?? "{}");
-      } catch {
-        skipped.push(`${asset.name} (unreadable text asset)`);
-        continue;
-      }
-      const texts = Array.isArray(copy.texts) ? copy.texts : [];
-      if (
-        typeof copy.capabilityId === "string" &&
-        (copy.platform === "googleAds" || copy.platform === "metaAds") &&
-        typeof copy.campaignType === "string" &&
-        typeof copy.adFormat === "string"
-      ) {
-        restoredCopies.push({
-          capabilityId: copy.capabilityId,
-          ...(copy.targetId ? { targetId: copy.targetId } : {}),
-          ...(copy.templateAd ? { templateAd: copy.templateAd } : {}),
-          platform: copy.platform,
-          campaignType: copy.campaignType,
-          adFormat: copy.adFormat,
-          texts: texts
-            .filter((item) =>
-              typeof item.capabilityId === "string" &&
-              typeof item.requirementId === "string" &&
-              typeof item.field === "string" &&
-              typeof item.textIndex === "number" &&
-              typeof item.text === "string",
-            )
-            .map((item) => ({
-              capabilityId: item.capabilityId as string,
-              requirementId: item.requirementId as string,
-              field: item.field as NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number]["field"],
-              textIndex: item.textIndex as number,
-              text: item.text as string,
-            })),
-        });
-      }
-      const valuesFor = (field: string) => texts
-        .filter((item) => item.field === field && typeof item.text === "string")
-        .map((item) => item.text as string);
-
-      if (copy.platform === "metaAds") {
-        if (!selectedPlatforms.includes("metaAds")) {
-          skipped.push("Meta copy (Meta Ads is not selected)");
-          continue;
-        }
-        applySafeText("Meta primary text", metaPrimaryText, prefill.metaPrimaryText, valuesFor("PRIMARY_TEXT"), setMetaPrimaryText, true);
-        applySafeText("Meta headline", metaAdHeadline, prefill.metaHeadline, valuesFor("HEADLINE"), setMetaAdHeadline, true);
-        applySafeText("Meta description", metaAdDescription, prefill.metaDescription, valuesFor("DESCRIPTION"), setMetaAdDescription, true);
-        const ctas = valuesFor("CALL_TO_ACTION");
-        if (ctas.length) {
-          const supported = ctas.find((value) => [
-            "APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE",
-            "SIGN_UP", "SUBSCRIBE", "SHOP_NOW", "CONTACT_US",
-          ].includes(value.toUpperCase().replace(/[\\s-]+/g, "_")));
-          if (supported && isBuilderFieldUnedited(metaCallToAction, prefill.metaCallToAction)) {
-            setMetaCallToAction(supported.toUpperCase().replace(/[\\s-]+/g, "_"));
-            applied.push("Meta call to action");
-          } else if (!isBuilderFieldUnedited(metaCallToAction, prefill.metaCallToAction)) {
-            skipped.push("Meta call to action");
-          }
-        }
-      } else if (copy.platform === "googleAds") {
-        if (!selectedPlatforms.includes("googleAds") || copy.campaignType !== googleCampaignType) {
-          skipped.push("Google copy (selected campaign type differs)");
-          continue;
-        }
-        const headlines = valuesFor("HEADLINE");
-        const descriptions = valuesFor("DESCRIPTION");
-        const longHeadlines = valuesFor("LONG_HEADLINE");
-        const businessNames = valuesFor("BUSINESS_NAME");
-        if (googleCampaignType === "SEARCH") {
-          applySafeText("Google Search headlines", googleSearchHeadlines, prefill.googleHeadlines, headlines, setGoogleSearchHeadlines);
-          applySafeText("Google Search descriptions", googleSearchDescriptions, prefill.googleDescriptions, descriptions, setGoogleSearchDescriptions);
-        } else if (googleCampaignType === "PERFORMANCE_MAX") {
-          applySafeText("Performance Max headlines", pmaxHeadlines, prefill.pmax?.headlines.join("\n") ?? "", headlines, setPmaxHeadlines);
-          applySafeText("Performance Max long headline", pmaxLongHeadline, prefill.pmax?.longHeadlines.join("\n") ?? "", longHeadlines, setPmaxLongHeadline);
-          applySafeText("Performance Max descriptions", pmaxDescriptions, prefill.pmax?.descriptions.join("\n") ?? "", descriptions, setPmaxDescriptions);
-        } else if (googleCampaignType === "DISPLAY") {
-          applySafeText("Google Display headlines", googleDisplayHeadlines, prefill.googleHeadlines, headlines, setGoogleDisplayHeadlines);
-          applySafeText("Google Display long headline", googleDisplayLongHeadline, EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline, longHeadlines, setGoogleDisplayLongHeadline, true);
-          applySafeText("Google Display descriptions", googleDisplayDescriptions, prefill.googleDescriptions, descriptions, setGoogleDisplayDescriptions);
-          applySafeText("Google Display business name", googleDisplayBusinessName, prefill.googleBusinessName, businessNames, setGoogleDisplayBusinessName, true);
-        } else if (googleCampaignType === "APP") {
-          applySafeText("Google App headlines", googleAppHeadlines, prefill.googleHeadlines, headlines, setGoogleAppHeadlines);
-          applySafeText("Google App descriptions", googleAppDescriptions, prefill.googleDescriptions, descriptions, setGoogleAppDescriptions);
-        } else if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET") {
-          applySafeText("Demand Gen headlines", googleDisplayHeadlines, prefill.googleHeadlines, headlines, setGoogleDisplayHeadlines);
-          applySafeText("Demand Gen descriptions", googleDisplayDescriptions, prefill.googleDescriptions, descriptions, setGoogleDisplayDescriptions);
-        } else {
-          skipped.push(`Google ${googleCampaignType} copy (no matching editable fields)`);
-        }
-      }
-    }
-
-    if (restoredCopies.length > 0) {
-      const existing = new Set(generatedCapabilityCopies.map((copy) =>
-        `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`,
-      ));
-      const additions = restoredCopies.filter((copy) => {
-        const key = `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`;
-        if (existing.has(key)) return false;
-        existing.add(key);
-        return true;
-      });
-      if (additions.length > 0) {
-        setGeneratedCapabilityCopies((current) => {
-          const latest = new Set(current.map((copy) =>
-            `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`,
-          ));
-          return [
-            ...current,
-            ...additions.filter((copy) =>
-              !latest.has(`${copy.platform}:${copy.capabilityId}:${copy.campaignType}`),
-            ),
-          ];
-        });
-        applied.push("Provider-native copy drafts");
-      }
-    }
-
-    if (mapped.some((asset) => asset.kind === "IMAGE" && asset.platformTargets?.includes("metaAds"))) {
-      skipped.push("Meta generated image (saved in the Asset Library for explicit selection)");
-    }
-
-    setAssetNotice(
-      `Loaded ${mapped.length} generated asset(s) into the Asset Library. AI logos remain draft assets until reviewed.`,
-    );
-    return { applied, skipped, assetCount: mapped.length };
-  };
-
-  if (needsAiSetup && !aiSetupReady && selectedPlatforms.length === 0) {
-    return (
-      <Alert severity="warning" sx={{ m: 3, borderRadius: 2 }}>
-        Connect at least one Google Ads or Meta Ads account to prepare platform-specific campaign drafts.
-        <div className="mt-2 font-semibold underline">
-          <Link href="/dashboard/provider">Connect an advertising account</Link>
-        </div>
-      </Alert>
-    );
-  }
-
-  if (needsAiSetup && !aiSetupReady && userId) {
-    return (
-      <AiCampaignGenerationPanel
-        start={start}
-        ownerUserId={userId}
-        getToken={getToken}
-        selectedProviders={selectedPlatforms.filter(
-          (provider): provider is "googleAds" | "metaAds" =>
-            provider === "googleAds" || provider === "metaAds",
-        )}
-        businessName={businessName}
-        websiteUrl={websiteUrl}
-        industry={start.params.get("industry") ?? "Not sure"}
-        businessDescription={start.params.get("businessDescription") ?? ""}
-        onApplyGeneratedOutputs={applyAiGeneratedOutputs}
-        onReady={() => setAiSetupReady(true)}
-      />
-    );
-  }
 
   return (
     <div className="flex flex-col p-2">

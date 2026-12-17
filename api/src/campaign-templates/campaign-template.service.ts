@@ -988,21 +988,3 @@ export function getCampaignTemplateById(
 ): CampaignStarterTemplate | undefined {
   return CAMPAIGN_STARTER_TEMPLATES.find((item) => item.id === templateId);
 }
-
-export type CampaignTemplateVersionResolution =
-  | { status: "RESOLVED"; template: CampaignStarterTemplate; currentVersion: string }
-  | { status: "VERSION_MISMATCH"; template: null; currentVersion: string }
-  | { status: "NOT_FOUND"; template: null; currentVersion: null };
-
-/** Resolve only the immutable version requested by a queued generation job. */
-export function resolveCampaignTemplateVersion(
-  templateId: string,
-  requestedVersion: string,
-): CampaignTemplateVersionResolution {
-  const current = getCampaignTemplateById(templateId);
-  if (!current) return { status: "NOT_FOUND", template: null, currentVersion: null };
-  if (current.version !== requestedVersion) {
-    return { status: "VERSION_MISMATCH", template: null, currentVersion: current.version };
-  }
-  return { status: "RESOLVED", template: current, currentVersion: current.version };
-}

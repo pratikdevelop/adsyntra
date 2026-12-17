@@ -21,25 +21,10 @@ export interface AiCampaignSetupIntake {
   selectedProviders?: AiCampaignSetupProvider[];
 }
 
-export interface AiCampaignGenerationCampaignContext {
-  /** Campaign-scoped advertiser input. These values never update the saved Business Profile. */
-  businessNameOverride?: string;
-  businessContext?: string;
-  locationOverride?: string;
-  productOrService?: string;
-  targetCustomer?: string;
-  differentiator?: string;
-  workflow?: string;
-  offer?: string;
-}
-
 export interface AiCampaignSetupEvidenceSource {
   id: string;
   kind:
     | "USER_INPUT"
-    | "BUSINESS_PROFILE"
-    | "CAMPAIGN_BRIEF"
-    | "CAMPAIGN_TEMPLATE"
     | "WEBSITE_HOME"
     | "WEBSITE_ABOUT"
     | "WEBSITE_PRODUCT"

@@ -311,8 +311,6 @@ export interface Asset {
 
     name: string;
     kind: AssetKind;
-    /** Internal idempotency key for assets emitted by durable generation jobs. */
-    generationKey?: string;
 
     /** AdSyntra-owned file storage. */
     storageProvider: AssetStorageProvider | null;
@@ -913,13 +911,6 @@ const assetSchema = new Schema<Asset>(
             required: true,
         },
 
-        generationKey: {
-            type: String,
-            trim: true,
-            maxlength: 200,
-            select: false,
-        },
-
         // AdSyntra-owned file storage.
         // Hidden from normal Mongoose serialization.
         storageProvider: {
@@ -1045,16 +1036,6 @@ const assetSchema = new Schema<Asset>(
 /* -------------------------------------------------------------------------- */
 /* Indexes                                                                    */
 /* -------------------------------------------------------------------------- */
-
-// Idempotency key for durable AI campaign-generation outputs.
-assetSchema.index(
-    { ownerUserId: 1, generationKey: 1 },
-    {
-        unique: true,
-        name: "assets_owner_generation_key_unique",
-        partialFilterExpression: { generationKey: { $type: "string" } },
-    },
-);
 
 // Main library listing: newest assets for an authenticated user.
 assetSchema.index(

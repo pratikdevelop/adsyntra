@@ -439,10 +439,6 @@ export interface CampaignTemplatePersonalizationData {
 }
 
 interface CampaignTemplateHandoffPayloadBase {
-  /** Backend-owned generation job ID; stored with the handoff so builder remounts can resume it. */
-  generationSessionId?: string;
-  /** Canonical catalog version selected in Template Finder; optional for older saved handoffs. */
-  templateVersion?: string;
   templateId: string;
   templateName: string;
   hierarchy: CampaignTemplateHierarchy;

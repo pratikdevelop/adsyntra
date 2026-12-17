@@ -104,7 +104,6 @@ test("new active schema-v2 playbooks write an outer v2 handoff envelope", () => 
   assert.equal(prepared.handoffPayload.version, 2);
   assert.equal(prepared.handoffPayload.marketingPlaybook.schemaVersion, 2);
   assert.equal(prepared.handoffPayload.marketingPlaybook.version, "1.0.0");
-  assert.equal(prepared.handoffPayload.templateVersion, item.version);
 });
 
 test("restores session-stored builder fields when the short handoff URL omits them", () => {
@@ -160,7 +159,7 @@ test("invalid stored values and non-string fields are ignored safely", () => {
 
 const shortLink = "?fromTemplate=1&templateId=sample&templateHandoffId=abcd";
 const stored = {
-  version: 1, templateId: "sample", templateVersion: "3.2.1", templateName: "Sample",
+  version: 1, templateId: "sample", templateName: "Sample",
   hierarchy: { campaign: {
     name: "Sample", description: "Example", objective: "LEADS",
     metaAds: { optimizationGoal: "LEAD_GENERATION", adSets: [{
@@ -173,18 +172,6 @@ const stored = {
   creativeFormats: [],
 };
 
-
-test("restores the canonical template catalog version and falls back for older handoffs", () => {
-  const restored = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
-  assert.equal(restored.kind, "restored");
-  assert.equal(restored.templateVersion, "3.2.1");
-
-  const legacyWithoutVersion = { ...stored };
-  delete legacyWithoutVersion.templateVersion;
-  const legacy = resolveCampaignTemplate(shortLink, () => JSON.stringify(legacyWithoutVersion));
-  assert.equal(legacy.kind, "restored");
-  assert.equal(legacy.templateVersion, "1.0.0");
-});
 
 test("version-one handoff preserves a validated marketing playbook without breaking legacy payloads", () => {
   const marketingPlaybook = {
@@ -354,27 +341,6 @@ test("version-two handoff preserves metadata and rejects incomplete v2 governanc
 
   const legacyV1 = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
   assert.equal(legacyV1.kind, "restored");
-});
-
-test("restored handoff exposes the persisted backend generation-session ID", () => {
-  const generationSessionId = "65fd8ce1de52b2f9b2f0a123";
-  const restored = resolveCampaignTemplate(shortLink, () => JSON.stringify({
-    ...stored,
-    generationSessionId,
-  }));
-  assert.equal(restored.kind, "restored");
-  assert.equal(restored.generationSessionId, generationSessionId);
-
-  const legacy = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
-  assert.equal(legacy.kind, "restored");
-  assert.equal(legacy.generationSessionId, undefined);
-
-  const malformed = resolveCampaignTemplate(shortLink, () => JSON.stringify({
-    ...stored,
-    generationSessionId: "   ",
-  }));
-  assert.equal(malformed.kind, "restored");
-  assert.equal(malformed.generationSessionId, undefined);
 });
 
 test("v1 handoff is read once and supports omitted optional fields", () => {

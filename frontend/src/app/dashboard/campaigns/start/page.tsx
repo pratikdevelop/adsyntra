@@ -39,22 +39,18 @@ const startOptions = [
   {
     title: "Build from scratch",
     description:
-      "Start with your saved Business Profile. Adsyntra will research your business and prepare campaign copy and creative drafts before opening the builder.",
+      "Create your campaign manually and choose the provider settings and details you want to use.",
     icon: EditNoteRounded,
     accent: "default" as const,
-    badge: "AI-assisted setup",
+    badge: "Full manual control",
     features: [
-      "Business context from your saved profile",
-      "AI-generated draft copy for connected ad platforms",
-      "Review and edit everything before launch",
+      "Choose Google Ads, Meta Ads or both",
+      "Configure budget, bidding and targeting",
+      "Add your own ad copy and creative assets",
     ],
-    action: "Prepare campaign",
-    onChoose: (router: ReturnType<typeof useRouter>) => {
-      const draftId = typeof globalThis.crypto?.randomUUID === "function"
-        ? globalThis.crypto.randomUUID()
-        : "manual-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
-      router.push("/dashboard/campaigns/new?aiSetup=1&draftId=" + encodeURIComponent(draftId));
-    },
+    action: "Open campaign builder",
+    onChoose: (router: ReturnType<typeof useRouter>) =>
+      router.push("/dashboard/campaigns/new"),
   },
 ];
 

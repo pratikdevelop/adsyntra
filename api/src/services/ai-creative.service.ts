@@ -1,6 +1,6 @@
 
 import axios from "axios";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import {
     CREATIVE_ASPECT_RATIOS,
@@ -1003,7 +1003,6 @@ async function generateCampaignAssets(input: {
     creativeTargets: CreativeGenerationTarget[];
     assetRequests: CreativeAssetGenerationRequest[];
     instructionBundlesByRequirement: Map<string, ResolvedAiCreativeInstructionBundle>;
-    signal?: AbortSignal;
 }): Promise<CampaignAssetGenerationResult> {
     const requestedAssetCount = input.assetRequests.reduce(
         (total, request) => total + request.requestedCount,
@@ -1115,7 +1114,6 @@ async function generateCampaignAssets(input: {
                         composedPrompt,
                         request.aspectRatio,
                         seed,
-                        input.signal,
                     );
 
                     return {
@@ -1392,7 +1390,6 @@ async function generateCopyVariation(
     index: number,
     target?: CreativeGenerationTarget,
     dynamicInstructions?: string,
-    signal?: AbortSignal,
 ): Promise<GeneratedCopy> {
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
@@ -1540,7 +1537,6 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     "Content-Type": "application/json",
                 },
                 timeout: GROQ_REQUEST_TIMEOUT,
-                ...(signal ? { signal } : {}),
             },
         );
 
@@ -1632,7 +1628,6 @@ async function generateCapabilitySpecificCopies(input: {
     campaignType: GoogleCampaignType;
     demandGenFormat: GoogleDemandGenFormat;
     instructionsByCapability: Map<string, ResolvedAiCreativeInstructionBundle>;
-    signal?: AbortSignal;
 }): Promise<CapabilityCopyGenerationResult> {
     const generatedCapabilityCopies: GeneratedCapabilityCopy[] = [];
     const errors: CreativeGenerationError[] = [];
@@ -1665,7 +1660,6 @@ async function generateCapabilitySpecificCopies(input: {
                         instructionBundle.copyInstructions,
                         instructionBundle.complianceInstructions,
                     ].filter(Boolean).join("\n\n"),
-                    input.signal,
                 );
             },
         }));
@@ -1793,12 +1787,10 @@ function generateImageQueued(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
     seed: number,
-    signal?: AbortSignal,
 ): Promise<GeneratedMedia> {
     const task = pollinationsQueue.then(async () => {
         try {
-            if (signal?.aborted) throw new Error("Creative image generation was cancelled.");
-            return await generateImage(prompt, aspectRatio, seed, signal);
+            return await generateImage(prompt, aspectRatio, seed);
         } finally {
             await new Promise<void>((resolve) => {
                 setTimeout(resolve, IMAGE_REQUEST_DELAY);
@@ -1815,46 +1807,6 @@ function generateImageQueued(
     return task;
 }
 
-
-export interface AiLogoConceptGenerationInput {
-    businessName: string;
-    industry: string;
-    generationKey: string;
-    signal?: AbortSignal;
-}
-
-/**
- * Generate one general square logo concept using the existing image queue.
- * The result is a draft concept only; it is not a verified or approved brand logo.
- */
-export async function generateAiLogoConceptMedia(
-    input: AiLogoConceptGenerationInput,
-): Promise<{ media: GeneratedMedia; prompt: string }> {
-    const businessName = input.businessName.trim();
-    const industry = input.industry.trim();
-    if (businessName.length < 2 || !input.generationKey.trim()) {
-        throw new Error("A business name and stable generation key are required for a logo concept.");
-    }
-
-    const prompt = [
-        "Create one original, professional, minimal brand-mark concept for the business named below.",
-        `BUSINESS NAME (identity context only; do not render text): ${businessName}.`,
-        `INDUSTRY CONTEXT: ${industry}.`,
-        "Design a distinctive symbol or abstract mark that can work as a small profile/avatar icon.",
-        "Do not include lettering, words, initials, mockup scenes, stationery, product packaging, watermarks or decorative frames.",
-        "Use a clean centered composition, high contrast, crisp edges and a plain neutral background.",
-        "Do not imitate known trademarks, famous logos or existing brand identities.",
-        "This is an exploratory AI concept, not a claim about the advertiser's official brand identity.",
-        "Required output: square 1:1 image.",
-    ].join("\\n\\n");
-    const seed = Number.parseInt(
-        createHash("sha256").update(input.generationKey).digest("hex").slice(0, 8),
-        16,
-    ) % 2_147_483_647;
-    const media = await generateImageQueued(prompt, "1:1", seed, input.signal);
-    return { media, prompt };
-}
-
 /* -------------------------------------------------------------------------- */
 /* Pollinations — generate actual image media                                 */
 /* -------------------------------------------------------------------------- */
@@ -1863,7 +1815,6 @@ async function generateImage(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
     seed: number,
-    signal?: AbortSignal,
 ): Promise<GeneratedMedia> {
     const { width, height } = toImageDimensions(aspectRatio);
 
@@ -1921,7 +1872,6 @@ async function generateImage(
                 Accept: "image/png, image/jpeg",
                 Authorization: `Bearer ${apiKey}`,
             },
-            ...(signal ? { signal } : {}),
         });
 
         const contentType = String(
@@ -2112,9 +2062,7 @@ function buildMetaCreativePack(
 export async function generateCreativeVariations(
     userId: string,
     body: GenerateCreativeBody,
-    options: { skipCopyGeneration?: boolean; signal?: AbortSignal } = {},
 ): Promise<CreativeGenerationResult> {
-    if (options.signal?.aborted) throw new Error("Creative generation was cancelled.");
     const startedAt = Date.now();
 
     // Validate the request before making any provider calls.
@@ -2448,7 +2396,7 @@ export async function generateCreativeVariations(
     /* Generate campaign-targeted copy using only matching instruction records   */
     /* -------------------------------------------------------------------------- */
 
-    const capabilityCopyResult = campaignTargetMode && !options.skipCopyGeneration
+    const capabilityCopyResult = campaignTargetMode
         ? await generateCapabilitySpecificCopies({
             apiKey,
             apiKeyError: groqKeyError,
@@ -2458,7 +2406,6 @@ export async function generateCreativeVariations(
             campaignType,
             demandGenFormat,
             instructionsByCapability,
-            signal: options.signal,
         })
         : {
             generatedCapabilityCopies: [] as GeneratedCapabilityCopy[],
@@ -2482,7 +2429,6 @@ export async function generateCreativeVariations(
         creativeTargets,
         assetRequests,
         instructionBundlesByRequirement: instructionsByRequirement,
-        signal: options.signal,
     });
 
     const requestedCount = campaignTargetMode

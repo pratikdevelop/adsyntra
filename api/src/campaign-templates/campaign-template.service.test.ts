@@ -5,7 +5,6 @@ import {
   detectBusinessIndustry,
   detectBusinessVertical,
   searchCampaignTemplates,
-  resolveCampaignTemplateVersion,
   validateCampaignTemplateQuery,
   validateCampaignTemplateHierarchy,
   validateCampaignTemplateCatalog,
@@ -817,25 +816,4 @@ test("every active playbook placeholder maps to an advertiser input and setup re
     }
   }
   assert.deepEqual(validateCampaignTemplateCatalog(), []);
-});
-
-
-test("generation template resolution refuses to silently upgrade a pinned version", () => {
-  const template = CAMPAIGN_STARTER_TEMPLATES.find(item => item.id === "apparel-product-discovery");
-  assert.ok(template);
-  assert.deepEqual(resolveCampaignTemplateVersion(template.id, template.version), {
-    status: "RESOLVED",
-    template,
-    currentVersion: template.version,
-  });
-  assert.deepEqual(resolveCampaignTemplateVersion(template.id, "0.0.1"), {
-    status: "VERSION_MISMATCH",
-    template: null,
-    currentVersion: template.version,
-  });
-  assert.deepEqual(resolveCampaignTemplateVersion("missing-template", "1.0.0"), {
-    status: "NOT_FOUND",
-    template: null,
-    currentVersion: null,
-  });
 });

@@ -102,9 +102,6 @@ export interface CreateUploadedAssetInput {
   origin?: AssetOrigin;
   prompt?: string | null;
   platformTargets?: AssetProvider[];
-  reviewStatus?: AssetReviewStatus;
-  /** Internal stable key used to safely reuse an output after worker retries. */
-  generationKey?: string;
 }
 
 export interface CreateTextAssetInput {
@@ -115,9 +112,6 @@ export interface CreateTextAssetInput {
   prompt?: string | null;
   platformTargets?: AssetProvider[];
   googlePack?: GoogleCreativePackRecord | null;
-  reviewStatus?: AssetReviewStatus;
-  /** Internal stable key used to safely reuse an output after worker retries. */
-  generationKey?: string;
 }
 
 /**
@@ -1385,41 +1379,6 @@ export async function syncProviderAsset(
 /* Local uploaded assets                                                      */
 /* -------------------------------------------------------------------------- */
 
-
-export interface GeneratedAssetGenerationKeyRecord {
-  id: string;
-  generationKey: string;
-}
-
-/** Resolve already-saved AI outputs so a recovered worker can reuse them. */
-export async function findGeneratedAssetsByKeys(
-  ownerUserId: string,
-  generationKeys: string[],
-): Promise<GeneratedAssetGenerationKeyRecord[]> {
-  const owner = requireOwnerUserId(ownerUserId);
-  const keys = [...new Set(
-    generationKeys
-      .filter((key) => typeof key === "string")
-      .map((key) => key.trim())
-      .filter((key) => key.length > 0 && key.length <= 200),
-  )];
-  if (!keys.length) return [];
-
-  const assets = await AssetModel.find({
-    ownerUserId: owner,
-    generationKey: { $in: keys },
-  })
-    .select("_id +generationKey")
-    .lean()
-    .exec();
-
-  return assets.flatMap((asset) =>
-    typeof asset.generationKey === "string"
-      ? [{ id: String(asset._id), generationKey: asset.generationKey }]
-      : [],
-  );
-}
-
 export async function createUploadedAsset(
   input: CreateUploadedAssetInput,
 ): Promise<AssetResponse> {
@@ -1429,14 +1388,6 @@ export async function createUploadedAsset(
 
   const name = input.name?.trim();
   const prompt = normalizeAssetPrompt(input.prompt);
-  const generationKey = normalizeOptionalString(input.generationKey, "generationKey", 200);
-
-  if (generationKey) {
-    const existing = await AssetModel.findOne({ ownerUserId, generationKey })
-      .select("+storageProvider +storageKey")
-      .exec();
-    if (existing) return toAssetResponse(existing);
-  }
 
   if (!name) {
     throw new AssetLibraryServiceError(
@@ -1485,7 +1436,6 @@ export async function createUploadedAsset(
       ownerUserId,
       name,
       kind: input.kind,
-      ...(generationKey ? { generationKey } : {}),
 
       storageProvider: storedFile.storageProvider,
       storageKey: storedFile.storageKey,
@@ -1501,11 +1451,10 @@ export async function createUploadedAsset(
       textContent: null,
 
       origin: input.origin ?? "MANUAL",
-      reviewStatus: input.reviewStatus ?? (
+      reviewStatus:
         input.kind === "LOGO" && (input.origin ?? "MANUAL") === "AI_STUDIO"
           ? "DRAFT"
-          : "APPROVED"
-      ),
+          : "APPROVED",
       reviewedAt: null,
       reviewedByUserId: null,
       prompt,
@@ -1543,19 +1492,6 @@ export async function createUploadedAsset(
       );
     });
 
-    if (
-      generationKey &&
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === 11000
-    ) {
-      const existing = await AssetModel.findOne({ ownerUserId, generationKey })
-        .select("+storageProvider +storageKey")
-        .exec();
-      if (existing) return toAssetResponse(existing);
-    }
-
     throw error;
   }
 }
@@ -1570,12 +1506,6 @@ export async function createTextAsset(
   const ownerUserId = requireOwnerUserId(
     input.ownerUserId,
   );
-
-  const generationKey = normalizeOptionalString(input.generationKey, "generationKey", 200);
-  if (generationKey) {
-    const existing = await AssetModel.findOne({ ownerUserId, generationKey }).exec();
-    if (existing) return toAssetResponse(existing);
-  }
 
   const name = input.name?.trim();
   const textContent = input.textContent?.trim();
@@ -1605,48 +1535,43 @@ export async function createTextAsset(
     );
   }
 
-  let created;
-  try {
-    created = await AssetModel.create({
-      ownerUserId,
-      name,
-      kind: "TEXT",
-      ...(generationKey ? { generationKey } : {}),
-      storageProvider: null,
-      storageKey: null,
-      originalFileName: null,
-      mimeType: "text/plain",
-      sizeBytes: textContent
-        ? Buffer.byteLength(textContent, "utf8")
-        : null,
-      width: null,
-      height: null,
-      aspectRatio: null,
-      textContent: textContent || null,
-      origin: input.origin ?? "MANUAL",
-      reviewStatus: input.reviewStatus ?? "APPROVED",
-      reviewedAt: null,
-      reviewedByUserId: null,
-      prompt,
-      platformTargets: validatePlatformTargets(input.platformTargets),
-      googlePack: input.googlePack ?? null,
-      providerAsset: null,
-      providerCreative: null,
-      providerExtension: null,
-    });
-  } catch (error) {
-    if (
-      generationKey &&
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === 11000
-    ) {
-      const existing = await AssetModel.findOne({ ownerUserId, generationKey }).exec();
-      if (existing) return toAssetResponse(existing);
-    }
-    throw error;
-  }
+  const created = await AssetModel.create({
+    ownerUserId,
+    name,
+    kind: "TEXT",
+
+    storageProvider: null,
+    storageKey: null,
+
+    originalFileName: null,
+    mimeType: "text/plain",
+
+    sizeBytes: textContent
+      ? Buffer.byteLength(textContent, "utf8")
+      : null,
+
+    width: null,
+    height: null,
+    aspectRatio: null,
+
+    textContent: textContent || null,
+
+    origin: input.origin ?? "MANUAL",
+    reviewStatus: "APPROVED",
+    reviewedAt: null,
+    reviewedByUserId: null,
+    prompt,
+
+    platformTargets: validatePlatformTargets(
+      input.platformTargets,
+    ),
+
+    googlePack: input.googlePack ?? null,
+
+    providerAsset: null,
+    providerCreative: null,
+    providerExtension: null,
+  });
 
   return toAssetResponse(created);
 }

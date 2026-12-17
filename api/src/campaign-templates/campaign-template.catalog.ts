@@ -770,7 +770,7 @@ export function collectCampaignTemplatePlaceholderTokens(value: unknown): string
   const visit = (entry: unknown): void => {
     if (typeof entry === "string") {
       for (const match of entry.matchAll(/\[([^\[\]\n]+)\]/g)) {
-        const token = match[1].trim();
+        const token = match[1]?.trim() ?? "";
         if (token) tokens.set(normalizePlaceholderToken(token), token);
       }
     } else if (Array.isArray(entry)) {

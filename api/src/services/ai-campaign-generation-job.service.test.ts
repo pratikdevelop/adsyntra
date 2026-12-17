@@ -48,6 +48,34 @@ test("rejects unknown top-level request fields", () => {
   );
 });
 
+test("parses bounded campaign-specific personalization without accepting arbitrary profile data", () => {
+  const parsed = parseStartGenerationJobInput({
+    ...validRequest,
+    campaignContext: {
+      productOrService: "Custom apparel",
+      targetCustomer: "Adult runners",
+      differentiator: "Made-to-order designs",
+      offer: "Spring collection",
+    },
+  });
+  assert.equal(parsed.campaignContext?.productOrService, "Custom apparel");
+  assert.equal(parsed.campaignContext?.offer, "Spring collection");
+  assert.throws(
+    () => parseStartGenerationJobInput({
+      ...validRequest,
+      campaignContext: { ownerUserId: "not-allowed" },
+    }),
+    /Unsupported campaignContext field/,
+  );
+  assert.throws(
+    () => parseStartGenerationJobInput({
+      ...validRequest,
+      campaignContext: { businessContext: "x".repeat(2_001) },
+    }),
+    /must not exceed 2000 characters/,
+  );
+});
+
 test("rejects malformed idempotency keys", () => {
   assert.throws(
     () => parseStartGenerationJobInput({ ...validRequest, idempotencyKey: " " }),

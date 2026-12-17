@@ -226,6 +226,34 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
   }
 });
 
+test("Mongo task claims are atomic when multiple workers race for the same queued task", {
+  skip: mongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
+}, async () => {
+  const ownerId = "ai-generation-worker-atomic-claim-owner";
+  await mongoose.connect(mongoUri!);
+  await AiCampaignGenerationJobModel.init();
+  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: ownerId });
+  try {
+    const job = await createJob(ownerId, "worker-atomic-claim-race");
+    const claims = await Promise.all(
+      Array.from({ length: 8 }, () => claimForJob(String(job._id))),
+    );
+    const acquired = claims.filter((claim): claim is GenerationTaskLease => claim !== null);
+
+    assert.equal(acquired.length, 1);
+    assert.equal(acquired[0].task, "businessContext");
+    assert.equal(new Set(acquired.map((claim) => claim.leaseToken)).size, 1);
+
+    const persisted = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
+    assert.equal(persisted?.tasks.businessContext.status, "running");
+    assert.equal(persisted?.tasks.businessContext.attemptCount, 1);
+    assert.equal(persisted?.tasks.businessContext.leaseToken, acquired[0].leaseToken);
+  } finally {
+    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: ownerId });
+    await mongoose.disconnect();
+  }
+});
+
 test("Mongo worker reclaims an expired task lease with a new token and higher attempt count", {
   skip: mongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
 }, async () => {

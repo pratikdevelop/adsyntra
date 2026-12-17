@@ -221,14 +221,16 @@ export default function AiCampaignGenerationContextReview({
         )}
 
         {snapshot.template && (
-          <Typography variant="body2" color="text.secondary">
-            Template: <strong>{snapshot.template.id || "Unknown"}</strong>
-            {snapshot.template.requestedVersion ? ` · selected v${snapshot.template.requestedVersion}` : ""}
-            {snapshot.template.resolvedVersion ? ` · catalog v${snapshot.template.resolvedVersion}` : ""}
-            {snapshot.template.name ? ` · ${snapshot.template.name}` : ""}
-            {snapshot.template.objective ? ` · ${snapshot.template.objective}` : ""}
-          </Typography>
-          {snapshot.template.providers?.length ? <Typography variant="caption" color="text.secondary">Providers: {snapshot.template.providers.join(", ")}</Typography> : null}
+          <>
+            <Typography variant="body2" color="text.secondary">
+              Template: <strong>{snapshot.template.id || "Unknown"}</strong>
+              {snapshot.template.requestedVersion ? ` · selected v${snapshot.template.requestedVersion}` : ""}
+              {snapshot.template.resolvedVersion ? ` · catalog v${snapshot.template.resolvedVersion}` : ""}
+              {snapshot.template.name ? ` · ${snapshot.template.name}` : ""}
+              {snapshot.template.objective ? ` · ${snapshot.template.objective}` : ""}
+            </Typography>
+            {snapshot.template.providers?.length ? <Typography variant="caption" color="text.secondary">Providers: {snapshot.template.providers.join(", ")}</Typography> : null}
+          </>
         )}
 
         <Divider />

@@ -468,10 +468,16 @@ export function validateCampaignTemplateMarketingPlaybook(
       if (!google.assetGroup || (google.adGroups?.length ?? 0) > 0) add("Performance Max must define an Asset Group plan and no standard Ad Groups.");
     } else if (!google.adGroups?.length) add("a supported non-Performance Max plan needs a purposeful Ad Group.");
     for (const group of google.adGroups ?? []) {
+      const validMatchTypes = ["BROAD", "PHRASE", "EXACT"];
       if (!group.id.trim() || !group.name.trim() || !group.purpose.trim() || !group.rationale.trim() ||
           !group.keywordThemes.length || group.keywordThemesRecommendationOnly !== true ||
           !group.negativeKeywordRationale?.trim()) {
         add("Google Ad Group plans need purpose, rationale and recommendation-only keyword/negative-keyword guidance.");
+      }
+      if (!group.matchTypeOptions?.length ||
+          group.matchTypeOptions.some(matchType => !validMatchTypes.includes(matchType)) ||
+          !group.suggestedMatchType || !group.matchTypeOptions.includes(group.suggestedMatchType)) {
+        add("Google Search keyword plans need supported match-type options and one suggested starting type.");
       }
     }
   } else if (template.providers.includes("googleAds")) {
@@ -491,10 +497,22 @@ export function validateCampaignTemplateMarketingPlaybook(
     if (hierarchyGroups.length !== google.adGroups.length) add("generated Google Ad Groups must match the documented provider plan.");
     for (const planned of google.adGroups) {
       const group = hierarchyGroups.find(candidate => candidate.id === `${template.id}-google-${planned.id}`);
+      const keywordRequirement = group?.keywordRequirements?.find(requirement => requirement.kind === "KEYWORDS");
       if (!group || group.strategy?.recommendationOnly !== true ||
           group.strategy.keywordThemes.join("|") !== planned.keywordThemes.join("|") ||
           group.strategy.purpose !== planned.purpose) {
         add(`Google Ad Group "${planned.id}" does not preserve its rationale and recommendation-only themes.`);
+      }
+      if (google.campaignType === "SEARCH" && (
+          !keywordRequirement ||
+          keywordRequirement.recommendationOnly !== true ||
+          keywordRequirement.requiresAdvertiserReview !== true ||
+          keywordRequirement.positiveThemes.join("|") !== planned.keywordThemes.join("|") ||
+          keywordRequirement.negativeThemes.join("|") !== (planned.negativeKeywordThemes ?? []).join("|") ||
+          keywordRequirement.suggestedMatchType !== (planned.suggestedMatchType ?? "PHRASE") ||
+          keywordRequirement.matchTypeOptions.join("|") !== (planned.matchTypeOptions ?? ["BROAD", "PHRASE", "EXACT"]).join("|")
+        )) {
+        add(`Google Search Ad Group "${planned.id}" does not preserve the typed, review-only keyword requirement.`);
       }
     }
   }
@@ -564,6 +582,9 @@ export function validateCampaignTemplateHierarchy(
           assetGroup.mediaRequirements.some((requirement) => requirement.minAssets < 0)) {
           issues.push(`Template "${template.id}" Performance Max asset groups need valid media requirements.`);
         }
+        if (assetGroup.searchThemes.length > 0 && assetGroup.searchThemesRecommendationOnly !== true) {
+          issues.push(`Template "${template.id}" Performance Max search themes must remain recommendation-only and distinct from Search keywords.`);
+        }
       }
     } else if (campaign.googleAds.adGroups.length === 0) {
       issues.push(`Template "${template.id}" Google campaign must contain at least one ad group.`);
@@ -572,6 +593,30 @@ export function validateCampaignTemplateHierarchy(
       issues.push(...validateTargetingSuggestions(group.targetingSuggestions, "googleAds", template.id));
       if (!group.id.trim() || !group.name.trim() || group.ads.length === 0) {
         issues.push(`Template "${template.id}" Google ad groups need an ID, name and at least one ad.`);
+      }
+      const keywordRequirements = group.keywordRequirements ?? [];
+      if (campaign.googleAds.campaignType === "SEARCH" &&
+          (group.strategy?.keywordThemes.length ?? 0) > 0 && keywordRequirements.length !== 1) {
+        issues.push(`Template "${template.id}" Google Search ad groups need exactly one typed keyword recommendation requirement.`);
+      }
+      if (campaign.googleAds.campaignType !== "SEARCH" && keywordRequirements.length > 0) {
+        issues.push(`Template "${template.id}" must not expose Search keyword requirements for a non-Search campaign type.`);
+      }
+      for (const requirement of keywordRequirements) {
+        const allowedMatchTypes = ["BROAD", "PHRASE", "EXACT"];
+        if (!requirement.id.trim() || requirement.kind !== "KEYWORDS" ||
+            requirement.positiveThemes.length === 0 ||
+            requirement.positiveThemes.some(theme => !theme.trim()) ||
+            requirement.negativeThemes.some(theme => !theme.trim()) ||
+            requirement.recommendationOnly !== true ||
+            requirement.requiresAdvertiserReview !== true ||
+            !requirement.rationale.trim() ||
+            requirement.matchTypeOptions.length === 0 ||
+            requirement.matchTypeOptions.some(matchType => !allowedMatchTypes.includes(matchType)) ||
+            !requirement.matchTypeOptions.includes(requirement.suggestedMatchType) ||
+            requirement.positiveThemes.join("|") !== (group.strategy?.keywordThemes ?? []).join("|")) {
+          issues.push(`Template "${template.id}" has an invalid or pre-approved Google Search keyword requirement.`);
+        }
       }
       for (const ad of group.ads) {
         if (!ad.id.trim() || ad.creativeRequirements.length === 0) {

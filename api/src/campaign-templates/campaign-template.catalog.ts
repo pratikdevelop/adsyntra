@@ -326,7 +326,8 @@ function buildCampaignTemplateHierarchy(
           ).slice(0, 5),
           descriptions: [...item.googleDescriptions].slice(0, 5),
           businessName: "[Brand Name]",
-          searchThemes: [],
+          searchThemes: [...(item.marketingPlaybook?.providerPlans.googleAds?.assetGroup?.searchThemeSuggestions ?? [])],
+          searchThemesRecommendationOnly: true,
           targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
           mediaRequirements: [
             { kind: "LANDSCAPE_IMAGE", aspectRatio: "1.91:1", minAssets: 1 },
@@ -341,11 +342,35 @@ function buildCampaignTemplateHierarchy(
         performanceGoal: item.googlePerformanceGoal,
         adGroups: (() => {
           const playbookGroups = item.marketingPlaybook?.providerPlans.googleAds?.adGroups;
-          const groupDefinitions = playbookGroups?.length
+          const groupDefinitions: CampaignTemplateGoogleAdGroupPlan[] = playbookGroups?.length
             ? playbookGroups
             : [
-              { id: "core", name: "Core messaging", purpose: "Primary message variations", rationale: "Primary message variations for this campaign objective.", keywordThemes: [], adVariantMode: "COPY_VARIANTS" as const },
-              { id: "alternative", name: "Alternative messaging", purpose: "Controlled creative test", rationale: "A separate message group for controlled creative testing.", keywordThemes: [], adVariantMode: "COPY_VARIANTS" as const },
+              {
+                id: "core",
+                name: "Core messaging",
+                purpose: "Primary message variations",
+                rationale: "Primary message variations for this campaign objective.",
+                keywordThemes: [],
+                keywordThemesRecommendationOnly: true,
+                negativeKeywordThemes: [],
+                negativeKeywordRationale: "No keyword suggestions are supplied by this legacy fallback group.",
+                matchTypeOptions: ["BROAD", "PHRASE", "EXACT"],
+                suggestedMatchType: "PHRASE",
+                adVariantMode: "COPY_VARIANTS",
+              },
+              {
+                id: "alternative",
+                name: "Alternative messaging",
+                purpose: "Controlled creative test",
+                rationale: "A separate creative message direction; use only when the advertiser confirms a real test hypothesis.",
+                keywordThemes: [],
+                keywordThemesRecommendationOnly: true,
+                negativeKeywordThemes: [],
+                negativeKeywordRationale: "No keyword suggestions are supplied by this legacy fallback group.",
+                matchTypeOptions: ["BROAD", "PHRASE", "EXACT"],
+                suggestedMatchType: "PHRASE",
+                adVariantMode: "COPY_VARIANTS",
+              },
             ];
           return groupDefinitions.map((groupPlan) => {
             const variants: Array<"primary" | "alternative"> =
@@ -387,8 +412,25 @@ function buildCampaignTemplateHierarchy(
                   purpose: groupPlan.purpose,
                   rationale: groupPlan.rationale,
                   keywordThemes: [...groupPlan.keywordThemes],
+                  negativeKeywordThemes: [...(groupPlan.negativeKeywordThemes ?? [])],
+                  negativeKeywordRationale: groupPlan.negativeKeywordRationale,
                   recommendationOnly: true as const,
                 },
+              } : {}),
+              ...(item.googleCampaignType === "SEARCH" && groupPlan.keywordThemes.length > 0 ? {
+                keywordRequirements: [{
+                  id: `${item.id}-google-${groupPlan.id}-keywords`,
+                  kind: "KEYWORDS" as const,
+                  positiveThemes: [...groupPlan.keywordThemes],
+                  negativeThemes: [...(groupPlan.negativeKeywordThemes ?? [])],
+                  matchTypeOptions: [...(groupPlan.matchTypeOptions?.length
+                    ? groupPlan.matchTypeOptions
+                    : ["BROAD", "PHRASE", "EXACT"] as const)],
+                  suggestedMatchType: groupPlan.suggestedMatchType ?? "PHRASE" as const,
+                  recommendationOnly: true as const,
+                  requiresAdvertiserReview: true as const,
+                  rationale: groupPlan.rationale,
+                }],
               } : {}),
               targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
               ads,
@@ -524,6 +566,10 @@ function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemp
             negativeKeywordThemes: group.negativeKeywordThemes ?? [],
             negativeKeywordRationale: group.negativeKeywordRationale ??
               "Negative themes require review against advertiser-supplied search intent; none are pre-applied.",
+            matchTypeOptions: group.matchTypeOptions?.length
+              ? [...group.matchTypeOptions]
+              : ["BROAD", "PHRASE", "EXACT"],
+            suggestedMatchType: group.suggestedMatchType ?? "PHRASE",
           })),
         },
       },
@@ -603,6 +649,10 @@ function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPl
           ...input.adGroup,
           negativeKeywordThemes: input.adGroup.negativeKeywordThemes ?? [],
           negativeKeywordRationale: input.adGroup.negativeKeywordRationale ?? "Negative themes require review against advertiser-supplied search intent; none are pre-applied.",
+          matchTypeOptions: input.adGroup.matchTypeOptions?.length
+            ? [...input.adGroup.matchTypeOptions]
+            : ["BROAD", "PHRASE", "EXACT"],
+          suggestedMatchType: input.adGroup.suggestedMatchType ?? "PHRASE",
         }],
       },
       metaAds: { ...input.meta, availability: "PREVIEW_ONLY" },

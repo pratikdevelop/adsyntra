@@ -3081,6 +3081,39 @@ function CampaignBuilder({
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
   const templateMarketingPlaybook = start.kind === "restored" ? start.marketingPlaybook : undefined;
+  const templateKeywordRequirements =
+    templateCampaignHierarchy?.campaign.googleAds?.campaignType === "SEARCH"
+      ? templateCampaignHierarchy.campaign.googleAds.adGroups.flatMap(
+          (group) => group.keywordRequirements ?? [],
+        )
+      : [];
+  const addTemplateKeywordSuggestions = () => {
+    const mergeLines = (current: string, suggestions: string[]) => {
+      const existing = current.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+      const seen = new Set(existing.map((value) => value.toLocaleLowerCase()));
+      const merged = [...existing];
+      for (const suggestion of suggestions) {
+        const value = suggestion.trim();
+        const key = value.toLocaleLowerCase();
+        if (value && !seen.has(key)) {
+          merged.push(value);
+          seen.add(key);
+        }
+      }
+      return merged.join("\n");
+    };
+    setGoogleKeywordLines((current) => mergeLines(
+      current,
+      templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes),
+    ));
+    setGoogleNegativeKeywordLines((current) => mergeLines(
+      current,
+      templateKeywordRequirements.flatMap((requirement) => requirement.negativeThemes),
+    ));
+    const suggestedMatchType = templateKeywordRequirements[0]?.suggestedMatchType;
+    if (suggestedMatchType) setGoogleKeywordMatchType(suggestedMatchType);
+    clearPreview();
+  };
   const [aiCreativePrompt, setAiCreativePrompt] = useState(prefill.creativePrompt);
   const [aiCreativeStyle, setAiCreativeStyle] = useState<string>(prefill.creativeStyle);
   const [aiCreativeAspectRatio, setAiCreativeAspectRatio] =
@@ -16673,6 +16706,35 @@ function CampaignBuilder({
                           }
                           className={inputClass}
                         />
+                        {templateKeywordRequirements.length > 0 && (
+                          <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-violet-950">
+                                Keyword suggestions from your selected template
+                              </p>
+                              <button
+                                type="button"
+                                onClick={addTemplateKeywordSuggestions}
+                                className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100"
+                              >
+                                Add template suggestions
+                              </button>
+                            </div>
+                            <p className="mt-1 text-xs text-violet-900">
+                              Suggestions are not active by default. Review them and choose which terms to keep. Adding them here copies them into the editable Search keyword field; they will be included only after your campaign validation and submission.
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes).map((theme, index) => (
+                                <span key={theme + index} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] text-violet-950">{theme}</span>
+                              ))}
+                            </div>
+                            {templateKeywordRequirements[0]?.suggestedMatchType && (
+                              <p className="mt-2 text-[11px] text-violet-900">
+                                Suggested match type: {templateKeywordRequirements[0].suggestedMatchType}. Available: {templateKeywordRequirements[0].matchTypeOptions.join(" / ")}.
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
                       <div className="sm:col-span-2">
                         <label className={labelClass}>

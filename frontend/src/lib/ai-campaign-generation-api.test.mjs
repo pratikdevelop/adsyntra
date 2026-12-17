@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  attachAiCampaignGenerationSessionToHandoff,
   getOrCreateAiCampaignGenerationSession,
   getStoredAiCampaignGenerationSessions,
   persistAiCampaignGenerationJobId,
@@ -138,5 +139,40 @@ test("resume refuses drafts without a persisted backend generation job ID", asyn
   await assert.rejects(
     () => resumeAiCampaignGenerationSession("user-1", "test-token", input.draftId, { storage }),
     /no saved generation job ID/,
+  );
+});
+
+
+test("attaches a backend generation session ID to the stored template handoff", () => {
+  const handoffStorage = createStorage();
+  handoffStorage.setItem("template-handoff:test-1", JSON.stringify({
+    version: 2,
+    templateId: "apparel-product-discovery",
+    templateName: "Product discovery",
+    builderParams: { fromTemplate: "1" },
+  }));
+
+  attachAiCampaignGenerationSessionToHandoff(
+    "template-handoff:test-1",
+    "65fd8ce1de52b2f9b2f0a123",
+    handoffStorage,
+  );
+
+  const payload = JSON.parse(handoffStorage.getItem("template-handoff:test-1"));
+  assert.equal(payload.version, 2);
+  assert.equal(payload.templateId, "apparel-product-discovery");
+  assert.equal(payload.generationSessionId, "65fd8ce1de52b2f9b2f0a123");
+});
+
+test("does not overwrite a malformed or missing template handoff", () => {
+  const handoffStorage = createStorage();
+  assert.throws(
+    () => attachAiCampaignGenerationSessionToHandoff("missing", "job-1", handoffStorage),
+    /could not be found/,
+  );
+  handoffStorage.setItem("broken", "not-json");
+  assert.throws(
+    () => attachAiCampaignGenerationSessionToHandoff("broken", "job-1", handoffStorage),
+    /handoff is invalid/,
   );
 });

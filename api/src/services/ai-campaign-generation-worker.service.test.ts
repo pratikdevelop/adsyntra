@@ -12,7 +12,8 @@ import {
 } from "./ai-campaign-generation-worker.service.js";
 
 const mongoUri = process.env.AI_CAMPAIGN_TEST_MONGO_URI;
-const ownerUserId = "ai-generation-worker-test-owner";
+const prerequisiteTestOwnerId = "ai-generation-worker-prerequisite-test-owner";
+const recoveryTestOwnerId = "ai-generation-worker-recovery-test-owner";
 const integrationConfig = {
   leaseDurationMs: 60_000,
   heartbeatIntervalMs: 10_000,
@@ -25,7 +26,7 @@ const integrationConfig = {
   providerConcurrency: { googleAds: 1, metaAds: 1, shared: 1 },
 };
 
-async function createJob(idempotencyKey: string) {
+async function createJob(ownerUserId: string, idempotencyKey: string) {
   return AiCampaignGenerationJobModel.create({
     ownerUserId,
     draftId: `draft-${idempotencyKey}`,
@@ -55,9 +56,9 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
 }, async () => {
   await mongoose.connect(mongoUri!);
   await AiCampaignGenerationJobModel.init();
-  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId });
+  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: prerequisiteTestOwnerId });
   try {
-    const job = await createJob("worker-prerequisite-flow");
+    const job = await createJob(prerequisiteTestOwnerId, "worker-prerequisite-flow");
 
     const contextLease = await claimNextGenerationTask(integrationConfig);
     assert.ok(contextLease);
@@ -138,7 +139,7 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
     assert.deepEqual(saved.tasks.metaAds.assetIds, ["meta-creative-1"]);
     assert.equal(saved.status, "completed");
   } finally {
-    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId });
+    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: prerequisiteTestOwnerId });
     await mongoose.disconnect();
   }
 });
@@ -148,15 +149,15 @@ test("Mongo worker reclaims an expired task lease with a new token and higher at
 }, async () => {
   await mongoose.connect(mongoUri!);
   await AiCampaignGenerationJobModel.init();
-  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId });
+  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: recoveryTestOwnerId });
   try {
-    await createJob("worker-expired-lease");
+    await createJob(recoveryTestOwnerId, "worker-expired-lease");
     const first = await claimNextGenerationTask(integrationConfig);
     assert.ok(first);
     assert.equal(first.task, "businessContext");
 
     await AiCampaignGenerationJobModel.updateOne(
-      { _id: first.jobId, ownerUserId },
+      { _id: first.jobId, ownerUserId: recoveryTestOwnerId },
       { $set: { "tasks.businessContext.leaseExpiresAt": new Date(Date.now() - 5_000) } },
     ).exec();
 
@@ -170,7 +171,7 @@ test("Mongo worker reclaims an expired task lease with a new token and higher at
       false,
     );
   } finally {
-    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId });
+    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: recoveryTestOwnerId });
     await mongoose.disconnect();
   }
 });

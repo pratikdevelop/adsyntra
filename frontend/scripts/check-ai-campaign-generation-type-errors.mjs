@@ -6,7 +6,6 @@ const ownedFiles = [
   "src/features/campaign-builder/AiCampaignGenerationPanel.tsx",
   "src/features/campaign-template-picker/campaign-template-handoff.ts",
   "src/features/campaign-template-picker/campaign-template-picker.types.ts",
-  "src/app/dashboard/campaigns/new/page.tsx",
 ];
 const result = spawnSync(
   "npx",

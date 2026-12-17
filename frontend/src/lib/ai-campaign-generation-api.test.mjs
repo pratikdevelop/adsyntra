@@ -6,7 +6,9 @@ import {
   getOrCreateAiCampaignGenerationSession,
   getStoredAiCampaignGenerationSessions,
   persistAiCampaignGenerationJobId,
+  readAiCampaignContextFromTemplateHandoff,
   resumeAiCampaignGenerationSession,
+  startOrResumeAiCampaignGeneration,
 } from "./ai-campaign-generation-api.ts";
 
 function createStorage() {
@@ -177,6 +179,85 @@ test("attaches a backend generation session ID to the stored template handoff", 
   assert.equal(payload.version, 2);
   assert.equal(payload.templateId, "apparel-product-discovery");
   assert.equal(payload.generationSessionId, "65fd8ce1de52b2f9b2f0a123");
+});
+
+
+test("reads only campaign-scoped personalization from the saved template handoff", () => {
+  const handoffStorage = createStorage();
+  handoffStorage.setItem("template-handoff:campaign-1", JSON.stringify({
+    version: 2,
+    templateId: "apparel-product-discovery",
+    personalization: {
+      profile: {
+        businessName: "Saved Brand",
+        websiteUrl: "https://saved-brand.example",
+        description: "Profile-only details stay server-owned.",
+      },
+      campaign: {
+        productOrService: "Custom apparel",
+        targetCustomer: "Adult runners",
+        differentiator: "Made-to-order designs",
+        offer: "Spring collection",
+      },
+    },
+  }));
+
+  assert.deepEqual(
+    readAiCampaignContextFromTemplateHandoff("template-handoff:campaign-1", handoffStorage),
+    {
+      productOrService: "Custom apparel",
+      targetCustomer: "Adult runners",
+      differentiator: "Made-to-order designs",
+      offer: "Spring collection",
+    },
+  );
+});
+
+test("posts handoff campaign personalization to the API and attaches the generation session", async () => {
+  const storage = createStorage();
+  const handoffStorage = createStorage();
+  const handoffKey = "template-handoff:campaign-2";
+  handoffStorage.setItem(handoffKey, JSON.stringify({
+    version: 2,
+    templateId: input.templateId,
+    personalization: {
+      profile: { businessName: "Saved Brand", websiteUrl: "https://saved.example" },
+      campaign: { productOrService: "Custom jackets", locationOverride: "Mumbai", offer: "Winter launch" },
+    },
+  }));
+  const originalFetch = globalThis.fetch;
+  let body;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://api.example.test/api/ai-campaign-generation/jobs");
+      assert.equal(init.method, "POST");
+      body = JSON.parse(init.body);
+      return new Response(JSON.stringify({
+        success: true,
+        job: { _id: "65fd8ce1de52b2f9b2f0a123", status: "queued" },
+      }), { status: 202, headers: { "Content-Type": "application/json" } });
+    };
+
+    await startOrResumeAiCampaignGeneration(
+      "user-1",
+      "test-token",
+      { ...input, handoffStorageKey: handoffKey },
+      { storage, handoffStorage, apiBaseUrl: "https://api.example.test" },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.deepEqual(body.campaignContext, {
+    productOrService: "Custom jackets",
+    locationOverride: "Mumbai",
+    offer: "Winter launch",
+  });
+  assert.equal("ownerUserId" in body, false);
+  const storedHandoff = JSON.parse(handoffStorage.getItem(handoffKey));
+  assert.equal(storedHandoff.generationSessionId, "65fd8ce1de52b2f9b2f0a123");
+  const sessions = getStoredAiCampaignGenerationSessions("user-1", input.draftId, storage);
+  assert.equal(sessions[0].generationSessionId, "65fd8ce1de52b2f9b2f0a123");
 });
 
 test("does not overwrite a malformed or missing template handoff", () => {

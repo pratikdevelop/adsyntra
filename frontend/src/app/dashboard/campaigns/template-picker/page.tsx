@@ -843,6 +843,9 @@ export default function CampaignTemplatePickerPage() {
 
   const displayedBusinessProfileStatus: ProfileStatus =
     isLoaded && !isSignedIn ? "MISSING" : businessProfileStatus;
+  const hasBusinessAnalysisContext = Boolean(
+    savedBusinessProfile || businessName.trim() || businessDescription.trim() || websiteUrl.trim(),
+  );
 
   const currentPersonalizationValue = (field: CampaignTemplatePersonalizationField): string => {
     switch (field) {
@@ -862,9 +865,13 @@ export default function CampaignTemplatePickerPage() {
     setPersonalizationAnalysisError("");
     try {
       const body: Record<string, unknown> = {
+        businessName: businessName.trim(),
         websiteUrl: websiteUrl.trim() || null,
       };
-      if (manuallyEditedFields.current.businessDescription && businessDescription.trim()) {
+      if (
+        businessDescription.trim() &&
+        (manuallyEditedFields.current.businessDescription || !savedBusinessProfile)
+      ) {
         body.businessDescription = businessDescription.trim();
       }
       const response = await fetch("/api/campaign-templates", {
@@ -1522,7 +1529,7 @@ export default function CampaignTemplatePickerPage() {
                   <Box>
                     <Typography variant="subtitle1" fontWeight={900}>Personalize the campaign <Chip size="small" color="primary" variant="outlined" label="Optional" sx={{ ml: 0.75 }} /></Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Add campaign-specific details, or ask AI to suggest them from your saved profile and website.
+                      Add campaign-specific details, or ask AI to suggest them from your business details, saved profile and website when available.
                     </Typography>
                   </Box>
                   <Button
@@ -1530,10 +1537,10 @@ export default function CampaignTemplatePickerPage() {
                     size="medium"
                     startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
                     onClick={analyzeBusinessForPersonalization}
-                    disabled={analyzingPersonalization || displayedBusinessProfileStatus === "LOADING" || displayedBusinessProfileStatus === "MISSING"}
+                    disabled={analyzingPersonalization || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
                     sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
                   >
-                    {analyzingPersonalization ? "Analyzing business…" : displayedBusinessProfileStatus === "MISSING" ? "Save Business Profile to use AI suggestions" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
+                    {analyzingPersonalization ? "Analyzing business…" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
                   </Button>
                 </Stack>
                 {savedBusinessProfile && (

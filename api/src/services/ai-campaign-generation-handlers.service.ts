@@ -467,6 +467,8 @@ async function saveProviderCreativeOutputs(
       providerObjective: copy.providerObjective ?? null,
       adFormat: copy.adFormat,
       sharedLogoAssetId: sharedLogoAssetId ?? null,
+      accountSnapshotPresent: Boolean(lease.providerAccounts?.[provider]),
+      requiresAccountSelectionBeforeProviderValidation: !lease.providerAccounts?.[provider],
       texts: copy.texts,
     };
     const asset = await createTextAsset({
@@ -525,14 +527,6 @@ async function generateProviderCreatives(
     throw new GenerationTaskError(
       `${provider} has no usable provider-native campaign recommendation for this setup.`,
       "PROVIDER_CAPABILITY_NOT_AVAILABLE",
-      false,
-    );
-  }
-
-  if (!lease.providerAccounts?.[provider]) {
-    throw new GenerationTaskError(
-      `No active selected ${provider} account is connected to this generation job.`,
-      "PROVIDER_ACCOUNT_NOT_SELECTED",
       false,
     );
   }

@@ -794,6 +794,7 @@ export default function CampaignTemplatePickerPage() {
   const [templateFinderContextError, setTemplateFinderContextError] = useState("");
   const [profileAlertDismissed, setProfileAlertDismissed] = useState(false);
   const [savingBusinessDetails, setSavingBusinessDetails] = useState(false);
+  const hasHydratedBusinessContext = useRef(false);
 
   const manuallyEditedFields = useRef({ businessName: false, businessDescription: false, websiteUrl: false });
 
@@ -1024,6 +1025,7 @@ export default function CampaignTemplatePickerPage() {
 
       const [profileResult, contextResult] = await Promise.allSettled([profileRequest, contextRequest]);
       if (cancelled) return;
+      const shouldHydrateSavedContext = !hasHydratedBusinessContext.current;
 
       let profile: SavedBusinessProfile | null = null;
       if (profileResult.status === "fulfilled") {
@@ -1046,25 +1048,25 @@ export default function CampaignTemplatePickerPage() {
         setTemplateFinderContextError("");
 
         if (context) {
-          if (!manuallyEditedFields.current.businessName) {
+          if (shouldHydrateSavedContext && !manuallyEditedFields.current.businessName) {
             setBusinessName(context.businessName || profile?.businessName || "");
           }
-          if (!manuallyEditedFields.current.websiteUrl) {
+          if (shouldHydrateSavedContext && !manuallyEditedFields.current.websiteUrl) {
             setWebsiteUrl(context.websiteUrl || profile?.websiteUrl || "");
           }
-          if (!manuallyEditedFields.current.businessDescription) {
+          if (shouldHydrateSavedContext && !manuallyEditedFields.current.businessDescription) {
             setBusinessDescription(context.businessDescription || (profile ? buildBusinessProfileContext(profile) : ""));
             manuallyEditedFields.current.businessDescription = Boolean(context.businessDescription);
           }
 
           const savedFields = context.personalization;
-          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? "");
-          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? "");
-          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? "");
-          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? "");
-          if (!manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
-          if (!manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
-        } else if (profile) {
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
+        } else if (profile && shouldHydrateSavedContext) {
           if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
           if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
           if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
@@ -1078,13 +1080,17 @@ export default function CampaignTemplatePickerPage() {
         if (!profile && profileResult.status === "fulfilled") {
           setBusinessProfileStatus("MISSING");
         }
-        if (profile) {
+        if (profile && shouldHydrateSavedContext) {
           if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
           if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
           if (!manuallyEditedFields.current.businessDescription) {
             setBusinessDescription(buildBusinessProfileContext(profile));
           }
         }
+      }
+
+      if (contextResult.status === "fulfilled" || (profileResult.status === "fulfilled" && profile)) {
+        hasHydratedBusinessContext.current = true;
       }
     };
 

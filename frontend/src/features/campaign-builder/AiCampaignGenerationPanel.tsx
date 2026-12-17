@@ -264,7 +264,7 @@ export default function AiCampaignGenerationPanel({
                 Includes provider copy, creative media and the shared logo where generated. All assets remain drafts pending review.
               </Typography>
             </Stack>
-            {onApplyGeneratedOutputs && (job?.status === "completed" || job?.status === "partially_completed") && (
+            {onApplyGeneratedOutputs && (job?.status === "completed" || job?.status === "partially_completed" || job?.status === "failed") && (
               <Button
                 sx={{ mt: 1 }}
                 size="small"

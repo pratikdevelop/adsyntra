@@ -182,7 +182,9 @@ export default function AiCampaignGenerationPanel({
       if (!token) throw new Error("Your sign-in session has expired. Sign in again to generate campaign drafts.");
       const next = refresh
         ? await refreshAiCampaignGenerationContext(ownerUserId, token, input)
-        : await startOrResumeAiCampaignGeneration(ownerUserId, token, input);
+        : sessionId
+          ? await getAiCampaignGenerationJob(token, sessionId)
+          : await startOrResumeAiCampaignGeneration(ownerUserId, token, input);
       updateFromResponse(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Campaign context generation could not be started.");

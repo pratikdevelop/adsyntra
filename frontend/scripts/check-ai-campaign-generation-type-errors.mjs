@@ -23,8 +23,8 @@ const owned = diagnostics.filter((line) => {
   const normalized = line.replaceAll("\\", "/");
   if (ownedFiles.some((file) => normalized.includes(file))) return true;
   if (!normalized.includes("src/app/dashboard/campaigns/new/page.tsx(")) return false;
-  const lineNumber = Number(normalized.match(/page\\.tsx\\((\\d+),/)?.[1]);
-  return lineNumber >= 13050 && lineNumber <= 13320;
+  const lineNumber = Number(normalized.match(/page\.tsx\((\d+),/)?.[1]);
+  return lineNumber >= 13050 && lineNumber <= 13400;
 });
 if (owned.length) {
   console.error("TypeScript diagnostics in AI campaign-generation files:");

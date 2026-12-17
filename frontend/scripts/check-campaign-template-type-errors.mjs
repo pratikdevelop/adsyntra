@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 
 const ownedFiles = [
-  "src/app/dashboard/campaigns/template-picker/page.tsx",
   "src/app/api/campaign-templates/route.ts",
   "src/features/campaign-template-picker/CampaignTemplateBuilderGuidance.tsx",
   "src/features/campaign-template-picker/campaign-template-picker.types.ts",

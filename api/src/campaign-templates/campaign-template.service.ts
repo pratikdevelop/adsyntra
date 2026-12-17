@@ -1,6 +1,7 @@
 import {
   CAMPAIGN_STARTER_TEMPLATES,
   INDUSTRY_LABELS,
+  collectCampaignTemplatePlaceholderTokens,
 } from "./campaign-template.catalog.js";
 import { getCampaignCapabilityRegistry } from "../campaign-capabilities/campaign-capability.registry.js";
 import type {
@@ -18,7 +19,7 @@ import type {
   MetaAdsPlacementSuggestion,
 } from "./campaign-template.types.js";
 
-export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "2.0.0";
+export const CAMPAIGN_TEMPLATE_CATALOG_VERSION = "2.1.0";
 
 export const CAMPAIGN_TEMPLATE_OBJECTIVES: readonly CampaignTemplateObjective[] = [
   "SALES",
@@ -757,6 +758,27 @@ export function validateCampaignTemplateCatalog(): string[] {
     }
     const playbook = template.marketingPlaybook;
     const useCaseKey = `${playbook.verticalId}:${playbook.useCaseId}`;
+    const allowedPlaceholderInputKeys = new Set([
+      "businessName", "industry", "location", "serviceAreas", "productOrService",
+      "targetCustomer", "differentiator", "workflow", "offer",
+    ]);
+    const placeholderMappings = playbook.placeholderInputs ?? [];
+    for (const token of collectCampaignTemplatePlaceholderTokens(template)) {
+      const mapping = placeholderMappings.find(
+        candidate => candidate.token.trim().toLocaleLowerCase() === token.trim().toLocaleLowerCase(),
+      );
+      if (!mapping) {
+        issues.push(`Active template "${template.id}" has placeholder [${token}] without an explicit input mapping.`);
+        continue;
+      }
+      if (!allowedPlaceholderInputKeys.has(mapping.inputKey)) {
+        issues.push(`Active template "${template.id}" maps [${token}] to an unsupported input key.`);
+      }
+      if (!playbook.setupRequirements.some(requirement => requirement.id === mapping.setupRequirementId)) {
+        issues.push(`Active template "${template.id}" maps [${token}] to missing setup requirement "${mapping.setupRequirementId}".`);
+      }
+    }
+
     if (useCases.has(useCaseKey)) issues.push(`Duplicate active playbook use case "${useCaseKey}".`);
     useCases.add(useCaseKey);
 

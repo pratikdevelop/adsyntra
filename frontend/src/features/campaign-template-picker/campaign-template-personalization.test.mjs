@@ -242,3 +242,30 @@ test("campaign location override wins over saved location and service areas in t
     recommendationOnly: true,
   });
 });
+
+
+test("personalizes industry-specific token aliases through the existing advertiser fields", () => {
+  const result = personalizeCampaignTemplateCopy(
+    "[Collection Name] · [Clothing Category] · [Course Name] · [Subject or Course] · [Programme] · [Project Name] · [Property Type] · [Experience Name] · [Venue Type] · [App Name] · [Topic] · [Style] · [confirmed offering]",
+    { ...savedProfile, campaign: { productOrService: "Verified offering" } },
+  );
+  assert.equal(result, Array(13).fill("Verified offering").join(" · "));
+});
+
+test("personalizes brand, location, service-area, problem, workflow and offer aliases", () => {
+  const result = personalizeCampaignTemplateCopy(
+    "[brand] · [Developer] · [developer/agency] · [Institute] · [Venue/Hotel] · [city] · [Location if applicable] · [area] · [service area] · [confirmed customer problem] · [customer need] · [business workflow] · [verified workflow] · [verified workflow or use case] · [Offer Name]",
+    {
+      ...savedProfile,
+      campaign: {
+        differentiator: "Verified customer problem",
+        workflow: "Approved workflow",
+        offer: "Confirmed offer",
+      },
+    },
+  );
+  assert.equal(
+    result,
+    "Northstar Home Care · Northstar Home Care · Northstar Home Care · Northstar Home Care · Northstar Home Care · Pune, Maharashtra · Pune, Maharashtra · Pune, Pimpri-Chinchwad · Pune, Pimpri-Chinchwad · Verified customer problem · Verified customer problem · Approved workflow · Approved workflow · Approved workflow · Confirmed offer",
+  );
+});

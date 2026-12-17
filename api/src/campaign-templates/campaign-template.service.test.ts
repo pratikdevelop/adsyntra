@@ -12,6 +12,7 @@ import {
 import {
   CAMPAIGN_STARTER_TEMPLATES,
   INDUSTRY_LABELS,
+  collectCampaignTemplatePlaceholderTokens,
 } from "./campaign-template.catalog.js";
 
 const clothingBusiness = {
@@ -753,4 +754,25 @@ test("targeting validation rejects active-by-default, invented locations and pro
   const issues = validateCampaignTemplateHierarchy(activeByDefault as typeof template);
   assert.ok(issues.some((issue) => issue.includes("recommendation-only and match googleAds")));
   assert.ok(issues.some((issue) => issue.includes("cannot include location values")));
+});
+
+
+test("every active playbook placeholder maps to an advertiser input and setup requirement", () => {
+  const activeTemplates = CAMPAIGN_STARTER_TEMPLATES.filter(
+    template => template.lifecycleStatus === "ACTIVE" && template.marketingPlaybook,
+  );
+  assert.ok(activeTemplates.length > 0);
+  for (const template of activeTemplates) {
+    const playbook = template.marketingPlaybook!;
+    const mappings = playbook.placeholderInputs ?? [];
+    for (const token of collectCampaignTemplatePlaceholderTokens(template)) {
+      const mapping = mappings.find(item => item.token.toLocaleLowerCase() === token.toLocaleLowerCase());
+      assert.ok(mapping, template.id + ": [" + token + "] must map to an advertiser input.");
+      assert.ok(
+        playbook.setupRequirements.some(requirement => requirement.id === mapping!.setupRequirementId),
+        template.id + ": [" + token + "] must link to an existing setup requirement.",
+      );
+    }
+  }
+  assert.deepEqual(validateCampaignTemplateCatalog(), []);
 });

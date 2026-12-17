@@ -130,3 +130,35 @@ npm run build
 ```
 
 Record actual runtime versions and command results. Browser checks must additionally verify all verticals and business-model combinations above, AI-key/no-key behavior, v1 session restoration plus the v2 handoff envelope, template preview → builder handoff, refresh persistence, and no unexpected preflight/live provider writes. Run provider validate-only in connected test accounts where credentials and safe test data are available; do not create or publish live campaigns as part of catalog verification.
+
+
+### Placeholder-to-input mapping
+
+- Every bracket token in an active playbook or generated campaign hierarchy appears in `marketingPlaybook.placeholderInputs`.
+- Each mapping identifies an advertiser/profile input and an existing `setupRequirements` entry. Unknown tokens fail catalog initialization/CI.
+- Verify at least one value from each family: business/brand name, industry, city/location, service area, product/service or collection, target customer, differentiator/problem, workflow/use case and offer.
+- Missing/optional values stay editable. The Builder explains the required input so the advertiser can supply it or edit/remove the related copy. No guessed value may be submitted.
+
+### PRA-25 local verification commands
+
+From `api/`:
+
+```sh
+npm ci
+npm run test:campaign-template-backlog
+npm run check:campaign-template-types
+npm run typecheck
+npm run build
+```
+
+From `frontend/`:
+
+```sh
+npm ci
+npm run test:campaign-template-backlog
+npm run check:campaign-template-types
+npx eslint src/app/dashboard/campaigns/template-picker/page.tsx src/features/campaign-template-picker/CampaignTemplateBuilderGuidance.tsx src/features/campaign-template-picker/campaign-template-handoff.ts src/features/campaign-template-picker/campaign-template-personalization.ts
+npm run build
+```
+
+The focused typecheck gates the owned feature modules and extracted Builder guidance. The existing large Template Finder page remains linted and included in the frontend build; its legacy Material UI overload diagnostics are not used as the isolated template-feature typecheck signal.

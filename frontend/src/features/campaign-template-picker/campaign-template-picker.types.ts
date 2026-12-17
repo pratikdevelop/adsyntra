@@ -25,6 +25,15 @@ export interface CampaignTemplateGoogleAdGroupPlan {
   keywordThemesRecommendationOnly: true; negativeKeywordThemes?: string[]; negativeKeywordRationale?: string;
   adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
 }
+export type CampaignTemplatePlaceholderInputKey =
+  | "businessName" | "industry" | "location" | "serviceAreas"
+  | "productOrService" | "targetCustomer" | "differentiator" | "workflow" | "offer";
+export interface CampaignTemplatePlaceholderInput {
+  token: string;
+  inputKey: CampaignTemplatePlaceholderInputKey;
+  inputLabel: string;
+  setupRequirementId: string;
+}
 export interface CampaignTemplateMarketingPlaybook {
   schemaVersion: 1 | 2;
   version?: string; lifecycleStatus?: "ACTIVE" | "DEPRECATED"; subIndustry?: string;
@@ -56,6 +65,7 @@ export interface CampaignTemplateMarketingPlaybook {
     id: string; label: string; whyNeeded: string; requiredBeforeLaunch: boolean;
     inputType: "ADVERTISER_INPUT" | "ACCOUNT_RESOURCE" | "OPTIONAL_CONFIRMATION";
   }>;
+  placeholderInputs?: CampaignTemplatePlaceholderInput[];
   measurement: { primaryOutcome: string; supportingMetrics: string[]; trackingRequirements: string[] };
 }
 

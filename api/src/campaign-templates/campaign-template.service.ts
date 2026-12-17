@@ -641,17 +641,18 @@ export function validateCampaignTemplateHierarchy(
 function normalizeIndustryInput(value: string | undefined): CampaignTemplateIndustry | undefined {
   const normalized = value?.trim().toUpperCase().replace(/[ -]+/g, "_");
   if (!normalized) return undefined;
-  if (Object.prototype.hasOwnProperty.call(INDUSTRY_LABELS, normalized)) {
-    return normalized as CampaignTemplateIndustry;
-  }
   const aliases: Record<string, CampaignTemplateIndustry> = {
     ECOMMERCE: "ECOMMERCE", E_COMMERCE: "ECOMMERCE", ECOMMERCE_GENERAL: "ECOMMERCE", RETAIL: "ECOMMERCE",
-    APPAREL: "ECOMMERCE", APPAREL_FASHION: "ECOMMERCE",
-    LOCAL_SERVICES: "LOCAL_SERVICES", SERVICE: "LOCAL_SERVICES", SERVICES: "LOCAL_SERVICES",
+    APPAREL: "ECOMMERCE", APPAREL_FASHION: "ECOMMERCE", FASHION: "ECOMMERCE",
+    LOCAL_SERVICES: "LOCAL_SERVICES", SERVICE: "LOCAL_SERVICES", SERVICES: "LOCAL_SERVICES", HOME_SERVICES: "LOCAL_SERVICES",
     EDUCATION: "EDUCATION", REAL_ESTATE: "REAL_ESTATE", PROPERTY: "REAL_ESTATE",
     SAAS: "SAAS", SOFTWARE: "SAAS", HOSPITALITY: "HOSPITALITY", GENERAL: "GENERAL", GENERAL_FALLBACK: "GENERAL",
   };
-  return aliases[normalized];
+  if (aliases[normalized]) return aliases[normalized];
+  if (Object.prototype.hasOwnProperty.call(INDUSTRY_LABELS, normalized)) {
+    return normalized as CampaignTemplateIndustry;
+  }
+  return undefined;
 }
 
 function normalizeVerticalInput(value: string | undefined): CampaignTemplateVerticalId | undefined {
@@ -663,6 +664,7 @@ function normalizeVerticalInput(value: string | undefined): CampaignTemplateVert
     FASHION: "APPAREL_FASHION",
     ECOMMERCE_GENERAL: "ECOMMERCE_GENERAL",
     LOCAL_SERVICES: "LOCAL_SERVICES",
+    HOME_SERVICES: "LOCAL_SERVICES",
     EDUCATION: "EDUCATION",
     REAL_ESTATE: "REAL_ESTATE",
     SAAS: "SAAS",

@@ -313,6 +313,13 @@ test("explicit saved industry codes take precedence and unsupported industries u
   assert.equal(apparel.matching.verticalId, "APPAREL_FASHION");
   assert.equal(apparel.templates.length, 5);
 
+  const homeServices = searchCampaignTemplates({
+    businessDescription: "We offer repair and maintenance through a defined local service area.",
+    industry: "HOME_SERVICES",
+  });
+  assert.equal(homeServices.matching.industry, "LOCAL_SERVICES");
+  assert.equal(homeServices.matching.verticalId, "LOCAL_SERVICES");
+
   const unsupported = searchCampaignTemplates({
     businessDescription: "We provide a SaaS software platform for recurring workflows and subscriptions.",
     industry: "HEALTHCARE",

@@ -13116,7 +13116,9 @@ function CampaignBuilder({
               </Box>
             )}
             <Alert severity="info" variant="outlined" sx={{ borderRadius: 2 }}>
-              This playbook is guidance, not an automatic campaign configuration. Confirm your account resources, conversion tracking, location, budget, bidding and targeting in the relevant steps. Nothing is launched by this panel.
+              <strong>Prefilled:</strong> the selected objective, supported provider campaign type, purposeful hierarchy, editable copy and creative requirements.
+              <br />
+              <strong>Still unset or requiring confirmation:</strong> budget, bids, schedule, account/resource IDs, conversion tracking, final destination, active locations/audiences and chosen media. Review the required setup checklist above. Recommendations are not provider settings and nothing is launched by this panel.
             </Alert>
           </Stack>
         </Paper>

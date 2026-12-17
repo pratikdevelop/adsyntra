@@ -76,6 +76,22 @@ test("parses bounded campaign-specific personalization without accepting arbitra
   );
 });
 
+test("accepts a bounded explicit context refresh ID and rejects unsafe values", () => {
+  const parsed = parseStartGenerationJobInput({
+    ...validRequest,
+    contextRefreshId: "context-refresh-2026-12-17",
+  });
+  assert.equal(parsed.contextRefreshId, "context-refresh-2026-12-17");
+  assert.throws(
+    () => parseStartGenerationJobInput({ ...validRequest, contextRefreshId: "../override" }),
+    /unsupported characters/,
+  );
+  assert.throws(
+    () => parseStartGenerationJobInput({ ...validRequest, contextRefreshId: "r".repeat(129) }),
+    /between 1 and 128/,
+  );
+});
+
 test("rejects malformed idempotency keys", () => {
   assert.throws(
     () => parseStartGenerationJobInput({ ...validRequest, idempotencyKey: " " }),
@@ -225,6 +241,7 @@ interface PublicGenerationJobForTest {
   campaignContext?: Record<string, string>;
   providerAccounts?: Partial<Record<"googleAds" | "metaAds", { externalAccountId?: string }>>;
   tasks?: Record<string, { status?: string; assetIds?: string[] }>;
+  contextRefreshId?: string;
   normalizedContext?: {
     schemaVersion?: string;
     contextSnapshot?: { warnings?: string[]; [key: string]: unknown };
@@ -325,6 +342,19 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
       productOrService: "Custom apparel",
       targetCustomer: "Adult runners",
     });
+
+    const refreshedInput = parseStartGenerationJobInput({
+      ...validRequest,
+      idempotencyKey: "generation-session-explicit-refresh",
+      campaignContext: input.campaignContext,
+      contextRefreshId: "context-refresh-2026-12-17",
+    });
+    const refreshedJobResult = await startOrResumeGenerationJob("owner-a", refreshedInput);
+    const refreshedJob = publicGenerationJobForTest(refreshedJobResult.job);
+    assert.equal(refreshedJobResult.reused, false);
+    assert.notEqual(refreshedJob.generationSessionId, firstJob.generationSessionId);
+    assert.equal(refreshedJob.contextRefreshId, "context-refresh-2026-12-17");
+    assert.ok(await AiCampaignGenerationJobModel.exists({ _id: firstJob.generationSessionId, ownerUserId: "owner-a" }));
 
     const firstJobId = String(firstJob.generationSessionId);
     const contextSnapshot = {

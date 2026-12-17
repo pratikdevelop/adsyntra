@@ -504,3 +504,42 @@ export const CAMPAIGN_TEMPLATE_INDUSTRY_LABELS: Record<CampaignTemplateIndustry,
   HOSPITALITY: "Hospitality",
   GENERAL: "All businesses",
 };
+
+
+export type CampaignTemplatePersonalizationField =
+  | "productOrService"
+  | "targetCustomer"
+  | "differentiator"
+  | "workflow"
+  | "offer"
+  | "locationOverride";
+
+export type CampaignTemplatePersonalizationSuggestionStatus =
+  | "PROFILE_INFORMATION"
+  | "WEBSITE_EVIDENCE"
+  | "AI_HYPOTHESIS"
+  | "CONFIRMATION_REQUIRED"
+  | "NOT_FOUND";
+
+export interface CampaignTemplatePersonalizationSuggestionSource {
+  type: "BUSINESS_PROFILE" | "USER_INPUT" | "WEBSITE";
+  title: string | null;
+  url?: string;
+  excerpt: string;
+  retrievedAt: string;
+}
+
+export interface CampaignTemplatePersonalizationSuggestion {
+  field: CampaignTemplatePersonalizationField;
+  suggestedValue: string | null;
+  status: CampaignTemplatePersonalizationSuggestionStatus;
+  explanation: string;
+  sources: CampaignTemplatePersonalizationSuggestionSource[];
+  requiresConfirmation: boolean;
+}
+
+export interface CampaignTemplatePersonalizationSuggestionsResponse {
+  status: "COMPLETE" | "PARTIAL" | "INSUFFICIENT_EVIDENCE";
+  suggestions: CampaignTemplatePersonalizationSuggestion[];
+  limitations: string[];
+}

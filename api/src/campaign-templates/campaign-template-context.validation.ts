@@ -21,6 +21,7 @@ function assertOnlyKeys(value: JsonRecord, allowed: readonly string[], label: st
 }
 
 function normalizeText(value: unknown, field: string, maxLength: number): string {
+  if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw new Error(`${field} must be text.`);
   const normalized = value.trim().replace(/\\s+/g, " ");
   if (normalized.length > maxLength) {

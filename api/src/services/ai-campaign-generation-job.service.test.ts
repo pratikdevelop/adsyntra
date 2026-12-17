@@ -4,6 +4,8 @@ import mongoose from "mongoose";
 import AdAccountModel from "../models/ad-account.model.js";
 import AiCampaignGenerationJobModel from "../models/ai-campaign-generation-job.model.js";
 import ProviderConnectionModel from "../models/provider-connection.model.js";
+import AssetModel from "../models/asset.model.js";
+import { createTextAsset } from "./asset-library.service.js";
 import {
   parseStartGenerationJobInput,
   parseRetryGenerationJobInput,
@@ -241,6 +243,28 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
       status: "active",
       isSelected: true,
     });
+
+    const generatedCopy = await createTextAsset({
+      ownerUserId: "owner-a",
+      name: "Google AI campaign copy",
+      textContent: JSON.stringify({ headline: "Explore the collection" }),
+      origin: "AI_STUDIO",
+      reviewStatus: "DRAFT",
+      platformTargets: ["googleAds"],
+      generationKey: "ai-campaign-integration:google-copy:1",
+    });
+    const duplicateCopy = await createTextAsset({
+      ownerUserId: "owner-a",
+      name: "Do not overwrite original copy",
+      textContent: JSON.stringify({ headline: "Different content" }),
+      origin: "AI_STUDIO",
+      reviewStatus: "DRAFT",
+      platformTargets: ["googleAds"],
+      generationKey: "ai-campaign-integration:google-copy:1",
+    });
+    assert.equal(duplicateCopy.id, generatedCopy.id);
+    assert.equal(duplicateCopy.name, "Google AI campaign copy");
+    assert.equal(duplicateCopy.reviewStatus, "DRAFT");
 
     const first = await startOrResumeGenerationJob("owner-a", input);
     const second = await startOrResumeGenerationJob("owner-a", input);

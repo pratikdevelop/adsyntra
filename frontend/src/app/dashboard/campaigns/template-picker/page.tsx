@@ -1547,7 +1547,11 @@ export default function CampaignTemplatePickerPage() {
                           {personalizationSuggestions.limitations.join(" ")}
                         </Alert>
                       )}
-                      {personalizationSuggestions.suggestions.filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
+                      {personalizationSuggestions.suggestions.length === 0 ? (
+                        <Typography variant="body2" color="text.secondary">
+                          No suggestions could be prepared from the available business information. Add more details and analyze again.
+                        </Typography>
+                      ) : personalizationSuggestions.suggestions.filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
                         <Typography variant="body2" color="text.secondary">
                           All suggestions are dismissed. Select Analyze again to review a fresh set.
                         </Typography>

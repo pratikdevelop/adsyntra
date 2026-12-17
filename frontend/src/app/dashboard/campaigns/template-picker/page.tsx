@@ -1547,7 +1547,11 @@ export default function CampaignTemplatePickerPage() {
                           {personalizationSuggestions.limitations.join(" ")}
                         </Alert>
                       )}
-                      {personalizationSuggestions.suggestions
+                      {personalizationSuggestions.suggestions.filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
+                        <Typography variant="body2" color="text.secondary">
+                          All suggestions are dismissed. Select Analyze again to review a fresh set.
+                        </Typography>
+                      ) : personalizationSuggestions.suggestions
                         .filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field))
                         .map((suggestion) => {
                           const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());

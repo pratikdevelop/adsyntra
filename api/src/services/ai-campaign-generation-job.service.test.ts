@@ -225,6 +225,10 @@ interface PublicGenerationJobForTest {
   campaignContext?: Record<string, string>;
   providerAccounts?: Partial<Record<"googleAds" | "metaAds", { externalAccountId?: string }>>;
   tasks?: Record<string, { status?: string; assetIds?: string[] }>;
+  normalizedContext?: {
+    schemaVersion?: string;
+    contextSnapshot?: { warnings?: string[]; [key: string]: unknown };
+  };
 }
 
 function publicGenerationJobForTest(value: unknown): PublicGenerationJobForTest {
@@ -323,9 +327,20 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     });
 
     const firstJobId = String(firstJob.generationSessionId);
+    const contextSnapshot = {
+      schemaVersion: "1.1.0",
+      contextSnapshot: {
+        warnings: ["Website research returned little readable business information."],
+      },
+    };
+    await AiCampaignGenerationJobModel.updateOne(
+      { _id: firstJobId, ownerUserId: "owner-a" },
+      { $set: { normalizedContext: contextSnapshot } },
+    ).exec();
     const storedFirst = publicGenerationJobForTest(
       await getGenerationJobForOwner("owner-a", firstJobId),
     );
+    assert.deepEqual(storedFirst.normalizedContext, contextSnapshot);
     assert.equal(storedFirst.providerAccounts?.googleAds?.externalAccountId, "123-456-7890");
     assert.equal(storedFirst.providerAccounts?.metaAds, undefined);
 

@@ -46,7 +46,6 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
-import { authenticatedApiRequest } from "@/lib/api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import { saveTemplateHandoff, prepareTemplateHandoff, truncateSafe, getTemplateCreativeFormats } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
@@ -106,6 +105,26 @@ interface SavedBusinessProfile {
 
 interface BusinessProfileApiResponse {
   profile?: SavedBusinessProfile | null;
+}
+
+interface SavedTemplateFinderContext {
+  businessName: string;
+  businessDescription: string;
+  websiteUrl: string;
+  personalization: {
+    productOrService: string;
+    targetCustomer: string;
+    differentiator: string;
+    workflow: string;
+    offer: string;
+    locationOverride: string;
+  };
+}
+
+interface TemplateFinderContextApiResponse {
+  success?: boolean;
+  context?: SavedTemplateFinderContext | null;
+  message?: string;
 }
 
 type ProfileStatus = "LOADING" | "LOADED" | "MISSING" | "ERROR";
@@ -768,9 +787,12 @@ export default function CampaignTemplatePickerPage() {
   const [businessDescription, setBusinessDescription] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
+  const [savedTemplateFinderContext, setSavedTemplateFinderContext] = useState<SavedTemplateFinderContext | null>(null);
   const [businessProfileStatus, setBusinessProfileStatus] = useState<ProfileStatus>("LOADING");
   const [businessProfileError, setBusinessProfileError] = useState("");
+  const [templateFinderContextError, setTemplateFinderContextError] = useState("");
   const [profileAlertDismissed, setProfileAlertDismissed] = useState(false);
+  const [savingBusinessDetails, setSavingBusinessDetails] = useState(false);
 
   const manuallyEditedFields = useRef({ businessName: false, businessDescription: false, websiteUrl: false });
 
@@ -844,7 +866,7 @@ export default function CampaignTemplatePickerPage() {
   const displayedBusinessProfileStatus: ProfileStatus =
     isLoaded && !isSignedIn ? "MISSING" : businessProfileStatus;
   const hasBusinessAnalysisContext = Boolean(
-    savedBusinessProfile || businessDescription.trim() || websiteUrl.trim(),
+    savedBusinessProfile || savedTemplateFinderContext || businessDescription.trim() || websiteUrl.trim(),
   );
 
   const currentPersonalizationValue = (field: CampaignTemplatePersonalizationField): string => {

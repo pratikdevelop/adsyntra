@@ -262,6 +262,38 @@ export async function getAiCampaignGenerationJob(
   );
 }
 
+
+/**
+ * Resume a persisted session after a page remount. This deliberately reads
+ * the server-owned job instead of issuing another start request once its ID
+ * is known. When the initial POST response was lost, callers use
+ * startOrResumeAiCampaignGeneration with the same input; its persisted
+ * idempotency key safely resolves the original server job.
+ */
+export async function resumeAiCampaignGenerationSession(
+  ownerUserId: string,
+  token: string,
+  draftId: string,
+  options: { storage?: StorageLike; apiBaseUrl?: string } = {},
+): Promise<AiCampaignGenerationJobResponse> {
+  const sessions = getStoredAiCampaignGenerationSessions(
+    ownerUserId,
+    draftId,
+    options.storage,
+  );
+  const session = [...sessions].reverse().find((item) => item.generationSessionId);
+  if (!session?.generationSessionId) {
+    throw new Error(
+      "This draft has no saved generation job ID yet. Retry the start request with the original brief to safely resume its idempotency key.",
+    );
+  }
+  return getAiCampaignGenerationJob(
+    token,
+    session.generationSessionId,
+    options.apiBaseUrl,
+  );
+}
+
 export async function retryAiCampaignGenerationJob(
   token: string,
   generationSessionId: string,

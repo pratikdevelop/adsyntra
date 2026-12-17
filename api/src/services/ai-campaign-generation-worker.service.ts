@@ -297,7 +297,7 @@ export async function completeGenerationTask(
     { _id: lease.jobId, ownerUserId: lease.ownerUserId, status: { $ne: "cancelled" }, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
     { $set: set, $unset: { [`${path}.leaseToken`]: 1, [`${path}.leaseExpiresAt`]: 1, [`${path}.nextAttemptAt`]: 1 } },
   ).exec();
-  if (update.modifiedCount !== 1) return false;
+  if (update.matchedCount !== 1) return false;
   await refreshGenerationJobStatus(lease.jobId);
   return true;
 }

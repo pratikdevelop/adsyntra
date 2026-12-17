@@ -841,12 +841,12 @@ export default function CampaignTemplatePickerPage() {
     profile: savedBusinessProfile
       ? {
           businessName: savedBusinessProfile.businessName,
-          industry: savedBusinessProfile.industry?.label,
-          businessModel: formatBusinessModel(savedBusinessProfile.businessModel),
+          industry: savedBusinessProfile?.industry?.label,
+          businessModel: formatBusinessModel(savedBusinessProfile?.businessModel),
           websiteUrl: savedBusinessProfile.websiteUrl,
           location: savedProfileLocation,
           serviceAreas: getSavedProfileServiceAreas(savedBusinessProfile),
-          description: savedBusinessProfile.description?.trim(),
+          description: savedBusinessProfile?.description?.trim(),
         }
       : undefined,
     campaign: {
@@ -1471,15 +1471,15 @@ export default function CampaignTemplatePickerPage() {
                   <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED BUSINESS DETAILS</Typography>
                   <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1 }}>
                   {businessName.trim() && <Chip size="small" label={`Brand · ${businessName.trim()}`} />}
-                  {savedBusinessProfile.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
-                  {savedBusinessProfile.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile.businessModel)}`} />}
+                  {savedBusinessProfile?.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
+                  {savedBusinessProfile?.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile?.businessModel)}`} />}
                   {savedProfileLocation && <Chip size="small" label={`Location · ${savedProfileLocation}`} />}
                   {getSavedProfileServiceAreas(savedBusinessProfile).length > 0 && (
                   <Chip size="small" label={`Service areas · ${getSavedProfileServiceAreas(savedBusinessProfile).join(", ")}`} />
                   )}
                   {websiteUrl.trim() && <Chip size="small" label={`Website · ${websiteUrl.trim()}`} />}
                   </Stack>
-                  {savedBusinessProfile.description?.trim() && (
+                  {savedBusinessProfile?.description?.trim() && (
                   <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1, lineHeight: 1.5 }}>
                   Saved business description is also included in the creative brief.
                   </Typography>

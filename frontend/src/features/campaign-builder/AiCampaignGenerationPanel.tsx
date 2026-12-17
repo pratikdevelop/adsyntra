@@ -231,6 +231,7 @@ export default function AiCampaignGenerationPanel({
       promise
         .then((next) => {
           automaticallyRetriedJobIdRef.current = jobId;
+          if (automaticRetryPromiseRef.current?.jobId === jobId) automaticRetryPromiseRef.current = null;
           if (active) {
             updateFromResponse(next);
             setBusy(false);
@@ -238,6 +239,7 @@ export default function AiCampaignGenerationPanel({
         })
         .catch((cause: unknown) => {
           automaticallyRetriedJobIdRef.current = jobId;
+          if (automaticRetryPromiseRef.current?.jobId === jobId) automaticRetryPromiseRef.current = null;
           if (active) {
             setError(cause instanceof Error ? cause.message : "The automatic generation retry could not be started.");
             setBusy(false);
@@ -284,9 +286,30 @@ export default function AiCampaignGenerationPanel({
   // Generated copy and assets are imported before the normal builder becomes visible.
   useEffect(() => {
     if (!jobId || !job || (jobStatus !== "completed" && jobStatus !== "partially_completed")) return;
+    let active = true;
+    const attachApplyResult = (promise: Promise<void>) => {
+      promise
+        .then(() => {
+          if (active) readyCallbackRef.current();
+        })
+        .catch((cause: unknown) => {
+          appliedJobIdRef.current = "";
+          applyOutputsPromiseRef.current = null;
+          if (active) {
+            setApplyFailed(true);
+            setError(cause instanceof Error ? cause.message : "Generated drafts could not be added to the campaign builder.");
+            setBusy(false);
+          }
+        });
+    };
+
+    // Reattach to the same import promise during Strict Mode effect replay.
+    if (applyOutputsPromiseRef.current?.jobId === jobId) {
+      attachApplyResult(applyOutputsPromiseRef.current.promise);
+      return () => { active = false; };
+    }
     if (appliedJobIdRef.current === jobId) return;
     appliedJobIdRef.current = jobId;
-    let active = true;
 
     const promise = (async () => {
       await applyCallbackRef.current?.(job);
@@ -295,20 +318,7 @@ export default function AiCampaignGenerationPanel({
     setBusy(true);
     setError("");
     setApplyFailed(false);
-
-    promise
-      .then(() => {
-        if (active) readyCallbackRef.current();
-      })
-      .catch((cause: unknown) => {
-        appliedJobIdRef.current = "";
-        applyOutputsPromiseRef.current = null;
-        if (active) {
-          setApplyFailed(true);
-          setError(cause instanceof Error ? cause.message : "Generated drafts could not be added to the campaign builder.");
-          setBusy(false);
-        }
-      });
+    attachApplyResult(promise);
 
     return () => { active = false; };
   }, [jobId, jobStatus, job]);

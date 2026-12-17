@@ -243,10 +243,14 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     AdAccountModel.init(),
     ProviderConnectionModel.init(),
   ]);
+  // The Node test runner executes files concurrently against the shared
+  // CI Mongo database. Scope cleanup to this suite's owners so it cannot erase
+  // worker-service fixtures while those integration tests are running.
+  const integrationOwners = ["owner-a", "owner-b"];
   await Promise.all([
-    AiCampaignGenerationJobModel.deleteMany({}),
-    AdAccountModel.deleteMany({}),
-    ProviderConnectionModel.deleteMany({}),
+    AiCampaignGenerationJobModel.deleteMany({ ownerUserId: { $in: integrationOwners } }),
+    AdAccountModel.deleteMany({ userId: { $in: integrationOwners } }),
+    ProviderConnectionModel.deleteMany({ userId: { $in: integrationOwners } }),
   ]);
 
   try {

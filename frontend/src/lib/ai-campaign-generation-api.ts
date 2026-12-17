@@ -15,11 +15,23 @@ export interface AiCampaignGenerationIntake {
   selectedProviders?: AiCampaignGenerationProvider[];
 }
 
+export interface AiCampaignGenerationCampaignContext {
+  businessNameOverride?: string;
+  businessContext?: string;
+  locationOverride?: string;
+  productOrService?: string;
+  targetCustomer?: string;
+  differentiator?: string;
+  workflow?: string;
+  offer?: string;
+}
+
 export interface StartAiCampaignGenerationInput {
   draftId: string;
   templateId: string;
   templateVersion: string;
   intake: AiCampaignGenerationIntake;
+  campaignContext?: AiCampaignGenerationCampaignContext;
   /** Existing sessionStorage key returned by prepareTemplateHandoff, when this job belongs to a template handoff. */
   handoffStorageKey?: string;
 }
@@ -103,6 +115,12 @@ export function fingerprintAiCampaignGenerationInput(input: StartAiCampaignGener
       primaryGoal: intake.primaryGoal,
       selectedProviders: [...(intake.selectedProviders ?? ["googleAds", "metaAds"])].sort(),
     },
+    campaignContext: Object.fromEntries(
+      Object.entries(input.campaignContext ?? {})
+        .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value])
+        .filter(([, value]) => typeof value === "string" && value.length > 0)
+        .sort(([left], [right]) => String(left).localeCompare(String(right))),
+    ),
   });
 }
 
@@ -273,6 +291,7 @@ export async function startOrResumeAiCampaignGeneration(
         templateVersion: input.templateVersion,
         idempotencyKey: session.idempotencyKey,
         intake: input.intake,
+        ...(input.campaignContext ? { campaignContext: input.campaignContext } : {}),
       }),
     },
     options.apiBaseUrl,

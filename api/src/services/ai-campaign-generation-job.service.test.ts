@@ -250,7 +250,13 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
   ]);
 
   try {
-    const input = parseStartGenerationJobInput(validRequest);
+    const input = parseStartGenerationJobInput({
+      ...validRequest,
+      campaignContext: {
+        productOrService: "Custom apparel",
+        targetCustomer: "Adult runners",
+      },
+    });
     const connection = await ProviderConnectionModel.create({
       userId: "owner-a",
       provider: "googleAds",
@@ -306,6 +312,10 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     assert.equal(first.reused, false);
     assert.equal(second.reused, true);
     assert.equal(firstJob.generationSessionId, secondJob.generationSessionId);
+    assert.deepEqual(firstJob.campaignContext, {
+      productOrService: "Custom apparel",
+      targetCustomer: "Adult runners",
+    });
 
     const firstJobId = String(firstJob.generationSessionId);
     const storedFirst = publicGenerationJobForTest(
@@ -318,6 +328,14 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
       () => startOrResumeGenerationJob("owner-a", {
         ...input,
         intake: { ...input.intake, businessName: "Different business" },
+      }),
+      GenerationJobConflictError,
+    );
+
+    await assert.rejects(
+      () => startOrResumeGenerationJob("owner-a", {
+        ...input,
+        campaignContext: { productOrService: "Different product" },
       }),
       GenerationJobConflictError,
     );

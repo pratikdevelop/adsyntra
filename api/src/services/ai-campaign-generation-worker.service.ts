@@ -114,7 +114,7 @@ export async function claimNextGenerationTask(
           [`${taskPath}.leaseExpiresAt`]: new Date(now.getTime() + config.leaseDurationMs),
           [`${taskPath}.lastHeartbeatAt`]: now,
           [`${taskPath}.startedAt`]: now,
-          status: "generating",
+          status: task === "businessContext" ? "preparing_context" : "generating",
           startedAt: now,
         },
         $unset: { [`${taskPath}.nextAttemptAt`]: 1 },

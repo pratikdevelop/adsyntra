@@ -2303,10 +2303,25 @@ function CampaignNavigation() {
 
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
+interface CampaignEntryBusinessProfile {
+  businessName?: string;
+  industry?: { code?: string; label?: string };
+  websiteUrl?: string;
+  description?: string;
+}
+
+interface CampaignEntryBusinessProfileResponse {
+  profile?: CampaignEntryBusinessProfile | null;
+}
+
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const aiSetupRequested = new URLSearchParams(search).get("aiSetup") === "1";
   const [start, setStart] = useState<CampaignStart | null>(null);
   const [connections, setConnections] = useState<Connections | null>(null);
+  const [businessProfile, setBusinessProfile] = useState<CampaignEntryBusinessProfile | null>(null);
+  const [businessProfileLoading, setBusinessProfileLoading] = useState(aiSetupRequested);
+  const [businessProfileError, setBusinessProfileError] = useState("");
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -2314,12 +2329,47 @@ function CampaignEntry({ search }: { search: string }) {
 
   useEffect(() => {
     let active = true;
-    // Defer the storage read until after mount, including Strict Mode's setup replay.
     queueMicrotask(() => {
       if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
     });
     return () => { active = false; };
   }, [search]);
+
+  useEffect(() => {
+    if (!aiSetupRequested || !isLoaded || !isSignedIn) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadBusinessProfile() {
+      setBusinessProfileLoading(true);
+      setBusinessProfileError("");
+      try {
+        const token = await getToken();
+        if (signal.aborted) return;
+        if (!token) throw new Error("Unable to get your authentication token.");
+        const response = await fetch(`${API_BASE_URL}/api/onboarding/business-profile`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+          cache: "no-store",
+          signal,
+        });
+        const payload = await response.json().catch(() => null) as CampaignEntryBusinessProfileResponse | null;
+        if (signal.aborted) return;
+        if (!response.ok) throw new Error("Your Business Profile could not be loaded. Please try again.");
+        const profile = payload?.profile ?? null;
+        if (!profile?.businessName?.trim()) {
+          throw new Error("Complete your Business Profile with a business name before starting an AI-assisted campaign.");
+        }
+        setBusinessProfile(profile);
+      } catch (cause) {
+        if (!signal.aborted) {
+          setBusinessProfileError(cause instanceof Error ? cause.message : "Your Business Profile could not be loaded.");
+        }
+      } finally {
+        if (!signal.aborted) setBusinessProfileLoading(false);
+      }
+    }
+    void loadBusinessProfile();
+    return () => controller.abort();
+  }, [aiSetupRequested, getToken, isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -2372,17 +2422,54 @@ function CampaignEntry({ search }: { search: string }) {
     );
   }
   if (isLoaded && !isSignedIn) return <Alert severity="error">Please sign in to continue.</Alert>;
+  if (aiSetupRequested && businessProfileError) {
+    return (
+      <Alert severity="error" sx={{ borderRadius: 2 }}>
+        {businessProfileError}
+        <div className="mt-2 font-semibold underline">
+          <Link href="/dashboard/profile">Open Business Profile</Link>
+        </div>
+      </Alert>
+    );
+  }
   if (!connections && error) {
     return (
       <Alert severity="error">
         {error} <Button onClick={refresh}>Retry</Button>
-        <Link href="/dashboard/provider" className="underline">Manage account connections</Link>
+        <Link href="/dashboard/provider" className="underline">Manage advertising accounts</Link>
       </Alert>
     );
   }
-  if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
+  if (!start || !connections || (aiSetupRequested && businessProfileLoading)) {
+    return (
+      <div className="flex min-h-[calc(100vh-120px)] w-full flex-col items-center justify-center gap-4 bg-white">
+        <CircularProgress size={40} />
+        <p className="text-sm text-slate-500">Preparing your campaign workspace…</p>
+      </div>
+    );
+  }
+
+  const builderStart: CampaignStart = aiSetupRequested && start.kind === "manual" && businessProfile
+    ? (() => {
+        const params = new URLSearchParams(start.params);
+        const setDefault = (key: string, value: string | undefined) => {
+          if (value?.trim() && !params.get(key)?.trim()) params.set(key, value.trim());
+        };
+        setDefault("templateId", "manual");
+        setDefault("templateName", "AI-assisted campaign");
+        setDefault("templateVersion", "1.0.0");
+        setDefault("businessName", businessProfile.businessName);
+        setDefault("websiteUrl", businessProfile.websiteUrl);
+        setDefault("businessDescription", businessProfile.description);
+        setDefault("industry", businessProfile.industry?.label || businessProfile.industry?.code || "Not sure");
+        setDefault("campaignName", (businessProfile.businessName || "New") + " campaign");
+        setDefault("objective", "SALES");
+        return { ...start, params };
+      })()
+    : start;
+
   return (
-    <CampaignBuilder start={start} connections={connections} explicit={explicit}
+    <CampaignBuilder start={builderStart} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh} />
   );
 }

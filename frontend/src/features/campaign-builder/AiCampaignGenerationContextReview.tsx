@@ -39,6 +39,11 @@ export interface AiCampaignGenerationContextReviewSnapshot {
     websiteUrl?: string | null;
     countryCode?: string | null;
     lastUpdatedAt?: string | null;
+    address?: { locality?: string | null; administrativeArea?: string | null; countryCode?: string | null } | null;
+    serviceAreas?: string[];
+    description?: string | null;
+    timezone?: string | null;
+    currency?: string | null;
   };
   resolvedBusinessIdentity?: {
     businessName?: string;
@@ -250,7 +255,7 @@ export default function AiCampaignGenerationContextReview({
                     <Chip size="small" label={sourceLabels[item.status]} variant="outlined" />
                     <Chip size="small" label={`${item.trustLevel.toLowerCase()} trust`} color={trustColors[item.trustLevel]} variant="outlined" />
                   </Stack>
-                  <Typography variant="caption" color="text.secondary" display="block">
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
                     Retrieved {formatRetrievedAt(item.retrievedAt)}
                   </Typography>
                   {item.url && (

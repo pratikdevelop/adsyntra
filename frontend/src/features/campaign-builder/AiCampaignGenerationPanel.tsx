@@ -94,7 +94,6 @@ export default function AiCampaignGenerationPanel({
     () => templateHandoffId ? templateHandoffKey(templateHandoffId) : undefined,
     [templateHandoffId],
   );
-  const selectedProviderKey = selectedProviders.join(",");
   const input = useMemo<StartAiCampaignGenerationInput>(() => ({
     draftId,
     templateId: start.params.get("templateId") || "manual",
@@ -120,7 +119,7 @@ export default function AiCampaignGenerationPanel({
     },
     ...(handoffStorageKey ? { handoffStorageKey } : {}),
   }), [
-    draftId, start, businessName, websiteUrl, industry, selectedProviderKey,
+    draftId, start, businessName, websiteUrl, industry,
     selectedProviders, campaign, businessDescription, handoffStorageKey,
   ]);
 
@@ -172,8 +171,6 @@ export default function AiCampaignGenerationPanel({
       };
     }
 
-    setBusy(true);
-    setError("");
     startRequestRef.current.promise
       .then((next) => {
         if (!active) return;
@@ -323,13 +320,6 @@ export default function AiCampaignGenerationPanel({
     return () => { active = false; };
   }, [jobId, jobStatus, job]);
 
-  useEffect(() => {
-    if (jobStatus === "cancelled") {
-      setError("Campaign generation was cancelled. Retry to prepare a new set of drafts.");
-      setBusy(false);
-    }
-  }, [jobStatus]);
-
   const retry = async () => {
     setBusy(true);
     setError("");
@@ -351,6 +341,10 @@ export default function AiCampaignGenerationPanel({
     }
   };
 
+  const displayError = error || (jobStatus === "cancelled"
+    ? "Campaign generation was cancelled. Retry to prepare a new set of drafts."
+    : "");
+
   return (
     <Box
       sx={{
@@ -364,10 +358,10 @@ export default function AiCampaignGenerationPanel({
       }}
     >
       <Stack spacing={2.5} alignItems="center" sx={{ width: "100%", maxWidth: 460, textAlign: "center" }}>
-        {error ? (
+        {displayError ? (
           <>
             <Typography variant="h5" sx={{ fontWeight: 750 }}>We couldn&apos;t finish preparing your campaign</Typography>
-            <Alert severity="error" sx={{ width: "100%", textAlign: "left" }}>{error}</Alert>
+            <Alert severity="error" sx={{ width: "100%", textAlign: "left" }}>{displayError}</Alert>
             <Button variant="contained" onClick={() => void retry()} disabled={busy}>
               {busy ? <CircularProgress size={18} sx={{ mr: 1 }} /> : null}
               Retry generation

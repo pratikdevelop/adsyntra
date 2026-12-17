@@ -374,34 +374,54 @@ export async function cancelGenerationJobForOwner(ownerUserId: string, jobId: st
   }
 
   const now = new Date();
-  const set: Record<string, unknown> = {
-    status: "cancelled",
-    cancelledAt: now,
-  };
-  const unset: Record<string, 1> = {};
-  const plan = buildGenerationCancellationPlan(existing.tasks as unknown as Record<RetryableGenerationTask, { status: string }>);
-  for (const task of plan.cancelledTasks) {
-    set[`tasks.${task}.status`] = "cancelled";
-    set[`tasks.${task}.completedAt`] = now;
-    unset[`tasks.${task}.leaseToken`] = 1;
-    unset[`tasks.${task}.leaseExpiresAt`] = 1;
-    unset[`tasks.${task}.nextAttemptAt`] = 1;
-  }
 
-  const updated = await AiCampaignGenerationJobModel.findOneAndUpdate(
+  // First make the parent job terminal. Atomic task claims include the job
+  // status, so no new task can start after this compare-and-set succeeds.
+  const cancelledJob = await AiCampaignGenerationJobModel.findOneAndUpdate(
     {
       _id: jobId,
       ownerUserId,
       status: { $nin: ["completed", "cancelled"] },
     },
-    { $set: set, $unset: unset },
+    { $set: { status: "cancelled", cancelledAt: now } },
     { new: true, runValidators: true },
   ).exec();
-  if (!updated) {
+
+  if (!cancelledJob) {
     const latest = await AiCampaignGenerationJobModel.findOne({ _id: jobId, ownerUserId }).exec();
     if (!latest) throw new GenerationJobNotFoundError();
     if (latest.status === "cancelled") return { job: publicJob(latest), cancelled: false };
     throw new GenerationJobStateConflictError("The generation job changed while cancellation was being requested.");
   }
-  return { job: publicJob(updated), cancelled: true };
+
+  // Cancel each unfinished task with its own compare-and-set condition. A
+  // task that completed concurrently remains succeeded, with its assets kept.
+  const plan = buildGenerationCancellationPlan(
+    cancelledJob.tasks as unknown as Record<RetryableGenerationTask, { status: string }>,
+  );
+  await Promise.all(plan.cancelledTasks.map(async (task) => {
+    const taskPath = `tasks.${task}`;
+    await AiCampaignGenerationJobModel.updateOne(
+      {
+        _id: jobId,
+        ownerUserId,
+        status: "cancelled",
+        [`${taskPath}.status`]: { $in: ["pending", "queued", "running"] },
+      },
+      {
+        $set: {
+          [`${taskPath}.status`]: "cancelled",
+          [`${taskPath}.completedAt`]: now,
+        },
+        $unset: {
+          [`${taskPath}.leaseToken`]: 1,
+          [`${taskPath}.leaseExpiresAt`]: 1,
+          [`${taskPath}.nextAttemptAt`]: 1,
+        },
+      },
+    ).exec();
+  }));
+
+  const finalJob = await AiCampaignGenerationJobModel.findOne({ _id: jobId, ownerUserId }).exec();
+  return { job: publicJob(finalJob ?? cancelledJob), cancelled: true };
 }

@@ -71,7 +71,7 @@ function fingerprint(input: StartGenerationJobInput, providers: AiCampaignSetupP
     templateVersion: input.templateVersion,
     intake: {
       ...input.intake,
-      selectedProviders: providers,
+      selectedProviders: [...providers].sort(),
     },
   });
   return createHash("sha256").update(canonical).digest("hex");
@@ -162,4 +162,183 @@ export async function getGenerationJobForOwner(ownerUserId: string, jobId: strin
   }).exec();
   if (!job) throw new GenerationJobNotFoundError();
   return publicJob(job);
+}
+
+
+export class GenerationJobStateConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GenerationJobStateConflictError";
+  }
+}
+
+export const RETRYABLE_GENERATION_TASKS = [
+  "businessContext",
+  "logo",
+  "googleAds",
+  "metaAds",
+] as const;
+export type RetryableGenerationTask = (typeof RETRYABLE_GENERATION_TASKS)[number];
+
+export interface RetryGenerationJobInput {
+  tasks?: RetryableGenerationTask[];
+}
+
+export function parseRetryGenerationJobInput(value: unknown): RetryGenerationJobInput {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new AiCampaignSetupValidationError("Retry request body must be a JSON object.");
+  }
+  const body = value as Record<string, unknown>;
+  const unexpected = Object.keys(body).find((key) => key !== "tasks");
+  if (unexpected) {
+    throw new AiCampaignSetupValidationError(`Unsupported retry field: ${unexpected}.`);
+  }
+  if (body.tasks === undefined) return {};
+  if (!Array.isArray(body.tasks) || body.tasks.length === 0 ||
+      body.tasks.some((task) => !RETRYABLE_GENERATION_TASKS.includes(task as RetryableGenerationTask)) ||
+      new Set(body.tasks).size !== body.tasks.length) {
+    throw new AiCampaignSetupValidationError(
+      "tasks must be a non-empty array of unique supported generation task names.",
+    );
+  }
+  return { tasks: body.tasks as RetryableGenerationTask[] };
+}
+
+type RetryPlanJob = {
+  status: string;
+  tasks: Record<RetryableGenerationTask, { status: string }>;
+  intake: { selectedProviders: AiCampaignSetupProvider[] };
+};
+
+export function buildGenerationRetryPlan(
+  job: RetryPlanJob,
+  input: RetryGenerationJobInput,
+): { retryTasks: RetryableGenerationTask[]; resetTasks: RetryableGenerationTask[] } {
+  if (job.status !== "failed" && job.status !== "partially_completed") {
+    throw new GenerationJobStateConflictError(
+      "Only failed or partially completed generation jobs can be retried.",
+    );
+  }
+
+  const retryTasks = input.tasks ?? RETRYABLE_GENERATION_TASKS.filter(
+    (task) => job.tasks[task].status === "failed",
+  );
+  if (!retryTasks.length) {
+    throw new GenerationJobStateConflictError("This generation job has no failed tasks to retry.");
+  }
+  for (const task of retryTasks) {
+    if (job.tasks[task].status !== "failed") {
+      throw new GenerationJobStateConflictError(
+        `Task ${task} is not failed; successful or running tasks cannot be restarted.`,
+      );
+    }
+  }
+
+  const reset = new Set<RetryableGenerationTask>(retryTasks);
+  if (retryTasks.includes("businessContext")) {
+    if (job.tasks.logo.status !== "succeeded") reset.add("logo");
+    if (job.intake.selectedProviders.includes("googleAds") && job.tasks.googleAds.status !== "succeeded") reset.add("googleAds");
+    if (job.intake.selectedProviders.includes("metaAds") && job.tasks.metaAds.status !== "succeeded") reset.add("metaAds");
+  } else if (retryTasks.includes("logo")) {
+    if (job.intake.selectedProviders.includes("googleAds") && job.tasks.googleAds.status !== "succeeded") reset.add("googleAds");
+    if (job.intake.selectedProviders.includes("metaAds") && job.tasks.metaAds.status !== "succeeded") reset.add("metaAds");
+  }
+
+  return { retryTasks, resetTasks: [...reset] };
+}
+
+export async function retryGenerationJobForOwner(
+  ownerUserId: string,
+  jobId: string,
+  input: RetryGenerationJobInput,
+) {
+  if (!Types.ObjectId.isValid(jobId)) throw new GenerationJobNotFoundError();
+  const existing = await AiCampaignGenerationJobModel.findOne({ _id: jobId, ownerUserId }).exec();
+  if (!existing) throw new GenerationJobNotFoundError();
+
+  const plan = buildGenerationRetryPlan(existing.toObject() as unknown as RetryPlanJob, input);
+  const conditions: Record<string, unknown> = {
+    _id: jobId,
+    ownerUserId,
+    status: { $in: ["failed", "partially_completed"] },
+  };
+  for (const task of plan.retryTasks) conditions[`tasks.${task}.status`] = "failed";
+
+  const set: Record<string, unknown> = {
+    status: "queued",
+    lastError: undefined,
+    completedAt: undefined,
+    cancelledAt: undefined,
+  };
+  const unset: Record<string, 1> = { lastError: 1, completedAt: 1, cancelledAt: 1 };
+  for (const task of plan.resetTasks) {
+    set[`tasks.${task}.status`] = task === "logo" ? "pending" :
+      task === "businessContext" || existing.intake.selectedProviders.includes(task as AiCampaignSetupProvider)
+        ? "queued"
+        : "skipped";
+    set[`tasks.${task}.attemptCount`] = 0;
+    set[`tasks.${task}.errorCode`] = undefined;
+    set[`tasks.${task}.errorMessage`] = undefined;
+    set[`tasks.${task}.completedAt`] = undefined;
+    unset[`tasks.${task}.leaseToken`] = 1;
+    unset[`tasks.${task}.leaseExpiresAt`] = 1;
+    unset[`tasks.${task}.nextAttemptAt`] = 1;
+  }
+
+  const updated = await AiCampaignGenerationJobModel.findOneAndUpdate(
+    conditions,
+    { $set: set, $unset: unset },
+    { new: true, runValidators: true },
+  ).exec();
+  if (!updated) {
+    throw new GenerationJobStateConflictError(
+      "The generation job changed while retry was being requested. Refresh and try again.",
+    );
+  }
+  return { job: publicJob(updated), retriedTasks: plan.retryTasks, resetTasks: plan.resetTasks };
+}
+
+export async function cancelGenerationJobForOwner(ownerUserId: string, jobId: string) {
+  if (!Types.ObjectId.isValid(jobId)) throw new GenerationJobNotFoundError();
+  const existing = await AiCampaignGenerationJobModel.findOne({ _id: jobId, ownerUserId }).exec();
+  if (!existing) throw new GenerationJobNotFoundError();
+  if (existing.status === "cancelled") return { job: publicJob(existing), cancelled: false };
+  if (existing.status === "completed") {
+    throw new GenerationJobStateConflictError("A completed generation job cannot be cancelled.");
+  }
+
+  const now = new Date();
+  const set: Record<string, unknown> = {
+    status: "cancelled",
+    cancelledAt: now,
+  };
+  const unset: Record<string, 1> = {};
+  for (const task of RETRYABLE_GENERATION_TASKS) {
+    const taskStatus = existing.tasks[task].status;
+    if (taskStatus === "pending" || taskStatus === "queued" || taskStatus === "running") {
+      set[`tasks.${task}.status`] = "cancelled";
+      set[`tasks.${task}.completedAt`] = now;
+      unset[`tasks.${task}.leaseToken`] = 1;
+      unset[`tasks.${task}.leaseExpiresAt`] = 1;
+      unset[`tasks.${task}.nextAttemptAt`] = 1;
+    }
+  }
+
+  const updated = await AiCampaignGenerationJobModel.findOneAndUpdate(
+    {
+      _id: jobId,
+      ownerUserId,
+      status: { $nin: ["completed", "cancelled"] },
+    },
+    { $set: set, $unset: unset },
+    { new: true, runValidators: true },
+  ).exec();
+  if (!updated) {
+    const latest = await AiCampaignGenerationJobModel.findOne({ _id: jobId, ownerUserId }).exec();
+    if (!latest) throw new GenerationJobNotFoundError();
+    if (latest.status === "cancelled") return { job: publicJob(latest), cancelled: false };
+    throw new GenerationJobStateConflictError("The generation job changed while cancellation was being requested.");
+  }
+  return { job: publicJob(updated), cancelled: true };
 }

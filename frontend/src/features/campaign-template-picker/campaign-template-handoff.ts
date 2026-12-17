@@ -375,6 +375,7 @@ export type CampaignStart =
       hierarchy: CampaignTemplateHierarchy;
       personalization: CampaignTemplatePersonalizationData | null;
       creativeFormats: CampaignCreativeFormatSummary[];
+      generationSessionId?: string;
       marketingPlaybook?: CampaignTemplateMarketingPlaybook;
     };
 
@@ -436,6 +437,9 @@ export function resolveCampaignTemplate(
       hierarchy: data.hierarchy,
       creativeFormats: parseTemplateCreativeFormatSummaries(data.creativeFormats),
       personalization: isTemplateRecord(data.personalization) ? data.personalization : null,
+      ...(typeof data.generationSessionId === "string" && data.generationSessionId.trim()
+        ? { generationSessionId: data.generationSessionId.trim() }
+        : {}),
       ...(isTemplateMarketingPlaybook(data.marketingPlaybook) ? { marketingPlaybook: data.marketingPlaybook } : {}),
     };
   } catch {

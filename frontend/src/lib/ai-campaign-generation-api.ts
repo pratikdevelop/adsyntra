@@ -78,6 +78,16 @@ function makeStorageKey(ownerUserId: string, draftId: string): string {
   return `${STORAGE_PREFIX}:${encodeURIComponent(ownerUserId)}:${encodeURIComponent(draftId)}`;
 }
 
+
+export function getStoredAiCampaignGenerationSessions(
+  ownerUserId: string,
+  draftId: string,
+  providedStorage?: StorageLike,
+): StoredAiCampaignGenerationSession[] {
+  const storage = storageOrThrow(providedStorage);
+  return readSessions(storage, makeStorageKey(ownerUserId, draftId));
+}
+
 export function fingerprintAiCampaignGenerationInput(input: StartAiCampaignGenerationInput): string {
   const intake = input.intake;
   return JSON.stringify({
@@ -100,16 +110,16 @@ function readSessions(storage: StorageLike, key: string): StoredAiCampaignGenera
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is StoredAiCampaignGenerationSession =>
-      Boolean(item) &&
-      typeof item === "object" &&
-      typeof item.draftId === "string" &&
-      typeof item.templateId === "string" &&
-      typeof item.templateVersion === "string" &&
-      typeof item.requestFingerprint === "string" &&
-      typeof item.idempotencyKey === "string" &&
-      (item.generationSessionId === null || typeof item.generationSessionId === "string"),
-    );
+    return parsed.filter((item): item is StoredAiCampaignGenerationSession => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const candidate = item as Record<string, unknown>;
+      return typeof candidate.draftId === "string" &&
+        typeof candidate.templateId === "string" &&
+        typeof candidate.templateVersion === "string" &&
+        typeof candidate.requestFingerprint === "string" &&
+        typeof candidate.idempotencyKey === "string" &&
+        (candidate.generationSessionId === null || typeof candidate.generationSessionId === "string");
+    });
   } catch {
     return [];
   }

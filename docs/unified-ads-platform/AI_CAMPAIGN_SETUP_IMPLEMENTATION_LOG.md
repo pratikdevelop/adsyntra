@@ -154,3 +154,29 @@ GitHub Actions [run 50045896018](https://github.com/pratikdevelop/adsyntra/actio
 - API focused TypeScript checks passed.
 - Frontend generation-session tests and campaign-template handoff regressions passed.
 - Frontend focused TypeScript checks and builder-integration lint passed.
+
+### PRA-32 / PRA-33 — shared logo and provider-native draft persistence
+
+- The shared logo task generates one owner-scoped LOGO asset with a stable generation key, DRAFT review status and the selected provider targets. The job stores one sharedLogoAssetId, and both provider branches receive that same asset reference.
+- If a worker stops after the logo asset is saved but before its job checkpoint is written, the retry looks up the existing owner + generation key, attaches the saved asset to the new lease and avoids another image-provider call.
+- Google Ads and Meta Ads creative handlers remain independent provider branches. They resolve the selected capability, generate provider-specific text/media requirements, and persist copy as TEXT assets and media as IMAGE assets with provider targets, DRAFT review status and stable per-output generation keys.
+- Provider creative retries recover previously saved copy/media assets by generation key, checkpoint them to the current lease and request only missing outputs. Unique owner + generationKey indexing prevents duplicate persisted assets when concurrent retries race.
+- Saved provider copy records retain their field/requirement identifiers and reference the same shared logo asset. No provider campaign or ad is created or activated by these tasks.
+
+### PRA-34 — Campaign Builder population and manual-edit protection
+
+- The Campaign Builder can explicitly import completed or partially completed generation outputs from the existing owner-scoped Asset Library.
+- Persisted provider-native copy drafts are restored into the builder's generated-copy collection so they are visible in the existing review/apply workflow and included in the template creative-draft payload.
+- Compatible Google and Meta text fields are populated only when their current values still match the initial template handoff values. Advertiser-edited fields are left untouched and reported as skipped; generated multi-value text is merged without duplicate lines.
+- Generated images and the shared logo are refreshed into the Asset Library but are not silently assigned to provider placements. The advertiser chooses the placement explicitly; the logo remains a DRAFT until reviewed.
+- Added focused tests for the unchanged-field guard and duplicate-safe generated text merge. The UI import action is explicit and draft-only.
+
+### PRA-32 / PRA-33 / PRA-34 verification
+
+GitHub Actions [run 50048927134](https://github.com/pratikdevelop/adsyntra/actions/runs/50048927134) passed on commit `4b9b50fec8e2d1b4f2c5370566393329ac89fbcb`:
+
+- API campaign setup, generation-job, worker and context-hypothesis tests passed; API TypeScript checks passed.
+- Frontend generation-session tests and safe-draft-application tests passed.
+- Campaign-template handoff and builder regression tests passed.
+- Focused frontend TypeScript checks, including the changed Campaign Builder integration lines, passed.
+- ESLint passed for the AI generation panel, context review and draft-application helper.

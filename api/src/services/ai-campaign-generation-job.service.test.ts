@@ -239,7 +239,7 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
 
     const firstJobId = String(first.job.generationSessionId);
     const storedFirst = await getGenerationJobForOwner("owner-a", firstJobId);
-    assert.equal(storedFirst.providerAccounts.googleAds.externalAccountId, "123-456-7890");
+    assert.equal(storedFirst.providerAccounts?.googleAds?.externalAccountId, "123-456-7890");
     assert.equal(storedFirst.providerAccounts.metaAds, undefined);
 
     await assert.rejects(

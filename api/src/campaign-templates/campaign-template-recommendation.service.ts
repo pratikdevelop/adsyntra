@@ -71,6 +71,10 @@ function getEvidenceFacts(query: CampaignTemplateQuery): EvidenceFact[] {
     { label: "business name", value: query.businessName?.trim() ?? "" },
     { label: "business description", value: query.businessDescription.trim() },
     { label: "product or service", value: query.productOrService?.trim() ?? "" },
+    { label: "ideal customer", value: query.targetCustomer?.trim() ?? "" },
+    { label: "differentiator", value: query.differentiator?.trim() ?? "" },
+    { label: "workflow", value: query.workflow?.trim() ?? "" },
+    { label: "offer", value: query.offer?.trim() ?? "" },
     { label: "industry", value: query.industry?.trim() ?? "" },
     { label: "business model", value: query.businessModel?.trim() ?? "" },
   ].filter(fact => fact.value.length >= 6);
@@ -101,8 +105,11 @@ function createRecommendation(
   evidence?: { evidenceQuote: string; evidenceLabel: string },
 ): CampaignTemplateRecommendation {
   const playbook = template.marketingPlaybook;
-  const context = [query.businessName, query.businessDescription, query.productOrService, query.industry, query.businessModel]
-    .filter(Boolean).join(" ").toLowerCase();
+  const context = [
+    query.businessName, query.businessDescription, query.productOrService,
+    query.targetCustomer, query.differentiator, query.workflow, query.offer,
+    query.industry, query.businessModel,
+  ].filter(Boolean).join(" ").toLowerCase();
   return {
     templateId: template.id,
     rank,

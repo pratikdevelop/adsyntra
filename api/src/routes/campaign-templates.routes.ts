@@ -43,6 +43,10 @@ router.get("/", async (req: Request, res: Response) => {
 
     const businessName = readOptionalQueryString(req.query.businessName, "businessName");
     const productOrService = readOptionalQueryString(req.query.productOrService, "productOrService");
+    const targetCustomer = readOptionalQueryString(req.query.targetCustomer, "targetCustomer");
+    const differentiator = readOptionalQueryString(req.query.differentiator, "differentiator");
+    const workflow = readOptionalQueryString(req.query.workflow, "workflow");
+    const offer = readOptionalQueryString(req.query.offer, "offer");
     const industry = readOptionalQueryString(req.query.industry, "industry");
     const businessModel = readOptionalQueryString(req.query.businessModel, "businessModel");
     const objectiveValue = readOptionalQueryString(req.query.objective, "objective");
@@ -73,6 +77,10 @@ router.get("/", async (req: Request, res: Response) => {
       businessDescription,
       ...(businessName !== undefined ? { businessName } : {}),
       ...(productOrService !== undefined ? { productOrService } : {}),
+      ...(targetCustomer !== undefined ? { targetCustomer } : {}),
+      ...(differentiator !== undefined ? { differentiator } : {}),
+      ...(workflow !== undefined ? { workflow } : {}),
+      ...(offer !== undefined ? { offer } : {}),
       ...(industry !== undefined ? { industry } : {}),
       ...(businessModel !== undefined ? { businessModel } : {}),
       ...(objective ? { objective } : {}),

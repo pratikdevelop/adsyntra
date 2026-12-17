@@ -305,6 +305,23 @@ test("industry detection only returns declared industries with display labels", 
   }
 });
 
+test("explicit saved industry codes take precedence and unsupported industries use only General fallback", () => {
+  const apparel = searchCampaignTemplates({
+    businessDescription: "A retail business with a generic profile description longer than twenty characters.",
+    industry: "APPAREL_FASHION",
+  });
+  assert.equal(apparel.matching.verticalId, "APPAREL_FASHION");
+  assert.equal(apparel.templates.length, 5);
+
+  const unsupported = searchCampaignTemplates({
+    businessDescription: "We provide a SaaS software platform for recurring workflows and subscriptions.",
+    industry: "HEALTHCARE",
+  });
+  assert.equal(unsupported.matching.industry, "HEALTHCARE");
+  assert.equal(unsupported.matching.verticalId, "GENERAL_FALLBACK");
+  assert.deepEqual(unsupported.templates.map(template => template.marketingPlaybook?.verticalId), ["GENERAL_FALLBACK"]);
+});
+
 test("industry matching avoids substring collisions in ordinary business descriptions", () => {
   assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");
   assert.equal(detectBusinessIndustry("We run training workshops and online courses for working professionals."), "EDUCATION");
@@ -372,6 +389,15 @@ test("query validation trims input and rejects undersized or oversized descripti
     query: "  product  ",
   });
   assert.equal(normalized.query, "product");
+  const brief = validateCampaignTemplateQuery({
+    ...clothingBusiness,
+    targetCustomer: "Young adult shoppers looking for everyday casual wear.",
+    differentiator: "Locally designed capsule collections.",
+    workflow: "Customers browse the collection and choose sizes before checkout.",
+    offer: "Free shipping on orders above the advertiser-confirmed threshold.",
+  });
+  assert.equal(brief.targetCustomer, "Young adult shoppers looking for everyday casual wear.");
+  assert.equal(brief.differentiator, "Locally designed capsule collections.");
 
   assert.throws(
     () => searchCampaignTemplates({ businessDescription: "too short" }),
@@ -384,6 +410,10 @@ test("query validation trims input and rejects undersized or oversized descripti
   assert.throws(
     () => searchCampaignTemplates({ ...clothingBusiness, objective: "UNKNOWN" as never }),
     /objective is not a supported/,
+  );
+  assert.throws(
+    () => validateCampaignTemplateQuery({ ...clothingBusiness, offer: "x".repeat(181) }),
+    /offer must not exceed 180 characters/,
   );
 });
 

@@ -871,6 +871,10 @@ export default function CampaignTemplatePickerPage() {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
       productOrService: productOrService.trim(),
+      targetCustomer: targetCustomer.trim(),
+      differentiator: differentiator.trim(),
+      workflow: workflow.trim(),
+      offer: offer.trim(),
       industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
       businessModel: savedBusinessProfile?.businessModel || "",
       objective: "ALL",
@@ -881,6 +885,10 @@ export default function CampaignTemplatePickerPage() {
         businessName: businessName.trim(),
         businessDescription: businessDescription.trim(),
         productOrService: productOrService.trim(),
+        targetCustomer: targetCustomer.trim(),
+        differentiator: differentiator.trim(),
+        workflow: workflow.trim(),
+        offer: offer.trim(),
         industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
         businessModel: savedBusinessProfile?.businessModel,
       });
@@ -904,6 +912,10 @@ export default function CampaignTemplatePickerPage() {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
       productOrService: productOrService.trim(),
+      targetCustomer: targetCustomer.trim(),
+      differentiator: differentiator.trim(),
+      workflow: workflow.trim(),
+      offer: offer.trim(),
       industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
       businessModel: savedBusinessProfile?.businessModel || "",
       objective: objectiveFilter,
@@ -916,7 +928,19 @@ export default function CampaignTemplatePickerPage() {
       setCatalogError("");
       try {
         const result = await fetchCampaignTemplates(
-          { businessName: businessName.trim(), businessDescription: businessDescription.trim(), productOrService: productOrService.trim(), industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label, businessModel: savedBusinessProfile?.businessModel, objective: objectiveFilter, query },
+          {
+            businessName: businessName.trim(),
+            businessDescription: businessDescription.trim(),
+            productOrService: productOrService.trim(),
+            targetCustomer: targetCustomer.trim(),
+            differentiator: differentiator.trim(),
+            workflow: workflow.trim(),
+            offer: offer.trim(),
+            industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
+            businessModel: savedBusinessProfile?.businessModel,
+            objective: objectiveFilter,
+            query,
+          },
           controller.signal,
         );
         if (!controller.signal.aborted) {

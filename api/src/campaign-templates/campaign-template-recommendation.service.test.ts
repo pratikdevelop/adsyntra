@@ -62,6 +62,10 @@ test("AI-assisted search reorders only already-filtered candidate IDs and retain
     businessName: "Northstar Clothing",
     businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
     productOrService: "New autumn clothing collection",
+    targetCustomer: "Young adult shoppers looking for casual wear.",
+    differentiator: "Locally designed capsule collections.",
+    workflow: "Customers browse collections and choose their sizes.",
+    offer: "Free shipping above an advertiser-confirmed order threshold.",
     businessModel: "online-only business",
     objective: "SALES",
   };
@@ -74,6 +78,10 @@ test("AI-assisted search reorders only already-filtered candidate IDs and retain
         allowedIds = payload.allowedTemplateIds;
         assert.ok(payload.eligibleCandidates.length > 1);
         assert.ok(payload.advertiserFacts.some(fact => fact.value === query.productOrService));
+        assert.ok(payload.advertiserFacts.some(fact => fact.label === "ideal customer" && fact.value === query.targetCustomer));
+        assert.ok(payload.advertiserFacts.some(fact => fact.label === "differentiator" && fact.value === query.differentiator));
+        assert.ok(payload.advertiserFacts.some(fact => fact.label === "workflow" && fact.value === query.workflow));
+        assert.ok(payload.advertiserFacts.some(fact => fact.label === "offer" && fact.value === query.offer));
         return JSON.stringify({
           ranked: [{
             templateId: payload.allowedTemplateIds[1],
@@ -100,6 +108,10 @@ test("AI request failures and invalid candidate IDs fall back to deterministic r
     businessName: "Northstar Clothing",
     businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
     productOrService: "New autumn clothing collection",
+    targetCustomer: "Young adult shoppers looking for casual wear.",
+    differentiator: "Locally designed capsule collections.",
+    workflow: "Customers browse collections and choose their sizes.",
+    offer: "Free shipping above an advertiser-confirmed order threshold.",
     objective: "SALES",
   };
   const originalKey = process.env.GROQ_API_KEY;

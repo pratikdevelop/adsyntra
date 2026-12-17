@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Types } from "mongoose";
-import AiCampaignGenerationJobModel, {
+import AdAccountModel from "../models/ad-account.model.js";\nimport ProviderConnectionModel from "../models/provider-connection.model.js";\nimport AiCampaignGenerationJobModel, {
   type AiCampaignGenerationJobDocument,
 } from "../models/ai-campaign-generation-job.model.js";
 import {

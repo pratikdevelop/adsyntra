@@ -98,6 +98,54 @@ function publicJob(job: AiCampaignGenerationJobDocument | Record<string, unknown
   return { ...value, ...(generationSessionId ? { generationSessionId } : {}) };
 }
 
+
+async function resolveSelectedProviderAccounts(
+  ownerUserId: string,
+  providers: AiCampaignSetupProvider[],
+): Promise<NonNullable<import("../models/ai-campaign-generation-job.model.js").AiCampaignGenerationJob["providerAccounts"]>> {
+  const snapshots: NonNullable<import("../models/ai-campaign-generation-job.model.js").AiCampaignGenerationJob["providerAccounts"]> = {};
+
+  await Promise.all(providers.map(async (provider) => {
+    // Resolve the selected account from server-owned records only. A client
+    // cannot choose another user's account by posting an external account ID.
+    const account = await AdAccountModel.findOne({
+      userId: ownerUserId,
+      provider,
+      status: "active",
+      isSelected: true,
+    })
+      .select("_id connectionId externalAccountId name currency timezone")
+      .lean()
+      .exec();
+
+    if (!account) return;
+
+    // A selected account is usable only while its owning provider connection
+    // is still connected. No credentials are selected or copied into the job.
+    const connection = await ProviderConnectionModel.findOne({
+      _id: account.connectionId,
+      userId: ownerUserId,
+      provider,
+      status: "connected",
+    })
+      .select("_id")
+      .lean()
+      .exec();
+
+    if (!connection) return;
+
+    snapshots[provider] = {
+      accountRecordId: String(account._id),
+      externalAccountId: account.externalAccountId,
+      accountName: account.name,
+      ...(account.currency ? { currency: account.currency } : {}),
+      ...(account.timezone ? { timezone: account.timezone } : {}),
+    };
+  }));
+
+  return snapshots;
+}
+
 export async function startOrResumeGenerationJob(
   ownerUserId: string,
   input: StartGenerationJobInput,

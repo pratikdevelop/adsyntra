@@ -71,9 +71,11 @@ export interface CampaignTemplatePersonalizationSuggestionsResponse {
 }
 
 export interface CampaignTemplatePersonalizationSuggestionsRequest {
-  /** Optional advertiser-edited website URL; saved profile remains the default. */
+  /** Business name entered in Template Finder; context only, not proof of business claims. */
+  businessName?: string;
+  /** Optional advertiser-edited website URL; saved profile remains the default when omitted. */
   websiteUrl?: string | null;
-  /** Optional advertiser-edited business description, treated as user input. */
+  /** Optional business description entered or edited in Template Finder. */
   businessDescription?: string;
 }
 

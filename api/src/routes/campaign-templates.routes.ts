@@ -1,13 +1,35 @@
 import { Router, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { getAuth } from "@clerk/express";
+import BusinessProfileModel from "../models/business-profile.model.js";
 import {
   CampaignTemplateValidationError,
   isCampaignTemplateObjective,
   isCampaignTemplateProvider,
 } from "../campaign-templates/campaign-template.service.js";
 import { searchCampaignTemplatesWithRecommendations } from "../campaign-templates/campaign-template-recommendation.service.js";
+import {
+  CampaignTemplatePersonalizationValidationError,
+} from "../campaign-templates/campaign-template-personalization.types.js";
+import {
+  validateCampaignTemplatePersonalizationRequest,
+} from "../campaign-templates/campaign-template-personalization.validation.js";
+import {
+  suggestCampaignTemplatePersonalization,
+} from "../campaign-templates/campaign-template-personalization.service.js";
 
 const router = Router();
+
+const personalizationSuggestionsLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many personalization analyses. Please wait a moment and try again.",
+  },
+});
 
 function readOptionalQueryString(
   value: unknown,
@@ -108,5 +130,78 @@ router.get("/", async (req: Request, res: Response) => {
     });
   }
 });
+
+router.post(
+  "/personalization/suggestions",
+  personalizationSuggestionsLimiter,
+  async (req: Request, res: Response) => {
+    const { userId } = getAuth(req);
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+    }
+
+    let input;
+    try {
+      input = validateCampaignTemplatePersonalizationRequest(req.body);
+    } catch (error) {
+      if (error instanceof CampaignTemplatePersonalizationValidationError) {
+        return res.status(400).json({
+          success: false,
+          message: error.message,
+        });
+      }
+      throw error;
+    }
+
+    if (!process.env.GROQ_API_KEY?.trim()) {
+      return res.status(503).json({
+        success: false,
+        message: "AI personalization suggestions are temporarily unavailable.",
+      });
+    }
+
+    try {
+      const profile = await BusinessProfileModel.findOne({ clerkUserId: userId }).lean().exec();
+      if (!profile && !input.businessDescription && !input.websiteUrl) {
+        return res.status(400).json({
+          success: false,
+          message: "Add a business description or website URL before requesting AI suggestions.",
+        });
+      }
+
+      const data = await suggestCampaignTemplatePersonalization(profile ?? null, input);
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      if (error instanceof CampaignTemplatePersonalizationValidationError) {
+        console.error("[Campaign Templates] AI suggestions failed validation:", error.message);
+        return res.status(502).json({
+          success: false,
+          message: "The AI response could not be safely validated. Please try again.",
+        });
+      }
+
+      if (error && typeof error === "object" && "code" in error &&
+        (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
+        return res.status(504).json({
+          success: false,
+          message: "The personalization analysis took too long. Please try again.",
+        });
+      }
+
+      console.error("[Campaign Templates] Personalization suggestions failed:", error);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to generate personalization suggestions right now.",
+      });
+    }
+  },
+);
 
 export default router;

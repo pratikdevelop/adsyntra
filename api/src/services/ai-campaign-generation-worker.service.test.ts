@@ -85,6 +85,9 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
         capabilityResolution: { providers: {} },
       },
     }), true);
+    const afterContext = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
+    assert.equal(afterContext?.tasks.businessContext.status, "succeeded");
+    assert.notEqual(afterContext?.status, "completed");
 
     const logoLease = await claimForJob(String(job._id));
     assert.ok(logoLease);

@@ -1003,6 +1003,7 @@ async function generateCampaignAssets(input: {
     creativeTargets: CreativeGenerationTarget[];
     assetRequests: CreativeAssetGenerationRequest[];
     instructionBundlesByRequirement: Map<string, ResolvedAiCreativeInstructionBundle>;
+    signal?: AbortSignal;
 }): Promise<CampaignAssetGenerationResult> {
     const requestedAssetCount = input.assetRequests.reduce(
         (total, request) => total + request.requestedCount,
@@ -1114,6 +1115,7 @@ async function generateCampaignAssets(input: {
                         composedPrompt,
                         request.aspectRatio,
                         seed,
+                        input.signal,
                     );
 
                     return {
@@ -1390,6 +1392,7 @@ async function generateCopyVariation(
     index: number,
     target?: CreativeGenerationTarget,
     dynamicInstructions?: string,
+    signal?: AbortSignal,
 ): Promise<GeneratedCopy> {
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
@@ -1537,6 +1540,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     "Content-Type": "application/json",
                 },
                 timeout: GROQ_REQUEST_TIMEOUT,
+                ...(signal ? { signal } : {}),
             },
         );
 
@@ -1628,6 +1632,7 @@ async function generateCapabilitySpecificCopies(input: {
     campaignType: GoogleCampaignType;
     demandGenFormat: GoogleDemandGenFormat;
     instructionsByCapability: Map<string, ResolvedAiCreativeInstructionBundle>;
+    signal?: AbortSignal;
 }): Promise<CapabilityCopyGenerationResult> {
     const generatedCapabilityCopies: GeneratedCapabilityCopy[] = [];
     const errors: CreativeGenerationError[] = [];
@@ -1660,6 +1665,7 @@ async function generateCapabilitySpecificCopies(input: {
                         instructionBundle.copyInstructions,
                         instructionBundle.complianceInstructions,
                     ].filter(Boolean).join("\n\n"),
+                    input.signal,
                 );
             },
         }));
@@ -1787,10 +1793,12 @@ function generateImageQueued(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
     seed: number,
+    signal?: AbortSignal,
 ): Promise<GeneratedMedia> {
     const task = pollinationsQueue.then(async () => {
         try {
-            return await generateImage(prompt, aspectRatio, seed);
+            if (signal?.aborted) throw new Error("Creative image generation was cancelled.");
+            return await generateImage(prompt, aspectRatio, seed, signal);
         } finally {
             await new Promise<void>((resolve) => {
                 setTimeout(resolve, IMAGE_REQUEST_DELAY);
@@ -1812,6 +1820,7 @@ export interface AiLogoConceptGenerationInput {
     businessName: string;
     industry: string;
     generationKey: string;
+    signal?: AbortSignal;
 }
 
 /**
@@ -1842,7 +1851,7 @@ export async function generateAiLogoConceptMedia(
         createHash("sha256").update(input.generationKey).digest("hex").slice(0, 8),
         16,
     ) % 2_147_483_647;
-    const media = await generateImageQueued(prompt, "1:1", seed);
+    const media = await generateImageQueued(prompt, "1:1", seed, input.signal);
     return { media, prompt };
 }
 
@@ -1854,6 +1863,7 @@ async function generateImage(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
     seed: number,
+    signal?: AbortSignal,
 ): Promise<GeneratedMedia> {
     const { width, height } = toImageDimensions(aspectRatio);
 
@@ -1911,6 +1921,7 @@ async function generateImage(
                 Accept: "image/png, image/jpeg",
                 Authorization: `Bearer ${apiKey}`,
             },
+            ...(signal ? { signal } : {}),
         });
 
         const contentType = String(
@@ -2101,8 +2112,9 @@ function buildMetaCreativePack(
 export async function generateCreativeVariations(
     userId: string,
     body: GenerateCreativeBody,
-    options: { skipCopyGeneration?: boolean } = {},
+    options: { skipCopyGeneration?: boolean; signal?: AbortSignal } = {},
 ): Promise<CreativeGenerationResult> {
+    if (options.signal?.aborted) throw new Error("Creative generation was cancelled.");
     const startedAt = Date.now();
 
     // Validate the request before making any provider calls.
@@ -2446,6 +2458,7 @@ export async function generateCreativeVariations(
             campaignType,
             demandGenFormat,
             instructionsByCapability,
+            signal: options.signal,
         })
         : {
             generatedCapabilityCopies: [] as GeneratedCapabilityCopy[],
@@ -2469,6 +2482,7 @@ export async function generateCreativeVariations(
         creativeTargets,
         assetRequests,
         instructionBundlesByRequirement: instructionsByRequirement,
+        signal: options.signal,
     });
 
     const requestedCount = campaignTargetMode

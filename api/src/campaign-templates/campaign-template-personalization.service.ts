@@ -104,7 +104,7 @@ function buildProfileEvidence(
     }
   }
 
-  profile.serviceAreas.slice(0, 20).forEach((area, index) => {
+  (profile.serviceAreas ?? []).slice(0, 20).forEach((area, index) => {
     const value = area.trim();
     if (!value) return;
     addEvidence(evidence, {

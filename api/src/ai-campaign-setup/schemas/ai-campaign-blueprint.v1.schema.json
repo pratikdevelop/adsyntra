@@ -249,6 +249,9 @@
                 "type": "string",
                 "enum": [
                   "USER_INPUT",
+                  "BUSINESS_PROFILE",
+                  "CAMPAIGN_BRIEF",
+                  "CAMPAIGN_TEMPLATE",
                   "WEBSITE_HOME",
                   "WEBSITE_ABOUT",
                   "WEBSITE_PRODUCT",

@@ -23,6 +23,7 @@ export interface GenerationTaskLease {
   templateVersion: string;
   intake: unknown;
   campaignContext?: import("../ai-campaign-setup/ai-campaign-setup.types.js").AiCampaignGenerationCampaignContext;
+  contextRefreshId?: string;
   providerAccounts?: Partial<Record<"googleAds" | "metaAds", { accountRecordId: string; externalAccountId: string; accountName: string; currency?: string; timezone?: string }>>;
   normalizedContext?: Record<string, unknown>;
   sharedLogoAssetId?: string;
@@ -243,6 +244,7 @@ export async function claimNextGenerationTask(
       templateVersion: job.templateVersion,
       intake: job.intake,
       campaignContext: job.campaignContext ?? {},
+      contextRefreshId: job.contextRefreshId,
       providerAccounts: job.providerAccounts ?? {},
       normalizedContext: job.normalizedContext as Record<string, unknown> | undefined,
       sharedLogoAssetId: job.sharedLogoAssetId,

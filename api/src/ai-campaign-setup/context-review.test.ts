@@ -40,8 +40,10 @@ test("maps validated audiences and provider recommendations to advertiser-confir
     "providerRecommendations.googleAds",
     "providerRecommendations.metaAds",
   ]);
-  assert.equal(hypotheses[0].confidence, 0.72);
-  assert.deepEqual(hypotheses[0].evidenceIds, ["website-about-1"]);
+  const firstHypothesis = hypotheses[0];
+  assert.ok(firstHypothesis);
+  assert.equal(firstHypothesis.confidence, 0.72);
+  assert.deepEqual(firstHypothesis.evidenceIds, ["website-about-1"]);
   assert.ok(hypotheses.every((item) => item.requiresAdvertiserConfirmation === true));
 });
 

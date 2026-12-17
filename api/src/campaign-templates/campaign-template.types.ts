@@ -59,6 +59,8 @@ export interface CampaignTemplateAudienceSegment {
   exclusionsToConsider: string[];
 }
 
+export type GoogleKeywordMatchType = "BROAD" | "PHRASE" | "EXACT";
+
 export interface CampaignTemplateGoogleAdGroupPlan {
   id: string;
   name: string;
@@ -69,6 +71,9 @@ export interface CampaignTemplateGoogleAdGroupPlan {
   keywordThemesRecommendationOnly: true;
   negativeKeywordThemes?: string[];
   negativeKeywordRationale?: string;
+  /** Available match types are guidance; the advertiser chooses the applied type. */
+  matchTypeOptions?: GoogleKeywordMatchType[];
+  suggestedMatchType?: GoogleKeywordMatchType;
   adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
 }
 
@@ -383,18 +388,34 @@ export interface GoogleCampaignAdTemplate {
   creativeFormats: CampaignCreativeFormatTemplate[];
 }
 
+export interface CampaignTemplateKeywordRequirement {
+  id: string;
+  kind: "KEYWORDS";
+  positiveThemes: string[];
+  negativeThemes: string[];
+  matchTypeOptions: GoogleKeywordMatchType[];
+  suggestedMatchType: GoogleKeywordMatchType;
+  recommendationOnly: true;
+  requiresAdvertiserReview: true;
+  rationale: string;
+}
+
 export interface GoogleAdGroupTemplate {
   id: string;
   name: string;
   description: string;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
-  /** Playbook rationale. Any keyword themes remain recommendation-only. */
+  /** Playbook rationale. Keyword themes remain recommendation-only. */
   strategy?: {
     purpose: string;
     rationale: string;
     keywordThemes: string[];
+    negativeKeywordThemes?: string[];
+    negativeKeywordRationale?: string;
     recommendationOnly: true;
   };
+  /** Present for Google Search only; never an active targeting payload. */
+  keywordRequirements?: CampaignTemplateKeywordRequirement[];
   ads: GoogleCampaignAdTemplate[];
 }
 
@@ -405,7 +426,9 @@ export interface GooglePerformanceMaxAssetGroupTemplate {
   longHeadlines: string[];
   descriptions: string[];
   businessName: string;
+  /** Performance Max search themes are not Search keywords and remain suggestions. */
   searchThemes: string[];
+  searchThemesRecommendationOnly?: true;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
   mediaRequirements: Array<{
     kind: "LANDSCAPE_IMAGE" | "SQUARE_IMAGE" | "PORTRAIT_IMAGE" | "LOGO";

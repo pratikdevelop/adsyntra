@@ -1392,6 +1392,14 @@ export async function createUploadedAsset(
 
   const name = input.name?.trim();
   const prompt = normalizeAssetPrompt(input.prompt);
+  const generationKey = normalizeOptionalString(input.generationKey, "generationKey", 200);
+
+  if (generationKey) {
+    const existing = await AssetModel.findOne({ ownerUserId, generationKey })
+      .select("+storageProvider +storageKey")
+      .exec();
+    if (existing) return toAssetResponse(existing);
+  }
 
   if (!name) {
     throw new AssetLibraryServiceError(
@@ -1440,6 +1448,7 @@ export async function createUploadedAsset(
       ownerUserId,
       name,
       kind: input.kind,
+      ...(generationKey ? { generationKey } : {}),
 
       storageProvider: storedFile.storageProvider,
       storageKey: storedFile.storageKey,
@@ -1496,6 +1505,19 @@ export async function createUploadedAsset(
       );
     });
 
+    if (
+      generationKey &&
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      const existing = await AssetModel.findOne({ ownerUserId, generationKey })
+        .select("+storageProvider +storageKey")
+        .exec();
+      if (existing) return toAssetResponse(existing);
+    }
+
     throw error;
   }
 }
@@ -1510,6 +1532,12 @@ export async function createTextAsset(
   const ownerUserId = requireOwnerUserId(
     input.ownerUserId,
   );
+
+  const generationKey = normalizeOptionalString(input.generationKey, "generationKey", 200);
+  if (generationKey) {
+    const existing = await AssetModel.findOne({ ownerUserId, generationKey }).exec();
+    if (existing) return toAssetResponse(existing);
+  }
 
   const name = input.name?.trim();
   const textContent = input.textContent?.trim();
@@ -1539,10 +1567,13 @@ export async function createTextAsset(
     );
   }
 
-  const created = await AssetModel.create({
+  let created;
+  try {
+    created = await AssetModel.create({
     ownerUserId,
     name,
     kind: "TEXT",
+    ...(generationKey ? { generationKey } : {}),
 
     storageProvider: null,
     storageKey: null,
@@ -1575,7 +1606,20 @@ export async function createTextAsset(
     providerAsset: null,
     providerCreative: null,
     providerExtension: null,
-  });
+    });
+  } catch (error) {
+    if (
+      generationKey &&
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      const existing = await AssetModel.findOne({ ownerUserId, generationKey }).exec();
+      if (existing) return toAssetResponse(existing);
+    }
+    throw error;
+  }
 
   return toAssetResponse(created);
 }

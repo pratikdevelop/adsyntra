@@ -13144,6 +13144,7 @@ function CampaignBuilder({
 
     const applied: string[] = [];
     const skipped: string[] = [];
+    const restoredCopies: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]> = [];
 
     const applySafeText = (
       label: string,
@@ -13167,7 +13168,16 @@ function CampaignBuilder({
       let copy: {
         platform?: string;
         campaignType?: string;
-        texts?: Array<{ field?: string; text?: string }>;
+        adFormat?: string;
+        targetId?: string;
+        templateAd?: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["templateAd"];
+        texts?: Array<{
+          capabilityId?: string;
+          requirementId?: string;
+          field?: string;
+          textIndex?: number;
+          text?: string;
+        }>;
       };
       try {
         copy = JSON.parse(asset.textContent ?? "{}");
@@ -13176,6 +13186,36 @@ function CampaignBuilder({
         continue;
       }
       const texts = Array.isArray(copy.texts) ? copy.texts : [];
+      if (
+        typeof copy.capabilityId === "string" &&
+        (copy.platform === "googleAds" || copy.platform === "metaAds") &&
+        typeof copy.campaignType === "string" &&
+        typeof copy.adFormat === "string"
+      ) {
+        restoredCopies.push({
+          capabilityId: copy.capabilityId,
+          ...(copy.targetId ? { targetId: copy.targetId } : {}),
+          ...(copy.templateAd ? { templateAd: copy.templateAd } : {}),
+          platform: copy.platform,
+          campaignType: copy.campaignType,
+          adFormat: copy.adFormat,
+          texts: texts
+            .filter((item) =>
+              typeof item.capabilityId === "string" &&
+              typeof item.requirementId === "string" &&
+              typeof item.field === "string" &&
+              typeof item.textIndex === "number" &&
+              typeof item.text === "string",
+            )
+            .map((item) => ({
+              capabilityId: item.capabilityId as string,
+              requirementId: item.requirementId as string,
+              field: item.field as NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number]["field"],
+              textIndex: item.textIndex as number,
+              text: item.text as string,
+            })),
+        });
+      }
       const valuesFor = (field: string) => texts
         .filter((item) => item.field === field && typeof item.text === "string")
         .map((item) => item.text as string);
@@ -13232,6 +13272,22 @@ function CampaignBuilder({
           skipped.push(`Google ${googleCampaignType} copy (no matching editable fields)`);
         }
       }
+    }
+
+    if (restoredCopies.length > 0) {
+      let addedCount = 0;
+      setGeneratedCapabilityCopies((current) => {
+        const existing = new Set(current.map((copy) => `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`));
+        const additions = restoredCopies.filter((copy) => {
+          const key = `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`;
+          if (existing.has(key)) return false;
+          existing.add(key);
+          return true;
+        });
+        addedCount = additions.length;
+        return [...current, ...additions];
+      });
+      if (addedCount > 0) applied.push("Provider-native copy drafts");
     }
 
     const metaImage = mapped.find((asset) =>

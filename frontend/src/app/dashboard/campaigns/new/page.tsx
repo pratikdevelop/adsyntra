@@ -13287,7 +13287,17 @@ function CampaignBuilder({
         return true;
       });
       if (additions.length > 0) {
-        setGeneratedCapabilityCopies([...generatedCapabilityCopies, ...additions]);
+        setGeneratedCapabilityCopies((current) => {
+          const latest = new Set(current.map((copy) =>
+            `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`,
+          ));
+          return [
+            ...current,
+            ...additions.filter((copy) =>
+              !latest.has(`${copy.platform}:${copy.capabilityId}:${copy.campaignType}`),
+            ),
+          ];
+        });
         applied.push("Provider-native copy drafts");
       }
     }

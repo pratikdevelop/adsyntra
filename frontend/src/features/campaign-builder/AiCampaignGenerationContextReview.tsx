@@ -53,8 +53,16 @@ export interface AiCampaignGenerationContextReviewSnapshot {
     requestedVersion?: string;
     resolvedVersion?: string | null;
     catalogVersion?: string;
+    name?: string | null;
+    lifecycleStatus?: string | null;
+    objective?: string | null;
+    providers?: string[];
+    googleCampaignType?: string | null;
+    googlePerformanceGoal?: string | null;
+    metaOptimizationGoal?: string | null;
     status?: "RESOLVED" | "VERSION_MISMATCH" | "NOT_FOUND";
   };
+  campaignBrief?: Record<string, string>;
   evidenceProvenance?: AiCampaignGenerationEvidenceItem[];
   modelHypotheses?: AiCampaignGenerationHypothesis[];
   warnings?: string[];
@@ -182,6 +190,33 @@ export default function AiCampaignGenerationContextReview({
                 {snapshot.resolvedBusinessIdentity.websiteUrl}
               </MuiLink>
             )}
+            {snapshot.businessProfile && (
+              <Stack spacing={0.25} sx={{ mt: 1 }}>
+                {snapshot.businessProfile.businessModel && <Typography variant="body2">Business model: {snapshot.businessProfile.businessModel}</Typography>}
+                {snapshot.businessProfile.address && (
+                  <Typography variant="body2">Saved location: {[snapshot.businessProfile.address.locality, snapshot.businessProfile.address.administrativeArea, snapshot.businessProfile.address.countryCode].filter(Boolean).join(", ")}</Typography>
+                )}
+                {!!snapshot.businessProfile.serviceAreas?.length && <Typography variant="body2">Service areas: {snapshot.businessProfile.serviceAreas.join(", ")}</Typography>}
+                {snapshot.businessProfile.description && <Typography variant="body2" color="text.secondary">{snapshot.businessProfile.description}</Typography>}
+                {(snapshot.businessProfile.currency || snapshot.businessProfile.timezone) && (
+                  <Typography variant="caption" color="text.secondary">
+                    {[snapshot.businessProfile.currency, snapshot.businessProfile.timezone].filter(Boolean).join(" · ")}
+                  </Typography>
+                )}
+                {snapshot.businessProfile.lastUpdatedAt && <Typography variant="caption" color="text.secondary">Profile updated {formatRetrievedAt(snapshot.businessProfile.lastUpdatedAt)}</Typography>}
+              </Stack>
+            )}
+          </Box>
+        )}
+
+        {snapshot.campaignBrief && Object.keys(snapshot.campaignBrief).length > 0 && (
+          <Box>
+            <Typography variant="subtitle2" fontWeight={700} gutterBottom>Campaign-specific brief</Typography>
+            <Stack spacing={0.5}>
+              {Object.entries(snapshot.campaignBrief).map(([key, value]) => (
+                <Typography key={key} variant="body2"><strong>{key.replace(/([A-Z])/g, " $1").replace(/^./, letter => letter.toUpperCase())}:</strong> {value}</Typography>
+              ))}
+            </Stack>
           </Box>
         )}
 
@@ -190,7 +225,10 @@ export default function AiCampaignGenerationContextReview({
             Template: <strong>{snapshot.template.id || "Unknown"}</strong>
             {snapshot.template.requestedVersion ? ` · selected v${snapshot.template.requestedVersion}` : ""}
             {snapshot.template.resolvedVersion ? ` · catalog v${snapshot.template.resolvedVersion}` : ""}
+            {snapshot.template.name ? ` · ${snapshot.template.name}` : ""}
+            {snapshot.template.objective ? ` · ${snapshot.template.objective}` : ""}
           </Typography>
+          {snapshot.template.providers?.length ? <Typography variant="caption" color="text.secondary">Providers: {snapshot.template.providers.join(", ")}</Typography> : null}
         )}
 
         <Divider />

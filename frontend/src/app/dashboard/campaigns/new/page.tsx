@@ -2449,7 +2449,7 @@ function CampaignEntry({ search }: { search: string }) {
     );
   }
 
-  const builderStart: CampaignStart = aiSetupRequested && start.kind === "manual" && businessProfile
+  const builderStart: Exclude<CampaignStart, { kind: "invalid" }> = aiSetupRequested && start.kind === "manual" && businessProfile
     ? (() => {
         const params = new URLSearchParams(start.params);
         const setDefault = (key: string, value: string | undefined) => {

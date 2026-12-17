@@ -68,6 +68,11 @@ export interface AiCampaignGenerationJobResponse {
           websiteUrl?: string | null;
           countryCode?: string | null;
           lastUpdatedAt?: string | null;
+          address?: { locality?: string | null; administrativeArea?: string | null; countryCode?: string | null } | null;
+          serviceAreas?: string[];
+          description?: string | null;
+          timezone?: string | null;
+          currency?: string | null;
         };
         resolvedBusinessIdentity?: {
           businessName?: string;
@@ -82,8 +87,16 @@ export interface AiCampaignGenerationJobResponse {
           requestedVersion?: string;
           resolvedVersion?: string | null;
           catalogVersion?: string;
+          name?: string | null;
+          lifecycleStatus?: string | null;
+          objective?: string | null;
+          providers?: string[];
+          googleCampaignType?: string | null;
+          googlePerformanceGoal?: string | null;
+          metaOptimizationGoal?: string | null;
           status?: "RESOLVED" | "VERSION_MISMATCH" | "NOT_FOUND";
         };
+        campaignBrief?: Record<string, string>;
         warnings?: string[];
         evidenceProvenance?: Array<{
           id: string;

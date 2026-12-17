@@ -33,6 +33,7 @@ export interface GenerationWorkerConfig {
   retryMaxDelayMs: number;
   pollIntervalMs: number;
   concurrency: number;
+  providerConcurrency: { googleAds: number; metaAds: number; shared: number };
 }
 
 export const DEFAULT_GENERATION_WORKER_CONFIG: GenerationWorkerConfig = {
@@ -43,6 +44,7 @@ export const DEFAULT_GENERATION_WORKER_CONFIG: GenerationWorkerConfig = {
   retryMaxDelayMs: 60_000,
   pollIntervalMs: 2_000,
   concurrency: 2,
+  providerConcurrency: { googleAds: 1, metaAds: 1, shared: 1 },
 };
 
 export class GenerationTaskError extends Error {
@@ -92,8 +94,10 @@ function taskEligibility(task: GenerationTaskName, now: Date) {
 export async function claimNextGenerationTask(
   config: GenerationWorkerConfig = DEFAULT_GENERATION_WORKER_CONFIG,
   now = new Date(),
+  allowedTasks: GenerationTaskName[] = [...GENERATION_TASK_NAMES],
 ): Promise<GenerationTaskLease | null> {
   for (const task of GENERATION_TASK_NAMES) {
+    if (!allowedTasks.includes(task)) continue;
     const leaseToken = randomUUID();
     const taskPath = `tasks.${task}`;
     const job = await AiCampaignGenerationJobModel.findOneAndUpdate(
@@ -189,7 +193,16 @@ export async function failGenerationTask(
     lastError: { code: error.code.slice(0, 100), message: error.message.slice(0, 500), retryable: canRetry, occurredAt: now },
   };
   if (canRetry) set[`${path}.nextAttemptAt`] = new Date(now.getTime() + delay);
-  else set[`${path}.completedAt`] = now;
+  else {
+    set[`${path}.completedAt`] = now;
+    const downstream = lease.task === "businessContext"
+      ? ["logo", "googleAds", "metaAds"]
+      : lease.task === "logo" ? ["googleAds", "metaAds"] : [];
+    for (const dependent of downstream) {
+      set[`tasks.${dependent}.status`] = "skipped";
+      set[`tasks.${dependent}.completedAt`] = now;
+    }
+  }
   const update = await AiCampaignGenerationJobModel.updateOne(
     { _id: lease.jobId, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
     { $set: set, $unset: { [`${path}.leaseToken`]: 1, [`${path}.leaseExpiresAt`]: 1 } },
@@ -228,11 +241,13 @@ export function startGenerationWorker(
   let stopped = false;
   const active = new Set<Promise<void>>();
   const controllers = new Set<AbortController>();
+  const runningLeases = new Map<AbortController, GenerationTaskLease>();
 
   const execute = async (lease: GenerationTaskLease) => {
     const handler = handlers[lease.task];
     const controller = new AbortController();
     controllers.add(controller);
+    runningLeases.set(controller, lease);
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     try {
       if (!handler) throw new GenerationTaskError(`No handler registered for ${lease.task}.`, "HANDLER_NOT_REGISTERED", false);
@@ -245,6 +260,7 @@ export function startGenerationWorker(
       if (controller.signal.aborted) return;
       await completeGenerationTask(lease, result);
     } catch (cause) {
+      if (controller.signal.aborted) return;
       const error = cause instanceof GenerationTaskError
         ? cause
         : new GenerationTaskError(cause instanceof Error ? cause.message : "Generation task failed.", "GENERATION_FAILED", true);
@@ -252,13 +268,24 @@ export function startGenerationWorker(
     } finally {
       if (heartbeat) clearInterval(heartbeat);
       controllers.delete(controller);
+      runningLeases.delete(controller);
     }
   };
 
   const poll = async () => {
     while (!stopped) {
       while (!stopped && active.size < config.concurrency) {
-        const lease = await claimNextGenerationTask(config);
+        const counts = { googleAds: 0, metaAds: 0, shared: 0 };
+        for (const lease of runningLeases.values()) {
+          if (lease.task === "googleAds" || lease.task === "metaAds") counts[lease.task] += 1;
+          else counts.shared += 1;
+        }
+        const allowed = GENERATION_TASK_NAMES.filter((task) => {
+          if (task === "googleAds") return counts.googleAds < config.providerConcurrency.googleAds;
+          if (task === "metaAds") return counts.metaAds < config.providerConcurrency.metaAds;
+          return counts.shared < config.providerConcurrency.shared;
+        });
+        const lease = await claimNextGenerationTask(config, new Date(), allowed);
         if (!lease) break;
         let task!: Promise<void>;
         task = execute(lease).finally(() => active.delete(task));

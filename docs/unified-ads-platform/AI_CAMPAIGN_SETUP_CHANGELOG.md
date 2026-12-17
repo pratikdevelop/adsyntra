@@ -16,6 +16,13 @@ Updated 30 November 2026.
 - Added server-created evidence records compatible with blueprint v1.0.0.
 - Added deterministic tests for URL safety, robots, sitemap, HTML extraction and research outcomes. The combined Phase 1 + Phase 2 focused suite currently passes 24/24 tests.
 
+## PRA-31 — normalized context review integration
+- Persist the canonical selected template version in Template Finder handoffs, with a safe fallback for older handoffs.
+- Connect the authenticated generation-job lifecycle to the template-based Campaign Builder, including resume, task polling and explicit context refresh.
+- Display resolved profile identity, campaign-only brief, template/version, evidence provenance, research limitations, conflicts and advertiser-confirmation hypotheses.
+- Ensure strategy hypotheses are built only after blueprint evidence validation; add focused regression tests.
+- Keep AI outputs draft-only and separate from manually edited builder fields.
+
 ## Current scope boundary
 The current implementation stops at website evidence extraction. It does not yet persist jobs, expose AI Campaign Setup endpoints, call a model, generate the blueprint, create a frontend intake/review screen, or create/activate campaigns. These are later roadmap phases. The existing manual Campaign Builder and AI Creative Studio remain separate.
 

@@ -246,7 +246,10 @@ test("Mongo task claims are atomic when multiple workers race for the same queue
     assert.equal(winner.task, "businessContext");
     assert.equal(new Set(acquired.map((claim) => claim.leaseToken)).size, 1);
 
-    const persisted = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
+    const persisted = await AiCampaignGenerationJobModel.findById(job._id)
+      .select("+tasks.businessContext.leaseToken")
+      .lean()
+      .exec();
     assert.equal(persisted?.tasks.businessContext.status, "running");
     assert.equal(persisted?.tasks.businessContext.attemptCount, 1);
     assert.equal(persisted?.tasks.businessContext.leaseToken, winner.leaseToken);

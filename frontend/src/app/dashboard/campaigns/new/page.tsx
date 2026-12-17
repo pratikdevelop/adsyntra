@@ -101,6 +101,7 @@ import Fade from "@mui/material/Fade";
 import { useRef, useState } from "react";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
+import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
@@ -13057,69 +13058,7 @@ function CampaignBuilder({
       </Paper>
 
       {templateMarketingPlaybook && (
-        <Paper
-          elevation={0}
-          variant="outlined"
-          sx={{ mt: 2.5, p: { xs: 2, sm: 2.5 }, borderRadius: 3, borderColor: "primary.200", bgcolor: "background.paper" }}
-        >
-          <Stack spacing={1.25}>
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-              <Chip size="small" color="primary" label={templateMarketingPlaybook.useCaseLabel} />
-              <Chip size="small" variant="outlined" label={templateMarketingPlaybook.strategy.funnelStage.toLowerCase() + " stage"} />
-              {templateMarketingPlaybook.version && <Chip size="small" variant="outlined" label={"Playbook v" + templateMarketingPlaybook.version} />}
-              <Typography variant="caption" color="text.secondary">Template strategy</Typography>
-            </Stack>
-            <Typography variant="subtitle1" fontWeight={850}>{templateMarketingPlaybook.strategy.businessProblem}</Typography>
-            <Typography variant="body2" color="text.secondary">
-              {templateMarketingPlaybook.strategy.whyThisFits}
-            </Typography>
-            <Typography variant="body2">
-              <strong>Primary action:</strong> {templateMarketingPlaybook.strategy.primaryAction}
-            </Typography>
-            {templateMarketingPlaybook.audienceSegments.length > 0 && (
-              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-                <Typography variant="body2" fontWeight={800}>Audience hypotheses — review, not active targeting</Typography>
-                {templateMarketingPlaybook.audienceSegments.map(segment => (
-                  <Box key={segment.id} sx={{ mt: 0.9 }}>
-                    <Typography variant="body2" fontWeight={700}>{segment.label}</Typography>
-                    <Typography variant="caption" color="text.secondary" display="block">{segment.intent}</Typography>
-                    <Typography variant="caption" color="text.secondary" display="block">{segment.rationale}</Typography>
-                  </Box>
-                ))}
-              </Box>
-            )}
-            {templateMarketingPlaybook.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
-              <Alert severity="warning" variant="outlined" sx={{ borderRadius: 2 }}>
-                Meta preview only: {templateMarketingPlaybook.providerPlans.metaAds.limitation}
-              </Alert>
-            )}
-            {templateMarketingPlaybook.providerPlans.googleAds?.adGroups?.map(group => (
-              <Box key={group.id} sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-                <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
-                <Typography variant="caption" color="text.secondary">{group.rationale}</Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                  Suggested keyword themes only — not applied as active keywords: {group.keywordThemes.join(" · ")}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                  Negative keyword themes: {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "None pre-filled."}
-                </Typography>
-                {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block">{group.negativeKeywordRationale}</Typography>}
-              </Box>
-            ))}
-            {templateMarketingPlaybook.providerPlans.googleAds?.assetGroup && (
-              <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-                <Typography variant="body2" fontWeight={800}>{templateMarketingPlaybook.providerPlans.googleAds.assetGroup.name}</Typography>
-                <Typography variant="caption" color="text.secondary">{templateMarketingPlaybook.providerPlans.googleAds.assetGroup.rationale}</Typography>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                  Suggested search themes only — not applied to Asset Group targeting: {templateMarketingPlaybook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ")}
-                </Typography>
-              </Box>
-            )}
-            <Alert severity="info" variant="outlined" sx={{ borderRadius: 2 }}>
-              This playbook is guidance, not an automatic campaign configuration. Confirm your account resources, conversion tracking, location, budget, bidding and targeting in the relevant steps. Nothing is launched by this panel.
-            </Alert>
-          </Stack>
-        </Paper>
+        <CampaignTemplateBuilderGuidance playbook={templateMarketingPlaybook} />
       )}
 
       {

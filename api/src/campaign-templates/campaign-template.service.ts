@@ -36,6 +36,10 @@ export interface CampaignTemplateQuery {
   businessModel?: string;
   /** Product or service supplied in Template Finder; included in vertical matching. */
   productOrService?: string;
+  targetCustomer?: string;
+  differentiator?: string;
+  workflow?: string;
+  offer?: string;
   objective?: CampaignTemplateObjective;
   query?: string;
   provider?: CampaignTemplateProvider;
@@ -185,6 +189,10 @@ export function validateCampaignTemplateQuery(
   for (const [field, value] of [
     ["businessName", input.businessName],
     ["productOrService", input.productOrService],
+    ["targetCustomer", input.targetCustomer],
+    ["differentiator", input.differentiator],
+    ["workflow", input.workflow],
+    ["offer", input.offer],
     ["industry", input.industry],
     ["businessModel", input.businessModel],
     ["query", input.query],
@@ -197,6 +205,10 @@ export function validateCampaignTemplateQuery(
   const businessName = input.businessName?.trim() ?? "";
   const businessDescription = input.businessDescription.trim();
   const productOrService = input.productOrService?.trim() ?? "";
+  const targetCustomer = input.targetCustomer?.trim() ?? "";
+  const differentiator = input.differentiator?.trim() ?? "";
+  const workflow = input.workflow?.trim() ?? "";
+  const offer = input.offer?.trim() ?? "";
   const industryInput = input.industry?.trim() ?? "";
   const businessModel = input.businessModel?.trim() ?? "";
   const query = input.query?.trim() ?? "";
@@ -210,8 +222,9 @@ export function validateCampaignTemplateQuery(
   if (businessDescription.length > 500) {
     throw new CampaignTemplateValidationError("businessDescription must not exceed 500 characters.");
   }
-  if (productOrService.length > 180) {
-    throw new CampaignTemplateValidationError("productOrService must not exceed 180 characters.");
+  if (productOrService.length > 180 || targetCustomer.length > 180 ||
+      differentiator.length > 180 || workflow.length > 180 || offer.length > 180) {
+    throw new CampaignTemplateValidationError("productOrService, targetCustomer, differentiator, workflow and offer must not exceed 180 characters each.");
   }
   if (industryInput.length > 80 || businessModel.length > 80) {
     throw new CampaignTemplateValidationError("industry and businessModel must not exceed 80 characters.");
@@ -233,6 +246,10 @@ export function validateCampaignTemplateQuery(
     ...(businessName ? { businessName } : {}),
     businessDescription,
     ...(productOrService ? { productOrService } : {}),
+    ...(targetCustomer ? { targetCustomer } : {}),
+    ...(differentiator ? { differentiator } : {}),
+    ...(workflow ? { workflow } : {}),
+    ...(offer ? { offer } : {}),
     ...(industryInput ? { industry: industryInput } : {}),
     ...(businessModel ? { businessModel } : {}),
     ...(input.objective ? { objective: input.objective } : {}),
@@ -626,12 +643,16 @@ function normalizeIndustryInput(value: string | undefined): CampaignTemplateIndu
   if (!normalized) return undefined;
   const aliases: Record<string, CampaignTemplateIndustry> = {
     ECOMMERCE: "ECOMMERCE", E_COMMERCE: "ECOMMERCE", ECOMMERCE_GENERAL: "ECOMMERCE", RETAIL: "ECOMMERCE",
-    APPAREL: "ECOMMERCE", APPAREL_FASHION: "ECOMMERCE",
-    LOCAL_SERVICES: "LOCAL_SERVICES", SERVICE: "LOCAL_SERVICES", SERVICES: "LOCAL_SERVICES",
+    APPAREL: "ECOMMERCE", APPAREL_FASHION: "ECOMMERCE", FASHION: "ECOMMERCE",
+    LOCAL_SERVICES: "LOCAL_SERVICES", SERVICE: "LOCAL_SERVICES", SERVICES: "LOCAL_SERVICES", HOME_SERVICES: "LOCAL_SERVICES",
     EDUCATION: "EDUCATION", REAL_ESTATE: "REAL_ESTATE", PROPERTY: "REAL_ESTATE",
     SAAS: "SAAS", SOFTWARE: "SAAS", HOSPITALITY: "HOSPITALITY", GENERAL: "GENERAL", GENERAL_FALLBACK: "GENERAL",
   };
-  return aliases[normalized];
+  if (aliases[normalized]) return aliases[normalized];
+  if (Object.prototype.hasOwnProperty.call(INDUSTRY_LABELS, normalized)) {
+    return normalized as CampaignTemplateIndustry;
+  }
+  return undefined;
 }
 
 function normalizeVerticalInput(value: string | undefined): CampaignTemplateVerticalId | undefined {
@@ -640,8 +661,10 @@ function normalizeVerticalInput(value: string | undefined): CampaignTemplateVert
   const aliases: Record<string, CampaignTemplateVerticalId> = {
     APPAREL: "APPAREL_FASHION",
     APPAREL_FASHION: "APPAREL_FASHION",
+    FASHION: "APPAREL_FASHION",
     ECOMMERCE_GENERAL: "ECOMMERCE_GENERAL",
     LOCAL_SERVICES: "LOCAL_SERVICES",
+    HOME_SERVICES: "LOCAL_SERVICES",
     EDUCATION: "EDUCATION",
     REAL_ESTATE: "REAL_ESTATE",
     SAAS: "SAAS",
@@ -680,6 +703,10 @@ function buildRulesRecommendations(
     query.businessName ? "Advertiser-supplied business name" : undefined,
     query.businessDescription ? "Advertiser-supplied business description" : undefined,
     query.productOrService ? "Advertiser-supplied product/service" : undefined,
+    query.targetCustomer ? "Advertiser-supplied ideal customer" : undefined,
+    query.differentiator ? "Advertiser-supplied differentiator" : undefined,
+    query.workflow ? "Advertiser-supplied workflow" : undefined,
+    query.offer ? "Advertiser-supplied offer" : undefined,
     query.industry ? "Advertiser-supplied industry" : undefined,
     query.businessModel ? "Advertiser-supplied business model" : undefined,
   ].filter((value): value is string => Boolean(value));
@@ -804,19 +831,28 @@ export function searchCampaignTemplates(
   }
 
   const matchingContext = [
-    query.businessDescription, query.productOrService, query.industry,
+    query.businessDescription, query.productOrService,
   ].filter(Boolean).join(" ");
   const detectedVertical = detectBusinessVertical(matchingContext, query.businessName);
-  const industry = normalizeIndustryInput(query.industry) ??
-    detectBusinessIndustry(matchingContext, query.businessName);
-  const verticalId = detectedVertical ?? normalizeVerticalInput(query.industry) ?? (
-    industry === "ECOMMERCE" ? "ECOMMERCE_GENERAL"
-      : industry === "LOCAL_SERVICES" ? "LOCAL_SERVICES"
-        : industry === "EDUCATION" ? "EDUCATION"
-          : industry === "REAL_ESTATE" ? "REAL_ESTATE"
-            : industry === "SAAS" ? "SAAS"
-              : industry === "HOSPITALITY" ? "HOSPITALITY"
-                : null
+  const explicitIndustry = normalizeIndustryInput(query.industry);
+  const industry = explicitIndustry ?? detectBusinessIndustry(matchingContext, query.businessName);
+  const explicitVertical = normalizeVerticalInput(query.industry);
+  const broadIndustries: readonly CampaignTemplateIndustry[] = [
+    "ECOMMERCE", "LOCAL_SERVICES", "EDUCATION", "REAL_ESTATE", "SAAS", "HOSPITALITY", "GENERAL",
+  ];
+  const explicitUnsupportedIndustry = Boolean(
+    explicitIndustry && !broadIndustries.includes(explicitIndustry) && !explicitVertical,
+  );
+  const verticalId = explicitVertical ?? (
+    explicitUnsupportedIndustry ? "GENERAL_FALLBACK" : detectedVertical ?? (
+      industry === "ECOMMERCE" ? "ECOMMERCE_GENERAL"
+        : industry === "LOCAL_SERVICES" ? "LOCAL_SERVICES"
+          : industry === "EDUCATION" ? "EDUCATION"
+            : industry === "REAL_ESTATE" ? "REAL_ESTATE"
+              : industry === "SAAS" ? "SAAS"
+                : industry === "HOSPITALITY" ? "HOSPITALITY"
+                  : null
+    )
   );
   const businessModel = normalizeBusinessModel(query.businessModel);
   const searchTerm = query.query?.toLocaleLowerCase() ?? "";

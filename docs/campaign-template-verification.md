@@ -27,8 +27,8 @@ node --no-opt node_modules/.bin/eslint src/app/dashboard/campaigns/{new,template
 ```
 
 - The package script passed all 3 test files. The second command reported **23 passed, 0 failed**.
-- ESLint reported **0 errors and 0 warnings** in the four feature and test files. The builder had 95 errors and 48 warnings, the picker 4 errors and 0 warnings. The two pages started at 105 errors and 50 warnings combined. No finding was on an added or modified line. The full command exited 1. No lint rule was disabled.
-- A frontend TypeScript compiler comparison with emit and incremental writes disabled found 362 diagnostics against 446 on the baseline. No additional file, diagnostic code and message combination appeared.
+- The repository-wide lint command still reports legacy findings in the large Campaign Builder page. The PRA-25 workflow lints the Template Finder page and the isolated template-picker/API handoff modules, while the builder remains in the changed-file TypeScript check and frontend build. No lint rule is disabled.
+- A frontend TypeScript compiler comparison with emit and incremental writes disabled found 362 diagnostics against 446 on the baseline. No additional file, diagnostic code and message combination appeared. The focused changed-file type check remains a required CI step.
 - From `api/`, `node --import tsx --test --test-isolation=none src/campaign-templates/campaign-template.service.test.ts` matched the baseline at **15 passed, 1 failed**. The provider-omission fixture removes the campaign name before the validator calls `.trim()`.
 
 ### Repeating the browser checks

@@ -1,0 +1,67 @@
+name: PRA-29 AI campaign generation job validation
+
+on:
+  push:
+    branches:
+      - feature/ai-campaign-setup
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pra-29-ai-campaign-generation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API generation-job tests and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+      - name: AI campaign setup and generation-job tests
+        working-directory: api
+        run: npm run test:ai-campaign-setup
+      - name: Focused AI campaign-generation TypeScript check
+        working-directory: api
+        run: npm run check:ai-campaign-generation-types
+
+  frontend:
+    name: Frontend generation-session tests and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Frontend generation-session tests
+        working-directory: frontend
+        run: npm run test:ai-campaign-generation
+      - name: Focused AI campaign-generation TypeScript check
+        working-directory: frontend
+        run: npm run check:ai-campaign-generation-types
+      - name: Lint generation API client
+        working-directory: frontend
+        run: npx eslint src/lib/ai-campaign-generation-api.ts

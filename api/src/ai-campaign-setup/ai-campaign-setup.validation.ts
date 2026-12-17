@@ -12,6 +12,20 @@ import {
 
 const MAX_SCHEMA_ISSUES = 100;
 const ALLOWED_INTAKE_KEYS = ["businessName", "websiteUrl", "industry", "primaryGoal", "selectedProviders"] as const;
+const ALLOWED_CAMPAIGN_CONTEXT_KEYS = [
+  "businessNameOverride", "businessContext", "locationOverride", "productOrService",
+  "targetCustomer", "differentiator", "workflow", "offer",
+] as const;
+const CAMPAIGN_CONTEXT_LIMITS: Record<(typeof ALLOWED_CAMPAIGN_CONTEXT_KEYS)[number], number> = {
+  businessNameOverride: 160,
+  businessContext: 2_000,
+  locationOverride: 300,
+  productOrService: 500,
+  targetCustomer: 500,
+  differentiator: 500,
+  workflow: 500,
+  offer: 500,
+};
 
 export class AiCampaignSetupValidationError extends Error {
   readonly issues: AiCampaignSetupValidationIssue[];
@@ -134,6 +148,34 @@ export function validateAiCampaignSetupIntake(value: unknown): AiCampaignSetupIn
     primaryGoal: value.primaryGoal as AiCampaignSetupIntake["primaryGoal"],
     ...(selectedProviders ? { selectedProviders } : {}),
   };
+}
+
+export function validateAiCampaignGenerationCampaignContext(
+  value: unknown,
+): import("./ai-campaign-setup.types.js").AiCampaignGenerationCampaignContext | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value)) {
+    throw new AiCampaignSetupValidationError("campaignContext must be a JSON object.");
+  }
+  assertOnlyKeys(value, ALLOWED_CAMPAIGN_CONTEXT_KEYS, "campaignContext");
+  const result: Record<string, string> = {};
+  for (const field of ALLOWED_CAMPAIGN_CONTEXT_KEYS) {
+    const candidate = value[field];
+    if (candidate === undefined || candidate === null || candidate === "") continue;
+    if (typeof candidate !== "string") {
+      throw new AiCampaignSetupValidationError(`campaignContext.${field} must be a string.`);
+    }
+    const normalized = candidate.trim();
+    if (normalized.length > CAMPAIGN_CONTEXT_LIMITS[field]) {
+      throw new AiCampaignSetupValidationError(
+        `campaignContext.${field} must not exceed ${CAMPAIGN_CONTEXT_LIMITS[field]} characters.`,
+      );
+    }
+    if (normalized) result[field] = normalized;
+  }
+  return Object.keys(result).length
+    ? result as import("./ai-campaign-setup.types.js").AiCampaignGenerationCampaignContext
+    : undefined;
 }
 
 function actualJsonTypes(value: unknown): string[] {
@@ -304,8 +346,17 @@ export function validateAiCampaignBlueprint(
     }
   }
 
-  const onlyMinimalIntakeEvidence = context.trustedEvidenceSources.length === 1 &&
-    context.trustedEvidenceSources[0]?.kind === "USER_INPUT";
+  // Internal playbook guidance is not evidence about the advertiser. Only a
+  // saved profile with an actual description, an informative campaign brief,
+  // or researched website material can lift minimal-intake claim restrictions.
+  const hasBusinessSpecificEvidence = context.trustedEvidenceSources.some((source) =>
+    (source.kind === "BUSINESS_PROFILE" && /Advertiser-supplied business description:/i.test(source.summary)) ||
+    (source.kind === "CAMPAIGN_BRIEF" && /(?:businessContext|productOrService|differentiator|workflow):/i.test(source.summary)) ||
+    source.kind.startsWith("WEBSITE_") ||
+    source.kind === "STRUCTURED_DATA" ||
+    source.kind === "PUBLIC_SEARCH_RESULT",
+  );
+  const onlyMinimalIntakeEvidence = !hasBusinessSpecificEvidence;
   if (onlyMinimalIntakeEvidence) {
     if (blueprint.businessProfile.offerings.length > 0 || blueprint.businessProfile.differentiators.length > 0 || blueprint.businessProfile.customerProblems.length > 0) {
       businessIssues.push({ path: "$.businessProfile.offerings", message: "Do not invent products, services, differentiators or customer problems from business name, industry and goal alone." });
@@ -393,7 +444,7 @@ export function createUserInputEvidenceSource(
     url: null,
     title: "Business intake",
     retrievedAt: retrievedAt.toISOString(),
-    summary: `User-entered business name, industry (${intake.industry}) and primary goal (${intake.primaryGoal}).${websiteText}`,
+    summary: `Campaign intake used for this generation: business name, industry (${intake.industry}) and primary goal (${intake.primaryGoal}).${websiteText}`,
     trustLevel: "HIGH",
   };
 }

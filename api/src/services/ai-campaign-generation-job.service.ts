@@ -77,7 +77,7 @@ function fingerprint(input: StartGenerationJobInput, providers: AiCampaignSetupP
   return createHash("sha256").update(canonical).digest("hex");
 }
 
-function emptyTask(status: "pending" | "skipped" = "pending") {
+function emptyTask(status: "pending" | "queued" | "skipped" = "pending") {
   return { status, attemptCount: 0, assetIds: [] };
 }
 

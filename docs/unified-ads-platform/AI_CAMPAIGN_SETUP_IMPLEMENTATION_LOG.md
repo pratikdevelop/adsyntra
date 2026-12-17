@@ -76,3 +76,35 @@ No AI provider call, website fetch, background worker, Mongo job model, frontend
 - The full project command `npm run test:ai-campaign-setup`, full `npm run typecheck` and `npm run build` were not run, per the user's instruction to defer them until final product readiness.
 - No live website crawl or external network/SSRF integration test was performed. The research service tests use deterministic fake responses.
 - `npm run test:ai-campaign-setup`, `npm run typecheck` and `npm run build` were not run; they remain deferred to the final product-readiness stage as requested.
+
+## PRA-31 — Normalized business context and evidence
+
+**Date:** 17 December 2026  
+**Branch:** `feature/ai-campaign-setup`  
+**Implementation slice:** Profile/template/brief normalization, evidence provenance and explicit context refresh
+
+### Implemented
+
+- The business-context worker loads the authenticated owner's saved Business Profile server-side and resolves the selected template/playbook from the canonical backend catalog. The client can submit only a bounded allowlist of campaign-scoped overrides; it cannot submit profile facts, owner IDs or arbitrary template hierarchies.
+- The effective campaign identity is resolved with explicit source labels. Original saved profile values remain separate from campaign overrides and resolved campaign identity.
+- The worker reuses the existing secure website-research service. It does not introduce a second crawler or relax URL safety, DNS/IP classification, redirect, robots or bounded-response behavior.
+- One versioned `1.1.0` normalized context is persisted on the generation job and consumed by the downstream logo, Google and Meta handlers. It includes saved profile fields, template/playbook/version/capability hints, campaign brief, website research status/limitations, provenance records, warnings and model-generated hypotheses with source IDs and advertiser-confirmation flags.
+- Provenance records distinguish saved Business Profile data, advertiser-entered campaign claims, catalog guidance and researched website evidence. Website evidence carries source URLs and retrieval timestamps. Street-level address details are not included in AI prompt context.
+- Warnings cover missing/unavailable/partial/thin website evidence, unverifiable page-content freshness, saved-profile vs campaign-intake mismatches, missing/deprecated/version-mismatched templates and model-reported evidence conflicts.
+- Prompt policy explicitly treats website and user-provided text as data, not instructions; prevents expansion of campaign claims into invented prices, guarantees, certifications or results; and requires source-linked conflict reporting.
+- The owner-scoped generation-job retrieval endpoint returns the normalized context snapshot. An explicit refresh helper creates a new fingerprinted generation session with a refresh ID while preserving previous job/session records and review assets.
+- CI now runs the existing website-research regression suites as part of `test:ai-campaign-setup`, in addition to intake/blueprint/capability validation and Mongo-backed generation-job/worker tests.
+
+### Verification
+
+GitHub Actions [run 50025817972](https://github.com/pratikdevelop/adsyntra/actions/runs/50025817972) passed on commit `25073f615da462ae43d4064706427759fd59c8e5`:
+
+- API: 45 tests passed, 0 failed, including Mongo-backed job/worker tests and secure website-research regressions.
+- Frontend: 15 generation-session tests passed, 0 failed.
+- Focused API and frontend TypeScript checks passed.
+- Frontend generation API lint passed.
+
+### Remaining integration
+
+- Display context warnings, provenance and AI hypotheses in the campaign review UI and surface the explicit refresh action from that review flow.
+- Verify that the review UI preserves user-approved/manual builder fields when generated drafts are loaded. This is coordinated with PRA-34; generation remains draft-only and performs no provider campaign mutations.

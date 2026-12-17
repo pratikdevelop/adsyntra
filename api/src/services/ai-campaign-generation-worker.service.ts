@@ -174,9 +174,18 @@ function taskEligibility(task: GenerationTaskName, now: Date) {
   const taskPath = `tasks.${task}`;
   const runnable = {
     $or: [
-      { [`${taskPath}.status`]: { $in: ["queued", "pending"] }, [`${taskPath}.nextAttemptAt`]: { $exists: false } },
-      { [`${taskPath}.status`]: { $in: ["queued", "pending"] }, [`${taskPath}.nextAttemptAt`]: { $lte: now } },
-      { [`${taskPath}.status`]: "running", [`${taskPath}.leaseExpiresAt`]: { $lte: now } },
+      {
+        [`${taskPath}.status`]: { $in: ["queued", "pending"] },
+        $or: [
+          { [`${taskPath}.nextAttemptAt`]: { $exists: false } },
+          { [`${taskPath}.nextAttemptAt`]: null },
+          { [`${taskPath}.nextAttemptAt`]: { $lte: now } },
+        ],
+      },
+      {
+        [`${taskPath}.status`]: "running",
+        [`${taskPath}.leaseExpiresAt`]: { $lte: now },
+      },
     ],
   };
   const dependencies = Object.fromEntries(

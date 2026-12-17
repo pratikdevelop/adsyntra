@@ -940,7 +940,7 @@ export default function CampaignTemplatePickerPage() {
       case "offer": setOffer(suggestion.suggestedValue); break;
       case "locationOverride": setLocationOverride(suggestion.suggestedValue); break;
     }
-    manuallyEditedPersonalizationFields.current[suggestion.field] = false;
+    manuallyEditedPersonalizationFields.current[suggestion.field] = true;
     setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
     setDismissedSuggestionFields((current) => {
       const next = new Set(current);
@@ -1089,7 +1089,7 @@ export default function CampaignTemplatePickerPage() {
         }
       }
 
-      if (contextResult.status === "fulfilled" || (profileResult.status === "fulfilled" && profile)) {
+      if (contextResult.status === "fulfilled") {
         hasHydratedBusinessContext.current = true;
       }
     };

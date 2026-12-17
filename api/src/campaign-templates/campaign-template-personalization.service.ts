@@ -34,93 +34,95 @@ function addEvidence(
 }
 
 function buildProfileEvidence(
-  profile: BusinessProfile,
+  profile: BusinessProfile | null,
   request: CampaignTemplatePersonalizationSuggestionsRequest,
 ): TrustedPersonalizationEvidence[] {
   const evidence: TrustedPersonalizationEvidence[] = [];
-  const retrievedAt = profileRetrievedAt(profile);
+  const retrievedAt = profile ? profileRetrievedAt(profile) : new Date().toISOString();
 
-  addEvidence(evidence, {
-    id: "profile-business-name",
-    type: "BUSINESS_PROFILE",
-    kind: "PROFILE_BUSINESS_NAME",
-    url: null,
-    title: "Saved business profile",
-    retrievedAt,
-    excerpt: profile.businessName,
-    searchableText: profile.businessName,
-  });
-  addEvidence(evidence, {
-    id: "profile-industry",
-    type: "BUSINESS_PROFILE",
-    kind: "PROFILE_INDUSTRY",
-    url: null,
-    title: "Saved business profile",
-    retrievedAt,
-    excerpt: profile.industry.label,
-    searchableText: profile.industry.label,
-  });
-  addEvidence(evidence, {
-    id: "profile-business-model",
-    type: "BUSINESS_PROFILE",
-    kind: "PROFILE_BUSINESS_MODEL",
-    url: null,
-    title: "Saved business profile",
-    retrievedAt,
-    excerpt: profile.businessModel,
-    searchableText: profile.businessModel,
-  });
-
-  if (profile.description?.trim()) {
+  if (profile) {
     addEvidence(evidence, {
-      id: "profile-description",
+      id: "profile-business-name",
       type: "BUSINESS_PROFILE",
-      kind: "PROFILE_DESCRIPTION",
+      kind: "PROFILE_BUSINESS_NAME",
       url: null,
-      title: "Saved business description",
+      title: "Saved business profile",
       retrievedAt,
-      excerpt: profile.description.trim().slice(0, 500),
-      searchableText: profile.description.trim().slice(0, 2_000),
+      excerpt: profile.businessName,
+      searchableText: profile.businessName,
     });
-  }
+    addEvidence(evidence, {
+      id: "profile-industry",
+      type: "BUSINESS_PROFILE",
+      kind: "PROFILE_INDUSTRY",
+      url: null,
+      title: "Saved business profile",
+      retrievedAt,
+      excerpt: profile.industry?.label ?? "",
+      searchableText: profile.industry?.label ?? "",
+    });
+    addEvidence(evidence, {
+      id: "profile-business-model",
+      type: "BUSINESS_PROFILE",
+      kind: "PROFILE_BUSINESS_MODEL",
+      url: null,
+      title: "Saved business profile",
+      retrievedAt,
+      excerpt: profile.businessModel,
+      searchableText: profile.businessModel,
+    });
 
-  if (profile.address) {
-    const locality = [
-      profile.address.locality,
-      profile.address.administrativeArea,
-      profile.address.countryCode,
-    ].filter(Boolean).join(", ");
-    if (locality) {
+    if (profile.description?.trim()) {
       addEvidence(evidence, {
-        id: "profile-registered-address",
+        id: "profile-description",
         type: "BUSINESS_PROFILE",
-        kind: "PROFILE_ADDRESS",
+        kind: "PROFILE_DESCRIPTION",
         url: null,
-        title: "Registered business address",
+        title: "Saved business description",
         retrievedAt,
-        excerpt: locality,
-        searchableText: locality,
+        excerpt: profile.description.trim().slice(0, 500),
+        searchableText: profile.description.trim().slice(0, 2_000),
       });
     }
+
+    if (profile.address) {
+      const locality = [
+        profile.address.locality,
+        profile.address.administrativeArea,
+        profile.address.countryCode,
+      ].filter(Boolean).join(", ");
+      if (locality) {
+        addEvidence(evidence, {
+          id: "profile-registered-address",
+          type: "BUSINESS_PROFILE",
+          kind: "PROFILE_ADDRESS",
+          url: null,
+          title: "Registered business address",
+          retrievedAt,
+          excerpt: locality,
+          searchableText: locality,
+        });
+      }
+    }
+
+    (profile.serviceAreas ?? []).slice(0, 20).forEach((area, index) => {
+      const value = area.trim();
+      if (!value) return;
+      addEvidence(evidence, {
+        id: `profile-service-area-${index + 1}`,
+        type: "BUSINESS_PROFILE",
+        kind: "PROFILE_SERVICE_AREA",
+        url: null,
+        title: "Saved business service area",
+        retrievedAt,
+        excerpt: value,
+        searchableText: value,
+      });
+    });
   }
 
-  (profile.serviceAreas ?? []).slice(0, 20).forEach((area, index) => {
-    const value = area.trim();
-    if (!value) return;
-    addEvidence(evidence, {
-      id: `profile-service-area-${index + 1}`,
-      type: "BUSINESS_PROFILE",
-      kind: "PROFILE_SERVICE_AREA",
-      url: null,
-      title: "Saved business service area",
-      retrievedAt,
-      excerpt: value,
-      searchableText: value,
-    });
-  });
-
   const userDescription = request.businessDescription?.trim();
-  if (userDescription && userDescription !== profile.description?.trim()) {
+  if (userDescription && userDescription !== profile?.description?.trim()) {
     addEvidence(evidence, {
       id: "user-business-description",
       type: "USER_INPUT",
@@ -160,9 +162,11 @@ function buildSystemPrompt(): string {
   ].join("\n");
 }
 
-function buildUserPayload(evidence: TrustedPersonalizationEvidence[]) {
+function buildUserPayload(evidence: TrustedPersonalizationEvidence[], businessName?: string) {
   return {
     task: "Suggest values for the six Template Finder personalization fields.",
+    advertiserBusinessName: businessName?.trim() || null,
+    businessNameInstruction: "The advertiser-supplied business name is context only. Do not cite it as evidence or infer unsupported business claims from it.",
     fieldLimits: {
       productOrService: 180,
       targetCustomer: 180,
@@ -191,13 +195,13 @@ function responseStatus(
 }
 
 export async function suggestCampaignTemplatePersonalization(
-  profile: BusinessProfile,
+  profile: BusinessProfile | null,
   request: CampaignTemplatePersonalizationSuggestionsRequest,
 ): Promise<CampaignTemplatePersonalizationSuggestionsResponse> {
   const limitations: string[] = [];
   const profileEvidence = buildProfileEvidence(profile, request);
   const websiteUrl = request.websiteUrl === undefined
-    ? profile.websiteUrl?.trim() || null
+    ? profile?.websiteUrl?.trim() || null
     : request.websiteUrl;
 
   let websiteEvidence: TrustedPersonalizationEvidence[] = [];
@@ -260,7 +264,7 @@ export async function suggestCampaignTemplatePersonalization(
       model: GROQ_TEXT_MODEL,
       messages: [
         { role: "system", content: buildSystemPrompt() },
-        { role: "user", content: JSON.stringify(buildUserPayload(trustedEvidence)) },
+        { role: "user", content: JSON.stringify(buildUserPayload(trustedEvidence, request.businessName)) },
       ],
       temperature: 0,
       max_tokens: 1_800,

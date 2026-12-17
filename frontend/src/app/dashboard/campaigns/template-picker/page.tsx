@@ -528,10 +528,12 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
           <Box key={group.id} sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
             <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
             <Typography variant="body2" color="text.secondary">{group.purpose} {group.rationale}</Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (not active): {group.keywordThemes.join(" · ")}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (recommendation only; not applied): {group.keywordThemes.join(" · ")}</Typography>
+            {group.suggestedMatchType && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Suggested starting match type: {group.suggestedMatchType} · Available choices: {(group.matchTypeOptions ?? ["BROAD", "PHRASE", "EXACT"]).join(" / ")}</Typography>}
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-              Negative keyword themes: {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "None pre-filled."}
+              Negative keyword themes (review before use): {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "No negative themes pre-filled; review real search terms before excluding traffic."}
             </Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Add or edit actual keywords in the Search Ad Group. These template themes are not submitted as targeting until the advertiser reviews and enters them.</Typography>
             {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{group.negativeKeywordRationale}</Typography>}
           </Box>
         ))}
@@ -539,7 +541,7 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
           <Box sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
             <Typography variant="body2" fontWeight={800}>{playbook.providerPlans.googleAds.assetGroup.name}</Typography>
             <Typography variant="body2" color="text.secondary">{playbook.providerPlans.googleAds.assetGroup.rationale}</Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Search-theme suggestions (not active): {playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ")}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Performance Max search themes (not Search keywords; recommendation only): {playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.length ? playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ") : "No search-theme suggestions are supplied by this playbook."}</Typography>
           </Box>}
       </Box>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

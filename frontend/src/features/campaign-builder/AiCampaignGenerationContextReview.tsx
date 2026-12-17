@@ -221,7 +221,7 @@ export default function AiCampaignGenerationContextReview({
         )}
 
         {snapshot.template && (
-          <>
+          <Box>
             <Typography variant="body2" color="text.secondary">
               Template: <strong>{snapshot.template.id || "Unknown"}</strong>
               {snapshot.template.requestedVersion ? ` · selected v${snapshot.template.requestedVersion}` : ""}
@@ -230,7 +230,7 @@ export default function AiCampaignGenerationContextReview({
               {snapshot.template.objective ? ` · ${snapshot.template.objective}` : ""}
             </Typography>
             {snapshot.template.providers?.length ? <Typography variant="caption" color="text.secondary">Providers: {snapshot.template.providers.join(", ")}</Typography> : null}
-          </>
+          </Box>
         )}
 
         <Divider />

@@ -189,6 +189,7 @@ export async function claimNextGenerationTask(
   config: GenerationWorkerConfig = DEFAULT_GENERATION_WORKER_CONFIG,
   now = new Date(),
   allowedTasks: GenerationTaskName[] = [...GENERATION_TASK_NAMES],
+  jobId?: string,
 ): Promise<GenerationTaskLease | null> {
   for (const task of GENERATION_TASK_NAMES) {
     if (!allowedTasks.includes(task)) continue;
@@ -196,6 +197,7 @@ export async function claimNextGenerationTask(
     const taskPath = `tasks.${task}`;
     const job = await AiCampaignGenerationJobModel.findOneAndUpdate(
       {
+        ...(jobId && Types.ObjectId.isValid(jobId) ? { _id: jobId } : {}),
         status: { $nin: ["completed", "failed", "cancelled"] },
         ...taskEligibility(task, now),
       },

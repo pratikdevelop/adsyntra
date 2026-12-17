@@ -108,3 +108,12 @@ GitHub Actions [run 50025817972](https://github.com/pratikdevelop/adsyntra/actio
 
 - Display context warnings, provenance and AI hypotheses in the campaign review UI and surface the explicit refresh action from that review flow.
 - Verify that the review UI preserves user-approved/manual builder fields when generated drafts are loaded. This is coordinated with PRA-34; generation remains draft-only and performs no provider campaign mutations.
+
+
+### Follow-up hardening — pinned template version resolution
+
+- Generation now resolves a template only when both its ID and requested version match the canonical catalog entry.
+- If the template exists but its version has changed since the job was queued, the worker records `VERSION_MISMATCH`, includes the current version for diagnosis, and does not pass the newer playbook/hierarchy into the blueprint prompt.
+- A missing template remains a distinct `NOT_FOUND` condition.
+- Added regression coverage for exact match, version mismatch and missing template.
+- This prevents a queued generation session from silently changing strategy because the catalog was updated after the advertiser selected the template.

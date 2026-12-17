@@ -331,7 +331,7 @@ export default function AiCampaignGenerationContextReview({
             <Button variant="outlined" onClick={handleRefresh} disabled={refreshing}>
               {refreshing ? "Refreshing research…" : "Refresh website research"}
             </Button>
-            <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.75 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
               Refreshing creates a new context snapshot. It does not publish a campaign or change saved business-profile details.
             </Typography>
           </Box>

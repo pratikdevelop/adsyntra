@@ -1,6 +1,13 @@
 import { spawnSync } from "node:child_process";
 
-const ownedFiles = ["src/lib/ai-campaign-generation-api.ts"];
+const ownedFiles = [
+  "src/lib/ai-campaign-generation-api.ts",
+  "src/features/campaign-builder/AiCampaignGenerationContextReview.tsx",
+  "src/features/campaign-builder/AiCampaignGenerationPanel.tsx",
+  "src/features/campaign-template-picker/campaign-template-handoff.ts",
+  "src/features/campaign-template-picker/campaign-template-picker.types.ts",
+  "src/app/dashboard/campaigns/new/page.tsx",
+];
 const result = spawnSync(
   "npx",
   ["tsc", "--noEmit", "--pretty", "false"],

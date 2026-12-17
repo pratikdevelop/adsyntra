@@ -342,11 +342,35 @@ function buildCampaignTemplateHierarchy(
         performanceGoal: item.googlePerformanceGoal,
         adGroups: (() => {
           const playbookGroups = item.marketingPlaybook?.providerPlans.googleAds?.adGroups;
-          const groupDefinitions = playbookGroups?.length
+          const groupDefinitions: CampaignTemplateGoogleAdGroupPlan[] = playbookGroups?.length
             ? playbookGroups
             : [
-              { id: "core", name: "Core messaging", purpose: "Primary message variations", rationale: "Primary message variations for this campaign objective.", keywordThemes: [], adVariantMode: "COPY_VARIANTS" as const },
-              { id: "alternative", name: "Alternative messaging", purpose: "Controlled creative test", rationale: "A separate message group for controlled creative testing.", keywordThemes: [], adVariantMode: "COPY_VARIANTS" as const },
+              {
+                id: "core",
+                name: "Core messaging",
+                purpose: "Primary message variations",
+                rationale: "Primary message variations for this campaign objective.",
+                keywordThemes: [],
+                keywordThemesRecommendationOnly: true,
+                negativeKeywordThemes: [],
+                negativeKeywordRationale: "No keyword suggestions are supplied by this legacy fallback group.",
+                matchTypeOptions: ["BROAD", "PHRASE", "EXACT"],
+                suggestedMatchType: "PHRASE",
+                adVariantMode: "COPY_VARIANTS",
+              },
+              {
+                id: "alternative",
+                name: "Alternative messaging",
+                purpose: "Controlled creative test",
+                rationale: "A separate creative message direction; use only when the advertiser confirms a real test hypothesis.",
+                keywordThemes: [],
+                keywordThemesRecommendationOnly: true,
+                negativeKeywordThemes: [],
+                negativeKeywordRationale: "No keyword suggestions are supplied by this legacy fallback group.",
+                matchTypeOptions: ["BROAD", "PHRASE", "EXACT"],
+                suggestedMatchType: "PHRASE",
+                adVariantMode: "COPY_VARIANTS",
+              },
             ];
           return groupDefinitions.map((groupPlan) => {
             const variants: Array<"primary" | "alternative"> =

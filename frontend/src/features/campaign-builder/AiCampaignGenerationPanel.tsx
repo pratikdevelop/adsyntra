@@ -36,6 +36,11 @@ interface Props {
   businessName: string;
   websiteUrl: string;
   businessDescription: string;
+  onApplyGeneratedOutputs?: (job: NonNullable<AiCampaignGenerationJobResponse["job"]>) => Promise<{
+    applied: string[];
+    skipped: string[];
+    assetCount: number;
+  }>;
 }
 
 function toGoal(value: string | null): StartAiCampaignGenerationInput["intake"]["primaryGoal"] {
@@ -82,6 +87,7 @@ export default function AiCampaignGenerationPanel({
   businessName,
   websiteUrl,
   businessDescription,
+  onApplyGeneratedOutputs,
 }: Props) {
   const personalization = start.personalization;
   const [productOrService, setProductOrService] = useState(personalization?.campaign?.productOrService ?? "");
@@ -94,6 +100,13 @@ export default function AiCampaignGenerationPanel({
   const [response, setResponse] = useState<AiCampaignGenerationJobResponse | null>(null);
   const [sessionId, setSessionId] = useState(start.generationSessionId ?? "");
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [applyingOutputs, setApplyingOutputs] = useState(false);
+  const [applyError, setApplyError] = useState("");
+  const [applyResult, setApplyResult] = useState<{
+    applied: string[];
+    skipped: string[];
+    assetCount: number;
+  } | null>(null);
 
   const handoffStorageKey = useMemo(() => {
     const id = start.params.get("templateHandoffId");
@@ -196,6 +209,10 @@ export default function AiCampaignGenerationPanel({
   const review = response ? responseReview(response) : null;
   const job = response?.job;
   const tasks = job?.tasks ? Object.entries(job.tasks) : [];
+  const generatedAssetIds = [...new Set([
+    ...Object.values(job?.tasks ?? {}).flatMap(task => task.assetIds ?? []),
+    ...(job?.sharedLogoAssetId ? [job.sharedLogoAssetId] : []),
+  ])];
   const hasContext = Boolean(job?.normalizedContext?.contextSnapshot);
 
   return (
@@ -238,6 +255,44 @@ export default function AiCampaignGenerationPanel({
         </Stack>
 
         {error && <Alert severity="error">{error}</Alert>}
+
+        {generatedAssetIds.length > 0 && (
+          <Box>
+            <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+              <Chip size="small" color="success" variant="outlined" label={`${generatedAssetIds.length} saved draft asset(s)`} />
+              <Typography variant="caption" color="text.secondary">
+                Includes provider copy, creative media and the shared logo where generated. All assets remain drafts pending review.
+              </Typography>
+            </Stack>
+            {onApplyGeneratedOutputs && (job?.status === "completed" || job?.status === "partially_completed") && (
+              <Button
+                sx={{ mt: 1 }}
+                size="small"
+                variant="outlined"
+                disabled={applyingOutputs}
+                onClick={() => {
+                  if (!job || applyingOutputs) return;
+                  setApplyingOutputs(true);
+                  setApplyError("");
+                  setApplyResult(null);
+                  void onApplyGeneratedOutputs(job)
+                    .then(setApplyResult)
+                    .catch(cause => setApplyError(cause instanceof Error ? cause.message : "Generated outputs could not be added to the builder."))
+                    .finally(() => setApplyingOutputs(false));
+                }}
+              >
+                {applyingOutputs ? "Adding safe drafts…" : "Apply generated copy safely"}
+              </Button>
+            )}
+            {applyError && <Alert severity="error" sx={{ mt: 1 }}>{applyError}</Alert>}
+            {applyResult && (
+              <Alert severity="success" sx={{ mt: 1 }}>
+                Added {applyResult.applied.length} field(s) to the builder and refreshed {applyResult.assetCount} saved asset(s).
+                {applyResult.skipped.length > 0 ? ` Preserved ${applyResult.skipped.length} field(s) that were already edited or did not match the selected format.` : ""}
+              </Alert>
+            )}
+          </Box>
+        )}
 
         {tasks.length > 0 && (
           <Box>

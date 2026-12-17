@@ -542,6 +542,10 @@ function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemp
             negativeKeywordThemes: group.negativeKeywordThemes ?? [],
             negativeKeywordRationale: group.negativeKeywordRationale ??
               "Negative themes require review against advertiser-supplied search intent; none are pre-applied.",
+            matchTypeOptions: group.matchTypeOptions?.length
+              ? [...group.matchTypeOptions]
+              : ["BROAD", "PHRASE", "EXACT"],
+            suggestedMatchType: group.suggestedMatchType ?? "PHRASE",
           })),
         },
       },

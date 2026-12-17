@@ -184,7 +184,9 @@ function validateFieldEvidenceRules(
 
   const allowedKindsByField: Partial<Record<CampaignTemplatePersonalizationField, string[]>> = {
     productOrService: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
+    targetCustomer: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
     differentiator: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
+    workflow: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
     offer: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
     locationOverride: ["PROFILE_ADDRESS", "PROFILE_SERVICE_AREA", "WEBSITE_PAGE"],
   };

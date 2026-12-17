@@ -1,4 +1,9 @@
 import axios from "axios";
+import BusinessProfileModel from "../models/business-profile.model.js";
+import {
+  CAMPAIGN_TEMPLATE_CATALOG_VERSION,
+  getCampaignTemplateById,
+} from "../campaign-templates/campaign-template.service.js";
 
 import {
   GROQ_BASE_URL,
@@ -35,6 +40,7 @@ import type {
   AiCampaignSetupEvidenceSource,
   AiCampaignSetupIntake,
   AiCampaignSetupProvider,
+  AiCampaignGenerationCampaignContext,
   ResolvedProviderCampaignCapability,
 } from "../ai-campaign-setup/ai-campaign-setup.types.js";
 import {
@@ -55,8 +61,51 @@ import {
 } from "./ai-campaign-generation-worker.service.js";
 
 interface PersistedCampaignContext {
-  schemaVersion: "1.0.0";
+  schemaVersion: "1.1.0";
   blueprint: AiCampaignBlueprint;
+  contextSnapshot: {
+    businessProfile: {
+      source: "SAVED_BUSINESS_PROFILE" | "CAMPAIGN_INTAKE";
+      retrievedAt: string;
+      lastUpdatedAt: string | null;
+      businessName: string;
+      industry: { code: string; label: string };
+      businessModel: string | null;
+      websiteUrl: string | null;
+      countryCode: string | null;
+      address: Record<string, unknown> | null;
+      serviceAreas: string[];
+      description: string | null;
+      timezone: string | null;
+      currency: string | null;
+    };
+    template: {
+      id: string;
+      requestedVersion: string;
+      resolvedVersion: string | null;
+      catalogVersion: string;
+      name: string | null;
+      lifecycleStatus: string | null;
+      objective: string | null;
+      providers: string[];
+      googleCampaignType: string | null;
+      googlePerformanceGoal: string | null;
+      metaOptimizationGoal: string | null;
+      marketingPlaybook: unknown;
+      hierarchy: unknown;
+      status: "RESOLVED" | "NOT_FOUND";
+    };
+    campaignBrief: AiCampaignGenerationCampaignContext;
+    evidenceProvenance: Array<{
+      id: string;
+      source: string;
+      url: string | null;
+      retrievedAt: string;
+      status: "SAVED" | "ADVERTISER_SUPPLIED" | "CATALOG" | "RESEARCHED";
+      trustLevel: "HIGH" | "MEDIUM" | "LOW";
+    }>;
+    warnings: string[];
+  };
   research: {
     status: WebsiteResearchResult["status"];
     limitations: string[];
@@ -100,8 +149,9 @@ function getContext(lease: GenerationTaskLease): PersistedCampaignContext {
 function summarizeResearch(
   research: WebsiteResearchResult,
   userEvidence: AiCampaignSetupEvidenceSource,
+  additionalSources: AiCampaignSetupEvidenceSource[] = [],
 ): { sources: AiCampaignSetupEvidenceSource[]; summaries: Array<{ sourceId: string; content: string }> } {
-  const sources = [userEvidence, ...research.evidenceSources];
+  const sources = [userEvidence, ...additionalSources, ...research.evidenceSources];
   const pageByEvidenceId = new Map(research.pages.map((page) => [page.evidenceId, page]));
   const summaries = sources.map((source) => {
     const page = pageByEvidenceId.get(source.id);
@@ -155,10 +205,97 @@ async function prepareBusinessContext(
   lease: GenerationTaskLease,
   signal: AbortSignal,
 ): Promise<GenerationTaskResult> {
-  const intake = parseIntake(lease);
+  const submittedIntake = parseIntake(lease);
+  const retrievedAt = new Date().toISOString();
+  const profile = await BusinessProfileModel.findOne({ clerkUserId: lease.ownerUserId })
+    .select("businessName industry businessModel websiteUrl countryCode address serviceAreas timezone currency description updatedAt")
+    .lean()
+    .exec();
+  const campaignBrief = lease.campaignContext ?? {};
+  const intake = validateAiCampaignSetupIntake({
+    businessName: campaignBrief.businessNameOverride ?? profile?.businessName ?? submittedIntake.businessName,
+    websiteUrl: profile?.websiteUrl ?? submittedIntake.websiteUrl,
+    industry: profile?.industry?.label ?? submittedIntake.industry,
+    primaryGoal: submittedIntake.primaryGoal,
+    selectedProviders: submittedIntake.selectedProviders,
+  });
+  // The template is resolved from the server catalog, never trusted from a
+  // client-provided hierarchy or playbook.
+  const template = getCampaignTemplateById(lease.templateId);
+  const warnings: string[] = [];
+  if (!profile) warnings.push("No saved Business Profile was found; campaign intake values were used for business identity.");
+  if (!template) warnings.push("The selected template was not found in the current catalog; no template playbook was applied.");
+  if (template && template.version !== lease.templateVersion) {
+    warnings.push(`Selected template version ${lease.templateVersion} differs from current catalog version ${template.version}; review template changes before using the draft.`);
+  }
+  if (template?.lifecycleStatus === "DEPRECATED") {
+    warnings.push("The selected campaign template is deprecated in the current catalog.");
+  }
+
+  const profileSummary = profile
+    ? [
+        `Saved business name: ${profile.businessName}`,
+        `Industry: ${profile.industry.label} (${profile.industry.code})`,
+        `Business model: ${profile.businessModel}`,
+        profile.websiteUrl ? `Website URL: ${profile.websiteUrl}` : "No website URL is saved in the profile.",
+        profile.address ? `Business address: ${[
+          profile.address.line1, profile.address.line2, profile.address.locality,
+          profile.address.administrativeArea, profile.address.postalCode, profile.address.countryCode,
+        ].filter(Boolean).join(", ")}` : "",
+        profile.serviceAreas?.length ? `Saved service areas: ${profile.serviceAreas.join(", ")}` : "",
+        profile.description ? `Advertiser-supplied business description: ${profile.description}` : "",
+      ].filter(Boolean).join("\n")
+    : "";
+  const briefSummary = Object.entries(campaignBrief)
+    .filter(([, value]) => typeof value === "string" && value.trim())
+    .map(([key, value]) => `${key}: ${String(value).trim()}`)
+    .join("\n");
+  const additionalEvidence: AiCampaignSetupEvidenceSource[] = [];
+  if (profile) {
+    additionalEvidence.push({
+      id: "profile-1",
+      kind: "BUSINESS_PROFILE",
+      url: profile.websiteUrl ?? null,
+      title: "Saved Business Profile",
+      retrievedAt,
+      summary: profileSummary.slice(0, 4_000),
+      trustLevel: "MEDIUM",
+    });
+  }
+  if (briefSummary) {
+    additionalEvidence.push({
+      id: "campaign-brief-1",
+      kind: "CAMPAIGN_BRIEF",
+      url: null,
+      title: "Advertiser campaign brief",
+      retrievedAt,
+      summary: briefSummary.slice(0, 4_000),
+      trustLevel: "MEDIUM",
+    });
+  }
+  if (template) {
+    additionalEvidence.push({
+      id: "campaign-template-1",
+      kind: "CAMPAIGN_TEMPLATE",
+      url: null,
+      title: `AdSyntra template: ${template.name}`,
+      retrievedAt,
+      summary: [
+        `Template ID: ${template.id}`,
+        `Template version: ${template.version}`,
+        `Objective: ${template.objective}`,
+        `Providers: ${template.providers.join(", ")}`,
+        `Google campaign type: ${template.googleCampaignType}`,
+        `Google performance goal: ${template.googlePerformanceGoal}`,
+        `Meta optimization goal: ${template.metaOptimizationGoal}`,
+        template.marketingPlaybook?.strategy.whyThisFits ?? "",
+      ].filter(Boolean).join("\n").slice(0, 4_000),
+      trustLevel: "HIGH",
+    });
+  }
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
 
-  const userEvidence = createUserInputEvidenceSource(intake);
+  const userEvidence = createUserInputEvidenceSource(submittedIntake);
   let research: WebsiteResearchResult;
   try {
     research = await researchBusinessWebsite(intake.websiteUrl, {
@@ -187,8 +324,66 @@ async function prepareBusinessContext(
     };
   }
 
+  if (research.status === "NOT_PROVIDED") warnings.push("Website research was skipped because no public website URL was available.");
+  else if (research.status === "UNAVAILABLE" || research.status === "DISALLOWED") warnings.push("Website research could not provide usable evidence; business claims must remain limited to saved or advertiser-supplied facts.");
+  else if (research.status === "PARTIAL") warnings.push("Website research was partial; review the listed research limitations.");
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
-  const evidence = summarizeResearch(research, userEvidence);
+  const evidence = summarizeResearch(research, userEvidence, additionalEvidence);
+  const campaignContextSnapshot = {
+    businessProfile: {
+      source: profile ? "SAVED_BUSINESS_PROFILE" as const : "CAMPAIGN_INTAKE" as const,
+      retrievedAt,
+      lastUpdatedAt: profile?.updatedAt ? new Date(profile.updatedAt).toISOString() : null,
+      businessName: intake.businessName,
+      industry: {
+        code: profile?.industry?.code ?? "USER_PROVIDED",
+        label: intake.industry,
+      },
+      businessModel: profile?.businessModel ?? null,
+      websiteUrl: intake.websiteUrl,
+      countryCode: profile?.countryCode ?? profile?.address?.countryCode ?? null,
+      address: profile?.address ? {
+        locality: profile.address.locality,
+        administrativeArea: profile.address.administrativeArea ?? null,
+        postalCode: profile.address.postalCode ?? null,
+        countryCode: profile.address.countryCode,
+      } : null,
+      serviceAreas: profile?.serviceAreas ?? [],
+      description: profile?.description ?? null,
+      timezone: profile?.timezone ?? null,
+      currency: profile?.currency ?? null,
+    },
+    template: {
+      id: lease.templateId,
+      requestedVersion: lease.templateVersion,
+      resolvedVersion: template?.version ?? null,
+      catalogVersion: CAMPAIGN_TEMPLATE_CATALOG_VERSION,
+      name: template?.name ?? null,
+      lifecycleStatus: template?.lifecycleStatus ?? null,
+      objective: template?.objective ?? null,
+      providers: template?.providers ?? [],
+      googleCampaignType: template?.googleCampaignType ?? null,
+      googlePerformanceGoal: template?.googlePerformanceGoal ?? null,
+      metaOptimizationGoal: template?.metaOptimizationGoal ?? null,
+      marketingPlaybook: template?.marketingPlaybook ?? null,
+      hierarchy: template?.hierarchy ?? null,
+      status: template ? "RESOLVED" as const : "NOT_FOUND" as const,
+    },
+    campaignBrief,
+    evidenceProvenance: evidence.sources.map((source) => ({
+      id: source.id,
+      source: source.kind,
+      url: source.url,
+      retrievedAt: source.retrievedAt,
+      status: source.kind === "BUSINESS_PROFILE" ? "SAVED" as const
+        : source.kind === "CAMPAIGN_BRIEF" ? "ADVERTISER_SUPPLIED" as const
+          : source.kind === "CAMPAIGN_TEMPLATE" ? "CATALOG" as const
+            : source.kind.startsWith("WEBSITE_") || source.kind === "STRUCTURED_DATA" || source.kind === "PUBLIC_SEARCH_RESULT"
+              ? "RESEARCHED" as const : "ADVERTISER_SUPPLIED" as const,
+      trustLevel: source.trustLevel,
+    })),
+    warnings,
+  };
   const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey) {
     throw new GenerationTaskError("GROQ_API_KEY is not configured.", "AI_CONFIGURATION_MISSING", false);
@@ -198,6 +393,7 @@ async function prepareBusinessContext(
     intake,
     evidenceSources: evidence.sources,
     evidenceSummaries: evidence.summaries,
+    campaignContextSnapshot,
     schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
   });
   const systemPrompt = [
@@ -260,8 +456,9 @@ async function prepareBusinessContext(
 
   return {
     normalizedContext: {
-      schemaVersion: "1.0.0",
+      schemaVersion: "1.1.0",
       blueprint,
+      contextSnapshot: campaignContextSnapshot,
       research: {
         status: research.status,
         limitations: research.limitations.slice(0, 30),
@@ -333,7 +530,7 @@ async function generateSharedLogo(
   try {
     const generated = await generateAiLogoConceptMedia({
       businessName,
-      industry: intake.industry,
+      industry: context.contextSnapshot?.businessProfile?.industry?.label ?? intake.industry,
       generationKey: lease.idempotencyKey,
       signal,
     });

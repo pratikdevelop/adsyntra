@@ -178,16 +178,29 @@ function validateFieldEvidenceRules(
     throw new CampaignTemplatePersonalizationValidationError("A campaign location can only be suggested from explicit location evidence.");
   }
 
-  if (field === "locationOverride") {
-    const locationEvidence = evidence.some(({ sourceId }) => {
-      const source = trustedSources.get(sourceId);
-      return source?.kind === "PROFILE_ADDRESS" ||
-        source?.kind === "PROFILE_SERVICE_AREA" ||
-        source?.kind === "WEBSITE_PAGE";
-    });
-    if (!locationEvidence) {
-      throw new CampaignTemplatePersonalizationValidationError("Location suggestions must cite an address, service-area or website source.");
-    }
+  const citedSources = evidence
+    .map(({ sourceId }) => trustedSources.get(sourceId))
+    .filter((source): source is TrustedPersonalizationEvidence => Boolean(source));
+
+  const allowedKindsByField: Partial<Record<CampaignTemplatePersonalizationField, string[]>> = {
+    productOrService: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
+    differentiator: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
+    offer: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
+    locationOverride: ["PROFILE_ADDRESS", "PROFILE_SERVICE_AREA", "WEBSITE_PAGE"],
+  };
+  const allowedKinds = allowedKindsByField[field];
+  if (allowedKinds && citedSources.some((source) => !allowedKinds.includes(source.kind))) {
+    throw new CampaignTemplatePersonalizationValidationError(
+      `The ${field} suggestion cites a source that is not suitable for that field.`,
+    );
+  }
+
+  if (field === "locationOverride" && !citedSources.some((source) =>
+    source.kind === "PROFILE_ADDRESS" ||
+    source.kind === "PROFILE_SERVICE_AREA" ||
+    source.kind === "WEBSITE_PAGE"
+  )) {
+    throw new CampaignTemplatePersonalizationValidationError("Location suggestions must cite an address, service-area or website source.");
   }
 }
 

@@ -6,6 +6,8 @@ const ownedFiles = [
   "src/services/ai-campaign-generation-job.service.ts",
   "src/services/ai-campaign-generation-job.service.test.ts",
   "src/services/ai-campaign-generation-worker.service.ts",
+  "src/ai-campaign-setup/context-review.ts",
+  "src/ai-campaign-setup/context-review.test.ts",
 ];
 
 const result = spawnSync(

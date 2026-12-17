@@ -111,6 +111,7 @@ export default function AiCampaignGenerationContextReview({
   onRefreshResearch,
 }: AiCampaignGenerationContextReviewProps) {
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const evidence = snapshot.evidenceProvenance ?? [];
   const hypotheses = snapshot.modelHypotheses ?? [];
   const warnings = snapshot.warnings ?? [];
@@ -120,8 +121,11 @@ export default function AiCampaignGenerationContextReview({
   const handleRefresh = async () => {
     if (!onRefreshResearch || refreshing) return;
     setRefreshing(true);
+    setRefreshError(null);
     try {
       await onRefreshResearch();
+    } catch {
+      setRefreshError("Website research could not be refreshed. Your existing context snapshot has been preserved.");
     } finally {
       setRefreshing(false);
     }
@@ -274,6 +278,8 @@ export default function AiCampaignGenerationContextReview({
             <ul>{warnings.map((item, index) => <li key={index}>{item}</li>)}</ul>
           </Alert>
         )}
+
+        {refreshError && <Alert severity="error">{refreshError}</Alert>}
 
         {onRefreshResearch && (
           <Box>

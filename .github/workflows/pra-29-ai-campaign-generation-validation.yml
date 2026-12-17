@@ -71,9 +71,18 @@ jobs:
       - name: Frontend generation-session tests
         working-directory: frontend
         run: npm run test:ai-campaign-generation
+      - name: Campaign template handoff and builder regression tests
+        working-directory: frontend
+        run: npm run test:campaign-template-backlog
       - name: Focused AI campaign-generation TypeScript check
         working-directory: frontend
         run: npm run check:ai-campaign-generation-types
-      - name: Lint generation API client
+      - name: Lint AI campaign setup builder integration
         working-directory: frontend
-        run: npx eslint src/lib/ai-campaign-generation-api.ts
+        run: >-
+          npx eslint
+          src/lib/ai-campaign-generation-api.ts
+          src/features/campaign-builder/AiCampaignGenerationContextReview.tsx
+          src/features/campaign-builder/AiCampaignGenerationPanel.tsx
+          src/features/campaign-template-picker/campaign-template-handoff.ts
+          src/features/campaign-template-picker/campaign-template-picker.types.ts

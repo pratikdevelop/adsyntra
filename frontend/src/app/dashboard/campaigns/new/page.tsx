@@ -2547,6 +2547,9 @@ function CampaignBuilder({
   refresh: () => void;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const needsAiSetup = start.kind === "restored" || start.kind === "legacy" ||
+    (start.kind === "manual" && start.params.get("aiSetup") === "1");
+  const [aiSetupReady, setAiSetupReady] = useState(!needsAiSetup);
   // Refresh availability without silently adding a new platform to a draft.
   const [defaults] = useState(() => selectTemplatePlatforms(start, connections).selected);
   const selection = useMemo(() => selectTemplatePlatforms(start, connections, explicit ?? defaults),
@@ -13399,6 +13402,26 @@ function CampaignBuilder({
     return { applied, skipped, assetCount: mapped.length };
   };
 
+  if (needsAiSetup && !aiSetupReady && userId) {
+    return (
+      <AiCampaignGenerationPanel
+        start={start}
+        ownerUserId={userId}
+        getToken={getToken}
+        selectedProviders={selectedPlatforms.filter(
+          (provider): provider is "googleAds" | "metaAds" =>
+            provider === "googleAds" || provider === "metaAds",
+        )}
+        businessName={businessName}
+        websiteUrl={websiteUrl}
+        industry={start.params.get("industry") ?? "Not sure"}
+        businessDescription={start.params.get("businessDescription") ?? ""}
+        onApplyGeneratedOutputs={applyAiGeneratedOutputs}
+        onReady={() => setAiSetupReady(true)}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col p-2">
       <Paper
@@ -13422,22 +13445,6 @@ function CampaignBuilder({
 
       {templateMarketingPlaybook && (
         <CampaignTemplateBuilderGuidance playbook={templateMarketingPlaybook} />
-      )}
-
-      {start.kind === "restored" && userId && (
-        <AiCampaignGenerationPanel
-          start={start}
-          ownerUserId={userId}
-          getToken={getToken}
-          selectedProviders={selectedPlatforms.filter(
-            (provider): provider is "googleAds" | "metaAds" =>
-              provider === "googleAds" || provider === "metaAds",
-          )}
-          businessName={businessName}
-          websiteUrl={websiteUrl}
-          businessDescription={start.params.get("businessDescription") ?? ""}
-          onApplyGeneratedOutputs={applyAiGeneratedOutputs}
-        />
       )}
 
       {

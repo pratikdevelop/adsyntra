@@ -259,6 +259,26 @@ test("running worker executes Google and Meta handlers concurrently after shared
   await AiCampaignGenerationJobModel.init();
   await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: workerOwnerId });
 
+  const job = await createJob(workerOwnerId, "worker-parallel-provider-branches");
+  await AiCampaignGenerationJobModel.updateOne(
+    { _id: job._id, ownerUserId: workerOwnerId },
+    {
+      $set: {
+        status: "queued",
+        "tasks.businessContext.status": "succeeded",
+        "tasks.logo.status": "succeeded",
+        "tasks.googleAds.status": "queued",
+        "tasks.metaAds.status": "queued",
+        sharedLogoAssetId: "one-shared-logo",
+        normalizedContext: {
+          schemaVersion: "1.0.0",
+          blueprint: { businessProfile: { businessName: "Northstar Clothing" } },
+          capabilityResolution: { providers: {} },
+        },
+      },
+    },
+  ).exec();
+
   let releaseHandlers!: () => void;
   let resolveBothStarted!: () => void;
   const bothStarted = new Promise<void>((resolve) => {
@@ -289,29 +309,10 @@ test("running worker executes Google and Meta handlers concurrently after shared
       pollIntervalMs: 5,
       providerConcurrency: { googleAds: 1, metaAds: 1, shared: 1 },
     },
+    { jobId: String(job._id) },
   );
 
   try {
-    const job = await createJob(workerOwnerId, "worker-parallel-provider-branches");
-    await AiCampaignGenerationJobModel.updateOne(
-      { _id: job._id, ownerUserId: workerOwnerId },
-      {
-        $set: {
-          status: "queued",
-          "tasks.businessContext.status": "succeeded",
-          "tasks.logo.status": "succeeded",
-          "tasks.googleAds.status": "queued",
-          "tasks.metaAds.status": "queued",
-          sharedLogoAssetId: "one-shared-logo",
-          normalizedContext: {
-            schemaVersion: "1.0.0",
-            blueprint: { businessProfile: { businessName: "Northstar Clothing" } },
-            capabilityResolution: { providers: {} },
-          },
-        },
-      },
-    ).exec();
-
     let timeout: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       bothStarted,

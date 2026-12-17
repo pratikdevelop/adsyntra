@@ -26,6 +26,9 @@ const integrationConfig = {
   providerConcurrency: { googleAds: 1, metaAds: 1, shared: 1 },
 };
 
+const claimForJob = (jobId: string, tasks?: Array<"businessContext" | "logo" | "googleAds" | "metaAds">) =>
+  claimNextGenerationTask(integrationConfig, new Date(), tasks ?? ["businessContext", "logo", "googleAds", "metaAds"], jobId);
+
 async function createJob(ownerUserId: string, idempotencyKey: string) {
   return AiCampaignGenerationJobModel.create({
     ownerUserId,
@@ -60,13 +63,13 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
   try {
     const job = await createJob(prerequisiteTestOwnerId, "worker-prerequisite-flow");
 
-    const contextLease = await claimNextGenerationTask(integrationConfig);
+    const contextLease = await claimForJob(String(job._id));
     assert.ok(contextLease);
     assert.equal(contextLease.task, "businessContext");
     assert.equal(await heartbeatGenerationTask(contextLease, integrationConfig), true);
 
     // While context is running, dependent work cannot be claimed.
-    assert.equal(await claimNextGenerationTask(integrationConfig), null);
+    assert.equal(await claimForJob(String(job._id)), null);
 
     assert.equal(
       await recordGenerationTaskCheckpoint(contextLease, {
@@ -74,16 +77,16 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
       }),
       true,
     );
-    await completeGenerationTask(contextLease, {
+    assert.equal(await completeGenerationTask(contextLease, {
       assetIds: ["context-evidence-1"],
       normalizedContext: {
         schemaVersion: "1.0.0",
         blueprint: { businessProfile: { businessName: "Northstar Clothing" } },
         capabilityResolution: { providers: {} },
       },
-    });
+    }), true);
 
-    const logoLease = await claimNextGenerationTask(integrationConfig);
+    const logoLease = await claimForJob(String(job._id));
     assert.ok(logoLease);
     assert.equal(logoLease.task, "logo");
     assert.equal(logoLease.normalizedContext?.schemaVersion, "1.0.0");
@@ -103,8 +106,8 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
     // Google and Meta can each hold a lease at the same time after the shared
     // context + logo prerequisites have been checkpointed.
     const [googleLease, metaLease] = await Promise.all([
-      claimNextGenerationTask(integrationConfig, new Date(), ["googleAds"]),
-      claimNextGenerationTask(integrationConfig, new Date(), ["metaAds"]),
+      claimForJob(String(job._id), ["googleAds"]),
+      claimForJob(String(job._id), ["metaAds"]),
     ]);
     assert.ok(googleLease);
     assert.ok(metaLease);
@@ -123,10 +126,12 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
       false,
     );
 
-    await Promise.all([
+    const [googleCompleted, metaCompleted] = await Promise.all([
       completeGenerationTask(googleLease, { assetIds: ["google-creative-1"] }),
       completeGenerationTask(metaLease, { assetIds: ["meta-creative-1"] }),
     ]);
+    assert.equal(googleCompleted, true);
+    assert.equal(metaCompleted, true);
 
     const saved = await AiCampaignGenerationJobModel.findById(job._id).exec();
     assert.ok(saved);
@@ -151,8 +156,8 @@ test("Mongo worker reclaims an expired task lease with a new token and higher at
   await AiCampaignGenerationJobModel.init();
   await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: recoveryTestOwnerId });
   try {
-    await createJob(recoveryTestOwnerId, "worker-expired-lease");
-    const first = await claimNextGenerationTask(integrationConfig);
+    const job = await createJob(recoveryTestOwnerId, "worker-expired-lease");
+    const first = await claimForJob(String(job._id));
     assert.ok(first);
     assert.equal(first.task, "businessContext");
 
@@ -161,7 +166,7 @@ test("Mongo worker reclaims an expired task lease with a new token and higher at
       { $set: { "tasks.businessContext.leaseExpiresAt": new Date(Date.now() - 5_000) } },
     ).exec();
 
-    const recovered = await claimNextGenerationTask(integrationConfig);
+    const recovered = await claimForJob(String(job._id));
     assert.ok(recovered);
     assert.equal(recovered.task, "businessContext");
     assert.notEqual(recovered.leaseToken, first.leaseToken);

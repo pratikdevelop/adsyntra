@@ -343,6 +343,27 @@ test("version-two handoff preserves metadata and rejects incomplete v2 governanc
   assert.equal(legacyV1.kind, "restored");
 });
 
+test("restored handoff exposes the persisted backend generation-session ID", () => {
+  const generationSessionId = "65fd8ce1de52b2f9b2f0a123";
+  const restored = resolveCampaignTemplate(shortLink, () => JSON.stringify({
+    ...stored,
+    generationSessionId,
+  }));
+  assert.equal(restored.kind, "restored");
+  assert.equal(restored.generationSessionId, generationSessionId);
+
+  const legacy = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
+  assert.equal(legacy.kind, "restored");
+  assert.equal(legacy.generationSessionId, undefined);
+
+  const malformed = resolveCampaignTemplate(shortLink, () => JSON.stringify({
+    ...stored,
+    generationSessionId: "   ",
+  }));
+  assert.equal(malformed.kind, "restored");
+  assert.equal(malformed.generationSessionId, undefined);
+});
+
 test("v1 handoff is read once and supports omitted optional fields", () => {
   const calls = [];
   const result = resolveCampaignTemplate(shortLink, key => {

@@ -191,6 +191,7 @@ export async function claimNextGenerationTask(
   allowedTasks: GenerationTaskName[] = [...GENERATION_TASK_NAMES],
   jobId?: string,
 ): Promise<GenerationTaskLease | null> {
+  if (jobId && !Types.ObjectId.isValid(jobId)) return null;
   for (const task of GENERATION_TASK_NAMES) {
     if (!allowedTasks.includes(task)) continue;
     const leaseToken = randomUUID();
@@ -244,7 +245,7 @@ export async function heartbeatGenerationTask(
   if (!Types.ObjectId.isValid(lease.jobId)) return false;
   const path = `tasks.${lease.task}`;
   const result = await AiCampaignGenerationJobModel.updateOne(
-    { _id: lease.jobId, status: { $ne: "cancelled" }, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
+    { _id: lease.jobId, ownerUserId: lease.ownerUserId, status: { $ne: "cancelled" }, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
     { $set: {
       [`${path}.lastHeartbeatAt`]: now,
       [`${path}.leaseExpiresAt`]: new Date(now.getTime() + config.leaseDurationMs),
@@ -293,7 +294,7 @@ export async function completeGenerationTask(
   if (result.normalizedContext) set.normalizedContext = result.normalizedContext;
   if (lease.task === "logo" && result.sharedLogoAssetId) set.sharedLogoAssetId = result.sharedLogoAssetId;
   const update = await AiCampaignGenerationJobModel.updateOne(
-    { _id: lease.jobId, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
+    { _id: lease.jobId, ownerUserId: lease.ownerUserId, status: { $ne: "cancelled" }, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
     { $set: set, $unset: { [`${path}.leaseToken`]: 1, [`${path}.leaseExpiresAt`]: 1, [`${path}.nextAttemptAt`]: 1 } },
   ).exec();
   if (update.modifiedCount !== 1) return false;

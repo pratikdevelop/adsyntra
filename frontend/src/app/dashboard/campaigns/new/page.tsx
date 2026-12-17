@@ -2897,7 +2897,7 @@ function CampaignBuilder({
   const [googleDisplayDescriptions, setGoogleDisplayDescriptions] = useState(prefill.googleDescriptions);
   const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);
   const [googleDisplaySquareImageUrl, setGoogleDisplaySquareImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplaySquareImageUrl);
-  const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
+  const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
   const [googleDisplayBusinessName, setGoogleDisplayBusinessName] = useState(prefill.googleBusinessName);
   const [googleDemandGenFormat, setGoogleDemandGenFormat] = useState<
     "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL" | "PRODUCT_FEED"
@@ -13167,6 +13167,7 @@ function CampaignBuilder({
 
     for (const asset of mapped.filter((item) => item.kind === "TEXT" && item.textContent)) {
       let copy: {
+        capabilityId?: string;
         platform?: string;
         campaignType?: string;
         adFormat?: string;

@@ -1,14 +1,7 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
-
-const ALLOWED_QUERY_KEYS = [
-  "businessDescription",
-  "businessName",
-  "objective",
-  "q",
-  "provider",
-] as const;
+import { copyAllowedCampaignTemplateQueryParams } from "@/features/campaign-template-picker/campaign-template-query-params";
 
 export async function GET(request: Request) {
   try {
@@ -30,12 +23,7 @@ export async function GET(request: Request) {
 
     const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
     const requestUrl = new URL(request.url);
-    const params = new URLSearchParams();
-
-    for (const key of ALLOWED_QUERY_KEYS) {
-      const value = requestUrl.searchParams.get(key);
-      if (value !== null) params.set(key, value);
-    }
+    const params = copyAllowedCampaignTemplateQueryParams(requestUrl.searchParams);
 
     const response = await axios.get(
       `${backendUrl}/api/campaign-templates?${params.toString()}`,

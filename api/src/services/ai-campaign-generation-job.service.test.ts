@@ -211,6 +211,7 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
   await mongoose.connect(integrationMongoUri);
   await Promise.all([
     AiCampaignGenerationJobModel.init(),
+    AssetModel.init(),
     AdAccountModel.init(),
     ProviderConnectionModel.init(),
   ]);

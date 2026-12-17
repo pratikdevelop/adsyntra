@@ -92,7 +92,14 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
     const logoLease = await claimForJob(String(job._id));
     assert.ok(logoLease);
     assert.equal(logoLease.task, "logo");
+    assert.equal(logoLease.ownerUserId, prerequisiteTestOwnerId);
     assert.equal(logoLease.normalizedContext?.schemaVersion, "1.0.0");
+    const logoSnapshot = await AiCampaignGenerationJobModel.findById(job._id)
+      .select("+tasks.logo.leaseToken")
+      .lean()
+      .exec();
+    assert.equal(logoSnapshot?.tasks.logo.status, "running");
+    assert.equal(logoSnapshot?.tasks.logo.leaseToken, logoLease.leaseToken);
     const sharedLogoId = "asset-shared-logo";
     assert.equal(
       await recordGenerationTaskCheckpoint(logoLease, {

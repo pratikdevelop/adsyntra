@@ -424,10 +424,11 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     assert.deepEqual(recovered.tasks?.metaAds?.assetIds, ["meta-asset-preserve"]);
   } finally {
     if (mongoose.connection.readyState !== 0) {
+      const integrationOwners = ["owner-a", "owner-b"];
       await Promise.all([
-        AiCampaignGenerationJobModel.deleteMany({}),
-        AdAccountModel.deleteMany({}),
-        ProviderConnectionModel.deleteMany({}),
+        AiCampaignGenerationJobModel.deleteMany({ ownerUserId: { $in: integrationOwners } }),
+        AdAccountModel.deleteMany({ userId: { $in: integrationOwners } }),
+        ProviderConnectionModel.deleteMany({ userId: { $in: integrationOwners } }),
       ]);
       await mongoose.disconnect();
     }

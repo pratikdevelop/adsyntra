@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import mongoose from "mongoose";
+import AdAccountModel from "../models/ad-account.model.js";
+import AiCampaignGenerationJobModel from "../models/ai-campaign-generation-job.model.js";
+import ProviderConnectionModel from "../models/provider-connection.model.js";
 import {
   parseStartGenerationJobInput,
   parseRetryGenerationJobInput,
   buildGenerationRetryPlan,
   GenerationJobStateConflictError,
   buildGenerationCancellationPlan,
+  cancelGenerationJobForOwner,
+  getGenerationJobForOwner,
+  GenerationJobConflictError,
+  GenerationJobNotFoundError,
+  retryGenerationJobForOwner,
+  startOrResumeGenerationJob,
 } from "./ai-campaign-generation-job.service.js";
 
 const validRequest = {
@@ -176,4 +186,150 @@ test("rejects client-supplied provider account ownership snapshots", () => {
     }),
     /Unsupported generation job field: providerAccounts/,
   );
+});
+
+
+const integrationMongoUri = process.env.AI_CAMPAIGN_TEST_MONGO_URI;
+
+test("Mongo-backed generation jobs enforce idempotency, ownership and recoverable lifecycle", {
+  skip: integrationMongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
+}, async (t) => {
+  assert.ok(integrationMongoUri);
+  await mongoose.connect(integrationMongoUri);
+  await Promise.all([
+    AiCampaignGenerationJobModel.init(),
+    AdAccountModel.init(),
+    ProviderConnectionModel.init(),
+  ]);
+  await Promise.all([
+    AiCampaignGenerationJobModel.deleteMany({}),
+    AdAccountModel.deleteMany({}),
+    ProviderConnectionModel.deleteMany({}),
+  ]);
+
+  try {
+    const input = parseStartGenerationJobInput(validRequest);
+    const connection = await ProviderConnectionModel.create({
+      userId: "owner-a",
+      provider: "googleAds",
+      status: "connected",
+      credentials: {
+        accessToken: { version: 1, iv: "test-iv", authTag: "test-tag", ciphertext: "test-ciphertext" },
+        refreshToken: null,
+        expiresAt: null,
+      },
+      scopes: [],
+      connectedAt: new Date(),
+    });
+    await AdAccountModel.create({
+      userId: "owner-a",
+      connectionId: connection._id,
+      provider: "googleAds",
+      externalAccountId: "123-456-7890",
+      name: "Owner A Google account",
+      status: "active",
+      isSelected: true,
+    });
+
+    const first = await startOrResumeGenerationJob("owner-a", input);
+    const second = await startOrResumeGenerationJob("owner-a", input);
+    assert.equal(first.reused, false);
+    assert.equal(second.reused, true);
+    assert.equal(first.job.generationSessionId, second.job.generationSessionId);
+
+    const firstJobId = String(first.job.generationSessionId);
+    const storedFirst = await getGenerationJobForOwner("owner-a", firstJobId);
+    assert.equal(storedFirst.providerAccounts.googleAds.externalAccountId, "123-456-7890");
+    assert.equal(storedFirst.providerAccounts.metaAds, undefined);
+
+    await assert.rejects(
+      () => startOrResumeGenerationJob("owner-a", {
+        ...input,
+        intake: { ...input.intake, businessName: "Different business" },
+      }),
+      GenerationJobConflictError,
+    );
+
+    const otherOwner = await startOrResumeGenerationJob("owner-b", input);
+    assert.notEqual(otherOwner.job.generationSessionId, first.job.generationSessionId);
+    assert.equal(otherOwner.job.providerAccounts?.googleAds, undefined);
+    await assert.rejects(
+      () => getGenerationJobForOwner("owner-b", firstJobId),
+      GenerationJobNotFoundError,
+    );
+    await assert.rejects(
+      () => retryGenerationJobForOwner("owner-b", firstJobId, {}),
+      GenerationJobNotFoundError,
+    );
+    await assert.rejects(
+      () => cancelGenerationJobForOwner("owner-b", firstJobId),
+      GenerationJobNotFoundError,
+    );
+
+    await AiCampaignGenerationJobModel.updateOne(
+      { _id: firstJobId, ownerUserId: "owner-a" },
+      {
+        $set: {
+          status: "partially_completed",
+          "tasks.businessContext.status": "succeeded",
+          "tasks.logo.status": "succeeded",
+          "tasks.googleAds.status": "failed",
+          "tasks.metaAds.status": "succeeded",
+          "tasks.metaAds.assetIds": ["meta-asset-keep"],
+        },
+      },
+    ).exec();
+
+    const retry = await retryGenerationJobForOwner("owner-a", firstJobId, { tasks: ["googleAds"] });
+    assert.deepEqual(retry.retriedTasks, ["googleAds"]);
+    const afterRetry = await getGenerationJobForOwner("owner-a", firstJobId);
+    assert.equal(afterRetry.tasks.googleAds.status, "queued");
+    assert.equal(afterRetry.tasks.metaAds.status, "succeeded");
+    assert.deepEqual(afterRetry.tasks.metaAds.assetIds, ["meta-asset-keep"]);
+
+    const cancelInput = {
+      ...input,
+      draftId: "draft-cancel-123",
+      idempotencyKey: "generation-cancel-123",
+    };
+    const cancelCreated = await startOrResumeGenerationJob("owner-a", cancelInput);
+    const cancelJobId = String(cancelCreated.job.generationSessionId);
+    await AiCampaignGenerationJobModel.updateOne(
+      { _id: cancelJobId, ownerUserId: "owner-a" },
+      {
+        $set: {
+          status: "generating",
+          "tasks.businessContext.status": "succeeded",
+          "tasks.logo.status": "succeeded",
+          "tasks.googleAds.status": "running",
+          "tasks.googleAds.leaseToken": "test-lease",
+          "tasks.metaAds.status": "succeeded",
+          "tasks.metaAds.assetIds": ["meta-asset-preserve"],
+        },
+      },
+    ).exec();
+
+    const cancelled = await cancelGenerationJobForOwner("owner-a", cancelJobId);
+    assert.equal(cancelled.cancelled, true);
+    assert.equal(cancelled.job.status, "cancelled");
+    assert.equal(cancelled.job.tasks.googleAds.status, "cancelled");
+    assert.equal(cancelled.job.tasks.metaAds.status, "succeeded");
+    assert.deepEqual(cancelled.job.tasks.metaAds.assetIds, ["meta-asset-preserve"]);
+
+    // A fresh database connection can recover the saved job and task states.
+    await mongoose.disconnect();
+    await mongoose.connect(integrationMongoUri);
+    const recovered = await getGenerationJobForOwner("owner-a", cancelJobId);
+    assert.equal(recovered.status, "cancelled");
+    assert.deepEqual(recovered.tasks.metaAds.assetIds, ["meta-asset-preserve"]);
+  } finally {
+    if (mongoose.connection.readyState !== 0) {
+      await Promise.all([
+        AiCampaignGenerationJobModel.deleteMany({}),
+        AdAccountModel.deleteMany({}),
+        ProviderConnectionModel.deleteMany({}),
+      ]);
+      await mongoose.disconnect();
+    }
+  }
 });

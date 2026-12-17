@@ -104,6 +104,13 @@ interface PersistedCampaignContext {
       status: "SAVED" | "ADVERTISER_SUPPLIED" | "CATALOG" | "RESEARCHED";
       trustLevel: "HIGH" | "MEDIUM" | "LOW";
     }>;
+    modelHypotheses: Array<{
+      fieldPath: string;
+      summary: string;
+      evidenceIds: string[];
+      confidence: number | null;
+      requiresAdvertiserConfirmation: true;
+    }>;
     warnings: string[];
   };
   research: {
@@ -329,6 +336,11 @@ async function prepareBusinessContext(
   else if (research.status === "PARTIAL") warnings.push("Website research was partial; review the listed research limitations.");
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
   const evidence = summarizeResearch(research, userEvidence, additionalEvidence);
+  if (research.status === "COMPLETE" || research.status === "PARTIAL") {
+    warnings.push(
+      "Website sources include retrieval timestamps, but published content dates could not be independently verified; confirm prices, offers, availability and other time-sensitive details.",
+    );
+  }
   const campaignContextSnapshot = {
     businessProfile: {
       source: profile ? "SAVED_BUSINESS_PROFILE" as const : "CAMPAIGN_INTAKE" as const,
@@ -382,6 +394,36 @@ async function prepareBusinessContext(
               ? "RESEARCHED" as const : "ADVERTISER_SUPPLIED" as const,
       trustLevel: source.trustLevel,
     })),
+    modelHypotheses: [
+      ...blueprint.strategy.audiences.map((audience, index) => ({
+        fieldPath: `strategy.audiences[${index}]`,
+        summary: `${audience.name}: ${audience.description}`,
+        evidenceIds: audience.evidenceIds,
+        confidence: audience.confidence,
+        requiresAdvertiserConfirmation: true as const,
+      })),
+      ...blueprint.strategy.recommendedChannels.map((channel, index) => ({
+        fieldPath: `strategy.recommendedChannels[${index}]`,
+        summary: `${channel.provider}: ${channel.rationale}`,
+        evidenceIds: channel.evidenceIds,
+        confidence: null,
+        requiresAdvertiserConfirmation: true as const,
+      })),
+      ...(["googleAds", "metaAds"] as const).map((provider) => ({
+        fieldPath: `providerRecommendations.${provider}`,
+        summary: blueprint.providerRecommendations[provider].rationale,
+        evidenceIds: blueprint.providerRecommendations[provider].evidenceIds,
+        confidence: null,
+        requiresAdvertiserConfirmation: true as const,
+      })),
+      ...(blueprint.targeting.geoStatus === "SUGGESTED_REQUIRES_CONFIRMATION" ? [{
+        fieldPath: "targeting.includedLocations",
+        summary: blueprint.targeting.includedLocations.map((location) => location.name).join(", "),
+        evidenceIds: blueprint.targeting.includedLocations.flatMap((location) => location.evidenceIds),
+        confidence: null,
+        requiresAdvertiserConfirmation: true as const,
+      }] : []),
+    ],
     warnings,
   };
   const apiKey = process.env.GROQ_API_KEY?.trim();

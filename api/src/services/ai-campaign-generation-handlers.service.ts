@@ -615,9 +615,24 @@ async function generateProviderCreatives(
   }
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
 
-  if (!result.generatedCapabilityCopies.length && !result.generatedAssets.length) {
-    const message = result.errors[0]?.message ?? result.assetErrors[0]?.message ?? "Provider creative generation returned no usable output.";
-    throw new GenerationTaskError(message, "EMPTY_PROVIDER_CREATIVE_RESULT", true);
+  const missingCopyCount = hasExistingCopy ? 0 : 1;
+  const requiredImageCount = missingAssetRequests.reduce(
+    (total, request) => total + request.requestedCount,
+    0,
+  );
+  if (
+    (missingCopyCount > 0 && result.generatedCapabilityCopies.length === 0) ||
+    result.generatedAssets.length < requiredImageCount
+  ) {
+    const message =
+      result.errors[0]?.message ??
+      result.assetErrors[0]?.message ??
+      "The provider creative generator did not return every required draft output.";
+    throw new GenerationTaskError(
+      message,
+      "INCOMPLETE_PROVIDER_CREATIVE_RESULT",
+      true,
+    );
   }
 
   const savedIds = await saveProviderCreativeOutputs(

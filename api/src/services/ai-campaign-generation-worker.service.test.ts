@@ -8,6 +8,7 @@ import {
   completeGenerationTask,
   heartbeatGenerationTask,
   recordGenerationTaskCheckpoint,
+  startGenerationWorker,
   type GenerationTaskLease,
 } from "./ai-campaign-generation-worker.service.js";
 
@@ -190,6 +191,111 @@ test("Mongo worker reclaims an expired task lease with a new token and higher at
     );
   } finally {
     await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: recoveryTestOwnerId });
+    await mongoose.disconnect();
+  }
+});
+
+
+test("running worker executes Google and Meta handlers concurrently after shared prerequisites", {
+  skip: mongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
+}, async () => {
+  const workerOwnerId = "ai-generation-worker-parallel-loop-owner";
+  await mongoose.connect(mongoUri!);
+  await AiCampaignGenerationJobModel.init();
+  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: workerOwnerId });
+
+  let releaseHandlers!: () => void;
+  let resolveBothStarted!: () => void;
+  const bothStarted = new Promise<void>((resolve) => {
+    resolveBothStarted = resolve;
+  });
+  const releaseGate = new Promise<void>((resolve) => {
+    releaseHandlers = resolve;
+  });
+  const startedProviders = new Set<string>();
+  const worker = startGenerationWorker(
+    {
+      googleAds: async (lease) => {
+        startedProviders.add(lease.task);
+        if (startedProviders.size === 2) resolveBothStarted();
+        await releaseGate;
+        return { assetIds: ["google-parallel-asset"] };
+      },
+      metaAds: async (lease) => {
+        startedProviders.add(lease.task);
+        if (startedProviders.size === 2) resolveBothStarted();
+        await releaseGate;
+        return { assetIds: ["meta-parallel-asset"] };
+      },
+    },
+    {
+      ...integrationConfig,
+      concurrency: 2,
+      pollIntervalMs: 5,
+      providerConcurrency: { googleAds: 1, metaAds: 1, shared: 1 },
+    },
+  );
+
+  try {
+    const job = await createJob(workerOwnerId, "worker-parallel-provider-branches");
+    await AiCampaignGenerationJobModel.updateOne(
+      { _id: job._id, ownerUserId: workerOwnerId },
+      {
+        $set: {
+          status: "queued",
+          "tasks.businessContext.status": "succeeded",
+          "tasks.logo.status": "succeeded",
+          "tasks.googleAds.status": "queued",
+          "tasks.metaAds.status": "queued",
+          sharedLogoAssetId: "one-shared-logo",
+          normalizedContext: {
+            schemaVersion: "1.0.0",
+            blueprint: { businessProfile: { businessName: "Northstar Clothing" } },
+            capabilityResolution: { providers: {} },
+          },
+        },
+      },
+    ).exec();
+
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      bothStarted,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error("Google and Meta handlers did not start concurrently.")),
+          10_000,
+        );
+      }),
+    ]);
+    if (timeout) clearTimeout(timeout);
+
+    assert.deepEqual([...startedProviders].sort(), ["googleAds", "metaAds"]);
+    releaseHandlers();
+
+    const deadline = Date.now() + 10_000;
+    let completed = false;
+    while (Date.now() < deadline) {
+      const latest = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
+      if (
+        latest?.tasks.googleAds.status === "succeeded" &&
+        latest?.tasks.metaAds.status === "succeeded"
+      ) {
+        completed = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(completed, true);
+
+    const finalJob = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
+    assert.equal(finalJob?.status, "completed");
+    assert.equal(finalJob?.sharedLogoAssetId, "one-shared-logo");
+    assert.deepEqual(finalJob?.tasks.googleAds.assetIds, ["google-parallel-asset"]);
+    assert.deepEqual(finalJob?.tasks.metaAds.assetIds, ["meta-parallel-asset"]);
+  } finally {
+    releaseHandlers();
+    await worker.stop();
+    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: workerOwnerId });
     await mongoose.disconnect();
   }
 });

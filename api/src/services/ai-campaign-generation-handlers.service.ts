@@ -328,12 +328,34 @@ async function generateSharedLogo(
   const context = getContext(lease);
   const intake = parseIntake(lease);
   const businessName = context.blueprint.businessProfile.businessName;
-  const { media, prompt } = await generateAiLogoConceptMedia({
-    businessName,
-    industry: intake.industry,
-    generationKey: lease.idempotencyKey,
-    signal,
-  });
+  let media: Awaited<ReturnType<typeof generateAiLogoConceptMedia>>["media"];
+  let prompt: string;
+  try {
+    const generated = await generateAiLogoConceptMedia({
+      businessName,
+      industry: intake.industry,
+      generationKey: lease.idempotencyKey,
+      signal,
+    });
+    media = generated.media;
+    prompt = generated.prompt;
+  } catch (error) {
+    if (signal.aborted) {
+      throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
+    }
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      const retryable = status === undefined || status === 408 || status === 429 || status >= 500;
+      throw new GenerationTaskError(
+        status ? `Logo image provider returned HTTP ${status}.` : "Logo image provider request failed.",
+        status === 429 ? "IMAGE_PROVIDER_RATE_LIMITED" : "LOGO_IMAGE_PROVIDER_FAILED",
+        retryable,
+      );
+    }
+    const message = error instanceof Error ? error.message : "Logo concept generation failed.";
+    const retryable = !/missing|not configured|unsupported|invalid|permission|policy/i.test(message);
+    throw new GenerationTaskError(message.slice(0, 500), "LOGO_GENERATION_FAILED", retryable);
+  }
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
   if (media.isPlaceholder) {
     throw new GenerationTaskError("A development placeholder cannot be saved as a brand logo concept.", "PLACEHOLDER_LOGO_REJECTED", false);
@@ -635,7 +657,7 @@ async function generateProviderCreatives(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Provider creative generation failed.";
-    const retryable = !/Unsupported|invalid|not available|not configured|permission|policy/i.test(message);
+    const retryable = !/Unsupported|invalid|missing|not available|not configured|permission|policy/i.test(message);
     throw new GenerationTaskError(message.slice(0, 500), "PROVIDER_CREATIVE_GENERATION_FAILED", retryable);
   }
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);

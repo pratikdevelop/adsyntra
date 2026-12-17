@@ -162,3 +162,18 @@ test("cancellation marks only unfinished tasks and preserves successful outputs"
   assert.equal(job.tasks.metaAds.status, "succeeded");
   assert.equal(job.tasks.businessContext.status, "succeeded");
 });
+
+
+test("rejects client-supplied provider account ownership snapshots", () => {
+  assert.throws(
+    () => parseStartGenerationJobInput({
+      ...validRequest,
+      providerAccounts: {
+        googleAds: {
+          externalAccountId: "attacker-selected-account",
+        },
+      },
+    }),
+    /Unsupported generation job field: providerAccounts/,
+  );
+});

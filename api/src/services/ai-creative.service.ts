@@ -2101,6 +2101,7 @@ function buildMetaCreativePack(
 export async function generateCreativeVariations(
     userId: string,
     body: GenerateCreativeBody,
+    options: { skipCopyGeneration?: boolean } = {},
 ): Promise<CreativeGenerationResult> {
     const startedAt = Date.now();
 
@@ -2435,7 +2436,7 @@ export async function generateCreativeVariations(
     /* Generate campaign-targeted copy using only matching instruction records   */
     /* -------------------------------------------------------------------------- */
 
-    const capabilityCopyResult = campaignTargetMode
+    const capabilityCopyResult = campaignTargetMode && !options.skipCopyGeneration
         ? await generateCapabilitySpecificCopies({
             apiKey,
             apiKeyError: groqKeyError,

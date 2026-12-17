@@ -128,6 +128,14 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
       }),
       true,
     );
+    const contextSnapshot = await AiCampaignGenerationJobModel.findById(job._id)
+      .select("ownerUserId status tasks.businessContext.status +tasks.businessContext.leaseToken")
+      .lean()
+      .exec();
+    assert.equal(contextSnapshot?.ownerUserId, contextLease.ownerUserId);
+    assert.notEqual(contextSnapshot?.status, "cancelled");
+    assert.equal(contextSnapshot?.tasks.businessContext.status, "running");
+    assert.equal(contextSnapshot?.tasks.businessContext.leaseToken, contextLease.leaseToken);
     assert.equal(await completeGenerationTask(contextLease, {
       assetIds: ["context-evidence-1"],
       normalizedContext: {

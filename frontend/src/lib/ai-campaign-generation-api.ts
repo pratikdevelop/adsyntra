@@ -55,6 +55,7 @@ export interface AiCampaignGenerationJobResponse {
     _id?: string;
     generationSessionId?: string;
     status?: string;
+    contextRefreshId?: string;
     tasks?: Record<string, { status?: string; attemptCount?: number; assetIds?: string[] }>;
     normalizedContext?: {
       schemaVersion?: string;

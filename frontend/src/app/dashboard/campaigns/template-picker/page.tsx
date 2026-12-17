@@ -1065,7 +1065,7 @@ export default function CampaignTemplatePickerPage() {
       controller.abort();
       setLoadingTemplates(false);
     };
-  }, [industry, businessName, businessDescription, productOrService, objectiveFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
+  }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
 
   const openTemplate = (item: CampaignStarterTemplate) => {
     if (navigating) return;
@@ -1612,7 +1612,7 @@ export default function CampaignTemplatePickerPage() {
                                       onClick={() => applyPersonalizationSuggestion(suggestion)}
                                       sx={{ textTransform: "none", fontWeight: 800 }}
                                     >
-                                      {hasCurrentValue ? "Replace value" : suggestion.requiresConfirmation ? "Confirm & apply" : "Apply"}
+                                      {suggestion.requiresConfirmation ? "Confirm & apply" : hasCurrentValue ? "Replace value" : "Apply"}
                                     </Button>
                                   )}
                                   <Button size="small" color="inherit" onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>

@@ -1485,10 +1485,10 @@ export default function CampaignTemplatePickerPage() {
                     size="medium"
                     startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
                     onClick={analyzeBusinessForPersonalization}
-                    disabled={analyzingPersonalization || displayedBusinessProfileStatus === "LOADING"}
+                    disabled={analyzingPersonalization || displayedBusinessProfileStatus === "LOADING" || displayedBusinessProfileStatus === "MISSING"}
                     sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
                   >
-                    {analyzingPersonalization ? "Analyzing business…" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
+                    {analyzingPersonalization ? "Analyzing business…" : displayedBusinessProfileStatus === "MISSING" ? "Save Business Profile to use AI suggestions" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
                   </Button>
                 </Stack>
                 {savedBusinessProfile && (

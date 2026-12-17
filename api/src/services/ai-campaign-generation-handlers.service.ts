@@ -40,6 +40,7 @@ import type {
 import {
   createUploadedAsset,
   createTextAsset,
+  findGeneratedAssetsByKeys,
 } from "./asset-library.service.js";
 import {
   generateAiLogoConceptMedia,
@@ -455,8 +456,9 @@ async function saveProviderCreativeOutputs(
   result: CreativeGenerationResult,
   sharedLogoAssetId: string | undefined,
   signal: AbortSignal,
+  initialAssetIds: string[] = [],
 ): Promise<string[]> {
-  const savedIds: string[] = [...lease.taskAssetIds];
+  const savedIds: string[] = [...new Set([...lease.taskAssetIds, ...initialAssetIds])];
   for (let index = 0; index < result.generatedCapabilityCopies.length; index += 1) {
     if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
     const copy = result.generatedCapabilityCopies[index];
@@ -532,6 +534,50 @@ async function generateProviderCreatives(
   }
 
   const target = selectCreativeTarget(provider, capability);
+  const copyGenerationKey = `${lease.idempotencyKey}:copy:1`;
+  const expectedGenerationKeys = [
+    copyGenerationKey,
+    ...target.assetRequests.flatMap((request) =>
+      Array.from(
+        { length: request.requestedCount },
+        (_, index) => `${lease.idempotencyKey}:image:${request.requirementId}:${index + 1}`,
+      ),
+    ),
+  ];
+  const existingAssets = await findGeneratedAssetsByKeys(
+    lease.ownerUserId,
+    expectedGenerationKeys,
+  );
+  const existingByKey = new Map(existingAssets.map((asset) => [asset.generationKey, asset.id]));
+  const existingAssetIds = [...new Set(existingAssets.map((asset) => asset.id))];
+  const hasExistingCopy = existingByKey.has(copyGenerationKey);
+  const missingAssetRequests = target.assetRequests.filter((request) =>
+    Array.from(
+      { length: request.requestedCount },
+      (_, index) => `${lease.idempotencyKey}:image:${request.requirementId}:${index + 1}`,
+    ).some((key) => !existingByKey.has(key)),
+  );
+
+  if (existingAssetIds.length) {
+    const checkpointed = await recordGenerationTaskCheckpoint(lease, {
+      assetIds: existingAssetIds,
+    });
+    if (!checkpointed) {
+      throw new GenerationTaskError(
+        "Previously saved provider assets could not be attached to the current task lease.",
+        "EXISTING_ASSET_CHECKPOINT_CONFLICT",
+        false,
+      );
+    }
+  }
+
+  if (existingByKey.size === expectedGenerationKeys.length) {
+    return {
+      assetIds: [...new Set([...lease.taskAssetIds, ...existingAssetIds])],
+      sharedLogoAssetId: lease.sharedLogoAssetId,
+    };
+  }
+
   const body: GenerateCreativeBody = {
     prompt: providerBrief(context.blueprint, provider).slice(0, 2_000),
     creativeKind: "IMAGE",
@@ -554,12 +600,14 @@ async function generateProviderCreatives(
       providerObjective: target.providerObjective,
       adFormat: target.adFormat,
     }],
-    assetRequests: target.assetRequests as GenerateCreativeBody["assetRequests"],
+    assetRequests: missingAssetRequests as GenerateCreativeBody["assetRequests"],
   };
 
   let result: CreativeGenerationResult;
   try {
-    result = await generateCreativeVariations(lease.ownerUserId, body);
+    result = await generateCreativeVariations(lease.ownerUserId, body, {
+      skipCopyGeneration: hasExistingCopy,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Provider creative generation failed.";
     const retryable = !/Unsupported|invalid|not available|not configured|permission|policy/i.test(message);
@@ -578,6 +626,7 @@ async function generateProviderCreatives(
     result,
     lease.sharedLogoAssetId,
     signal,
+    existingAssetIds,
   );
 
   return { assetIds: savedIds, sharedLogoAssetId: lease.sharedLogoAssetId };

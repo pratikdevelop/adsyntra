@@ -57,6 +57,7 @@ export interface AiCampaignGenerationJob {
   requestFingerprint: string;
   status: GenerationJobStatus;
   campaignContext?: import("../ai-campaign-setup/ai-campaign-setup.types.js").AiCampaignGenerationCampaignContext;
+  contextRefreshId?: string;
   intake: {
     businessName: string;
     websiteUrl: string | null;
@@ -140,6 +141,7 @@ const generationJobSchema = new Schema<AiCampaignGenerationJob>(
         },
       },
     },
+    contextRefreshId: { type: String, trim: true, maxlength: 128 },
     campaignContext: {
       businessNameOverride: { type: String, trim: true, maxlength: 160 },
       businessContext: { type: String, trim: true, maxlength: 2_000 },

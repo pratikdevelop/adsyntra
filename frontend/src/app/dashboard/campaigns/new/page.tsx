@@ -13275,19 +13275,19 @@ function CampaignBuilder({
     }
 
     if (restoredCopies.length > 0) {
-      let addedCount = 0;
-      setGeneratedCapabilityCopies((current) => {
-        const existing = new Set(current.map((copy) => `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`));
-        const additions = restoredCopies.filter((copy) => {
-          const key = `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`;
-          if (existing.has(key)) return false;
-          existing.add(key);
-          return true;
-        });
-        addedCount = additions.length;
-        return [...current, ...additions];
+      const existing = new Set(generatedCapabilityCopies.map((copy) =>
+        `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`,
+      ));
+      const additions = restoredCopies.filter((copy) => {
+        const key = `${copy.platform}:${copy.capabilityId}:${copy.campaignType}`;
+        if (existing.has(key)) return false;
+        existing.add(key);
+        return true;
       });
-      if (addedCount > 0) applied.push("Provider-native copy drafts");
+      if (additions.length > 0) {
+        setGeneratedCapabilityCopies([...generatedCapabilityCopies, ...additions]);
+        applied.push("Provider-native copy drafts");
+      }
     }
 
     const metaImage = mapped.find((asset) =>

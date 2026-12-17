@@ -222,7 +222,7 @@ export async function refreshGenerationJobStatus(jobId: string): Promise<void> {
   let status: "completed" | "partially_completed" | "failed" | "generating" | "queued";
   if (required.every((state) => state === "succeeded")) status = "completed";
   else if (required.some((state) => state === "failed") && required.some((state) => state === "succeeded")) status = "partially_completed";
-  else if (required.length > 0 && required.every((state) => state === "failed" || state === "skipped")) status = "failed";
+  else if (required.length > 0 && required.every((state) => state === "failed")) status = "failed";
   else if (required.some((state) => state === "running")) status = "generating";
   else status = "queued";
   await AiCampaignGenerationJobModel.updateOne(

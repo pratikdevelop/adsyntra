@@ -174,7 +174,7 @@ const TASK_DEPENDENCIES: Record<GenerationTaskName, string[]> = {
   metaAds: ["businessContext", "logo"],
 };
 
-function taskEligibility(task: GenerationTaskName, now: Date) {
+function taskEligibility(task: GenerationTaskName, now: Date, maxAttempts: number) {
   const taskPath = `tasks.${task}`;
   const runnable = {
     $or: [
@@ -198,6 +198,55 @@ function taskEligibility(task: GenerationTaskName, now: Date) {
   return { ...runnable, ...dependencies };
 }
 
+async function finalizeExhaustedGenerationLease(
+  task: GenerationTaskName,
+  config: GenerationWorkerConfig,
+  now: Date,
+  jobId?: string,
+): Promise<void> {
+  const taskPath = `tasks.${task}`;
+  const set: Record<string, unknown> = {
+    [`${taskPath}.status`]: "failed",
+    [`${taskPath}.completedAt`]: now,
+    [`${taskPath}.errorCode`]: "GENERATION_LEASE_EXHAUSTED",
+    [`${taskPath}.errorMessage`]: "The worker lease expired after the maximum number of attempts.",
+    lastError: {
+      code: "GENERATION_LEASE_EXHAUSTED",
+      message: "The worker lease expired after the maximum number of attempts.",
+      retryable: false,
+      occurredAt: now,
+    },
+  };
+  const downstream = task === "businessContext"
+    ? ["logo", "googleAds", "metaAds"]
+    : task === "logo" ? ["googleAds", "metaAds"] : [];
+  for (const dependent of downstream) {
+    set[`tasks.${dependent}.status`] = "skipped";
+    set[`tasks.${dependent}.completedAt`] = now;
+  }
+
+  const expired = await AiCampaignGenerationJobModel.findOneAndUpdate(
+    {
+      ...(jobId ? { _id: jobId } : {}),
+      status: { $nin: ["completed", "failed", "cancelled"] },
+      [`${taskPath}.status`]: "running",
+      [`${taskPath}.leaseExpiresAt`]: { $lte: now },
+      [`${taskPath}.attemptCount`]: { $gte: config.maxAttempts },
+    },
+    {
+      $set: set,
+      $unset: {
+        [`${taskPath}.leaseToken`]: 1,
+        [`${taskPath}.leaseExpiresAt`]: 1,
+        [`${taskPath}.nextAttemptAt`]: 1,
+      },
+    },
+    { new: true, sort: { createdAt: 1 } },
+  ).select("_id").lean().exec();
+
+  if (expired?._id) await refreshGenerationJobStatus(String(expired._id));
+}
+
 export async function claimNextGenerationTask(
   config: GenerationWorkerConfig = DEFAULT_GENERATION_WORKER_CONFIG,
   now = new Date(),
@@ -206,6 +255,8 @@ export async function claimNextGenerationTask(
 ): Promise<GenerationTaskLease | null> {
   if (jobId && !Types.ObjectId.isValid(jobId)) return null;
   for (const task of GENERATION_TASK_NAMES) {
+    await finalizeExhaustedGenerationLease(task, config, now, jobId);
+
     if (!allowedTasks.includes(task)) continue;
     const leaseToken = randomUUID();
     const taskPath = `tasks.${task}`;
@@ -213,7 +264,7 @@ export async function claimNextGenerationTask(
       {
         ...(jobId && Types.ObjectId.isValid(jobId) ? { _id: jobId } : {}),
         status: { $nin: ["completed", "failed", "cancelled"] },
-        ...taskEligibility(task, now),
+        ...taskEligibility(task, now, config.maxAttempts),
       },
       {
         $set: {

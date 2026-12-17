@@ -887,6 +887,8 @@ export default function CampaignTemplatePickerPage() {
       setPersonalizationSuggestions(payload.data);
       setDismissedSuggestionFields(new Set());
       setAppliedSuggestionFields(new Set());
+      setEditingSuggestionFields(new Set());
+      setEditedSuggestionValues({});
     } catch (error) {
       setPersonalizationAnalysisError(
         error instanceof Error ? error.message : "Unable to analyze your business right now.",

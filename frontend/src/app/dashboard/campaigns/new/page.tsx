@@ -102,6 +102,7 @@ import { useRef, useState } from "react";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
+import AiCampaignGenerationPanel from "@/features/campaign-builder/AiCampaignGenerationPanel";
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
@@ -2460,7 +2461,7 @@ function CampaignBuilder({
     [start, connections, explicit, defaults]);
   const selectedPlatforms: ProviderName[] = selection.selected;
 
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn, userId } = useAuth();
   const [campaignCapabilityRegistry, setCampaignCapabilityRegistry] =
     useState<CampaignCapabilityRegistry | null>(null);
   const [campaignCapabilityRegistryError, setCampaignCapabilityRegistryError] =
@@ -13092,6 +13093,21 @@ function CampaignBuilder({
 
       {templateMarketingPlaybook && (
         <CampaignTemplateBuilderGuidance playbook={templateMarketingPlaybook} />
+      )}
+
+      {start.kind === "restored" && userId && (
+        <AiCampaignGenerationPanel
+          start={start}
+          ownerUserId={userId}
+          getToken={getToken}
+          selectedProviders={selectedPlatforms.filter(
+            (provider): provider is "googleAds" | "metaAds" =>
+              provider === "googleAds" || provider === "metaAds",
+          )}
+          businessName={businessName}
+          websiteUrl={websiteUrl}
+          businessDescription={start.params.get("businessDescription") ?? ""}
+        />
       )}
 
       {

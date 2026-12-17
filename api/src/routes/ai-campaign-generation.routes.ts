@@ -17,6 +17,11 @@ import {
 
 const router = Router();
 
+function getJobId(req: Request): string {
+  const value = req.params.jobId;
+  return typeof value === "string" ? value : "";
+}
+
 router.post("/jobs", async (req: Request, res: Response) => {
   const { userId } = getAuth(req);
   if (!userId) {
@@ -56,7 +61,7 @@ router.get("/jobs/:jobId", async (req: Request, res: Response) => {
   }
 
   try {
-    const job = await getGenerationJobForOwner(userId, req.params.jobId);
+    const job = await getGenerationJobForOwner(userId, getJobId(req));
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({ success: true, job });
   } catch (error) {
@@ -77,7 +82,7 @@ router.post("/jobs/:jobId/retry", async (req: Request, res: Response) => {
 
   try {
     const input = parseRetryGenerationJobInput(req.body);
-    const result = await retryGenerationJobForOwner(userId, req.params.jobId, input);
+    const result = await retryGenerationJobForOwner(userId, getJobId(req), input);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(202).json({
       success: true,
@@ -108,7 +113,7 @@ router.post("/jobs/:jobId/cancel", async (req: Request, res: Response) => {
   }
 
   try {
-    const result = await cancelGenerationJobForOwner(userId, req.params.jobId);
+    const result = await cancelGenerationJobForOwner(userId, getJobId(req));
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({
       success: true,

@@ -785,6 +785,8 @@ export default function CampaignTemplatePickerPage() {
   const [personalizationAnalysisError, setPersonalizationAnalysisError] = useState("");
   const [dismissedSuggestionFields, setDismissedSuggestionFields] = useState<Set<CampaignTemplatePersonalizationField>>(new Set());
   const [appliedSuggestionFields, setAppliedSuggestionFields] = useState<Set<CampaignTemplatePersonalizationField>>(new Set());
+  const [editingSuggestionFields, setEditingSuggestionFields] = useState<Set<CampaignTemplatePersonalizationField>>(new Set());
+  const [editedSuggestionValues, setEditedSuggestionValues] = useState<Partial<Record<CampaignTemplatePersonalizationField, string>>>({});
   const personalizationAnalysisInFlight = useRef(false);
   const manuallyEditedPersonalizationFields = useRef<Record<CampaignTemplatePersonalizationField, boolean>>({
     productOrService: false,
@@ -914,8 +916,42 @@ export default function CampaignTemplatePickerPage() {
     });
   };
 
+  const startEditingPersonalizationSuggestion = (suggestion: CampaignTemplatePersonalizationSuggestion) => {
+    if (!suggestion.suggestedValue) return;
+    setEditedSuggestionValues((current) => ({
+      ...current,
+      [suggestion.field]: suggestion.suggestedValue ?? "",
+    }));
+    setEditingSuggestionFields((current) => new Set(current).add(suggestion.field));
+  };
+
+  const cancelEditingPersonalizationSuggestion = (field: CampaignTemplatePersonalizationField) => {
+    setEditingSuggestionFields((current) => {
+      const next = new Set(current);
+      next.delete(field);
+      return next;
+    });
+  };
+
+  const applyEditedPersonalizationSuggestion = (suggestion: CampaignTemplatePersonalizationSuggestion) => {
+    const value = editedSuggestionValues[suggestion.field]?.trim();
+    if (!value) return;
+    switch (suggestion.field) {
+      case "productOrService": setProductOrService(value); break;
+      case "targetCustomer": setTargetCustomer(value); break;
+      case "differentiator": setDifferentiator(value); break;
+      case "workflow": setWorkflow(value); break;
+      case "offer": setOffer(value); break;
+      case "locationOverride": setLocationOverride(value); break;
+    }
+    manuallyEditedPersonalizationFields.current[suggestion.field] = true;
+    setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
+    cancelEditingPersonalizationSuggestion(suggestion.field);
+  };
+
   const dismissPersonalizationSuggestion = (field: CampaignTemplatePersonalizationField) => {
     setDismissedSuggestionFields((current) => new Set(current).add(field));
+    cancelEditingPersonalizationSuggestion(field);
   };
 
   const markPersonalizationFieldEdited = (field: CampaignTemplatePersonalizationField) => {
@@ -1597,6 +1633,20 @@ export default function CampaignTemplatePickerPage() {
                                   <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, lineHeight: 1.55 }}>
                                     {suggestion.explanation}
                                   </Typography>
+                                  {editingSuggestionFields.has(suggestion.field) && (
+                                    <TextField
+                                      size="small"
+                                      fullWidth
+                                      label="Edit suggested value"
+                                      value={editedSuggestionValues[suggestion.field] ?? ""}
+                                      onChange={(event) => setEditedSuggestionValues((current) => ({
+                                        ...current,
+                                        [suggestion.field]: event.target.value,
+                                      }))}
+                                      inputProps={{ maxLength: suggestion.field === "offer" || suggestion.field === "locationOverride" ? 160 : 180 }}
+                                      sx={{ mt: 1 }}
+                                    />
+                                  )}
                                   {suggestion.requiresConfirmation && suggestion.suggestedValue && (
                                     <Alert severity="warning" variant="outlined" sx={{ mt: 1, py: 0 }}>
                                       Confirm this detail before using it in campaign personalization.
@@ -1619,16 +1669,47 @@ export default function CampaignTemplatePickerPage() {
                                     </Box>
                                   ))}
                                 </Box>
-                                <Stack direction="row" spacing={0.75} sx={{ flexShrink: 0 }}>
+                                <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ flexShrink: 0 }}>
                                   {suggestion.suggestedValue && (
-                                    <Button
-                                      size="small"
-                                      variant="contained"
-                                      onClick={() => applyPersonalizationSuggestion(suggestion)}
-                                      sx={{ textTransform: "none", fontWeight: 800 }}
-                                    >
-                                      {suggestion.requiresConfirmation ? "Confirm & apply" : hasCurrentValue ? "Replace value" : "Apply"}
-                                    </Button>
+                                    editingSuggestionFields.has(suggestion.field) ? (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          variant="contained"
+                                          disabled={!editedSuggestionValues[suggestion.field]?.trim()}
+                                          onClick={() => applyEditedPersonalizationSuggestion(suggestion)}
+                                          sx={{ textTransform: "none", fontWeight: 800 }}
+                                        >
+                                          {suggestion.requiresConfirmation
+                                            ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
+                                            : hasCurrentValue ? "Replace value" : "Apply edited value"}
+                                        </Button>
+                                        <Button size="small" color="inherit" onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                                          Cancel
+                                        </Button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          variant="contained"
+                                          onClick={() => applyPersonalizationSuggestion(suggestion)}
+                                          sx={{ textTransform: "none", fontWeight: 800 }}
+                                        >
+                                          {suggestion.requiresConfirmation
+                                            ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
+                                            : hasCurrentValue ? "Replace value" : "Apply"}
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          onClick={() => startEditingPersonalizationSuggestion(suggestion)}
+                                          sx={{ textTransform: "none", fontWeight: 750 }}
+                                        >
+                                          Edit
+                                        </Button>
+                                      </>
+                                    )
                                   )}
                                   <Button size="small" color="inherit" onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
                                     Dismiss

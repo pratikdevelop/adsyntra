@@ -173,7 +173,7 @@ GitHub Actions [run 50045896018](https://github.com/pratikdevelop/adsyntra/actio
 
 ### PRA-32 / PRA-33 / PRA-34 verification
 
-GitHub Actions [run 50048927134](https://github.com/pratikdevelop/adsyntra/actions/runs/50048927134) passed on commit `4b9b50fec8e2d1b4f2c5370566393329ac89fbcb`:
+GitHub Actions [run 50049645220](https://github.com/pratikdevelop/adsyntra/actions/runs/50049645220) passed on commit `f86dc684d13dc543d209a02ba1f5d67ed3b9c729`:
 
 - API campaign setup, generation-job, worker and context-hypothesis tests passed; API TypeScript checks passed.
 - Frontend generation-session tests and safe-draft-application tests passed.

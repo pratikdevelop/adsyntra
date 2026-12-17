@@ -424,3 +424,122 @@ test("manual and legacy links need no storage access", () => {
   assert.deepEqual(legacy.creativeFormats, []);
   assert.equal(legacy.params.get("objective"), "SALES");
 });
+
+
+test("Search keyword requirements survive the handoff only as advertiser-review recommendations", () => {
+  const keywordRequirement = {
+    id: "sample-keywords",
+    kind: "KEYWORDS",
+    positiveThemes: ["category clothing", "shop [product type]"],
+    negativeThemes: [],
+    matchTypeOptions: ["BROAD", "PHRASE", "EXACT"],
+    suggestedMatchType: "PHRASE",
+    recommendationOnly: true,
+    requiresAdvertiserReview: true,
+    rationale: "The terms map to one verified category page.",
+  };
+  const googleSearchPayload = {
+    ...stored,
+    hierarchy: {
+      campaign: {
+        ...stored.hierarchy.campaign,
+        googleAds: {
+          campaignType: "SEARCH",
+          performanceGoal: "CLICKS",
+          adGroups: [{
+            id: "search-group",
+            name: "Category intent",
+            description: "One group for one category page.",
+            targetingSuggestions: {
+              audiencePersonas: [{ interestThemes: ["consumer products"] }],
+              location: { values: [] },
+              demographics: { ageRanges: [], genders: [] },
+              placements: ["GOOGLE_SEARCH_NETWORK"],
+            },
+            keywordRequirements: [keywordRequirement],
+            ads: [{
+              id: "search-ad",
+              name: "Search ad",
+              format: "RESPONSIVE_SEARCH_AD",
+              headlines: ["Explore products"],
+              descriptions: ["Review current product details."],
+            }],
+          }],
+        },
+      },
+    },
+  };
+  const valid = resolveCampaignTemplate(shortLink, () => JSON.stringify(googleSearchPayload));
+  assert.equal(valid.kind, "restored");
+  assert.deepEqual(
+    valid.hierarchy.campaign.googleAds.adGroups[0].keywordRequirements[0].positiveThemes,
+    keywordRequirement.positiveThemes,
+  );
+
+  const unsafe = {
+    ...googleSearchPayload,
+    hierarchy: {
+      ...googleSearchPayload.hierarchy,
+      campaign: {
+        ...googleSearchPayload.hierarchy.campaign,
+        googleAds: {
+          ...googleSearchPayload.hierarchy.campaign.googleAds,
+          adGroups: googleSearchPayload.hierarchy.campaign.googleAds.adGroups.map(group => ({
+            ...group,
+            keywordRequirements: [{ ...keywordRequirement, recommendationOnly: false }],
+          })),
+        },
+      },
+    },
+  };
+  assert.equal(resolveCampaignTemplate(shortLink, () => JSON.stringify(unsafe)).kind, "invalid");
+});
+
+test("Performance Max search themes remain distinct from keyword targeting in handoff", () => {
+  const assetGroup = {
+    id: "pmax-assets",
+    name: "Primary assets",
+    headlines: ["Explore products"],
+    longHeadlines: ["Explore the current product category"],
+    descriptions: ["Review current product information."],
+    businessName: "Business",
+    searchThemes: ["category clothing", "shop [product type]"],
+    searchThemesRecommendationOnly: true,
+    targetingSuggestions: {
+      audiencePersonas: [{ interestThemes: ["consumer products"] }],
+      location: { values: [] },
+      demographics: { ageRanges: [], genders: [] },
+      placements: ["GOOGLE_AUTOMATED_INVENTORY"],
+    },
+    mediaRequirements: [],
+  };
+  const pmaxPayload = {
+    ...stored,
+    hierarchy: {
+      campaign: {
+        ...stored.hierarchy.campaign,
+        googleAds: {
+          campaignType: "PERFORMANCE_MAX",
+          performanceGoal: "CONVERSION_VALUE",
+          adGroups: [],
+          assetGroups: [assetGroup],
+        },
+      },
+    },
+  };
+  assert.equal(resolveCampaignTemplate(shortLink, () => JSON.stringify(pmaxPayload)).kind, "restored");
+  const missingReviewFlag = {
+    ...pmaxPayload,
+    hierarchy: {
+      ...pmaxPayload.hierarchy,
+      campaign: {
+        ...pmaxPayload.hierarchy.campaign,
+        googleAds: {
+          ...pmaxPayload.hierarchy.campaign.googleAds,
+          assetGroups: [{ ...assetGroup, searchThemesRecommendationOnly: undefined }],
+        },
+      },
+    },
+  };
+  assert.equal(resolveCampaignTemplate(shortLink, () => JSON.stringify(missingReviewFlag)).kind, "invalid");
+});

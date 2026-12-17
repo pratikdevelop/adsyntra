@@ -124,6 +124,11 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
           group.keywordThemesRecommendationOnly === true &&
           (group.negativeKeywordThemes === undefined || isTemplateStringArray(group.negativeKeywordThemes)) &&
           (group.negativeKeywordRationale === undefined || typeof group.negativeKeywordRationale === "string") &&
+          (group.matchTypeOptions === undefined || (
+            Array.isArray(group.matchTypeOptions) && group.matchTypeOptions.length > 0 &&
+            group.matchTypeOptions.every(matchType => ["BROAD", "PHRASE", "EXACT"].includes(matchType as string))
+          )) &&
+          (group.suggestedMatchType === undefined || ["BROAD", "PHRASE", "EXACT"].includes(group.suggestedMatchType as string)) &&
           ["SINGLE_AD", "COPY_VARIANTS"].includes(group.adVariantMode as string)))) ||
       (google.assetGroup !== undefined && (
         !isTemplateRecord(google.assetGroup) ||
@@ -186,6 +191,24 @@ function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateH
     isTemplateRecord(value.demographics) && strings(value.demographics.ageRanges) &&
     strings(value.demographics.genders) && strings(value.placements)
   );
+  const validKeywordRequirements = (value: unknown) => value === undefined || (
+    Array.isArray(value) && value.every((requirement: unknown) =>
+      isTemplateRecord(requirement) &&
+      typeof requirement.id === "string" &&
+      requirement.kind === "KEYWORDS" &&
+      strings(requirement.positiveThemes) && requirement.positiveThemes.length > 0 &&
+      strings(requirement.negativeThemes) &&
+      Array.isArray(requirement.matchTypeOptions) && requirement.matchTypeOptions.length > 0 &&
+      requirement.matchTypeOptions.every((matchType: unknown) =>
+        typeof matchType === "string" && ["BROAD", "PHRASE", "EXACT"].includes(matchType)
+      ) &&
+      typeof requirement.suggestedMatchType === "string" &&
+      requirement.matchTypeOptions.includes(requirement.suggestedMatchType) &&
+      requirement.recommendationOnly === true &&
+      requirement.requiresAdvertiserReview === true &&
+      typeof requirement.rationale === "string"
+    )
+  );
   const validGroups = (providerValue: unknown, collectionKey: "adGroups" | "adSets") => {
     if (!isTemplateRecord(providerValue)) return false;
     const groups = providerValue[collectionKey];
@@ -194,6 +217,8 @@ function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateH
       if (!isTemplateRecord(group) || typeof group.id !== "string" || !validTargeting(group.targetingSuggestions) ||
           typeof group.name !== "string" ||
           typeof group.description !== "string" || !Array.isArray(group.ads) || !group.ads.length) return false;
+      if (collectionKey === "adGroups" && !validKeywordRequirements(group.keywordRequirements)) return false;
+      if (collectionKey === "adSets" && group.keywordRequirements !== undefined) return false;
       return group.ads.every((ad: unknown) =>
         isTemplateRecord(ad) && typeof ad.id === "string" &&
         typeof ad.name === "string" && typeof ad.format === "string" &&
@@ -215,6 +240,7 @@ function isTemplateCampaignHierarchy(value: unknown): value is CampaignTemplateH
       strings(group.descriptions) &&
       typeof group.businessName === "string" &&
       strings(group.searchThemes) &&
+      (group.searchThemes.length === 0 || group.searchThemesRecommendationOnly === true) &&
       Array.isArray(group.mediaRequirements)
     );
   };

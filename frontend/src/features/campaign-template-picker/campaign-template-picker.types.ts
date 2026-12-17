@@ -20,9 +20,12 @@ export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL"
 export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
 export interface CampaignTemplateMessageAngle { id: string; label: string; angle: string; proofRequired: string[]; }
 export interface CampaignTemplateAudienceSegment { id: string; label: string; intent: string; rationale: string; exclusionsToConsider: string[]; }
+export type GoogleKeywordMatchType = "BROAD" | "PHRASE" | "EXACT";
+
 export interface CampaignTemplateGoogleAdGroupPlan {
   id: string; name: string; purpose: string; rationale: string; keywordThemes: string[];
   keywordThemesRecommendationOnly: true; negativeKeywordThemes?: string[]; negativeKeywordRationale?: string;
+  matchTypeOptions?: GoogleKeywordMatchType[]; suggestedMatchType?: GoogleKeywordMatchType;
   adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
 }
 export type CampaignTemplatePlaceholderInputKey =
@@ -298,12 +301,25 @@ export interface GoogleCampaignAdTemplate {
   creativeFormats: CampaignCreativeFormatTemplate[];
 }
 
+export interface CampaignTemplateKeywordRequirement {
+  id: string;
+  kind: "KEYWORDS";
+  positiveThemes: string[];
+  negativeThemes: string[];
+  matchTypeOptions: GoogleKeywordMatchType[];
+  suggestedMatchType: GoogleKeywordMatchType;
+  recommendationOnly: true;
+  requiresAdvertiserReview: true;
+  rationale: string;
+}
+
 export interface GoogleAdGroupTemplate {
   id: string;
   name: string;
   description: string;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
-  strategy?: { purpose: string; rationale: string; keywordThemes: string[]; recommendationOnly: true };
+  strategy?: { purpose: string; rationale: string; keywordThemes: string[]; negativeKeywordThemes?: string[]; negativeKeywordRationale?: string; recommendationOnly: true };
+  keywordRequirements?: CampaignTemplateKeywordRequirement[];
   ads: GoogleCampaignAdTemplate[];
 }
 
@@ -315,6 +331,7 @@ export interface GooglePerformanceMaxAssetGroupTemplate {
   descriptions: string[];
   businessName: string;
   searchThemes: string[];
+  searchThemesRecommendationOnly?: true;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
   mediaRequirements: Array<{
     kind: "LANDSCAPE_IMAGE" | "SQUARE_IMAGE" | "PORTRAIT_IMAGE" | "LOGO";

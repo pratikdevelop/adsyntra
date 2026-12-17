@@ -4,6 +4,7 @@ const ownedFiles = [
   "src/lib/ai-campaign-generation-api.ts",
   "src/features/campaign-builder/AiCampaignGenerationContextReview.tsx",
   "src/features/campaign-builder/AiCampaignGenerationPanel.tsx",
+  "src/features/campaign-builder/ai-campaign-draft-application.ts",
   "src/features/campaign-template-picker/campaign-template-handoff.ts",
   "src/features/campaign-template-picker/campaign-template-picker.types.ts",
 ];
@@ -18,9 +19,13 @@ if (result.error) {
   process.exit(1);
 }
 const diagnostics = output.split(/\r?\n/).filter((line) => /error TS\d+/.test(line));
-const owned = diagnostics.filter((line) =>
-  ownedFiles.some((file) => line.replaceAll("\\", "/").includes(file)),
-);
+const owned = diagnostics.filter((line) => {
+  const normalized = line.replaceAll("\\", "/");
+  if (ownedFiles.some((file) => normalized.includes(file))) return true;
+  if (!normalized.includes("src/app/dashboard/campaigns/new/page.tsx(")) return false;
+  const lineNumber = Number(normalized.match(/page\\.tsx\\((\\d+),/)?.[1]);
+  return lineNumber >= 13050 && lineNumber <= 13320;
+});
 if (owned.length) {
   console.error("TypeScript diagnostics in AI campaign-generation files:");
   for (const line of owned) console.error(line);

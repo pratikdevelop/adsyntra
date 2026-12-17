@@ -1369,16 +1369,21 @@ export default function CampaignTemplatePickerPage() {
             <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
               <Box component="form" onSubmit={(e) => { e.preventDefault(); void startBrowsing(); }}>
                 <Stack spacing={2.5}>
-                  {displayedBusinessProfileStatus === "LOADED" && savedBusinessProfile && !profileAlertDismissed && (
+                  {(savedBusinessProfile || savedTemplateFinderContext) && !profileAlertDismissed && (
                     <Alert severity="success" sx={{ borderRadius: 2 }} onClose={() => setProfileAlertDismissed(true)}>
-                      Using your saved onboarding profile for <strong>{savedBusinessProfile.businessName}</strong>. Review or edit before choosing.
+                      Using saved business details for <strong>{businessName.trim() || savedBusinessProfile?.businessName || "your business"}</strong>. Review or edit before choosing.
                     </Alert>
                   )}
                   {displayedBusinessProfileStatus === "LOADING" && (
                     <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved onboarding business details…</Alert>
                   )}
-                  {displayedBusinessProfileStatus === "MISSING" && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>No saved onboarding business profile found. Enter your details below.</Alert>
+                  {displayedBusinessProfileStatus === "MISSING" && !savedTemplateFinderContext && (
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>No saved business details found yet. Enter your details once; they will be saved for next time.</Alert>
+                  )}
+                  {templateFinderContextError && (
+                    <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                      {templateFinderContextError} You can still enter details and save them.
+                    </Alert>
                   )}
                   {displayedBusinessProfileStatus === "ERROR" && (
                     <Alert
@@ -1461,9 +1466,9 @@ export default function CampaignTemplatePickerPage() {
                   {analyzingPersonalization ? "Analyzing business…" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
                   </Button>
                   </Stack>
-                  {savedBusinessProfile && (
+                  {(savedBusinessProfile || savedTemplateFinderContext) && (
                   <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED PROFILE VALUES AVAILABLE</Typography>
+                  <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED BUSINESS DETAILS</Typography>
                   <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1 }}>
                   {businessName.trim() && <Chip size="small" label={`Brand · ${businessName.trim()}`} />}
                   {savedBusinessProfile.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
@@ -1673,7 +1678,7 @@ export default function CampaignTemplatePickerPage() {
                       variant="contained"
                       size="large"
                       endIcon={<ArrowForwardRoundedIcon />}
-                      disabled={businessDescription.trim().length < 20 || loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
+                      disabled={businessDescription.trim().length < 20 || loadingTemplates || savingBusinessDetails || displayedBusinessProfileStatus === "LOADING"}
                       sx={{
                         textTransform: "none",
                         fontWeight: 800,
@@ -1686,7 +1691,7 @@ export default function CampaignTemplatePickerPage() {
                         "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
                       }}
                     >
-                      {displayedBusinessProfileStatus === "LOADING" ? "Loading profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
+                      {displayedBusinessProfileStatus === "LOADING" ? "Loading saved details…" : savingBusinessDetails ? "Saving details…" : loadingTemplates ? "Choosing templates…" : "Save details & choose template"}
                     </Button>
                   </div>
                 </Stack>

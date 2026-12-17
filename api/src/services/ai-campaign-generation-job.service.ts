@@ -37,6 +37,8 @@ export interface StartGenerationJobInput {
   idempotencyKey: string;
   intake: AiCampaignSetupIntake;
   campaignContext?: AiCampaignGenerationCampaignContext;
+  /** A new value is supplied only for an explicit context/research refresh. */
+  contextRefreshId?: string;
 }
 
 function requiredString(value: unknown, field: string, maxLength: number): string {
@@ -55,7 +57,7 @@ export function parseStartGenerationJobInput(value: unknown): StartGenerationJob
     throw new AiCampaignSetupValidationError("Request body must be a JSON object.");
   }
   const body = value as Record<string, unknown>;
-  const allowed = ["draftId", "templateId", "templateVersion", "idempotencyKey", "intake", "campaignContext"];
+  const allowed = ["draftId", "templateId", "templateVersion", "idempotencyKey", "intake", "campaignContext", "contextRefreshId"];
   const unexpected = Object.keys(body).find((key) => !allowed.includes(key));
   if (unexpected) {
     throw new AiCampaignSetupValidationError(`Unsupported generation job field: ${unexpected}.`);
@@ -67,6 +69,13 @@ export function parseStartGenerationJobInput(value: unknown): StartGenerationJob
   const idempotencyKey = requiredString(body.idempotencyKey, "idempotencyKey", 128);
   const intake = validateAiCampaignSetupIntake(body.intake);
   const campaignContext = validateAiCampaignGenerationCampaignContext(body.campaignContext);
+  let contextRefreshId: string | undefined;
+  if (body.contextRefreshId !== undefined && body.contextRefreshId !== null) {
+    contextRefreshId = requiredString(body.contextRefreshId, "contextRefreshId", 128);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(contextRefreshId)) {
+      throw new AiCampaignSetupValidationError("contextRefreshId contains unsupported characters.");
+    }
+  }
   return {
     draftId,
     templateId,
@@ -74,6 +83,7 @@ export function parseStartGenerationJobInput(value: unknown): StartGenerationJob
     idempotencyKey,
     intake,
     ...(campaignContext ? { campaignContext } : {}),
+    ...(contextRefreshId ? { contextRefreshId } : {}),
   };
 }
 
@@ -87,6 +97,7 @@ function fingerprint(input: StartGenerationJobInput, providers: AiCampaignSetupP
       selectedProviders: [...providers].sort(),
     },
     campaignContext: input.campaignContext ?? {},
+    contextRefreshId: input.contextRefreshId ?? null,
   });
   return createHash("sha256").update(canonical).digest("hex");
 }
@@ -193,6 +204,7 @@ export async function startOrResumeGenerationJob(
       status: "queued",
       intake: { ...input.intake, selectedProviders: providers },
       ...(input.campaignContext ? { campaignContext: input.campaignContext } : {}),
+      ...(input.contextRefreshId ? { contextRefreshId: input.contextRefreshId } : {}),
       providerAccounts,
       tasks: {
         businessContext: emptyTask("queued"),

@@ -170,6 +170,7 @@ export async function startOrResumeGenerationJob(
   }
 
   try {
+    const providerAccounts = await resolveSelectedProviderAccounts(ownerUserId, providers);
     const job = await AiCampaignGenerationJobModel.create({
       ownerUserId,
       draftId: input.draftId,
@@ -179,6 +180,7 @@ export async function startOrResumeGenerationJob(
       requestFingerprint,
       status: "queued",
       intake: { ...input.intake, selectedProviders: providers },
+      providerAccounts,
       tasks: {
         businessContext: emptyTask("queued"),
         logo: emptyTask(),

@@ -103,6 +103,7 @@ import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
 import AiCampaignGenerationPanel from "@/features/campaign-builder/AiCampaignGenerationPanel";
+import type { AiCampaignGenerationJobResponse } from "@/lib/ai-campaign-generation-api";
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
@@ -13068,6 +13069,202 @@ function CampaignBuilder({
     } finally {
       setGoogleMerchantRegistrationLoading(false);
     }
+  };
+
+  const applyAiGeneratedOutputs = async (
+    generationJob: NonNullable<AiCampaignGenerationJobResponse["job"]>,
+  ): Promise<{ applied: string[]; skipped: string[]; assetCount: number }> => {
+    const requestedIds = new Set([
+      ...Object.values(generationJob.tasks ?? {}).flatMap((task) => task.assetIds ?? []),
+      ...(generationJob.sharedLogoAssetId ? [generationJob.sharedLogoAssetId] : []),
+    ]);
+    if (requestedIds.size === 0) {
+      return { applied: [], skipped: [], assetCount: 0 };
+    }
+
+    const token = await getToken();
+    if (!token) throw new Error("Your sign-in session has expired. Sign in again to import generated drafts.");
+
+    const response = await fetch(`${API_BASE_URL}/api/assets?page=1&pageSize=100`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.success === false) {
+      throw new Error(payload?.message || `Asset Library request failed (${response.status}).`);
+    }
+    const rows = Array.isArray(payload?.assets)
+      ? payload.assets
+      : Array.isArray(payload?.data?.assets)
+        ? payload.data.assets
+        : [];
+    const mapped: CampaignLibraryAsset[] = rows
+      .filter((row: any) => row && typeof row.id === "string" && requestedIds.has(row.id))
+      .map((row: any) => ({
+        id: row.id,
+        name: String(row.name || "Untitled asset"),
+        kind: row.kind as AssetKind,
+        url: typeof row.mediaUrl === "string" ? row.mediaUrl : typeof row.url === "string" ? row.url : "",
+        addedAt: row.createdAt ? new Date(row.createdAt).toLocaleString() : "Saved asset",
+        origin: row.origin,
+        reviewStatus: row.reviewStatus === "APPROVED" || row.reviewStatus === "REJECTED" || row.reviewStatus === "DRAFT"
+          ? row.reviewStatus
+          : row.kind === "LOGO" && row.origin === "AI_STUDIO" ? "DRAFT" : "APPROVED",
+        reviewedAt: row.reviewedAt ?? null,
+        reviewedByUserId: row.reviewedByUserId ?? null,
+        prompt: row.prompt ?? undefined,
+        aspectRatio: row.aspectRatio ?? undefined,
+        platformTargets: Array.isArray(row.platformTargets) ? row.platformTargets : [],
+        googlePack: row.googlePack ?? undefined,
+        textContent: row.textContent ?? null,
+        contentUrl: row.contentUrl ?? null,
+        originalFileName: row.originalFileName ?? null,
+        mimeType: row.mimeType ?? null,
+        sizeBytes: row.sizeBytes ?? null,
+        width: row.width ?? null,
+        height: row.height ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        provider: row.provider ?? row.providerAsset?.provider ?? null,
+        providerAccountId: row.providerAccountId ?? row.providerAsset?.accountId ?? null,
+        providerAssetId: row.providerAssetId ?? row.providerAsset?.assetId ?? null,
+      }));
+
+    setAssetLibrary((current) => [
+      ...mapped,
+      ...current.filter((asset) => !requestedIds.has(asset.id)),
+    ]);
+
+    const applied: string[] = [];
+    const skipped: string[] = [];
+    const mergeLines = (current: string, values: string[]) => {
+      const lines = current.split(/\\r?\\n/).map((value) => value.trim()).filter(Boolean);
+      const seen = new Set(lines.map((value) => value.toLocaleLowerCase()));
+      for (const value of values) {
+        const normalized = value.trim();
+        const key = normalized.toLocaleLowerCase();
+        if (normalized && !seen.has(key)) {
+          lines.push(normalized);
+          seen.add(key);
+        }
+      }
+      return lines.join("\\n");
+    };
+    const applySafeText = (
+      label: string,
+      current: string,
+      initial: string,
+      values: string[],
+      setter: (value: string) => void,
+      single = false,
+    ) => {
+      const normalized = values.map((value) => value.trim()).filter(Boolean);
+      if (!normalized.length) return;
+      if (current !== initial) {
+        skipped.push(label);
+        return;
+      }
+      setter(single ? normalized[0] : mergeLines(current, normalized));
+      applied.push(label);
+    };
+
+    for (const asset of mapped.filter((item) => item.kind === "TEXT" && item.textContent)) {
+      let copy: {
+        platform?: string;
+        campaignType?: string;
+        texts?: Array<{ field?: string; text?: string }>;
+      };
+      try {
+        copy = JSON.parse(asset.textContent ?? "{}");
+      } catch {
+        skipped.push(`${asset.name} (unreadable text asset)`);
+        continue;
+      }
+      const texts = Array.isArray(copy.texts) ? copy.texts : [];
+      const valuesFor = (field: string) => texts
+        .filter((item) => item.field === field && typeof item.text === "string")
+        .map((item) => item.text as string);
+
+      if (copy.platform === "metaAds") {
+        if (!selectedPlatforms.includes("metaAds")) {
+          skipped.push("Meta copy (Meta Ads is not selected)");
+          continue;
+        }
+        applySafeText("Meta primary text", metaPrimaryText, prefill.metaPrimaryText, valuesFor("PRIMARY_TEXT"), setMetaPrimaryText, true);
+        applySafeText("Meta headline", metaAdHeadline, prefill.metaHeadline, valuesFor("HEADLINE"), setMetaAdHeadline, true);
+        applySafeText("Meta description", metaAdDescription, prefill.metaDescription, valuesFor("DESCRIPTION"), setMetaAdDescription, true);
+        const ctas = valuesFor("CALL_TO_ACTION");
+        if (ctas.length) {
+          const supported = ctas.find((value) => [
+            "APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE",
+            "SIGN_UP", "SUBSCRIBE", "SHOP_NOW", "CONTACT_US",
+          ].includes(value.toUpperCase().replace(/[\\s-]+/g, "_")));
+          if (supported && metaCallToAction === prefill.metaCallToAction) {
+            setMetaCallToAction(supported.toUpperCase().replace(/[\\s-]+/g, "_"));
+            applied.push("Meta call to action");
+          } else if (metaCallToAction !== prefill.metaCallToAction) {
+            skipped.push("Meta call to action");
+          }
+        }
+      } else if (copy.platform === "googleAds") {
+        if (!selectedPlatforms.includes("googleAds") || copy.campaignType !== googleCampaignType) {
+          skipped.push("Google copy (selected campaign type differs)");
+          continue;
+        }
+        const headlines = valuesFor("HEADLINE");
+        const descriptions = valuesFor("DESCRIPTION");
+        const longHeadlines = valuesFor("LONG_HEADLINE");
+        const businessNames = valuesFor("BUSINESS_NAME");
+        if (googleCampaignType === "SEARCH") {
+          applySafeText("Google Search headlines", googleSearchHeadlines, prefill.googleHeadlines, headlines, setGoogleSearchHeadlines);
+          applySafeText("Google Search descriptions", googleSearchDescriptions, prefill.googleDescriptions, descriptions, setGoogleSearchDescriptions);
+        } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          applySafeText("Performance Max headlines", pmaxHeadlines, prefill.pmax?.headlines.join("\\n") ?? "", headlines, setPmaxHeadlines);
+          applySafeText("Performance Max long headline", pmaxLongHeadline, prefill.pmax?.longHeadlines.join("\\n") ?? "", longHeadlines, setPmaxLongHeadline);
+          applySafeText("Performance Max descriptions", pmaxDescriptions, prefill.pmax?.descriptions.join("\\n") ?? "", descriptions, setPmaxDescriptions);
+        } else if (googleCampaignType === "DISPLAY") {
+          applySafeText("Google Display headlines", googleDisplayHeadlines, prefill.googleHeadlines, headlines, setGoogleDisplayHeadlines);
+          applySafeText("Google Display long headline", googleDisplayLongHeadline, EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline, longHeadlines, setGoogleDisplayLongHeadline, true);
+          applySafeText("Google Display descriptions", googleDisplayDescriptions, prefill.googleDescriptions, descriptions, setGoogleDisplayDescriptions);
+          applySafeText("Google Display business name", googleDisplayBusinessName, prefill.googleBusinessName, businessNames, setGoogleDisplayBusinessName, true);
+        } else if (googleCampaignType === "APP") {
+          applySafeText("Google App headlines", googleAppHeadlines, prefill.googleHeadlines, headlines, setGoogleAppHeadlines);
+          applySafeText("Google App descriptions", googleAppDescriptions, prefill.googleDescriptions, descriptions, setGoogleAppDescriptions);
+        } else if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET") {
+          applySafeText("Demand Gen headlines", googleDisplayHeadlines, prefill.googleHeadlines, headlines, setGoogleDisplayHeadlines);
+          applySafeText("Demand Gen descriptions", googleDisplayDescriptions, prefill.googleDescriptions, descriptions, setGoogleDisplayDescriptions);
+        } else {
+          skipped.push(`Google ${googleCampaignType} copy (no matching editable fields)`);
+        }
+      }
+    }
+
+    const metaImage = mapped.find((asset) =>
+      asset.kind === "IMAGE" &&
+      asset.platformTargets?.includes("metaAds"),
+    );
+    if (
+      metaImage &&
+      selectedPlatforms.includes("metaAds") &&
+      metaCreativeFormat === "SINGLE_IMAGE" &&
+      !metaCreativeImageAssetId
+    ) {
+      setMetaCreativeImageAssetId(metaImage.id);
+      setAttachedCreativeAssetIds((current) =>
+        current.includes(metaImage.id) ? current : [...current, metaImage.id],
+      );
+      applied.push("Meta generated image");
+    } else if (mapped.some((asset) => asset.kind === "IMAGE" && asset.platformTargets?.includes("metaAds")) && metaCreativeImageAssetId) {
+      skipped.push("Meta generated image (an image is already selected)");
+    }
+
+    setAssetNotice(
+      `Loaded ${mapped.length} generated asset(s) into the Asset Library. AI logos remain draft assets until reviewed.`,
+    );
+    return { applied, skipped, assetCount: mapped.length };
   };
 
   return (

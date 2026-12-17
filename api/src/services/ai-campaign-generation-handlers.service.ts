@@ -302,6 +302,29 @@ async function generateSharedLogo(
     return { assetIds: [existingId], sharedLogoAssetId: existingId };
   }
 
+  // A process may stop after the Asset Library insert but before the job
+  // checkpoint. Reuse the unique owner + generation key before invoking the
+  // image provider again, avoiding duplicate logo-generation calls.
+  const existingLogo = await findGeneratedAssetsByKeys(
+    lease.ownerUserId,
+    [lease.idempotencyKey],
+  );
+  const recoveredLogoId = existingLogo[0]?.id;
+  if (recoveredLogoId) {
+    const checkpointed = await recordGenerationTaskCheckpoint(lease, {
+      assetIds: [recoveredLogoId],
+      sharedLogoAssetId: recoveredLogoId,
+    });
+    if (!checkpointed) {
+      throw new GenerationTaskError(
+        "The existing logo asset could not be attached to the recovered generation lease.",
+        "LOGO_RECOVERY_CHECKPOINT_CONFLICT",
+        false,
+      );
+    }
+    return { assetIds: [recoveredLogoId], sharedLogoAssetId: recoveredLogoId };
+  }
+
   const context = getContext(lease);
   const intake = parseIntake(lease);
   const businessName = context.blueprint.businessProfile.businessName;

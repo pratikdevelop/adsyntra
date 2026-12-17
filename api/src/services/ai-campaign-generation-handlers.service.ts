@@ -229,7 +229,10 @@ async function prepareBusinessContext(
   });
   // The template is resolved from the server catalog, never trusted from a
   // client-provided hierarchy or playbook.
-  const template = getCampaignTemplateById(lease.templateId);
+  const catalogTemplate = getCampaignTemplateById(lease.templateId);
+  // Jobs pin the template version at creation. Never silently generate from a
+  // newer catalog playbook after a job has been queued.
+  const template = catalogTemplate?.version === lease.templateVersion ? catalogTemplate : undefined;
   const warnings: string[] = [];
   if (!profile) warnings.push("No saved Business Profile was found; campaign intake values were used for business identity.");
   const normalizeWebsite = (value: string | null | undefined) =>
@@ -254,9 +257,10 @@ async function prepareBusinessContext(
   ) {
     warnings.push("The saved Business Profile industry differs from the campaign intake; the saved profile industry was used. Confirm the intended category.");
   }
-  if (!template) warnings.push("The selected template was not found in the current catalog; no template playbook was applied.");
-  if (template && template.version !== lease.templateVersion) {
-    warnings.push(`Selected template version ${lease.templateVersion} differs from current catalog version ${template.version}; review template changes before using the draft.`);
+  if (!catalogTemplate) {
+    warnings.push("The selected template was not found in the current catalog; no template playbook was applied.");
+  } else if (!template) {
+    warnings.push(`Selected template version ${lease.templateVersion} differs from current catalog version ${catalogTemplate.version}; the current playbook was not applied. Refresh the template selection before generating a new draft.`);
   }
   if (template?.lifecycleStatus === "DEPRECATED") {
     warnings.push("The selected campaign template is deprecated in the current catalog.");
@@ -408,7 +412,7 @@ async function prepareBusinessContext(
     template: {
       id: lease.templateId,
       requestedVersion: lease.templateVersion,
-      resolvedVersion: template?.version ?? null,
+      resolvedVersion: catalogTemplate?.version ?? null,
       catalogVersion: CAMPAIGN_TEMPLATE_CATALOG_VERSION,
       name: template?.name ?? null,
       lifecycleStatus: template?.lifecycleStatus ?? null,
@@ -419,7 +423,7 @@ async function prepareBusinessContext(
       metaOptimizationGoal: template?.metaOptimizationGoal ?? null,
       marketingPlaybook: template?.marketingPlaybook ?? null,
       hierarchy: template?.hierarchy ?? null,
-      status: template ? "RESOLVED" as const : "NOT_FOUND" as const,
+      status: template ? "RESOLVED" as const : catalogTemplate ? "VERSION_MISMATCH" as const : "NOT_FOUND" as const,
     },
     campaignBrief,
     contextRefreshId: lease.contextRefreshId ?? null,

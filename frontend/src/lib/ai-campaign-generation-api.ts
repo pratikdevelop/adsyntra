@@ -32,6 +32,8 @@ export interface StartAiCampaignGenerationInput {
   templateVersion: string;
   intake: AiCampaignGenerationIntake;
   campaignContext?: AiCampaignGenerationCampaignContext;
+  /** A fresh value only when the advertiser explicitly requests a new research/context snapshot. */
+  contextRefreshId?: string;
   /** Existing sessionStorage key returned by prepareTemplateHandoff, when this job belongs to a template handoff. */
   handoffStorageKey?: string;
 }
@@ -171,12 +173,17 @@ export function getStoredAiCampaignGenerationSessions(
   return readSessions(storage, makeStorageKey(ownerUserId, draftId));
 }
 
+export function createAiCampaignContextRefreshId(): string {
+  return `context-refresh-${makeIdempotencyKey()}`;
+}
+
 export function fingerprintAiCampaignGenerationInput(input: StartAiCampaignGenerationInput): string {
   const intake = input.intake;
   return JSON.stringify({
     draftId: input.draftId.trim(),
     templateId: input.templateId.trim(),
     templateVersion: input.templateVersion.trim(),
+    contextRefreshId: input.contextRefreshId?.trim() || null,
     intake: {
       businessName: intake.businessName.trim(),
       websiteUrl: intake.websiteUrl?.trim() || null,
@@ -378,6 +385,7 @@ export async function startOrResumeAiCampaignGeneration(
         idempotencyKey: session.idempotencyKey,
         intake: requestInput.intake,
         ...(requestInput.campaignContext ? { campaignContext: requestInput.campaignContext } : {}),
+        ...(requestInput.contextRefreshId ? { contextRefreshId: requestInput.contextRefreshId } : {}),
       }),
     },
     options.apiBaseUrl,

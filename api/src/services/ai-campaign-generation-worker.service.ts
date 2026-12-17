@@ -329,7 +329,7 @@ export async function failGenerationTask(
     }
   }
   const update = await AiCampaignGenerationJobModel.updateOne(
-    { _id: lease.jobId, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
+    { _id: lease.jobId, ownerUserId: lease.ownerUserId, status: { $ne: "cancelled" }, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
     { $set: set, $unset: { [`${path}.leaseToken`]: 1, [`${path}.leaseExpiresAt`]: 1 } },
   ).exec();
   if (update.modifiedCount !== 1) return false;
@@ -337,26 +337,66 @@ export async function failGenerationTask(
   return true;
 }
 
+export type DerivedGenerationJobStatus = Exclude<import("../models/ai-campaign-generation-job.model.js").GenerationJobStatus, "preparing_context" | "cancelled">;
+
+export function deriveGenerationJobStatus(
+  tasks: Record<GenerationTaskName, { status: GenerationTaskStatus }>,
+): DerivedGenerationJobStatus {
+  const required = GENERATION_TASK_NAMES
+    .map((task) => tasks[task].status)
+    .filter((status) => status !== "skipped");
+  if (required.every((state) => state === "succeeded")) return "completed";
+  if (required.some((state) => state === "running")) return "generating";
+  if (required.some((state) => state === "failed") && required.some((state) => state === "succeeded")) {
+    return "partially_completed";
+  }
+  if (required.length > 0 && required.every((state) => state === "failed")) return "failed";
+  return "queued";
+}
+
+/**
+ * Recalculate the parent lifecycle with compare-and-set semantics. Parallel
+ * Google/Meta completions can otherwise race: an older read of "one branch
+ * still running" must not overwrite a newer "both branches completed" state.
+ */
 export async function refreshGenerationJobStatus(jobId: string): Promise<void> {
-  const job = await AiCampaignGenerationJobModel.findById(jobId).lean().exec();
-  if (!job || job.status === "cancelled") return;
-  const states: GenerationTaskStatus[] = [
-    job.tasks.businessContext.status,
-    job.tasks.logo.status,
-    job.tasks.googleAds.status,
-    job.tasks.metaAds.status,
-  ];
-  const required = states.filter((status) => status !== "skipped");
-  let status: "completed" | "partially_completed" | "failed" | "generating" | "queued";
-  if (required.every((state) => state === "succeeded")) status = "completed";
-  else if (required.some((state) => state === "running")) status = "generating";
-  else if (required.some((state) => state === "failed") && required.some((state) => state === "succeeded")) status = "partially_completed";
-  else if (required.length > 0 && required.every((state) => state === "failed")) status = "failed";
-  else status = "queued";
-  await AiCampaignGenerationJobModel.updateOne(
-    { _id: jobId, status: { $ne: "cancelled" } },
-    { $set: { status, ...(status === "completed" || status === "failed" ? { completedAt: new Date() } : {}) } },
-  ).exec();
+  // A generation job has only four task records, so a small bounded retry is
+  // sufficient when another worker changes a task between read and update.
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const job = await AiCampaignGenerationJobModel.findById(jobId).lean().exec();
+    if (!job || job.status === "cancelled") return;
+
+    const taskStatuses = {
+      businessContext: job.tasks.businessContext.status,
+      logo: job.tasks.logo.status,
+      googleAds: job.tasks.googleAds.status,
+      metaAds: job.tasks.metaAds.status,
+    };
+    const status = deriveGenerationJobStatus({
+      businessContext: { status: taskStatuses.businessContext },
+      logo: { status: taskStatuses.logo },
+      googleAds: { status: taskStatuses.googleAds },
+      metaAds: { status: taskStatuses.metaAds },
+    });
+    const conditions: Record<string, unknown> = {
+      _id: jobId,
+      status: job.status,
+      "tasks.businessContext.status": taskStatuses.businessContext,
+      "tasks.logo.status": taskStatuses.logo,
+      "tasks.googleAds.status": taskStatuses.googleAds,
+      "tasks.metaAds.status": taskStatuses.metaAds,
+    };
+    const update = await AiCampaignGenerationJobModel.updateOne(
+      conditions,
+      {
+        $set: {
+          status,
+          ...(status === "completed" || status === "failed" ? { completedAt: new Date() } : {}),
+        },
+      },
+    ).exec();
+    if (update.matchedCount === 1) return;
+  }
 }
 
 export interface GenerationWorker {

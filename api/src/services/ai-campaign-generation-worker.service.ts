@@ -189,6 +189,7 @@ function taskEligibility(task: GenerationTaskName, now: Date, maxAttempts: numbe
       {
         [`${taskPath}.status`]: "running",
         [`${taskPath}.leaseExpiresAt`]: { $lte: now },
+        [`${taskPath}.attemptCount`]: { $lt: maxAttempts },
       },
     ],
   };

@@ -102,6 +102,7 @@ export interface CreateUploadedAssetInput {
   origin?: AssetOrigin;
   prompt?: string | null;
   platformTargets?: AssetProvider[];
+  reviewStatus?: AssetReviewStatus;
   /** Internal stable key used to safely reuse an output after worker retries. */
   generationKey?: string;
 }
@@ -114,6 +115,7 @@ export interface CreateTextAssetInput {
   prompt?: string | null;
   platformTargets?: AssetProvider[];
   googlePack?: GoogleCreativePackRecord | null;
+  reviewStatus?: AssetReviewStatus;
   /** Internal stable key used to safely reuse an output after worker retries. */
   generationKey?: string;
 }
@@ -1464,10 +1466,11 @@ export async function createUploadedAsset(
       textContent: null,
 
       origin: input.origin ?? "MANUAL",
-      reviewStatus:
+      reviewStatus: input.reviewStatus ?? (
         input.kind === "LOGO" && (input.origin ?? "MANUAL") === "AI_STUDIO"
           ? "DRAFT"
-          : "APPROVED",
+          : "APPROVED"
+      ),
       reviewedAt: null,
       reviewedByUserId: null,
       prompt,
@@ -1592,7 +1595,7 @@ export async function createTextAsset(
     textContent: textContent || null,
 
     origin: input.origin ?? "MANUAL",
-    reviewStatus: "APPROVED",
+    reviewStatus: input.reviewStatus ?? "APPROVED",
     reviewedAt: null,
     reviewedByUserId: null,
     prompt,

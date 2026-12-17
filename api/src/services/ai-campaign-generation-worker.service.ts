@@ -1,0 +1,284 @@
+import { randomUUID } from "node:crypto";
+import { Types } from "mongoose";
+import AiCampaignGenerationJobModel, {
+  type GenerationTaskStatus,
+} from "../models/ai-campaign-generation-job.model.js";
+
+export const GENERATION_TASK_NAMES = [
+  "businessContext",
+  "logo",
+  "googleAds",
+  "metaAds",
+] as const;
+export type GenerationTaskName = (typeof GENERATION_TASK_NAMES)[number];
+
+export interface GenerationTaskLease {
+  jobId: string;
+  ownerUserId: string;
+  task: GenerationTaskName;
+  leaseToken: string;
+  attemptCount: number;
+  idempotencyKey: string;
+  intake: unknown;
+  normalizedContext?: Record<string, unknown>;
+  sharedLogoAssetId?: string;
+  taskAssetIds: string[];
+}
+
+export interface GenerationWorkerConfig {
+  leaseDurationMs: number;
+  heartbeatIntervalMs: number;
+  maxAttempts: number;
+  retryBaseDelayMs: number;
+  retryMaxDelayMs: number;
+  pollIntervalMs: number;
+  concurrency: number;
+}
+
+export const DEFAULT_GENERATION_WORKER_CONFIG: GenerationWorkerConfig = {
+  leaseDurationMs: 90_000,
+  heartbeatIntervalMs: 20_000,
+  maxAttempts: 3,
+  retryBaseDelayMs: 5_000,
+  retryMaxDelayMs: 60_000,
+  pollIntervalMs: 2_000,
+  concurrency: 2,
+};
+
+export class GenerationTaskError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = "GenerationTaskError";
+  }
+}
+
+export interface GenerationTaskResult {
+  assetIds?: string[];
+  sharedLogoAssetId?: string;
+  normalizedContext?: Record<string, unknown>;
+}
+
+export type GenerationTaskHandler = (
+  lease: GenerationTaskLease,
+  signal: AbortSignal,
+) => Promise<GenerationTaskResult>;
+
+const TASK_DEPENDENCIES: Record<GenerationTaskName, string[]> = {
+  businessContext: [],
+  logo: ["businessContext"],
+  googleAds: ["businessContext", "logo"],
+  metaAds: ["businessContext", "logo"],
+};
+
+function taskEligibility(task: GenerationTaskName, now: Date) {
+  const taskPath = `tasks.${task}`;
+  const runnable = {
+    $or: [
+      { [`${taskPath}.status`]: { $in: ["queued", "pending"] }, [`${taskPath}.nextAttemptAt`]: { $exists: false } },
+      { [`${taskPath}.status`]: { $in: ["queued", "pending"] }, [`${taskPath}.nextAttemptAt`]: { $lte: now } },
+      { [`${taskPath}.status`]: "running", [`${taskPath}.leaseExpiresAt`]: { $lte: now } },
+    ],
+  };
+  const dependencies = Object.fromEntries(
+    TASK_DEPENDENCIES[task].map((dependency) => [`tasks.${dependency}.status`, "succeeded"]),
+  );
+  return { ...runnable, ...dependencies };
+}
+
+export async function claimNextGenerationTask(
+  config: GenerationWorkerConfig = DEFAULT_GENERATION_WORKER_CONFIG,
+  now = new Date(),
+): Promise<GenerationTaskLease | null> {
+  for (const task of GENERATION_TASK_NAMES) {
+    const leaseToken = randomUUID();
+    const taskPath = `tasks.${task}`;
+    const job = await AiCampaignGenerationJobModel.findOneAndUpdate(
+      {
+        status: { $nin: ["completed", "failed", "cancelled"] },
+        ...taskEligibility(task, now),
+      },
+      {
+        $set: {
+          [`${taskPath}.status`]: "running",
+          [`${taskPath}.leaseToken`]: leaseToken,
+          [`${taskPath}.leaseExpiresAt`]: new Date(now.getTime() + config.leaseDurationMs),
+          [`${taskPath}.lastHeartbeatAt`]: now,
+          [`${taskPath}.startedAt`]: now,
+          status: "generating",
+          startedAt: now,
+        },
+        $unset: { [`${taskPath}.nextAttemptAt`]: 1 },
+        $inc: { [`${taskPath}.attemptCount`]: 1 },
+      },
+      { new: true, sort: { createdAt: 1 } },
+    ).select("+tasks.businessContext.leaseToken +tasks.logo.leaseToken +tasks.googleAds.leaseToken +tasks.metaAds.leaseToken").lean().exec();
+
+    if (!job) continue;
+    const taskState = job.tasks[task];
+    return {
+      jobId: String(job._id),
+      ownerUserId: job.ownerUserId,
+      task,
+      leaseToken,
+      attemptCount: taskState.attemptCount,
+      idempotencyKey: `${String(job._id)}:${task}`,
+      intake: job.intake,
+      normalizedContext: job.normalizedContext as Record<string, unknown> | undefined,
+      sharedLogoAssetId: job.sharedLogoAssetId,
+      taskAssetIds: taskState.assetIds ?? [],
+    };
+  }
+  return null;
+}
+
+export async function heartbeatGenerationTask(
+  lease: GenerationTaskLease,
+  config: GenerationWorkerConfig = DEFAULT_GENERATION_WORKER_CONFIG,
+  now = new Date(),
+): Promise<boolean> {
+  if (!Types.ObjectId.isValid(lease.jobId)) return false;
+  const path = `tasks.${lease.task}`;
+  const result = await AiCampaignGenerationJobModel.updateOne(
+    { _id: lease.jobId, status: { $ne: "cancelled" }, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
+    { $set: {
+      [`${path}.lastHeartbeatAt`]: now,
+      [`${path}.leaseExpiresAt`]: new Date(now.getTime() + config.leaseDurationMs),
+    } },
+  ).exec();
+  return result.modifiedCount === 1;
+}
+
+export async function completeGenerationTask(
+  lease: GenerationTaskLease,
+  result: GenerationTaskResult,
+): Promise<boolean> {
+  const path = `tasks.${lease.task}`;
+  const set: Record<string, unknown> = {
+    [`${path}.status`]: "succeeded",
+    [`${path}.completedAt`]: new Date(),
+    [`${path}.assetIds`]: [...new Set([...(lease.taskAssetIds ?? []), ...(result.assetIds ?? [])])],
+  };
+  if (result.normalizedContext) set.normalizedContext = result.normalizedContext;
+  if (lease.task === "logo" && result.sharedLogoAssetId) set.sharedLogoAssetId = result.sharedLogoAssetId;
+  const update = await AiCampaignGenerationJobModel.updateOne(
+    { _id: lease.jobId, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
+    { $set: set, $unset: { [`${path}.leaseToken`]: 1, [`${path}.leaseExpiresAt`]: 1, [`${path}.nextAttemptAt`]: 1 } },
+  ).exec();
+  if (update.modifiedCount !== 1) return false;
+  await refreshGenerationJobStatus(lease.jobId);
+  return true;
+}
+
+export async function failGenerationTask(
+  lease: GenerationTaskLease,
+  error: GenerationTaskError,
+  config: GenerationWorkerConfig = DEFAULT_GENERATION_WORKER_CONFIG,
+): Promise<boolean> {
+  const path = `tasks.${lease.task}`;
+  const canRetry = error.retryable && lease.attemptCount < config.maxAttempts;
+  const delay = Math.min(config.retryBaseDelayMs * 2 ** Math.max(0, lease.attemptCount - 1), config.retryMaxDelayMs);
+  const now = new Date();
+  const set: Record<string, unknown> = {
+    [`${path}.status`]: canRetry ? "queued" : "failed",
+    [`${path}.errorCode`]: error.code.slice(0, 100),
+    [`${path}.errorMessage`]: error.message.slice(0, 500),
+    lastError: { code: error.code.slice(0, 100), message: error.message.slice(0, 500), retryable: canRetry, occurredAt: now },
+  };
+  if (canRetry) set[`${path}.nextAttemptAt`] = new Date(now.getTime() + delay);
+  else set[`${path}.completedAt`] = now;
+  const update = await AiCampaignGenerationJobModel.updateOne(
+    { _id: lease.jobId, [`${path}.status`]: "running", [`${path}.leaseToken`]: lease.leaseToken },
+    { $set: set, $unset: { [`${path}.leaseToken`]: 1, [`${path}.leaseExpiresAt`]: 1 } },
+  ).exec();
+  if (update.modifiedCount !== 1) return false;
+  await refreshGenerationJobStatus(lease.jobId);
+  return true;
+}
+
+export async function refreshGenerationJobStatus(jobId: string): Promise<void> {
+  const job = await AiCampaignGenerationJobModel.findById(jobId).select("tasks status").lean().exec();
+  if (!job || job.status === "cancelled") return;
+  const states = Object.values(job.tasks).map((task) => task.status as GenerationTaskStatus);
+  const required = states.filter((status) => status !== "skipped");
+  let status: "completed" | "partially_completed" | "failed" | "generating" | "queued";
+  if (required.every((state) => state === "succeeded")) status = "completed";
+  else if (required.some((state) => state === "failed") && required.some((state) => state === "succeeded")) status = "partially_completed";
+  else if (required.length > 0 && required.every((state) => state === "failed" || state === "skipped")) status = "failed";
+  else if (required.some((state) => state === "running")) status = "generating";
+  else status = "queued";
+  await AiCampaignGenerationJobModel.updateOne(
+    { _id: jobId, status: { $ne: "cancelled" } },
+    { $set: { status, ...(status === "completed" || status === "failed" ? { completedAt: new Date() } : {}) } },
+  ).exec();
+}
+
+export interface GenerationWorker {
+  stop(): Promise<void>;
+}
+
+export function startGenerationWorker(
+  handlers: Partial<Record<GenerationTaskName, GenerationTaskHandler>>,
+  overrides: Partial<GenerationWorkerConfig> = {},
+): GenerationWorker {
+  const config = { ...DEFAULT_GENERATION_WORKER_CONFIG, ...overrides };
+  let stopped = false;
+  const active = new Set<Promise<void>>();
+  const controllers = new Set<AbortController>();
+
+  const execute = async (lease: GenerationTaskLease) => {
+    const handler = handlers[lease.task];
+    const controller = new AbortController();
+    controllers.add(controller);
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    try {
+      if (!handler) throw new GenerationTaskError(`No handler registered for ${lease.task}.`, "HANDLER_NOT_REGISTERED", false);
+      heartbeat = setInterval(() => {
+        void heartbeatGenerationTask(lease, config).then((alive) => {
+          if (!alive) controller.abort(new Error("Generation task lease was lost or cancelled."));
+        }).catch(() => controller.abort(new Error("Generation task heartbeat failed.")));
+      }, config.heartbeatIntervalMs);
+      const result = await handler(lease, controller.signal);
+      if (controller.signal.aborted) return;
+      await completeGenerationTask(lease, result);
+    } catch (cause) {
+      const error = cause instanceof GenerationTaskError
+        ? cause
+        : new GenerationTaskError(cause instanceof Error ? cause.message : "Generation task failed.", "GENERATION_FAILED", true);
+      await failGenerationTask(lease, error, config);
+    } finally {
+      if (heartbeat) clearInterval(heartbeat);
+      controllers.delete(controller);
+    }
+  };
+
+  const poll = async () => {
+    while (!stopped) {
+      while (!stopped && active.size < config.concurrency) {
+        const lease = await claimNextGenerationTask(config);
+        if (!lease) break;
+        let task!: Promise<void>;
+        task = execute(lease).finally(() => active.delete(task));
+        active.add(task);
+      }
+      if (active.size === 0) await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
+      else await Promise.race(active);
+    }
+    await Promise.allSettled(active);
+  };
+
+  const loop = poll().catch((error) => {
+    console.error("[AI Campaign Generation Worker] Worker loop stopped:", error);
+  });
+
+  return {
+    async stop() {
+      stopped = true;
+      for (const controller of controllers) controller.abort(new Error("Worker is shutting down."));
+      await loop;
+    },
+  };
+}

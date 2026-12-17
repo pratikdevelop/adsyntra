@@ -203,7 +203,7 @@ export default function AiCampaignGenerationPanel({
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 3 }}>
       <Stack spacing={2}>
         <Box>
-          <Typography variant="h6" fontWeight={700}>AI campaign context &amp; draft generation</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>AI campaign context &amp; draft generation</Typography>
           <Typography variant="body2" color="text.secondary">
             Build a versioned business context from your saved profile, this campaign brief, the selected template and secure website research. Outputs remain drafts; nothing is published or activated.
           </Typography>
@@ -215,7 +215,7 @@ export default function AiCampaignGenerationPanel({
           <Chip size="small" variant="outlined" label={selectedProviders.map(p => p === "googleAds" ? "Google Ads" : "Meta Ads").join(" + ") || "No provider selected"} />
         </Stack>
 
-        <Typography variant="subtitle2" fontWeight={700}>Confirm campaign-specific details</Typography>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Confirm campaign-specific details</Typography>
         <Alert severity="info">
           These values are used for this generation only. They do not update the saved Business Profile or overwrite the existing Campaign Builder fields.
         </Alert>
@@ -242,7 +242,7 @@ export default function AiCampaignGenerationPanel({
 
         {tasks.length > 0 && (
           <Box>
-            <Typography variant="subtitle2" fontWeight={700} gutterBottom>Generation tasks</Typography>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }} gutterBottom>Generation tasks</Typography>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
               {tasks.map(([name, task]) => (
                 <Chip key={name} size="small" variant="outlined" label={`${name}: ${task.status ?? "pending"}`} />

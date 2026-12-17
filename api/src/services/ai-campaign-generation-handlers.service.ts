@@ -96,6 +96,7 @@ interface PersistedCampaignContext {
       status: "RESOLVED" | "NOT_FOUND";
     };
     campaignBrief: AiCampaignGenerationCampaignContext;
+    contextRefreshId: string | null;
     evidenceProvenance: Array<{
       id: string;
       source: string;
@@ -411,6 +412,7 @@ async function prepareBusinessContext(
       status: template ? "RESOLVED" as const : "NOT_FOUND" as const,
     },
     campaignBrief,
+    contextRefreshId: lease.contextRefreshId ?? null,
     evidenceProvenance: evidence.sources.map((source) => ({
       id: source.id,
       source: source.kind,

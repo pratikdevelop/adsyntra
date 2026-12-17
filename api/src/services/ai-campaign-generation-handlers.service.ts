@@ -231,6 +231,28 @@ async function prepareBusinessContext(
   const template = getCampaignTemplateById(lease.templateId);
   const warnings: string[] = [];
   if (!profile) warnings.push("No saved Business Profile was found; campaign intake values were used for business identity.");
+  const normalizeWebsite = (value: string | null | undefined) =>
+    value?.trim().replace(/\/+$/, "").toLowerCase() ?? null;
+  if (
+    profile?.websiteUrl &&
+    submittedIntake.websiteUrl &&
+    normalizeWebsite(profile.websiteUrl) !== normalizeWebsite(submittedIntake.websiteUrl)
+  ) {
+    warnings.push("The saved Business Profile website differs from the website entered for this campaign; the saved profile website was researched. Confirm which site should represent the business.");
+  }
+  if (
+    profile?.businessName &&
+    !campaignBrief.businessNameOverride &&
+    profile.businessName.trim().toLowerCase() !== submittedIntake.businessName.trim().toLowerCase()
+  ) {
+    warnings.push("The saved Business Profile name differs from the name entered for this campaign; the saved profile name was used. Confirm the intended advertiser identity.");
+  }
+  if (
+    profile?.industry?.label &&
+    profile.industry.label.trim().toLowerCase() !== submittedIntake.industry.trim().toLowerCase()
+  ) {
+    warnings.push("The saved Business Profile industry differs from the campaign intake; the saved profile industry was used. Confirm the intended category.");
+  }
   if (!template) warnings.push("The selected template was not found in the current catalog; no template playbook was applied.");
   if (template && template.version !== lease.templateVersion) {
     warnings.push(`Selected template version ${lease.templateVersion} differs from current catalog version ${template.version}; review template changes before using the draft.`);
@@ -245,9 +267,10 @@ async function prepareBusinessContext(
         `Industry: ${profile.industry.label} (${profile.industry.code})`,
         `Business model: ${profile.businessModel}`,
         profile.websiteUrl ? `Website URL: ${profile.websiteUrl}` : "No website URL is saved in the profile.",
-        profile.address ? `Business address: ${[
-          profile.address.line1, profile.address.line2, profile.address.locality,
-          profile.address.administrativeArea, profile.address.postalCode, profile.address.countryCode,
+        profile.address ? `Business location: ${[
+          profile.address.locality,
+          profile.address.administrativeArea,
+          profile.address.countryCode,
         ].filter(Boolean).join(", ")}` : "",
         profile.serviceAreas?.length ? `Saved service areas: ${profile.serviceAreas.join(", ")}` : "",
         profile.description ? `Advertiser-supplied business description: ${profile.description}` : "",
@@ -364,7 +387,6 @@ async function prepareBusinessContext(
       address: profile?.address ? {
         locality: profile.address.locality,
         administrativeArea: profile.address.administrativeArea ?? null,
-        postalCode: profile.address.postalCode ?? null,
         countryCode: profile.address.countryCode,
       } : null,
       serviceAreas: profile?.serviceAreas ?? [],

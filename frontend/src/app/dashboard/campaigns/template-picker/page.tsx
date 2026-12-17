@@ -1133,7 +1133,11 @@ export default function CampaignTemplatePickerPage() {
     const initialKey = JSON.stringify({
       businessName: savedContext.businessName,
       businessDescription: savedContext.businessDescription,
-      ...savedContext.personalization,
+      productOrService: savedContext.personalization.productOrService,
+      targetCustomer: savedContext.personalization.targetCustomer,
+      differentiator: savedContext.personalization.differentiator,
+      workflow: savedContext.personalization.workflow,
+      offer: savedContext.personalization.offer,
       industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
       businessModel: savedBusinessProfile?.businessModel || "",
       objective: "ALL",

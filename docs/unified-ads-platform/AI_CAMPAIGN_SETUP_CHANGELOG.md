@@ -23,6 +23,11 @@ Updated 30 November 2026.
 - Ensure strategy hypotheses are built only after blueprint evidence validation; add focused regression tests.
 - Keep AI outputs draft-only and separate from manually edited builder fields.
 
+## PRA-30 — worker reliability validation
+- Add Mongo-backed atomic-claim contention coverage and verify that one of multiple concurrent claimers receives the lease.
+- Bound expired-lease recovery by the configured attempt cap; exhausted crashed tasks fail terminally and mark dependent tasks skipped.
+- Verify stale lease protection, shared logo reuse, prerequisite sequencing and concurrent independent Google / Meta branches.
+
 ## Current scope boundary
 The current implementation stops at website evidence extraction. It does not yet persist jobs, expose AI Campaign Setup endpoints, call a model, generate the blueprint, create a frontend intake/review screen, or create/activate campaigns. These are later roadmap phases. The existing manual Campaign Builder and AI Creative Studio remain separate.
 

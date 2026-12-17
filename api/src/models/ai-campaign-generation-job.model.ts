@@ -56,6 +56,7 @@ export interface AiCampaignGenerationJob {
   idempotencyKey: string;
   requestFingerprint: string;
   status: GenerationJobStatus;
+  campaignContext?: import("../ai-campaign-setup/ai-campaign-setup.types.js").AiCampaignGenerationCampaignContext;
   intake: {
     businessName: string;
     websiteUrl: string | null;
@@ -138,6 +139,16 @@ const generationJobSchema = new Schema<AiCampaignGenerationJob>(
           message: "At least one unique provider is required.",
         },
       },
+    },
+    campaignContext: {
+      businessNameOverride: { type: String, trim: true, maxlength: 160 },
+      businessContext: { type: String, trim: true, maxlength: 2_000 },
+      locationOverride: { type: String, trim: true, maxlength: 300 },
+      productOrService: { type: String, trim: true, maxlength: 500 },
+      targetCustomer: { type: String, trim: true, maxlength: 500 },
+      differentiator: { type: String, trim: true, maxlength: 500 },
+      workflow: { type: String, trim: true, maxlength: 500 },
+      offer: { type: String, trim: true, maxlength: 500 },
     },
     providerAccounts: {
       googleAds: { type: providerAccountSnapshotSchema, default: undefined },

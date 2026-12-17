@@ -1482,7 +1482,7 @@ export default function CampaignTemplatePickerPage() {
                   size="medium"
                   startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
                   onClick={analyzeBusinessForPersonalization}
-                  disabled={analyzingPersonalization || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
+                  disabled={analyzingPersonalization || savingBusinessDetails || loadingTemplates || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
                   sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
                   >
                   {analyzingPersonalization ? "Analyzing business…" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
@@ -1509,12 +1509,12 @@ export default function CampaignTemplatePickerPage() {
                   </Box>
                   )}
                   <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
-                  <TextField size="small" fullWidth label="Product or service" value={productOrService} onChange={(e) => { markPersonalizationFieldEdited("productOrService"); setProductOrService(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Product or Service], [Product Name] and [Service]." />
-                  <TextField size="small" fullWidth label="Ideal customer" value={targetCustomer} onChange={(e) => { markPersonalizationFieldEdited("targetCustomer"); setTargetCustomer(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for audience-related placeholders." />
-                  <TextField size="small" fullWidth label="Key differentiator" value={differentiator} onChange={(e) => { markPersonalizationFieldEdited("differentiator"); setDifferentiator(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Only include a real, supportable benefit." />
-                  <TextField size="small" fullWidth label="Workflow or use case" value={workflow} onChange={(e) => { markPersonalizationFieldEdited("workflow"); setWorkflow(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Workflow] or [Use Case]." />
-                  <TextField size="small" fullWidth label="Offer or promotion" value={offer} onChange={(e) => { markPersonalizationFieldEdited("offer"); setOffer(e.target.value); }} inputProps={{ maxLength: 160 }} helperText="Leave blank unless the offer is confirmed." />
-                  <TextField size="small" fullWidth label="Location / service area override" value={locationOverride} onChange={(e) => { markPersonalizationFieldEdited("locationOverride"); setLocationOverride(e.target.value); }} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
+                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates} label="Product or service" value={productOrService} onChange={(e) => { markPersonalizationFieldEdited("productOrService"); setProductOrService(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Product or Service], [Product Name] and [Service]." />
+                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates} label="Ideal customer" value={targetCustomer} onChange={(e) => { markPersonalizationFieldEdited("targetCustomer"); setTargetCustomer(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for audience-related placeholders." />
+                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates} label="Key differentiator" value={differentiator} onChange={(e) => { markPersonalizationFieldEdited("differentiator"); setDifferentiator(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Only include a real, supportable benefit." />
+                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates} label="Workflow or use case" value={workflow} onChange={(e) => { markPersonalizationFieldEdited("workflow"); setWorkflow(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Workflow] or [Use Case]." />
+                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates} label="Offer or promotion" value={offer} onChange={(e) => { markPersonalizationFieldEdited("offer"); setOffer(e.target.value); }} inputProps={{ maxLength: 160 }} helperText="Leave blank unless the offer is confirmed." />
+                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates} label="Location / service area override" value={locationOverride} onChange={(e) => { markPersonalizationFieldEdited("locationOverride"); setLocationOverride(e.target.value); }} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
                   ? `Overrides saved location/service areas: ${[savedProfileLocation, ...getSavedProfileServiceAreas(savedBusinessProfile)].filter(Boolean).join(", ")}`
                   : "Enter a location only when it is relevant to this campaign."} />
                   </Box>
@@ -1592,6 +1592,7 @@ export default function CampaignTemplatePickerPage() {
                   size="small"
                   fullWidth
                   label="Edit suggested value"
+                  disabled={savingBusinessDetails || loadingTemplates}
                   value={editedSuggestionValues[suggestion.field] ?? ""}
                   onChange={(event) => setEditedSuggestionValues((current) => ({
                   ...current,
@@ -1631,7 +1632,7 @@ export default function CampaignTemplatePickerPage() {
                   type="button"
                   size="small"
                   variant="contained"
-                  disabled={!editedSuggestionValues[suggestion.field]?.trim()}
+                  disabled={savingBusinessDetails || loadingTemplates || !editedSuggestionValues[suggestion.field]?.trim()}
                   onClick={() => applyEditedPersonalizationSuggestion(suggestion)}
                   sx={{ textTransform: "none", fontWeight: 800 }}
                   >
@@ -1639,7 +1640,8 @@ export default function CampaignTemplatePickerPage() {
                   ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
                   : hasCurrentValue ? "Replace value" : "Apply edited value"}
                   </Button>
-                  <Button type="button" size="small" color="inherit" onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                  <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates}
+                  onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
                   Cancel
                   </Button>
                   </>
@@ -1649,6 +1651,7 @@ export default function CampaignTemplatePickerPage() {
                   type="button"
                   size="small"
                   variant="contained"
+                  disabled={savingBusinessDetails || loadingTemplates}
                   onClick={() => applyPersonalizationSuggestion(suggestion)}
                   sx={{ textTransform: "none", fontWeight: 800 }}
                   >
@@ -1660,6 +1663,7 @@ export default function CampaignTemplatePickerPage() {
                   type="button"
                   size="small"
                   variant="outlined"
+                  disabled={savingBusinessDetails || loadingTemplates}
                   onClick={() => startEditingPersonalizationSuggestion(suggestion)}
                   sx={{ textTransform: "none", fontWeight: 750 }}
                   >
@@ -1668,7 +1672,8 @@ export default function CampaignTemplatePickerPage() {
                   </>
                   )
                   )}
-                  <Button type="button" size="small" color="inherit" onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                  <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates}
+                  onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
                   Dismiss
                   </Button>
                   </Stack>

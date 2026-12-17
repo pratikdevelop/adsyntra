@@ -267,9 +267,6 @@ export async function retryGenerationJobForOwner(
 
   const set: Record<string, unknown> = {
     status: "queued",
-    lastError: undefined,
-    completedAt: undefined,
-    cancelledAt: undefined,
   };
   const unset: Record<string, 1> = { lastError: 1, completedAt: 1, cancelledAt: 1 };
   for (const task of plan.resetTasks) {
@@ -278,9 +275,6 @@ export async function retryGenerationJobForOwner(
         ? "queued"
         : "skipped";
     set[`tasks.${task}.attemptCount`] = 0;
-    set[`tasks.${task}.errorCode`] = undefined;
-    set[`tasks.${task}.errorMessage`] = undefined;
-    set[`tasks.${task}.completedAt`] = undefined;
     unset[`tasks.${task}.leaseToken`] = 1;
     unset[`tasks.${task}.leaseExpiresAt`] = 1;
     unset[`tasks.${task}.nextAttemptAt`] = 1;

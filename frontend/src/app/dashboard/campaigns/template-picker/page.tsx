@@ -780,7 +780,7 @@ function PreviewDialog({
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useAuth();
   const theme = useTheme();
 
   const [businessName, setBusinessName] = useState("");
@@ -997,28 +997,89 @@ export default function CampaignTemplatePickerPage() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     let cancelled = false;
+
     const load = async () => {
-      try {
-        const token = await getToken();
-        if (!token) throw new Error("Unable to get your authentication token.");
-        const response = (await authenticatedApiRequest("/api/onboarding/business-profile", token)) as BusinessProfileApiResponse;
-        if (cancelled) return;
-        const profile = response.profile ?? null;
-        if (!profile) { setBusinessProfileStatus("MISSING"); return; }
+      const profileRequest = fetch("/api/onboarding/business-profile", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as (BusinessProfileApiResponse & { success?: boolean; message?: string }) | null;
+        if (!response.ok || !payload) {
+          throw new Error(payload?.message || "Unable to load your saved business profile.");
+        }
+        return payload;
+      });
+
+      const contextRequest = fetch("/api/campaign-templates/context", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as TemplateFinderContextApiResponse | null;
+        if (!response.ok || !payload?.success) {
+          throw new Error(payload?.message || "Unable to load saved Template Finder details.");
+        }
+        return payload.context ?? null;
+      });
+
+      const [profileResult, contextResult] = await Promise.allSettled([profileRequest, contextRequest]);
+      if (cancelled) return;
+
+      let profile: SavedBusinessProfile | null = null;
+      if (profileResult.status === "fulfilled") {
+        profile = profileResult.value.profile ?? null;
         setSavedBusinessProfile(profile);
-        if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
-        if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
-        if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
-        setBusinessProfileStatus("LOADED");
-      } catch (error) {
-        if (cancelled) return;
-        setBusinessProfileError(error instanceof Error ? error.message : "Unable to load your saved business profile.");
+        setBusinessProfileStatus(profile ? "LOADED" : "MISSING");
+      } else {
+        setBusinessProfileError(
+          profileResult.reason instanceof Error
+            ? profileResult.reason.message
+            : "Your saved business profile could not be loaded.",
+        );
         setBusinessProfileStatus("ERROR");
       }
+
+      if (contextResult.status === "fulfilled") {
+        const context = contextResult.value;
+        setSavedTemplateFinderContext(context);
+        setTemplateFinderContextError("");
+
+        if (context) {
+          if (!manuallyEditedFields.current.businessName) {
+            setBusinessName(context.businessName || profile?.businessName || "");
+          }
+          if (!manuallyEditedFields.current.websiteUrl) {
+            setWebsiteUrl(context.websiteUrl || profile?.websiteUrl || "");
+          }
+          if (!manuallyEditedFields.current.businessDescription) {
+            setBusinessDescription(context.businessDescription || (profile ? buildBusinessProfileContext(profile) : ""));
+            manuallyEditedFields.current.businessDescription = Boolean(context.businessDescription);
+          }
+
+          const savedFields = context.personalization;
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? "");
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? "");
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? "");
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? "");
+          if (!manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
+          if (!manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
+        } else if (profile) {
+          if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
+          if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
+          if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
+        }
+      } else {
+        setTemplateFinderContextError(
+          contextResult.reason instanceof Error
+            ? contextResult.reason.message
+            : "Saved Template Finder details could not be loaded.",
+        );
+        if (!profile && profileResult.status === "fulfilled") setBusinessProfileStatus("MISSING");
+      }
     };
+
     void load();
     return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn]);
 
   const startBrowsing = async () => {
     setDescriptionError("");

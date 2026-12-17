@@ -15131,7 +15131,7 @@ function CampaignBuilder({
                           </Box>
                         </>
                       ) : googleCampaignType === "SEARCH" ? (
-                        <Alert severity="info" sx={{ mt: 1 }}>
+                        <Alert severity="info" sx={{ mt: 1 , flex: 1, minWidth: 0, marginY:"auto" }}>
                           Manual language targeting is no longer available for new Google Search campaigns. Google matches Search ads using ad and landing-page language signals.
                         </Alert>
                       ) : null}

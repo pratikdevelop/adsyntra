@@ -19,6 +19,8 @@ import type {
   CampaignTemplateGoogleAdGroupPlan,
   CampaignTemplateVerticalId,
   CampaignTemplateObjective,
+  CampaignTemplatePlaceholderInputKey,
+  CampaignTemplatePlaceholderInput,
 } from "./campaign-template.types.js";
 
 export const INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
@@ -567,7 +569,7 @@ interface SearchPlaybookInput {
 function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPlaybook {
   return {
     schemaVersion: 2,
-    version: "1.0.0",
+    version: "1.1.0",
     lifecycleStatus: "ACTIVE",
     subIndustry: input.useCaseLabel,
     supportedObjectives: [],
@@ -719,6 +721,110 @@ function focusedSearchPlaybook(input: FocusedSearchPlaybookInput): CampaignTempl
 
 type CampaignStarterTemplateInput = Omit<CampaignStarterTemplate, "hierarchy" | "version" | "lifecycleStatus">;
 
+
+const PLACEHOLDER_INPUT_BY_TOKEN: Record<string, CampaignTemplatePlaceholderInputKey> = {
+  brandname: "businessName", businessname: "businessName", brand: "businessName",
+  developer: "businessName", developeragency: "businessName", institute: "businessName",
+  venuehotel: "businessName", venuename: "businessName",
+  industry: "industry",
+  location: "location", city: "location", locationifapplicable: "location",
+  servicearea: "serviceAreas", serviceareas: "serviceAreas", area: "serviceAreas",
+  confirmedproductorservice: "productOrService", confirmedoffering: "productOrService",
+  offering: "productOrService", productorservice: "productOrService", product: "productOrService",
+  productname: "productOrService", productcategory: "productOrService", producttype: "productOrService",
+  productrange: "productOrService", productcollection: "productOrService", collectionname: "productOrService",
+  clothingcategory: "productOrService", course: "productOrService", coursename: "productOrService",
+  coursetype: "productOrService", subject: "productOrService", subjectorcourse: "productOrService",
+  programme: "productOrService", programmename: "productOrService", programmetype: "productOrService",
+  projectname: "productOrService", propertytype: "productOrService", service: "productOrService",
+  experience: "productOrService", experiencename: "productOrService", experiencetype: "productOrService",
+  venuetype: "productOrService", appname: "productOrService", topic: "productOrService",
+  style: "productOrService", softwarecategory: "productOrService",
+  targetcustomer: "targetCustomer", idealcustomer: "targetCustomer", audience: "targetCustomer",
+  differentiator: "differentiator", uniquesellingpoint: "differentiator", usp: "differentiator",
+  keybenefit: "differentiator", confirmedcustomerproblem: "differentiator", customerneed: "differentiator",
+  workflow: "workflow", usecase: "workflow", businessworkflow: "workflow",
+  verifiedworkflow: "workflow", verifiedworkfloworusecase: "workflow",
+  offer: "offer", offername: "offer", promotion: "offer", deal: "offer",
+};
+
+const PLACEHOLDER_INPUT_DETAILS: Record<CampaignTemplatePlaceholderInputKey, {
+  label: string; whyNeeded: string; requiredBeforeLaunch: boolean; matcher: RegExp;
+}> = {
+  businessName: { label: "Business or brand name", whyNeeded: "Use the advertiser's verified business, brand, developer, institute or venue identity.", requiredBeforeLaunch: true, matcher: /brand|business name|developer|institute|venue name|venue identity/i },
+  industry: { label: "Verified industry", whyNeeded: "Use the industry recorded in the saved business profile.", requiredBeforeLaunch: false, matcher: /industry/i },
+  location: { label: "Verified city or location", whyNeeded: "Confirm the location used in copy against the advertiser's actual market.", requiredBeforeLaunch: true, matcher: /city|location|address/i },
+  serviceAreas: { label: "Confirmed service areas", whyNeeded: "List only areas the advertiser currently serves or can deliver to.", requiredBeforeLaunch: true, matcher: /service area|coverage|area/i },
+  productOrService: { label: "Product, service, programme, project or experience", whyNeeded: "Identify the exact offering named in campaign copy and the destination page.", requiredBeforeLaunch: true, matcher: /product|service|collection|category|course|subject|programme|program|project|property|experience|venue|app|topic|style|offering/i },
+  targetCustomer: { label: "Target customer", whyNeeded: "Confirm or edit the customer description; it is context, not an automatically activated audience.", requiredBeforeLaunch: false, matcher: /target customer|ideal customer|audience|customer segment/i },
+  differentiator: { label: "Verified customer problem, benefit or differentiator", whyNeeded: "Use only a problem or benefit the advertiser can substantiate.", requiredBeforeLaunch: false, matcher: /problem|differentiator|benefit|customer need|usp/i },
+  workflow: { label: "Advertised workflow or use case", whyNeeded: "Confirm the workflow or use case is supported by the advertised offering.", requiredBeforeLaunch: true, matcher: /workflow|use case/i },
+  offer: { label: "Confirmed offer (optional)", whyNeeded: "Add only a current offer with advertiser-confirmed terms, or remove the offer reference.", requiredBeforeLaunch: false, matcher: /offer|promotion|deal/i },
+};
+
+const normalizePlaceholderToken = (token: string) =>
+  token.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
+
+export function collectCampaignTemplatePlaceholderTokens(value: unknown): string[] {
+  const tokens = new Map<string, string>();
+  const visit = (entry: unknown): void => {
+    if (typeof entry === "string") {
+      for (const match of entry.matchAll(/\[([^\[\]\n]+)\]/g)) {
+        const token = match[1]?.trim() ?? "";
+        if (token) tokens.set(normalizePlaceholderToken(token), token);
+      }
+    } else if (Array.isArray(entry)) {
+      entry.forEach(visit);
+    } else if (entry && typeof entry === "object") {
+      Object.values(entry as Record<string, unknown>).forEach(visit);
+    }
+  };
+  visit(value);
+  return [...tokens.values()].sort((a, b) => a.localeCompare(b));
+}
+
+function buildPlaceholderInputMetadata(
+  templateId: string,
+  item: CampaignStarterTemplate,
+  playbook: CampaignTemplateMarketingPlaybook,
+): Pick<CampaignTemplateMarketingPlaybook, "placeholderInputs" | "setupRequirements"> {
+  const setupRequirements = [...playbook.setupRequirements];
+  const requirementByKey = new Map<CampaignTemplatePlaceholderInputKey, string>();
+  const ensureRequirement = (inputKey: CampaignTemplatePlaceholderInputKey, token: string) => {
+    const existing = setupRequirements.find(requirement =>
+      PLACEHOLDER_INPUT_DETAILS[inputKey].matcher.test(requirement.id + " " + requirement.label)
+    );
+    if (existing) {
+      requirementByKey.set(inputKey, existing.id);
+      return existing.id;
+    }
+    const id = "placeholder-" + inputKey;
+    setupRequirements.push({
+      id,
+      label: PLACEHOLDER_INPUT_DETAILS[inputKey].label,
+      whyNeeded: PLACEHOLDER_INPUT_DETAILS[inputKey].whyNeeded +
+        " This playbook uses [" + token + "]; supply the value or edit/remove that copy before launch.",
+      requiredBeforeLaunch: PLACEHOLDER_INPUT_DETAILS[inputKey].requiredBeforeLaunch,
+      inputType: "ADVERTISER_INPUT",
+    });
+    requirementByKey.set(inputKey, id);
+    return id;
+  };
+
+  const placeholderInputs: CampaignTemplatePlaceholderInput[] = [];
+  for (const token of collectCampaignTemplatePlaceholderTokens(item)) {
+    const inputKey = PLACEHOLDER_INPUT_BY_TOKEN[normalizePlaceholderToken(token)];
+    if (!inputKey) {
+      throw new Error("Active campaign template \"" + templateId + "\" contains unmapped placeholder [" +
+        token + "]. Add an explicit advertiser-input mapping before activating it.");
+    }
+    const setupRequirementId = requirementByKey.get(inputKey) ?? ensureRequirement(inputKey, token);
+    placeholderInputs.push({ token, inputKey, inputLabel: PLACEHOLDER_INPUT_DETAILS[inputKey].label, setupRequirementId });
+  }
+  return { placeholderInputs, setupRequirements };
+}
+
+
 function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
   const missing = [
     ["Google headlines", item.googleHeadlines.length > 0],
@@ -740,7 +846,7 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
     ? {
       ...item.marketingPlaybook,
       schemaVersion: 2 as const,
-      version: item.marketingPlaybook.version ?? "1.0.0",
+      version: item.marketingPlaybook.version ?? "1.1.0",
       lifecycleStatus,
       subIndustry: item.marketingPlaybook.subIndustry ?? item.marketingPlaybook.useCaseLabel,
       supportedObjectives: [item.objective],
@@ -748,14 +854,20 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
     : undefined;
   const normalized = {
     ...item,
-    version: "1.0.0",
+    version: marketingPlaybook?.version ?? "1.0.0",
     lifecycleStatus,
     ...(marketingPlaybook ? { marketingPlaybook } : {}),
     googleLongHeadlines: item.googleLongHeadlines ?? [],
   };
-  return {
+  const withHierarchy: CampaignStarterTemplate = {
     ...normalized,
     hierarchy: buildCampaignTemplateHierarchy(normalized),
+  };
+  if (!marketingPlaybook || lifecycleStatus !== "ACTIVE") return withHierarchy;
+  const placeholderMetadata = buildPlaceholderInputMetadata(item.id, withHierarchy, marketingPlaybook);
+  return {
+    ...withHierarchy,
+    marketingPlaybook: { ...marketingPlaybook, ...placeholderMetadata },
   };
 }
 

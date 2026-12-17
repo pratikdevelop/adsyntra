@@ -72,6 +72,16 @@ export interface CampaignTemplateGoogleAdGroupPlan {
   adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
 }
 
+export type CampaignTemplatePlaceholderInputKey =
+  | "businessName" | "industry" | "location" | "serviceAreas"
+  | "productOrService" | "targetCustomer" | "differentiator" | "workflow" | "offer";
+export interface CampaignTemplatePlaceholderInput {
+  token: string;
+  inputKey: CampaignTemplatePlaceholderInputKey;
+  inputLabel: string;
+  setupRequirementId: string;
+}
+
 export interface CampaignTemplateMarketingPlaybook {
   schemaVersion: 1 | 2;
   version?: string;
@@ -136,6 +146,8 @@ export interface CampaignTemplateMarketingPlaybook {
     requiredBeforeLaunch: boolean;
     inputType: "ADVERTISER_INPUT" | "ACCOUNT_RESOURCE" | "OPTIONAL_CONFIRMATION";
   }>;
+  /** Explicit mapping for every bracket token used in active playbook content. */
+  placeholderInputs?: CampaignTemplatePlaceholderInput[];
   measurement: {
     primaryOutcome: string;
     supportingMetrics: string[];

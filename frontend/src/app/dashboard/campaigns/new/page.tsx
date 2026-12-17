@@ -13137,9 +13137,10 @@ function CampaignBuilder({
         providerAssetId: row.providerAssetId ?? row.providerAsset?.assetId ?? null,
       }));
 
+    const refreshedIds = new Set(mapped.map((asset) => asset.id));
     setAssetLibrary((current) => [
       ...mapped,
-      ...current.filter((asset) => !requestedIds.has(asset.id)),
+      ...current.filter((asset) => !refreshedIds.has(asset.id)),
     ]);
 
     const applied: string[] = [];

@@ -338,9 +338,14 @@ export async function failGenerationTask(
 }
 
 export async function refreshGenerationJobStatus(jobId: string): Promise<void> {
-  const job = await AiCampaignGenerationJobModel.findById(jobId).select("tasks status").lean().exec();
+  const job = await AiCampaignGenerationJobModel.findById(jobId).lean().exec();
   if (!job || job.status === "cancelled") return;
-  const states = Object.values(job.tasks).map((task) => task.status as GenerationTaskStatus);
+  const states: GenerationTaskStatus[] = [
+    job.tasks.businessContext.status,
+    job.tasks.logo.status,
+    job.tasks.googleAds.status,
+    job.tasks.metaAds.status,
+  ];
   const required = states.filter((status) => status !== "skipped");
   let status: "completed" | "partially_completed" | "failed" | "generating" | "queued";
   if (required.every((state) => state === "succeeded")) status = "completed";

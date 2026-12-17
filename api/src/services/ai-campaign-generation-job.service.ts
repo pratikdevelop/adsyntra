@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Types } from "mongoose";
 import AiCampaignGenerationJobModel, {
   type AiCampaignGenerationJobDocument,
 } from "../models/ai-campaign-generation-job.model.js";
@@ -154,6 +155,7 @@ export async function startOrResumeGenerationJob(
 }
 
 export async function getGenerationJobForOwner(ownerUserId: string, jobId: string) {
+  if (!Types.ObjectId.isValid(jobId)) throw new GenerationJobNotFoundError();
   const job = await AiCampaignGenerationJobModel.findOne({
     _id: jobId,
     ownerUserId,

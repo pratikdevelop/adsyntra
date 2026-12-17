@@ -1377,7 +1377,7 @@ export default function CampaignTemplatePickerPage() {
                     </Alert>
                   )}
                   {displayedBusinessProfileStatus === "LOADING" && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved onboarding business details…</Alert>
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved business details…</Alert>
                   )}
                   {displayedBusinessProfileStatus === "MISSING" && !savedTemplateFinderContext && (
                     <Alert severity="info" sx={{ borderRadius: 2 }}>No saved business details found yet. Enter your details once; they will be saved for next time.</Alert>
@@ -1473,7 +1473,7 @@ export default function CampaignTemplatePickerPage() {
                   <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED BUSINESS DETAILS</Typography>
                   <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1 }}>
                   {businessName.trim() && <Chip size="small" label={`Brand · ${businessName.trim()}`} />}
-                  {savedBusinessProfile?.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
+                  {savedBusinessProfile?.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile?.industry?.label}`} />}
                   {savedBusinessProfile?.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile?.businessModel)}`} />}
                   {savedProfileLocation && <Chip size="small" label={`Location · ${savedProfileLocation}`} />}
                   {getSavedProfileServiceAreas(savedBusinessProfile).length > 0 && (

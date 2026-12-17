@@ -7,6 +7,7 @@ const ownedFiles = [
   "src/features/campaign-builder/ai-campaign-draft-application.ts",
   "src/features/campaign-template-picker/campaign-template-handoff.ts",
   "src/features/campaign-template-picker/campaign-template-picker.types.ts",
+  "src/app/dashboard/campaigns/start/page.tsx",
 ];
 const result = spawnSync(
   "npx",
@@ -24,7 +25,10 @@ const owned = diagnostics.filter((line) => {
   if (ownedFiles.some((file) => normalized.includes(file))) return true;
   if (!normalized.includes("src/app/dashboard/campaigns/new/page.tsx(")) return false;
   const lineNumber = Number(normalized.match(/page\.tsx\((\d+),/)?.[1]);
-  return lineNumber >= 13050 && lineNumber <= 13400;
+  // CampaignEntry owns the profile-prefill route; the later range owns the
+  // generated-output import and loading gate. Avoid unrelated legacy builder code.
+  return (lineNumber >= 2300 && lineNumber <= 2440) ||
+    (lineNumber >= 13150 && lineNumber <= 13450);
 });
 if (owned.length) {
   console.error("TypeScript diagnostics in AI campaign-generation files:");

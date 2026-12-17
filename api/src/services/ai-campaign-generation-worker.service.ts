@@ -158,6 +158,33 @@ export async function heartbeatGenerationTask(
   return result.modifiedCount === 1;
 }
 
+export async function recordGenerationTaskCheckpoint(
+  lease: GenerationTaskLease,
+  checkpoint: { assetIds?: string[]; sharedLogoAssetId?: string },
+): Promise<boolean> {
+  if (!Types.ObjectId.isValid(lease.jobId)) return false;
+  const path = `tasks.${lease.task}`;
+  const assetIds = [...new Set((checkpoint.assetIds ?? []).filter((id) => typeof id === "string" && id.trim()))];
+  const update: Record<string, unknown> = {};
+  if (assetIds.length) update.$addToSet = { [`${path}.assetIds`]: { $each: assetIds } };
+  const set: Record<string, unknown> = {};
+  if (checkpoint.sharedLogoAssetId) set.sharedLogoAssetId = checkpoint.sharedLogoAssetId;
+  if (Object.keys(set).length) update.$set = set;
+  if (!Object.keys(update).length) return true;
+
+  const result = await AiCampaignGenerationJobModel.updateOne(
+    {
+      _id: lease.jobId,
+      ownerUserId: lease.ownerUserId,
+      status: { $ne: "cancelled" },
+      [`${path}.status`]: "running",
+      [`${path}.leaseToken`]: lease.leaseToken,
+    },
+    update,
+  ).exec();
+  return result.matchedCount === 1;
+}
+
 export async function completeGenerationTask(
   lease: GenerationTaskLease,
   result: GenerationTaskResult,
@@ -252,19 +279,41 @@ export function startGenerationWorker(
     runningLeases.set(controller, lease);
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let timeoutTriggered = false;
     try {
       if (!handler) throw new GenerationTaskError(`No handler registered for ${lease.task}.`, "HANDLER_NOT_REGISTERED", false);
-      timeout = setTimeout(() => controller.abort(new Error("Generation task timed out.")), config.taskTimeoutMs);
+      timeout = setTimeout(() => {
+        timeoutTriggered = true;
+        controller.abort(new Error("Generation task timed out."));
+      }, config.taskTimeoutMs);
       heartbeat = setInterval(() => {
         void heartbeatGenerationTask(lease, config).then((alive) => {
           if (!alive) controller.abort(new Error("Generation task lease was lost or cancelled."));
         }).catch(() => controller.abort(new Error("Generation task heartbeat failed.")));
       }, config.heartbeatIntervalMs);
       const result = await handler(lease, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        if (timeoutTriggered) {
+          await failGenerationTask(
+            lease,
+            new GenerationTaskError("Generation task exceeded its configured time limit.", "GENERATION_TASK_TIMEOUT", true),
+            config,
+          );
+        }
+        return;
+      }
       await completeGenerationTask(lease, result);
     } catch (cause) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        if (timeoutTriggered) {
+          await failGenerationTask(
+            lease,
+            new GenerationTaskError("Generation task exceeded its configured time limit.", "GENERATION_TASK_TIMEOUT", true),
+            config,
+          );
+        }
+        return;
+      }
       const error = cause instanceof GenerationTaskError
         ? cause
         : new GenerationTaskError(cause instanceof Error ? cause.message : "Generation task failed.", "GENERATION_FAILED", true);

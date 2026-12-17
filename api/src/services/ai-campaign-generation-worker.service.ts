@@ -20,6 +20,7 @@ export interface GenerationTaskLease {
   attemptCount: number;
   idempotencyKey: string;
   intake: unknown;
+  providerAccounts?: Partial<Record<"googleAds" | "metaAds", { accountRecordId: string; externalAccountId: string; accountName: string; currency?: string; timezone?: string }>>;
   normalizedContext?: Record<string, unknown>;
   sharedLogoAssetId?: string;
   taskAssetIds: string[];
@@ -133,6 +134,7 @@ export async function claimNextGenerationTask(
       attemptCount: taskState.attemptCount,
       idempotencyKey: `${String(job._id)}:${task}`,
       intake: job.intake,
+      providerAccounts: job.providerAccounts ?? {},
       normalizedContext: job.normalizedContext as Record<string, unknown> | undefined,
       sharedLogoAssetId: job.sharedLogoAssetId,
       taskAssetIds: taskState.assetIds ?? [],

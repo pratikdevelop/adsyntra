@@ -134,7 +134,7 @@ function trustedCurrency(lease: GenerationTaskLease): string | null {
 function classifyBlueprintProviderError(error: unknown): GenerationTaskError {
   if (error instanceof GenerationTaskError) return error;
   if (error instanceof AiCampaignSetupValidationError) {
-    return new GenerationTaskError(error.message, "BLUEPRINT_VALIDATION_FAILED", true);
+    return new GenerationTaskError(error.message, "BLUEPRINT_VALIDATION_FAILED", false);
   }
   if (axios.isAxiosError(error)) {
     const status = error.response?.status;

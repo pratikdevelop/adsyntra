@@ -92,7 +92,10 @@ function publicJob(job: AiCampaignGenerationJobDocument | Record<string, unknown
       delete task.leaseToken;
     }
   }
-  return value;
+  const generationSessionId = value._id && typeof value._id === "object" && "toString" in value._id
+    ? String(value._id)
+    : typeof value._id === "string" ? value._id : undefined;
+  return { ...value, ...(generationSessionId ? { generationSessionId } : {}) };
 }
 
 export async function startOrResumeGenerationJob(

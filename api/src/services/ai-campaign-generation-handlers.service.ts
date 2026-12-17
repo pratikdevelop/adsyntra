@@ -377,13 +377,13 @@ async function prepareBusinessContext(
       source: profile ? "SAVED_BUSINESS_PROFILE" as const : "CAMPAIGN_INTAKE" as const,
       retrievedAt,
       lastUpdatedAt: profile?.updatedAt ? new Date(profile.updatedAt).toISOString() : null,
-      businessName: intake.businessName,
+      businessName: profile?.businessName ?? submittedIntake.businessName,
       industry: {
         code: profile?.industry?.code ?? "USER_PROVIDED",
-        label: intake.industry,
+        label: profile?.industry?.label ?? submittedIntake.industry,
       },
       businessModel: profile?.businessModel ?? null,
-      websiteUrl: intake.websiteUrl,
+      websiteUrl: profile?.websiteUrl ?? submittedIntake.websiteUrl,
       countryCode: profile?.countryCode ?? profile?.address?.countryCode ?? null,
       address: profile?.address ? {
         locality: profile.address.locality,
@@ -394,6 +394,16 @@ async function prepareBusinessContext(
       description: profile?.description ?? null,
       timezone: profile?.timezone ?? null,
       currency: profile?.currency ?? null,
+    },
+    resolvedBusinessIdentity: {
+      businessName: intake.businessName,
+      businessNameSource: campaignBrief.businessNameOverride
+        ? "CAMPAIGN_OVERRIDE" as const
+        : profile?.businessName ? "SAVED_BUSINESS_PROFILE" as const : "CAMPAIGN_INTAKE" as const,
+      industry: intake.industry,
+      industrySource: profile?.industry ? "SAVED_BUSINESS_PROFILE" as const : "CAMPAIGN_INTAKE" as const,
+      websiteUrl: intake.websiteUrl,
+      websiteUrlSource: profile?.websiteUrl ? "SAVED_BUSINESS_PROFILE" as const : "CAMPAIGN_INTAKE" as const,
     },
     template: {
       id: lease.templateId,

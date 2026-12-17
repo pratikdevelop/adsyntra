@@ -289,6 +289,51 @@ test("Mongo worker reclaims an expired task lease with a new token and higher at
 });
 
 
+test("an expired lease at the retry cap fails the task and skips dependent work", {
+  skip: mongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
+}, async () => {
+  const ownerId = "ai-generation-worker-exhausted-lease-owner";
+  const oneAttemptConfig = { ...integrationConfig, maxAttempts: 1 };
+  await mongoose.connect(mongoUri!);
+  await AiCampaignGenerationJobModel.init();
+  await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: ownerId });
+  try {
+    const job = await createJob(ownerId, "worker-exhausted-lease");
+    const first = await claimNextGenerationTask(
+      oneAttemptConfig,
+      new Date(),
+      ["businessContext", "logo", "googleAds", "metaAds"],
+      String(job._id),
+    );
+    assert.ok(first);
+    assert.equal(first.attemptCount, 1);
+
+    await AiCampaignGenerationJobModel.updateOne(
+      { _id: job._id, ownerUserId: ownerId },
+      { $set: { "tasks.businessContext.leaseExpiresAt": new Date(Date.now() - 1_000) } },
+    ).exec();
+
+    const next = await claimNextGenerationTask(
+      oneAttemptConfig,
+      new Date(),
+      ["businessContext", "logo", "googleAds", "metaAds"],
+      String(job._id),
+    );
+    assert.equal(next, null);
+
+    const persisted = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
+    assert.equal(persisted?.tasks.businessContext.status, "failed");
+    assert.equal(persisted?.tasks.businessContext.errorCode, "GENERATION_LEASE_EXHAUSTED");
+    assert.equal(persisted?.tasks.logo.status, "skipped");
+    assert.equal(persisted?.tasks.googleAds.status, "skipped");
+    assert.equal(persisted?.tasks.metaAds.status, "skipped");
+    assert.equal(persisted?.status, "failed");
+  } finally {
+    await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: ownerId });
+    await mongoose.disconnect();
+  }
+});
+
 test("running worker executes Google and Meta handlers concurrently after shared prerequisites", {
   skip: mongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
 }, async () => {

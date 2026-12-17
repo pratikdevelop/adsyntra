@@ -19,7 +19,10 @@ export interface GenerationTaskLease {
   leaseToken: string;
   attemptCount: number;
   idempotencyKey: string;
+  templateId: string;
+  templateVersion: string;
   intake: unknown;
+  campaignContext?: import("../ai-campaign-setup/ai-campaign-setup.types.js").AiCampaignGenerationCampaignContext;
   providerAccounts?: Partial<Record<"googleAds" | "metaAds", { accountRecordId: string; externalAccountId: string; accountName: string; currency?: string; timezone?: string }>>;
   normalizedContext?: Record<string, unknown>;
   sharedLogoAssetId?: string;
@@ -236,7 +239,10 @@ export async function claimNextGenerationTask(
       leaseToken,
       attemptCount: taskState.attemptCount,
       idempotencyKey: `${String(job._id)}:${task}`,
+      templateId: job.templateId,
+      templateVersion: job.templateVersion,
       intake: job.intake,
+      campaignContext: job.campaignContext ?? {},
       providerAccounts: job.providerAccounts ?? {},
       normalizedContext: job.normalizedContext as Record<string, unknown> | undefined,
       sharedLogoAssetId: job.sharedLogoAssetId,
@@ -287,7 +293,9 @@ export async function recordGenerationTaskCheckpoint(
     },
     update,
   ).exec();
-  return result.matchedCount === 1;
+  // A modified document is also conclusive evidence that the lease matched;
+  // this fallback supports driver versions that omit matchedCount on updates.
+  return result.matchedCount === 1 || result.modifiedCount === 1;
 }
 
 export async function completeGenerationTask(

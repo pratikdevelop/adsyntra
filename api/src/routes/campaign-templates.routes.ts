@@ -2,6 +2,8 @@ import { Router, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { getAuth } from "@clerk/express";
 import BusinessProfileModel from "../models/business-profile.model.js";
+import UserModel from "../models/user.model.js";
+import { validateCampaignTemplateFinderContext } from "../campaign-templates/campaign-template-context.validation.js";
 import {
   CampaignTemplateValidationError,
   isCampaignTemplateObjective,
@@ -41,6 +43,80 @@ function readOptionalQueryString(
   }
   return value;
 }
+
+router.get("/context", async (req: Request, res: Response) => {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+
+  try {
+    const user = await UserModel.findOne({ clerkUserId: userId })
+      .select("preferences.campaignTemplateFinder")
+      .lean()
+      .exec();
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      context: user?.preferences?.campaignTemplateFinder ?? null,
+    });
+  } catch (error) {
+    console.error("[Campaign Templates] Failed to load saved Template Finder context:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load your saved business details right now.",
+    });
+  }
+});
+
+router.put("/context", async (req: Request, res: Response) => {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+
+  let context;
+  try {
+    context = validateCampaignTemplateFinderContext(req.body);
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Invalid Template Finder details.",
+    });
+  }
+
+  try {
+    const user = await UserModel.findOneAndUpdate(
+      { clerkUserId: userId },
+      {
+        $set: { "preferences.campaignTemplateFinder": context },
+        $setOnInsert: { clerkUserId: userId },
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+      },
+    )
+      .select("preferences.campaignTemplateFinder")
+      .lean()
+      .exec();
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      message: "Template Finder business details saved.",
+      context: user?.preferences?.campaignTemplateFinder ?? context,
+    });
+  } catch (error) {
+    console.error("[Campaign Templates] Failed to save Template Finder context:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save your business details right now.",
+    });
+  }
+});
 
 router.get("/", async (req: Request, res: Response) => {
   const { userId } = getAuth(req);

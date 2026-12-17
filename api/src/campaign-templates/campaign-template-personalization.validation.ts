@@ -104,12 +104,6 @@ export function validateCampaignTemplatePersonalizationRequest(
     }
   }
 
-  if (!result.businessDescription && !result.websiteUrl) {
-    throw new CampaignTemplatePersonalizationValidationError(
-      "Add a business description or website URL before requesting AI suggestions.",
-    );
-  }
-
   return result;
 }
 

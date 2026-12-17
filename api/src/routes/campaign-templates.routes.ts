@@ -165,14 +165,14 @@ router.post(
 
     try {
       const profile = await BusinessProfileModel.findOne({ clerkUserId: userId }).lean().exec();
-      if (!profile) {
-        return res.status(404).json({
+      if (!profile && !input.businessDescription && !input.websiteUrl) {
+        return res.status(400).json({
           success: false,
-          message: "Save your Business Profile before requesting AI suggestions.",
+          message: "Add a business description or website URL before requesting AI suggestions.",
         });
       }
 
-      const data = await suggestCampaignTemplatePersonalization(profile, input);
+      const data = await suggestCampaignTemplatePersonalization(profile ?? null, input);
       res.setHeader("Cache-Control", "private, no-store");
       return res.status(200).json({
         success: true,

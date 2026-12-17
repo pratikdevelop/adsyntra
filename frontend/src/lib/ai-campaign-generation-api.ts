@@ -1,0 +1,283 @@
+export type AiCampaignGenerationProvider = "googleAds" | "metaAds";
+export type AiCampaignGenerationGoal =
+  | "SALES"
+  | "LEADS"
+  | "WEBSITE_TRAFFIC"
+  | "AWARENESS"
+  | "ENGAGEMENT"
+  | "APP_INSTALLS";
+
+export interface AiCampaignGenerationIntake {
+  businessName: string;
+  websiteUrl: string | null;
+  industry: string;
+  primaryGoal: AiCampaignGenerationGoal;
+  selectedProviders?: AiCampaignGenerationProvider[];
+}
+
+export interface StartAiCampaignGenerationInput {
+  draftId: string;
+  templateId: string;
+  templateVersion: string;
+  intake: AiCampaignGenerationIntake;
+}
+
+export interface StoredAiCampaignGenerationSession {
+  draftId: string;
+  templateId: string;
+  templateVersion: string;
+  requestFingerprint: string;
+  idempotencyKey: string;
+  generationSessionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiCampaignGenerationJobResponse {
+  success: boolean;
+  job?: {
+    _id?: string;
+    generationSessionId?: string;
+    status?: string;
+    tasks?: Record<string, { status?: string; attemptCount?: number; assetIds?: string[] }>;
+    [key: string]: unknown;
+  };
+  reused?: boolean;
+  retriedTasks?: string[];
+  resetTasks?: string[];
+  cancelled?: boolean;
+  message?: string;
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const STORAGE_PREFIX = "adsyntra:ai-campaign-generation:v1";
+
+function storageOrThrow(storage?: StorageLike): StorageLike {
+  if (storage) return storage;
+  if (typeof window === "undefined") {
+    throw new Error("Browser storage is unavailable. Supply a storage adapter.");
+  }
+  return window.localStorage;
+}
+
+function makeIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `generation-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+}
+
+function makeStorageKey(ownerUserId: string, draftId: string): string {
+  if (!ownerUserId.trim() || !draftId.trim()) {
+    throw new Error("An authenticated owner and draft ID are required for generation-session storage.");
+  }
+  return `${STORAGE_PREFIX}:${encodeURIComponent(ownerUserId)}:${encodeURIComponent(draftId)}`;
+}
+
+export function fingerprintAiCampaignGenerationInput(input: StartAiCampaignGenerationInput): string {
+  const intake = input.intake;
+  return JSON.stringify({
+    draftId: input.draftId.trim(),
+    templateId: input.templateId.trim(),
+    templateVersion: input.templateVersion.trim(),
+    intake: {
+      businessName: intake.businessName.trim(),
+      websiteUrl: intake.websiteUrl?.trim() || null,
+      industry: intake.industry.trim(),
+      primaryGoal: intake.primaryGoal,
+      selectedProviders: [...(intake.selectedProviders ?? ["googleAds", "metaAds"])].sort(),
+    },
+  });
+}
+
+function readSessions(storage: StorageLike, key: string): StoredAiCampaignGenerationSession[] {
+  const raw = storage.getItem(key);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is StoredAiCampaignGenerationSession =>
+      Boolean(item) &&
+      typeof item === "object" &&
+      typeof item.draftId === "string" &&
+      typeof item.templateId === "string" &&
+      typeof item.templateVersion === "string" &&
+      typeof item.requestFingerprint === "string" &&
+      typeof item.idempotencyKey === "string" &&
+      (item.generationSessionId === null || typeof item.generationSessionId === "string"),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Create the idempotency key before the network request and persist it first.
+ * A browser refresh or a lost HTTP response therefore reuses the same key.
+ */
+export function getOrCreateAiCampaignGenerationSession(
+  ownerUserId: string,
+  input: StartAiCampaignGenerationInput,
+  providedStorage?: StorageLike,
+): StoredAiCampaignGenerationSession {
+  const storage = storageOrThrow(providedStorage);
+  const key = makeStorageKey(ownerUserId, input.draftId);
+  const sessions = readSessions(storage, key);
+  const requestFingerprint = fingerprintAiCampaignGenerationInput(input);
+  const existing = [...sessions].reverse().find((session) =>
+    session.requestFingerprint === requestFingerprint &&
+    session.templateId === input.templateId &&
+    session.templateVersion === input.templateVersion,
+  );
+  if (existing) return existing;
+
+  const now = new Date().toISOString();
+  const session: StoredAiCampaignGenerationSession = {
+    draftId: input.draftId.trim(),
+    templateId: input.templateId.trim(),
+    templateVersion: input.templateVersion.trim(),
+    requestFingerprint,
+    idempotencyKey: makeIdempotencyKey(),
+    generationSessionId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  // Retain a small history so an edited brief can start a new generation
+  // without overwriting the previous job's recoverable identity.
+  storage.setItem(key, JSON.stringify([...sessions, session].slice(-10)));
+  return session;
+}
+
+export function persistAiCampaignGenerationJobId(
+  ownerUserId: string,
+  draftId: string,
+  idempotencyKey: string,
+  generationSessionId: string,
+  providedStorage?: StorageLike,
+): void {
+  const storage = storageOrThrow(providedStorage);
+  const key = makeStorageKey(ownerUserId, draftId);
+  const sessions = readSessions(storage, key);
+  const next = sessions.map((session) =>
+    session.idempotencyKey === idempotencyKey
+      ? { ...session, generationSessionId, updatedAt: new Date().toISOString() }
+      : session,
+  );
+  if (!next.some((session) => session.idempotencyKey === idempotencyKey)) {
+    throw new Error("The local generation session could not be found. Start the request again.");
+  }
+  storage.setItem(key, JSON.stringify(next));
+}
+
+function resolveApiBaseUrl(apiBaseUrl?: string): string {
+  const configured = apiBaseUrl ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000";
+  return configured.replace(/\/+$/, "");
+}
+
+async function generationRequest<T extends AiCampaignGenerationJobResponse>(
+  endpoint: string,
+  token: string,
+  options: RequestInit = {},
+  apiBaseUrl?: string,
+): Promise<T> {
+  if (!token.trim()) throw new Error("An authentication token is required.");
+  const response = await fetch(`${resolveApiBaseUrl(apiBaseUrl)}${endpoint}`, {
+    ...options,
+    headers: {
+      Accept: "application/json",
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      Authorization: `Bearer ${token}`,
+      ...options.headers,
+    },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => null) as T | null;
+  if (!response.ok || !payload?.success) {
+    throw new Error(payload?.message || `Campaign generation request failed (${response.status}).`);
+  }
+  return payload;
+}
+
+export async function startOrResumeAiCampaignGeneration(
+  ownerUserId: string,
+  token: string,
+  input: StartAiCampaignGenerationInput,
+  options: { storage?: StorageLike; apiBaseUrl?: string } = {},
+): Promise<AiCampaignGenerationJobResponse> {
+  const storage = storageOrThrow(options.storage);
+  const session = getOrCreateAiCampaignGenerationSession(ownerUserId, input, storage);
+  const response = await generationRequest<AiCampaignGenerationJobResponse>(
+    "/api/ai-campaign-generation/jobs",
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        draftId: input.draftId,
+        templateId: input.templateId,
+        templateVersion: input.templateVersion,
+        idempotencyKey: session.idempotencyKey,
+        intake: input.intake,
+      }),
+    },
+    options.apiBaseUrl,
+  );
+  const generationSessionId =
+    response.job?.generationSessionId ?? response.job?._id;
+  if (generationSessionId) {
+    persistAiCampaignGenerationJobId(
+      ownerUserId,
+      input.draftId,
+      session.idempotencyKey,
+      generationSessionId,
+      storage,
+    );
+  }
+  return response;
+}
+
+export async function getAiCampaignGenerationJob(
+  token: string,
+  generationSessionId: string,
+  apiBaseUrl?: string,
+): Promise<AiCampaignGenerationJobResponse> {
+  return generationRequest(
+    `/api/ai-campaign-generation/jobs/${encodeURIComponent(generationSessionId)}`,
+    token,
+    { method: "GET" },
+    apiBaseUrl,
+  );
+}
+
+export async function retryAiCampaignGenerationJob(
+  token: string,
+  generationSessionId: string,
+  tasks?: Array<"businessContext" | "logo" | "googleAds" | "metaAds">,
+  apiBaseUrl?: string,
+): Promise<AiCampaignGenerationJobResponse> {
+  return generationRequest(
+    `/api/ai-campaign-generation/jobs/${encodeURIComponent(generationSessionId)}/retry`,
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify(tasks ? { tasks } : {}),
+    },
+    apiBaseUrl,
+  );
+}
+
+export async function cancelAiCampaignGenerationJob(
+  token: string,
+  generationSessionId: string,
+  apiBaseUrl?: string,
+): Promise<AiCampaignGenerationJobResponse> {
+  return generationRequest(
+    `/api/ai-campaign-generation/jobs/${encodeURIComponent(generationSessionId)}/cancel`,
+    token,
+    { method: "POST" },
+    apiBaseUrl,
+  );
+}

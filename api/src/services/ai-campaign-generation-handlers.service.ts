@@ -5,7 +5,6 @@ import {
   GROQ_REQUEST_TIMEOUT,
   GROQ_TEXT_MODEL,
   type GenerateCreativeBody,
-  type GeneratedCreativeAsset,
   type CreativeGenerationResult,
 } from "../types/ai-creative.types.js";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../ai-campaign-setup/ai-campaign-setup.schema.js";
 import {
   createUserInputEvidenceSource,
+  validateAiCampaignSetupIntake,
   validateAiCampaignBlueprint,
   AiCampaignSetupValidationError,
 } from "../ai-campaign-setup/ai-campaign-setup.validation.js";
@@ -71,19 +71,14 @@ function toRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function parseIntake(lease: GenerationTaskLease): AiCampaignSetupIntake {
-  const value = toRecord(lease.intake);
-  if (!value) {
-    throw new GenerationTaskError("The saved campaign intake is missing or invalid.", "INVALID_INTAKE", false);
-  }
-  // Reuse the original validator, including the SSRF-safe website URL checks.
   try {
-    const validated = value as unknown as AiCampaignSetupIntake;
-    if (!validated.businessName || !validated.primaryGoal) {
-      throw new Error("Required intake values are missing.");
-    }
-    return validated;
-  } catch {
-    throw new GenerationTaskError("The saved campaign intake is invalid.", "INVALID_INTAKE", false);
+    return validateAiCampaignSetupIntake(lease.intake);
+  } catch (error) {
+    throw new GenerationTaskError(
+      error instanceof Error ? error.message : "The saved campaign intake is invalid.",
+      "INVALID_INTAKE",
+      false,
+    );
   }
 }
 

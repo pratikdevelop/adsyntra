@@ -1075,7 +1075,16 @@ export default function CampaignTemplatePickerPage() {
             ? contextResult.reason.message
             : "Saved Template Finder details could not be loaded.",
         );
-        if (!profile && profileResult.status === "fulfilled") setBusinessProfileStatus("MISSING");
+        if (!profile && profileResult.status === "fulfilled") {
+          setBusinessProfileStatus("MISSING");
+        }
+        if (profile) {
+          if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
+          if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
+          if (!manuallyEditedFields.current.businessDescription) {
+            setBusinessDescription(buildBusinessProfileContext(profile));
+          }
+        }
       }
     };
 

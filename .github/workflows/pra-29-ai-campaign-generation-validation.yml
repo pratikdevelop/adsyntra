@@ -45,7 +45,7 @@ jobs:
       - name: Install API dependencies
         working-directory: api
         run: npm ci
-      - name: AI campaign setup and generation-job tests
+      - name: AI campaign setup, generation-job and worker integration tests
         working-directory: api
         run: npm run test:ai-campaign-setup
       - name: Focused AI campaign-generation TypeScript check

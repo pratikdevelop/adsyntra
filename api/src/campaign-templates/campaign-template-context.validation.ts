@@ -17,18 +17,18 @@ function isRecord(value: unknown): value is JsonRecord {
 
 function assertOnlyKeys(value: JsonRecord, allowed: readonly string[], label: string): void {
   const unexpected = Object.keys(value).find((key) => !allowed.includes(key));
-  if (unexpected) throw new Error(`Unsupported ${label} field: ${unexpected}.`);
+  if (unexpected) throw new Error(\`Unsupported \${label} field: \${unexpected}.\`);
 }
 
 function normalizeText(value: unknown, field: string, maxLength: number): string {
   if (value === undefined || value === null) return "";
-  if (typeof value !== "string") throw new Error(`${field} must be text.`);
-  const normalized = value.trim().replace(/\\s+/g, " ");
+  if (typeof value !== "string") throw new Error(\`\${field} must be text.\`);
+  const normalized = value.trim().replace(/\s+/g, " ");
   if (normalized.length > maxLength) {
-    throw new Error(`${field} must be ${maxLength} characters or fewer.`);
+    throw new Error(\`\${field} must be \${maxLength} characters or fewer.\`);
   }
-  if (/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(normalized)) {
-    throw new Error(`${field} contains unsupported control characters.`);
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(normalized)) {
+    throw new Error(\`\${field} contains unsupported control characters.\`);
   }
   return normalized;
 }

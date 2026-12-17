@@ -13304,6 +13304,7 @@ function CampaignBuilder({
           businessName={businessName}
           websiteUrl={websiteUrl}
           businessDescription={start.params.get("businessDescription") ?? ""}
+          onApplyGeneratedOutputs={applyAiGeneratedOutputs}
         />
       )}
 

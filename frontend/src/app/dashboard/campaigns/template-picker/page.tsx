@@ -446,8 +446,9 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
   return (
     <Stack spacing={2.25}>
       <Alert severity="info" variant="outlined">
-        **Prefilled:** campaign objective/type, the playbook's purposeful campaign hierarchy, editable copy frameworks and provider creative requirements.
-        **Still to confirm:** destination URL, budget, bidding, schedule, connected account, conversion action/tracking resources, location/audience selections and final media assets. Nothing here activates targeting or launches a campaign.
+        <strong>Prefilled:</strong> campaign objective/type, the playbook&apos;s purposeful campaign hierarchy, editable copy frameworks and provider creative requirements.
+        <br />
+        <strong>Still to confirm:</strong> destination URL, budget, bidding, schedule, connected account, conversion action/tracking resources, location/audience selections and final media assets. Nothing here activates targeting or launches a campaign.
       </Alert>
       <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">

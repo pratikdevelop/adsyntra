@@ -13116,9 +13116,12 @@ function CampaignBuilder({
               </Box>
             )}
             <Alert severity="info" variant="outlined" sx={{ borderRadius: 2 }}>
-              <strong>Prefilled:</strong> the selected objective, supported provider campaign type, purposeful hierarchy, editable copy and creative requirements.
-              <br />
-              <strong>Still unset or requiring confirmation:</strong> budget, bids, schedule, account/resource IDs, conversion tracking, final destination, active locations/audiences and chosen media. Review the required setup checklist above. Recommendations are not provider settings and nothing is launched by this panel.
+              <Typography component="div" variant="body2">
+                <strong>Prefilled:</strong> the selected objective, supported provider campaign type, purposeful hierarchy, editable copy and creative requirements.
+              </Typography>
+              <Typography component="div" variant="body2" sx={{ mt: 0.75 }}>
+                <strong>Still unset or requiring confirmation:</strong> budget, bids, schedule, account/resource IDs, conversion tracking, final destination, active locations/audiences and chosen media. Review the required setup checklist above. Recommendations are not provider settings and nothing is launched by this panel.
+              </Typography>
             </Alert>
           </Stack>
         </Paper>

@@ -28,6 +28,7 @@ export interface GenerationTaskLease {
 export interface GenerationWorkerConfig {
   leaseDurationMs: number;
   heartbeatIntervalMs: number;
+  taskTimeoutMs: number;
   maxAttempts: number;
   retryBaseDelayMs: number;
   retryMaxDelayMs: number;
@@ -39,6 +40,7 @@ export interface GenerationWorkerConfig {
 export const DEFAULT_GENERATION_WORKER_CONFIG: GenerationWorkerConfig = {
   leaseDurationMs: 90_000,
   heartbeatIntervalMs: 20_000,
+  taskTimeoutMs: 10 * 60_000,
   maxAttempts: 3,
   retryBaseDelayMs: 5_000,
   retryMaxDelayMs: 60_000,
@@ -119,7 +121,7 @@ export async function claimNextGenerationTask(
         $inc: { [`${taskPath}.attemptCount`]: 1 },
       },
       { new: true, sort: { createdAt: 1 } },
-    ).select("+tasks.businessContext.leaseToken +tasks.logo.leaseToken +tasks.googleAds.leaseToken +tasks.metaAds.leaseToken").lean().exec();
+    ).select("+normalizedContext +tasks.businessContext.leaseToken +tasks.logo.leaseToken +tasks.googleAds.leaseToken +tasks.metaAds.leaseToken").lean().exec();
 
     if (!job) continue;
     const taskState = job.tasks[task];
@@ -249,8 +251,10 @@ export function startGenerationWorker(
     controllers.add(controller);
     runningLeases.set(controller, lease);
     let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       if (!handler) throw new GenerationTaskError(`No handler registered for ${lease.task}.`, "HANDLER_NOT_REGISTERED", false);
+      timeout = setTimeout(() => controller.abort(new Error("Generation task timed out.")), config.taskTimeoutMs);
       heartbeat = setInterval(() => {
         void heartbeatGenerationTask(lease, config).then((alive) => {
           if (!alive) controller.abort(new Error("Generation task lease was lost or cancelled."));
@@ -267,6 +271,7 @@ export function startGenerationWorker(
       await failGenerationTask(lease, error, config);
     } finally {
       if (heartbeat) clearInterval(heartbeat);
+      if (timeout) clearTimeout(timeout);
       controllers.delete(controller);
       runningLeases.delete(controller);
     }

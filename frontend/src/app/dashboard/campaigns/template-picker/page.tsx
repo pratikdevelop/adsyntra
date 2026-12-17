@@ -859,23 +859,30 @@ export default function CampaignTemplatePickerPage() {
     setAnalyzingPersonalization(true);
     setPersonalizationAnalysisError("");
     try {
-      const token = await getToken();
-      if (!token) throw new Error("Unable to retrieve your authentication token.");
       const body: Record<string, unknown> = {
         websiteUrl: websiteUrl.trim() || null,
       };
       if (manuallyEditedFields.current.businessDescription && businessDescription.trim()) {
         body.businessDescription = businessDescription.trim();
       }
-      const response = await authenticatedApiRequest(
-        "/api/campaign-templates",
-        token,
-        { method: "POST", body: JSON.stringify(body) },
-      ) as { data?: CampaignTemplatePersonalizationSuggestionsResponse };
-      if (!response.data || !Array.isArray(response.data.suggestions)) {
-        throw new Error("The personalization service returned an unexpected response.");
+      const response = await fetch("/api/campaign-templates", {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json().catch(() => null) as {
+        success?: boolean;
+        data?: CampaignTemplatePersonalizationSuggestionsResponse;
+        message?: string;
+      } | null;
+      if (!response.ok || !payload?.success || !payload.data || !Array.isArray(payload.data.suggestions)) {
+        throw new Error(payload?.message || `Personalization analysis failed (${response.status}).`);
       }
-      setPersonalizationSuggestions(response.data);
+      setPersonalizationSuggestions(payload.data);
       setDismissedSuggestionFields(new Set());
       setAppliedSuggestionFields(new Set());
     } catch (error) {

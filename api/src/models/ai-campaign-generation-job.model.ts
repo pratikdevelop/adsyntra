@@ -26,6 +26,14 @@ export const GENERATION_TASK_STATUSES = [
 ] as const;
 export type GenerationTaskStatus = (typeof GENERATION_TASK_STATUSES)[number];
 
+export interface GenerationProviderAccountSnapshot {
+  accountRecordId: string;
+  externalAccountId: string;
+  accountName: string;
+  currency?: string;
+  timezone?: string;
+}
+
 export interface GenerationTaskState {
   status: GenerationTaskStatus;
   attemptCount: number;
@@ -92,6 +100,17 @@ const taskStateSchema = new Schema<GenerationTaskState>(
     errorCode: { type: String, trim: true, maxlength: 100 },
     errorMessage: { type: String, trim: true, maxlength: 500 },
     assetIds: { type: [String], default: [] },
+  },
+  { _id: false, id: false, strict: "throw" },
+);
+
+const providerAccountSnapshotSchema = new Schema<GenerationProviderAccountSnapshot>(
+  {
+    accountRecordId: { type: String, required: true, trim: true, maxlength: 64 },
+    externalAccountId: { type: String, required: true, trim: true, maxlength: 128 },
+    accountName: { type: String, required: true, trim: true, maxlength: 250 },
+    currency: { type: String, trim: true, uppercase: true, minlength: 3, maxlength: 3 },
+    timezone: { type: String, trim: true, maxlength: 100 },
   },
   { _id: false, id: false, strict: "throw" },
 );

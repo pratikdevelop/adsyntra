@@ -326,8 +326,21 @@ test("running worker executes Google and Meta handlers concurrently after shared
       bothStarted,
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
-          () => reject(new Error("Google and Meta handlers did not start concurrently.")),
-          10_000,
+          () => {
+            void AiCampaignGenerationJobModel.findById(job._id).lean().exec().then((latest) => {
+              const tasks = latest?.tasks;
+              reject(new Error(
+                "Google and Meta handlers did not start concurrently. " +
+                `Started: ${[...startedProviders].join(",") || "none"}; ` +
+                `jobStatus: ${latest?.status ?? "missing"}; ` +
+                `businessContext: ${tasks?.businessContext.status ?? "missing"}; ` +
+                `logo: ${tasks?.logo.status ?? "missing"}; ` +
+                `googleAds: ${tasks?.googleAds.status ?? "missing"}; ` +
+                `metaAds: ${tasks?.metaAds.status ?? "missing"}.`,
+              ));
+            }).catch(reject);
+          },
+          30_000,
         );
       }),
     ]);

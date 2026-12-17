@@ -118,8 +118,8 @@ function normalizeEvidence(
     if (!trustedSource) {
       throw new CampaignTemplatePersonalizationValidationError("AI referenced a source that AdSyntra did not provide.");
     }
-    const normalizedSourceText = trustedSource.searchableText.replace(/\\s+/g, " ").toLocaleLowerCase();
-    const normalizedQuote = quote.replace(/\\s+/g, " ").toLocaleLowerCase();
+    const normalizedSourceText = trustedSource.searchableText.replace(/\s+/g, " ").toLocaleLowerCase();
+    const normalizedQuote = quote.replace(/\s+/g, " ").toLocaleLowerCase();
     if (!normalizedSourceText.includes(normalizedQuote)) {
       throw new CampaignTemplatePersonalizationValidationError("An evidence quote could not be verified against its trusted source.");
     }

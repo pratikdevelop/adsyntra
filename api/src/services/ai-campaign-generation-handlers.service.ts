@@ -2,7 +2,7 @@ import axios from "axios";
 import BusinessProfileModel from "../models/business-profile.model.js";
 import {
   CAMPAIGN_TEMPLATE_CATALOG_VERSION,
-  getCampaignTemplateById,
+  resolveCampaignTemplateVersion,
 } from "../campaign-templates/campaign-template.service.js";
 
 import {
@@ -93,7 +93,7 @@ interface PersistedCampaignContext {
       metaOptimizationGoal: string | null;
       marketingPlaybook: unknown;
       hierarchy: unknown;
-      status: "RESOLVED" | "NOT_FOUND";
+      status: "RESOLVED" | "VERSION_MISMATCH" | "NOT_FOUND";
     };
     campaignBrief: AiCampaignGenerationCampaignContext;
     contextRefreshId: string | null;
@@ -229,10 +229,10 @@ async function prepareBusinessContext(
   });
   // The template is resolved from the server catalog, never trusted from a
   // client-provided hierarchy or playbook.
-  const catalogTemplate = getCampaignTemplateById(lease.templateId);
+  const templateResolution = resolveCampaignTemplateVersion(lease.templateId, lease.templateVersion);
   // Jobs pin the template version at creation. Never silently generate from a
   // newer catalog playbook after a job has been queued.
-  const template = catalogTemplate?.version === lease.templateVersion ? catalogTemplate : undefined;
+  const template = templateResolution.template;
   const warnings: string[] = [];
   if (!profile) warnings.push("No saved Business Profile was found; campaign intake values were used for business identity.");
   const normalizeWebsite = (value: string | null | undefined) =>
@@ -257,10 +257,10 @@ async function prepareBusinessContext(
   ) {
     warnings.push("The saved Business Profile industry differs from the campaign intake; the saved profile industry was used. Confirm the intended category.");
   }
-  if (!catalogTemplate) {
+  if (templateResolution.status === "NOT_FOUND") {
     warnings.push("The selected template was not found in the current catalog; no template playbook was applied.");
-  } else if (!template) {
-    warnings.push(`Selected template version ${lease.templateVersion} differs from current catalog version ${catalogTemplate.version}; the current playbook was not applied. Refresh the template selection before generating a new draft.`);
+  } else if (templateResolution.status === "VERSION_MISMATCH") {
+    warnings.push(`Selected template version ${lease.templateVersion} differs from current catalog version ${templateResolution.currentVersion}; the current playbook was not applied. Refresh the template selection before generating a new draft.`);
   }
   if (template?.lifecycleStatus === "DEPRECATED") {
     warnings.push("The selected campaign template is deprecated in the current catalog.");
@@ -412,7 +412,7 @@ async function prepareBusinessContext(
     template: {
       id: lease.templateId,
       requestedVersion: lease.templateVersion,
-      resolvedVersion: catalogTemplate?.version ?? null,
+      resolvedVersion: templateResolution.currentVersion,
       catalogVersion: CAMPAIGN_TEMPLATE_CATALOG_VERSION,
       name: template?.name ?? null,
       lifecycleStatus: template?.lifecycleStatus ?? null,
@@ -423,7 +423,7 @@ async function prepareBusinessContext(
       metaOptimizationGoal: template?.metaOptimizationGoal ?? null,
       marketingPlaybook: template?.marketingPlaybook ?? null,
       hierarchy: template?.hierarchy ?? null,
-      status: template ? "RESOLVED" as const : catalogTemplate ? "VERSION_MISMATCH" as const : "NOT_FOUND" as const,
+      status: templateResolution.status,
     },
     campaignBrief,
     contextRefreshId: lease.contextRefreshId ?? null,

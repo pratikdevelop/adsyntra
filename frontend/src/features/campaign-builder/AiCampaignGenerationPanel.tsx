@@ -197,7 +197,6 @@ export default function AiCampaignGenerationPanel({
   const job = response?.job;
   const tasks = job?.tasks ? Object.entries(job.tasks) : [];
   const hasContext = Boolean(job?.normalizedContext?.contextSnapshot);
-  const status = job?.status ?? "not_started";
 
   return (
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 3 }}>

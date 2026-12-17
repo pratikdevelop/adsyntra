@@ -222,6 +222,7 @@ test("rejects client-supplied provider account ownership snapshots", () => {
 interface PublicGenerationJobForTest {
   generationSessionId?: string;
   status?: string;
+  campaignContext?: Record<string, string>;
   providerAccounts?: Partial<Record<"googleAds" | "metaAds", { externalAccountId?: string }>>;
   tasks?: Record<string, { status?: string; assetIds?: string[] }>;
 }

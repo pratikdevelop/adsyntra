@@ -20,6 +20,8 @@ export interface StartAiCampaignGenerationInput {
   templateId: string;
   templateVersion: string;
   intake: AiCampaignGenerationIntake;
+  /** Existing sessionStorage key returned by prepareTemplateHandoff, when this job belongs to a template handoff. */
+  handoffStorageKey?: string;
 }
 
 export interface StoredAiCampaignGenerationSession {
@@ -162,6 +164,46 @@ export function getOrCreateAiCampaignGenerationSession(
   return session;
 }
 
+
+export function attachAiCampaignGenerationSessionToHandoff(
+  handoffStorageKey: string,
+  generationSessionId: string,
+  providedStorage?: StorageLike,
+): void {
+  const storage = providedStorage ?? (
+    typeof window !== "undefined" ? window.sessionStorage : undefined
+  );
+  if (!storage) {
+    throw new Error("Template handoff storage is unavailable.");
+  }
+  if (!handoffStorageKey.trim() || !generationSessionId.trim()) {
+    throw new Error("A handoff key and generation session ID are required.");
+  }
+
+  const raw = storage.getItem(handoffStorageKey);
+  if (!raw) {
+    throw new Error("The saved template handoff could not be found.");
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    throw new Error("The saved template handoff is invalid.");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("The saved template handoff is invalid.");
+  }
+
+  storage.setItem(
+    handoffStorageKey,
+    JSON.stringify({
+      ...(payload as Record<string, unknown>),
+      generationSessionId: generationSessionId.trim(),
+    }),
+  );
+}
+
 export function persistAiCampaignGenerationJobId(
   ownerUserId: string,
   draftId: string,
@@ -216,7 +258,7 @@ export async function startOrResumeAiCampaignGeneration(
   ownerUserId: string,
   token: string,
   input: StartAiCampaignGenerationInput,
-  options: { storage?: StorageLike; apiBaseUrl?: string } = {},
+  options: { storage?: StorageLike; handoffStorage?: StorageLike; apiBaseUrl?: string } = {},
 ): Promise<AiCampaignGenerationJobResponse> {
   const storage = storageOrThrow(options.storage);
   const session = getOrCreateAiCampaignGenerationSession(ownerUserId, input, storage);
@@ -245,6 +287,13 @@ export async function startOrResumeAiCampaignGeneration(
       generationSessionId,
       storage,
     );
+    if (input.handoffStorageKey) {
+      attachAiCampaignGenerationSessionToHandoff(
+        input.handoffStorageKey,
+        generationSessionId,
+        options.handoffStorage,
+      );
+    }
   }
   return response;
 }

@@ -5,6 +5,7 @@ import {
   getOrCreateAiCampaignGenerationSession,
   getStoredAiCampaignGenerationSessions,
   persistAiCampaignGenerationJobId,
+  resumeAiCampaignGenerationSession,
 } from "./ai-campaign-generation-api.ts";
 
 function createStorage() {
@@ -94,5 +95,48 @@ test("refuses to persist a generation job ID for an unknown local idempotency ke
   assert.throws(
     () => persistAiCampaignGenerationJobId("user-1", input.draftId, "missing-key", "job-1", storage),
     /local generation session could not be found/,
+  );
+});
+
+
+test("resume reads the server job by persisted generation session ID", async () => {
+  const storage = createStorage();
+  const session = getOrCreateAiCampaignGenerationSession("user-1", input, storage);
+  persistAiCampaignGenerationJobId("user-1", input.draftId, session.idempotencyKey, "65fd8ce1de52b2f9b2f0a123", storage);
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = "";
+  try {
+    globalThis.fetch = async (url, init) => {
+      requestedUrl = String(url);
+      assert.equal(init.method, "GET");
+      assert.equal(init.cache, "no-store");
+      assert.equal(init.headers.Authorization, "Bearer test-token");
+      return new Response(JSON.stringify({
+        success: true,
+        job: { generationSessionId: "65fd8ce1de52b2f9b2f0a123", status: "generating" },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const response = await resumeAiCampaignGenerationSession(
+      "user-1",
+      "test-token",
+      input.draftId,
+      { storage, apiBaseUrl: "https://api.example.test/" },
+    );
+    assert.equal(response.job.generationSessionId, "65fd8ce1de52b2f9b2f0a123");
+    assert.equal(
+      requestedUrl,
+      "https://api.example.test/api/ai-campaign-generation/jobs/65fd8ce1de52b2f9b2f0a123",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("resume refuses drafts without a persisted backend generation job ID", async () => {
+  const storage = createStorage();
+  getOrCreateAiCampaignGenerationSession("user-1", input, storage);
+  await assert.rejects(
+    () => resumeAiCampaignGenerationSession("user-1", "test-token", input.draftId, { storage }),
+    /no saved generation job ID/,
   );
 });

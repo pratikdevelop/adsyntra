@@ -189,11 +189,22 @@ test("rejects client-supplied provider account ownership snapshots", () => {
 });
 
 
+interface PublicGenerationJobForTest {
+  generationSessionId?: string;
+  status?: string;
+  providerAccounts?: Partial<Record<"googleAds" | "metaAds", { externalAccountId?: string }>>;
+  tasks?: Record<string, { status?: string; assetIds?: string[] }>;
+}
+
+function publicGenerationJobForTest(value: unknown): PublicGenerationJobForTest {
+  return value as PublicGenerationJobForTest;
+}
+
 const integrationMongoUri = process.env.AI_CAMPAIGN_TEST_MONGO_URI;
 
 test("Mongo-backed generation jobs enforce idempotency, ownership and recoverable lifecycle", {
   skip: integrationMongoUri ? false : "AI_CAMPAIGN_TEST_MONGO_URI is not configured.",
-}, async (t) => {
+}, async () => {
   assert.ok(integrationMongoUri);
   await mongoose.connect(integrationMongoUri);
   await Promise.all([
@@ -233,14 +244,18 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
 
     const first = await startOrResumeGenerationJob("owner-a", input);
     const second = await startOrResumeGenerationJob("owner-a", input);
+    const firstJob = publicGenerationJobForTest(first.job);
+    const secondJob = publicGenerationJobForTest(second.job);
     assert.equal(first.reused, false);
     assert.equal(second.reused, true);
-    assert.equal(first.job.generationSessionId, second.job.generationSessionId);
+    assert.equal(firstJob.generationSessionId, secondJob.generationSessionId);
 
-    const firstJobId = String(first.job.generationSessionId);
-    const storedFirst = await getGenerationJobForOwner("owner-a", firstJobId);
+    const firstJobId = String(firstJob.generationSessionId);
+    const storedFirst = publicGenerationJobForTest(
+      await getGenerationJobForOwner("owner-a", firstJobId),
+    );
     assert.equal(storedFirst.providerAccounts?.googleAds?.externalAccountId, "123-456-7890");
-    assert.equal(storedFirst.providerAccounts.metaAds, undefined);
+    assert.equal(storedFirst.providerAccounts?.metaAds, undefined);
 
     await assert.rejects(
       () => startOrResumeGenerationJob("owner-a", {
@@ -251,8 +266,9 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     );
 
     const otherOwner = await startOrResumeGenerationJob("owner-b", input);
-    assert.notEqual(otherOwner.job.generationSessionId, first.job.generationSessionId);
-    assert.equal(otherOwner.job.providerAccounts?.googleAds, undefined);
+    const otherOwnerJob = publicGenerationJobForTest(otherOwner.job);
+    assert.notEqual(otherOwnerJob.generationSessionId, firstJob.generationSessionId);
+    assert.equal(otherOwnerJob.providerAccounts?.googleAds, undefined);
     await assert.rejects(
       () => getGenerationJobForOwner("owner-b", firstJobId),
       GenerationJobNotFoundError,
@@ -282,10 +298,12 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
 
     const retry = await retryGenerationJobForOwner("owner-a", firstJobId, { tasks: ["googleAds"] });
     assert.deepEqual(retry.retriedTasks, ["googleAds"]);
-    const afterRetry = await getGenerationJobForOwner("owner-a", firstJobId);
-    assert.equal(afterRetry.tasks.googleAds.status, "queued");
-    assert.equal(afterRetry.tasks.metaAds.status, "succeeded");
-    assert.deepEqual(afterRetry.tasks.metaAds.assetIds, ["meta-asset-keep"]);
+    const afterRetry = publicGenerationJobForTest(
+      await getGenerationJobForOwner("owner-a", firstJobId),
+    );
+    assert.equal(afterRetry.tasks?.googleAds?.status, "queued");
+    assert.equal(afterRetry.tasks?.metaAds?.status, "succeeded");
+    assert.deepEqual(afterRetry.tasks?.metaAds?.assetIds, ["meta-asset-keep"]);
 
     const cancelInput = {
       ...input,
@@ -293,7 +311,7 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
       idempotencyKey: "generation-cancel-123",
     };
     const cancelCreated = await startOrResumeGenerationJob("owner-a", cancelInput);
-    const cancelJobId = String(cancelCreated.job.generationSessionId);
+    const cancelJobId = String(publicGenerationJobForTest(cancelCreated.job).generationSessionId);
     await AiCampaignGenerationJobModel.updateOne(
       { _id: cancelJobId, ownerUserId: "owner-a" },
       {
@@ -310,18 +328,21 @@ test("Mongo-backed generation jobs enforce idempotency, ownership and recoverabl
     ).exec();
 
     const cancelled = await cancelGenerationJobForOwner("owner-a", cancelJobId);
+    const cancelledJob = publicGenerationJobForTest(cancelled.job);
     assert.equal(cancelled.cancelled, true);
-    assert.equal(cancelled.job.status, "cancelled");
-    assert.equal(cancelled.job.tasks.googleAds.status, "cancelled");
-    assert.equal(cancelled.job.tasks.metaAds.status, "succeeded");
-    assert.deepEqual(cancelled.job.tasks.metaAds.assetIds, ["meta-asset-preserve"]);
+    assert.equal(cancelledJob.status, "cancelled");
+    assert.equal(cancelledJob.tasks?.googleAds?.status, "cancelled");
+    assert.equal(cancelledJob.tasks?.metaAds?.status, "succeeded");
+    assert.deepEqual(cancelledJob.tasks?.metaAds?.assetIds, ["meta-asset-preserve"]);
 
     // A fresh database connection can recover the saved job and task states.
     await mongoose.disconnect();
     await mongoose.connect(integrationMongoUri);
-    const recovered = await getGenerationJobForOwner("owner-a", cancelJobId);
+    const recovered = publicGenerationJobForTest(
+      await getGenerationJobForOwner("owner-a", cancelJobId),
+    );
     assert.equal(recovered.status, "cancelled");
-    assert.deepEqual(recovered.tasks.metaAds.assetIds, ["meta-asset-preserve"]);
+    assert.deepEqual(recovered.tasks?.metaAds?.assetIds, ["meta-asset-preserve"]);
   } finally {
     if (mongoose.connection.readyState !== 0) {
       await Promise.all([

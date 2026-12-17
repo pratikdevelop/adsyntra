@@ -13290,23 +13290,8 @@ function CampaignBuilder({
       }
     }
 
-    const metaImage = mapped.find((asset) =>
-      asset.kind === "IMAGE" &&
-      asset.platformTargets?.includes("metaAds"),
-    );
-    if (
-      metaImage &&
-      selectedPlatforms.includes("metaAds") &&
-      metaCreativeFormat === "SINGLE_IMAGE" &&
-      !metaCreativeImageAssetId
-    ) {
-      setMetaCreativeImageAssetId(metaImage.id);
-      setAttachedCreativeAssetIds((current) =>
-        current.includes(metaImage.id) ? current : [...current, metaImage.id],
-      );
-      applied.push("Meta generated image");
-    } else if (mapped.some((asset) => asset.kind === "IMAGE" && asset.platformTargets?.includes("metaAds")) && metaCreativeImageAssetId) {
-      skipped.push("Meta generated image (an image is already selected)");
+    if (mapped.some((asset) => asset.kind === "IMAGE" && asset.platformTargets?.includes("metaAds"))) {
+      skipped.push("Meta generated image (saved in the Asset Library for explicit selection)");
     }
 
     setAssetNotice(

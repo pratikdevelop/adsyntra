@@ -1401,7 +1401,7 @@ export default function CampaignTemplatePickerPage() {
                       severity="warning"
                       sx={{ borderRadius: 2 }}
                       action={
-                        <Button color="inherit" size="small" onClick={() => { setBusinessProfileStatus("LOADING"); setProfileLoadRetry((current) => current + 1); }}>
+                        <Button type="button" color="inherit" size="small" onClick={() => { setBusinessProfileStatus("LOADING"); setProfileLoadRetry((current) => current + 1); }}>
                           Retry
                         </Button>
                       }
@@ -1467,6 +1467,7 @@ export default function CampaignTemplatePickerPage() {
                   </Typography>
                   </Box>
                   <Button
+                  type="button"
                   variant="outlined"
                   size="medium"
                   startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
@@ -1617,6 +1618,7 @@ export default function CampaignTemplatePickerPage() {
                   editingSuggestionFields.has(suggestion.field) ? (
                   <>
                   <Button
+                  type="button"
                   size="small"
                   variant="contained"
                   disabled={!editedSuggestionValues[suggestion.field]?.trim()}
@@ -1627,13 +1629,14 @@ export default function CampaignTemplatePickerPage() {
                   ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
                   : hasCurrentValue ? "Replace value" : "Apply edited value"}
                   </Button>
-                  <Button size="small" color="inherit" onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                  <Button type="button" size="small" color="inherit" onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
                   Cancel
                   </Button>
                   </>
                   ) : (
                   <>
                   <Button
+                  type="button"
                   size="small"
                   variant="contained"
                   onClick={() => applyPersonalizationSuggestion(suggestion)}
@@ -1644,6 +1647,7 @@ export default function CampaignTemplatePickerPage() {
                   : hasCurrentValue ? "Replace value" : "Apply"}
                   </Button>
                   <Button
+                  type="button"
                   size="small"
                   variant="outlined"
                   onClick={() => startEditingPersonalizationSuggestion(suggestion)}
@@ -1654,7 +1658,7 @@ export default function CampaignTemplatePickerPage() {
                   </>
                   )
                   )}
-                  <Button size="small" color="inherit" onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                  <Button type="button" size="small" color="inherit" onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
                   Dismiss
                   </Button>
                   </Stack>
@@ -1674,7 +1678,7 @@ export default function CampaignTemplatePickerPage() {
                       severity="error"
                       sx={{ borderRadius: 2 }}
                       action={
-                        <Button color="inherit" size="small" startIcon={<RefreshRoundedIcon />} onClick={retryCatalog}>
+                        <Button type="button" color="inherit" size="small" startIcon={<RefreshRoundedIcon />} onClick={retryCatalog}>
                           Retry
                         </Button>
                       }

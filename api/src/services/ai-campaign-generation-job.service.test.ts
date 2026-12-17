@@ -5,6 +5,7 @@ import {
   parseRetryGenerationJobInput,
   buildGenerationRetryPlan,
   GenerationJobStateConflictError,
+  buildGenerationCancellationPlan,
 } from "./ai-campaign-generation-job.service.js";
 
 const validRequest = {
@@ -147,4 +148,17 @@ test("rejects retry when there are no failed tasks", () => {
     () => buildGenerationRetryPlan(job, {}),
     /no failed tasks/,
   );
+});
+
+
+test("cancellation marks only unfinished tasks and preserves successful outputs", () => {
+  const job = retryFixture();
+  job.tasks.businessContext.status = "succeeded";
+  job.tasks.logo.status = "running";
+  job.tasks.googleAds.status = "queued";
+  job.tasks.metaAds.status = "succeeded";
+  const plan = buildGenerationCancellationPlan(job.tasks);
+  assert.deepEqual(plan.cancelledTasks, ["logo", "googleAds"]);
+  assert.equal(job.tasks.metaAds.status, "succeeded");
+  assert.equal(job.tasks.businessContext.status, "succeeded");
 });

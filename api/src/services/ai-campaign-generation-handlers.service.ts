@@ -29,6 +29,7 @@ import {
 import {
   resolveBlueprintCampaignCapabilities,
 } from "../ai-campaign-setup/mapping/campaign-capability.resolver.js";
+import { buildAiCampaignContextHypotheses } from "../ai-campaign-setup/context-review.js";
 import {
   researchBusinessWebsite,
 } from "../ai-campaign-setup/website-research/website-research.service.js";
@@ -505,36 +506,7 @@ async function prepareBusinessContext(
     trustedEvidenceSources: evidence.sources,
     trustedCurrencyCode: trustedCurrency(lease),
   });
-  campaignContextSnapshot.modelHypotheses = [
-    ...blueprint.strategy.audiences.map((audience, index) => ({
-      fieldPath: `strategy.audiences[${index}]`,
-      summary: `${audience.name}: ${audience.description}`,
-      evidenceIds: audience.evidenceIds,
-      confidence: audience.confidence,
-      requiresAdvertiserConfirmation: true as const,
-    })),
-    ...blueprint.strategy.recommendedChannels.map((channel, index) => ({
-      fieldPath: `strategy.recommendedChannels[${index}]`,
-      summary: `${channel.provider}: ${channel.rationale}`,
-      evidenceIds: channel.evidenceIds,
-      confidence: null,
-      requiresAdvertiserConfirmation: true as const,
-    })),
-    ...(["googleAds", "metaAds"] as const).map((provider) => ({
-      fieldPath: `providerRecommendations.${provider}`,
-      summary: blueprint.providerRecommendations[provider].rationale,
-      evidenceIds: blueprint.providerRecommendations[provider].evidenceIds,
-      confidence: null,
-      requiresAdvertiserConfirmation: true as const,
-    })),
-    ...(blueprint.targeting.geoStatus === "SUGGESTED_REQUIRES_CONFIRMATION" ? [{
-      fieldPath: "targeting.includedLocations",
-      summary: blueprint.targeting.includedLocations.map((location) => location.name).join(", "),
-      evidenceIds: blueprint.targeting.includedLocations.flatMap((location) => location.evidenceIds),
-      confidence: null,
-      requiresAdvertiserConfirmation: true as const,
-    }] : []),
-  ];
+  campaignContextSnapshot.modelHypotheses = buildAiCampaignContextHypotheses(blueprint);
   if (blueprint.research.conflicts.length > 0) {
     warnings.push(
       `Potential conflicts across profile, campaign brief and website evidence need advertiser review: ${blueprint.research.conflicts.slice(0, 5).join(" | ").slice(0, 900)}`,

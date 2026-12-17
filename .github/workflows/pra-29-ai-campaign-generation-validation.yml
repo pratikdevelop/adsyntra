@@ -84,5 +84,6 @@ jobs:
           src/lib/ai-campaign-generation-api.ts
           src/features/campaign-builder/AiCampaignGenerationContextReview.tsx
           src/features/campaign-builder/AiCampaignGenerationPanel.tsx
+          src/features/campaign-builder/ai-campaign-draft-application.ts
           src/features/campaign-template-picker/campaign-template-handoff.ts
           src/features/campaign-template-picker/campaign-template-picker.types.ts

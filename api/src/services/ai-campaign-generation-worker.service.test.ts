@@ -155,10 +155,11 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
       }),
       true,
     );
-    await completeGenerationTask(logoLease, {
+    const logoCompleted = await completeGenerationTask(logoLease, {
       assetIds: [sharedLogoId],
       sharedLogoAssetId: sharedLogoId,
     });
+    assert.equal(logoCompleted, true);
 
     // Google and Meta can each hold a lease at the same time after the shared
     // context + logo prerequisites have been checkpointed.

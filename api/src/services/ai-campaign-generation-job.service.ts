@@ -170,7 +170,7 @@ export async function startOrResumeGenerationJob(
   const existing = await AiCampaignGenerationJobModel.findOne({
     ownerUserId,
     idempotencyKey: input.idempotencyKey,
-  }).exec();
+  }).select("+normalizedContext").exec();
 
   if (existing) {
     if (existing.requestFingerprint !== requestFingerprint) {
@@ -208,7 +208,7 @@ export async function startOrResumeGenerationJob(
       const winner = await AiCampaignGenerationJobModel.findOne({
         ownerUserId,
         idempotencyKey: input.idempotencyKey,
-      }).exec();
+      }).select("+normalizedContext").exec();
       if (winner && winner.requestFingerprint === requestFingerprint) {
         return { job: publicJob(winner), reused: true };
       }
@@ -227,7 +227,7 @@ export async function getGenerationJobForOwner(ownerUserId: string, jobId: strin
   const job = await AiCampaignGenerationJobModel.findOne({
     _id: jobId,
     ownerUserId,
-  }).exec();
+  }).select("+normalizedContext").exec();
   if (!job) throw new GenerationJobNotFoundError();
   return publicJob(job);
 }

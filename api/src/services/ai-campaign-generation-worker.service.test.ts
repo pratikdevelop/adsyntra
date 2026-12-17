@@ -241,13 +241,15 @@ test("Mongo task claims are atomic when multiple workers race for the same queue
     const acquired = claims.filter((claim): claim is GenerationTaskLease => claim !== null);
 
     assert.equal(acquired.length, 1);
-    assert.equal(acquired[0].task, "businessContext");
+    const winner = acquired[0];
+    assert.ok(winner);
+    assert.equal(winner.task, "businessContext");
     assert.equal(new Set(acquired.map((claim) => claim.leaseToken)).size, 1);
 
     const persisted = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
     assert.equal(persisted?.tasks.businessContext.status, "running");
     assert.equal(persisted?.tasks.businessContext.attemptCount, 1);
-    assert.equal(persisted?.tasks.businessContext.leaseToken, acquired[0].leaseToken);
+    assert.equal(persisted?.tasks.businessContext.leaseToken, winner.leaseToken);
   } finally {
     await AiCampaignGenerationJobModel.deleteMany({ ownerUserId: ownerId });
     await mongoose.disconnect();

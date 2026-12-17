@@ -89,11 +89,52 @@ test("apparel provider hierarchy follows the playbook's intended architecture", 
       assert.equal(google.adGroups.length, 0);
       assert.equal(google.assetGroups?.length, 1);
       assert.equal(google.assetGroups?.[0]?.name, "Apparel category product assets");
-      assert.deepEqual(google.assetGroups?.[0]?.searchThemes, []);
+      assert.deepEqual(
+        google.assetGroups?.[0]?.searchThemes,
+        template.marketingPlaybook?.providerPlans.googleAds?.assetGroup?.searchThemeSuggestions ?? [],
+      );
+      assert.equal(google.assetGroups?.[0]?.searchThemesRecommendationOnly, true);
     } else {
       assert.equal(google.adGroups.length, 1);
       assert.equal(google.adGroups[0]?.ads.length, 1);
       assert.equal(google.adGroups[0]?.strategy?.recommendationOnly, true);
+    }
+  }
+});
+
+test("Google Search templates expose typed review-only keyword requirements and PMax keeps search themes distinct", () => {
+  const activeGoogleTemplates = CAMPAIGN_STARTER_TEMPLATES.filter(
+    template => template.lifecycleStatus === "ACTIVE" && template.providers.includes("googleAds"),
+  );
+  const searchTemplates = activeGoogleTemplates.filter(template => template.googleCampaignType === "SEARCH");
+  assert.ok(searchTemplates.length > 0);
+
+  for (const template of activeGoogleTemplates) {
+    const google = template.hierarchy.campaign.googleAds;
+    assert.ok(google);
+    if (google.campaignType === "SEARCH") {
+      assert.ok(google.adGroups.length > 0);
+      for (const group of google.adGroups) {
+        const requirement = group.keywordRequirements?.[0];
+        assert.equal(group.keywordRequirements?.length, 1);
+        assert.ok(requirement);
+        assert.equal(requirement.kind, "KEYWORDS");
+        assert.equal(requirement.recommendationOnly, true);
+        assert.equal(requirement.requiresAdvertiserReview, true);
+        assert.ok(requirement.positiveThemes.length > 0);
+        assert.deepEqual(requirement.positiveThemes, group.strategy?.keywordThemes);
+        assert.deepEqual(requirement.negativeThemes, group.strategy?.negativeKeywordThemes ?? []);
+        assert.ok(requirement.matchTypeOptions.includes(requirement.suggestedMatchType));
+        assert.deepEqual(requirement.matchTypeOptions, ["BROAD", "PHRASE", "EXACT"]);
+      }
+    } else {
+      assert.ok(google.adGroups.every(group => !group.keywordRequirements?.length));
+      if (google.campaignType === "PERFORMANCE_MAX") {
+        for (const assetGroup of google.assetGroups ?? []) {
+          assert.equal(assetGroup.searchThemesRecommendationOnly, true);
+          assert.ok(assetGroup.searchThemes.every(theme => theme.trim().length > 0));
+        }
+      }
     }
   }
 });

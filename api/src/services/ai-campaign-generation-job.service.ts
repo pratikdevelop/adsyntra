@@ -278,6 +278,10 @@ export async function retryGenerationJobForOwner(
     unset[`tasks.${task}.leaseToken`] = 1;
     unset[`tasks.${task}.leaseExpiresAt`] = 1;
     unset[`tasks.${task}.nextAttemptAt`] = 1;
+    unset[`tasks.${task}.startedAt`] = 1;
+    unset[`tasks.${task}.completedAt`] = 1;
+    unset[`tasks.${task}.errorCode`] = 1;
+    unset[`tasks.${task}.errorMessage`] = 1;
   }
 
   const updated = await AiCampaignGenerationJobModel.findOneAndUpdate(
@@ -291,6 +295,18 @@ export async function retryGenerationJobForOwner(
     );
   }
   return { job: publicJob(updated), retriedTasks: plan.retryTasks, resetTasks: plan.resetTasks };
+}
+
+export function buildGenerationCancellationPlan(
+  tasks: Record<RetryableGenerationTask, { status: string }>,
+): { cancelledTasks: RetryableGenerationTask[] } {
+  return {
+    cancelledTasks: RETRYABLE_GENERATION_TASKS.filter((task) =>
+      tasks[task].status === "pending" ||
+      tasks[task].status === "queued" ||
+      tasks[task].status === "running",
+    ),
+  };
 }
 
 export async function cancelGenerationJobForOwner(ownerUserId: string, jobId: string) {
@@ -308,15 +324,13 @@ export async function cancelGenerationJobForOwner(ownerUserId: string, jobId: st
     cancelledAt: now,
   };
   const unset: Record<string, 1> = {};
-  for (const task of RETRYABLE_GENERATION_TASKS) {
-    const taskStatus = existing.tasks[task].status;
-    if (taskStatus === "pending" || taskStatus === "queued" || taskStatus === "running") {
-      set[`tasks.${task}.status`] = "cancelled";
-      set[`tasks.${task}.completedAt`] = now;
-      unset[`tasks.${task}.leaseToken`] = 1;
-      unset[`tasks.${task}.leaseExpiresAt`] = 1;
-      unset[`tasks.${task}.nextAttemptAt`] = 1;
-    }
+  const plan = buildGenerationCancellationPlan(existing.tasks as unknown as Record<RetryableGenerationTask, { status: string }>);
+  for (const task of plan.cancelledTasks) {
+    set[`tasks.${task}.status`] = "cancelled";
+    set[`tasks.${task}.completedAt`] = now;
+    unset[`tasks.${task}.leaseToken`] = 1;
+    unset[`tasks.${task}.leaseExpiresAt`] = 1;
+    unset[`tasks.${task}.nextAttemptAt`] = 1;
   }
 
   const updated = await AiCampaignGenerationJobModel.findOneAndUpdate(

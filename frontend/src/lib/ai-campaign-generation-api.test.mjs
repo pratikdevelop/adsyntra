@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   attachAiCampaignGenerationSessionToHandoff,
+  createAiCampaignContextRefreshId,
   getOrCreateAiCampaignGenerationSession,
   getStoredAiCampaignGenerationSessions,
   persistAiCampaignGenerationJobId,
@@ -66,6 +67,24 @@ test("changed campaign-specific overrides create a new generation session", () =
   const second = getOrCreateAiCampaignGenerationSession("user-1", changed, storage);
   assert.notEqual(first.idempotencyKey, second.idempotencyKey);
   assert.equal(getStoredAiCampaignGenerationSessions("user-1", input.draftId, storage).length, 2);
+});
+
+test("explicit context refresh creates a new generation session and preserves the previous one", () => {
+  const storage = createStorage();
+  const first = getOrCreateAiCampaignGenerationSession("user-1", input, storage);
+  const refreshId = createAiCampaignContextRefreshId();
+  const refreshed = getOrCreateAiCampaignGenerationSession(
+    "user-1",
+    { ...input, contextRefreshId: refreshId },
+    storage,
+  );
+
+  assert.match(refreshId, /^context-refresh-/);
+  assert.notEqual(first.idempotencyKey, refreshed.idempotencyKey);
+  const sessions = getStoredAiCampaignGenerationSessions("user-1", input.draftId, storage);
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions[0].idempotencyKey, first.idempotencyKey);
+  assert.equal(sessions[1].idempotencyKey, refreshed.idempotencyKey);
 });
 
 test("changed brief input creates a new key while retaining the previous session", () => {
@@ -241,13 +260,14 @@ test("posts handoff campaign personalization to the API and attaches the generat
     await startOrResumeAiCampaignGeneration(
       "user-1",
       "test-token",
-      { ...input, handoffStorageKey: handoffKey },
+      { ...input, handoffStorageKey: handoffKey, contextRefreshId: "context-refresh-manual-review-1" },
       { storage, handoffStorage, apiBaseUrl: "https://api.example.test" },
     );
   } finally {
     globalThis.fetch = originalFetch;
   }
 
+  assert.equal(body.contextRefreshId, "context-refresh-manual-review-1");
   assert.deepEqual(body.campaignContext, {
     productOrService: "Custom jackets",
     locationOverride: "Mumbai",

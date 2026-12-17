@@ -10,6 +10,8 @@ import {
   CampaignTemplatePersonalizationValidationError,
 } from "./campaign-template-personalization.types.js";
 
+const MAX_EVIDENCE_REFERENCES_PER_SUGGESTION = 8;
+
 const FIELD_MAX_LENGTH: Record<CampaignTemplatePersonalizationField, number> = {
   productOrService: 180,
   targetCustomer: 180,
@@ -111,8 +113,10 @@ function normalizeEvidence(
   value: unknown,
   trustedSources: Map<string, TrustedPersonalizationEvidence>,
 ): ModelPersonalizationSuggestion["evidence"] {
-  if (!Array.isArray(value) || value.length > 3) {
-    throw new CampaignTemplatePersonalizationValidationError("Each suggestion must contain at most three evidence references.");
+  if (!Array.isArray(value) || value.length > MAX_EVIDENCE_REFERENCES_PER_SUGGESTION) {
+    throw new CampaignTemplatePersonalizationValidationError(
+      `Each suggestion must contain at most ${MAX_EVIDENCE_REFERENCES_PER_SUGGESTION} evidence references.`,
+    );
   }
 
   const seen = new Set<string>();

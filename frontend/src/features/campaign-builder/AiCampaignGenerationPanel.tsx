@@ -287,7 +287,7 @@ export default function AiCampaignGenerationPanel({
             {applyError && <Alert severity="error" sx={{ mt: 1 }}>{applyError}</Alert>}
             {applyResult && (
               <Alert severity="success" sx={{ mt: 1 }}>
-                Added {applyResult.applied.length} field(s) to the builder and refreshed {applyResult.assetCount} saved asset(s).
+                Applied {applyResult.applied.length} draft item(s) to the builder and refreshed {applyResult.assetCount} saved asset(s).
                 {applyResult.skipped.length > 0 ? ` Preserved ${applyResult.skipped.length} field(s) that were already edited or did not match the selected format.` : ""}
               </Alert>
             )}

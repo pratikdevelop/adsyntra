@@ -60,6 +60,30 @@ export interface AiCampaignGenerationJobResponse {
     normalizedContext?: {
       schemaVersion?: string;
       contextSnapshot?: {
+        businessProfile?: {
+          source?: "SAVED_BUSINESS_PROFILE" | "CAMPAIGN_INTAKE";
+          businessName?: string;
+          industry?: { label?: string };
+          businessModel?: string | null;
+          websiteUrl?: string | null;
+          countryCode?: string | null;
+          lastUpdatedAt?: string | null;
+        };
+        resolvedBusinessIdentity?: {
+          businessName?: string;
+          businessNameSource?: string;
+          industry?: string;
+          industrySource?: string;
+          websiteUrl?: string | null;
+          websiteUrlSource?: string;
+        };
+        template?: {
+          id?: string;
+          requestedVersion?: string;
+          resolvedVersion?: string | null;
+          catalogVersion?: string;
+          status?: "RESOLVED" | "VERSION_MISMATCH" | "NOT_FOUND";
+        };
         warnings?: string[];
         evidenceProvenance?: Array<{
           id: string;
@@ -76,6 +100,9 @@ export interface AiCampaignGenerationJobResponse {
           confidence: number | null;
           requiresAdvertiserConfirmation: true;
         }>;
+      };
+      blueprint?: {
+        research?: { conflicts?: string[] };
       };
       research?: { status?: string; limitations?: string[] };
     };

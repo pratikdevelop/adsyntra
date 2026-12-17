@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { searchCampaignTemplatesWithRecommendations, validateAiTemplateRankingResponse } from "./campaign-template-recommendation.service.js";
+import type { CampaignTemplateQuery } from "./campaign-template.service.js";
 
 const candidateIds = ["apparel-new-collection-launch", "apparel-product-discovery"];
 const facts = [
@@ -57,7 +58,7 @@ test("AI ranking rejects unbounded or empty ranking payloads", () => {
 });
 
 test("AI-assisted search reorders only already-filtered candidate IDs and retains server-owned rationale", async () => {
-  const query = {
+  const query: CampaignTemplateQuery = {
     businessName: "Northstar Clothing",
     businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
     productOrService: "New autumn clothing collection",
@@ -67,7 +68,7 @@ test("AI-assisted search reorders only already-filtered candidate IDs and retain
   const originalKey = process.env.GROQ_API_KEY;
   delete process.env.GROQ_API_KEY;
   try {
-    let allowedIds = [];
+    let allowedIds: string[] = [];
     const result = await searchCampaignTemplatesWithRecommendations(query, {
       requestRanking: async payload => {
         allowedIds = payload.allowedTemplateIds;
@@ -82,7 +83,7 @@ test("AI-assisted search reorders only already-filtered candidate IDs and retain
       },
     });
     assert.equal(result.matching.method, "AI_ASSISTED");
-    assert.deepEqual(result.templates.map(template => template.id).filter((id, index) => index < allowedIds.length),
+    assert.deepEqual(result.templates.map(template => template.id).filter((_id, index) => index < allowedIds.length),
       result.templates.filter(template => allowedIds.includes(template.id)).map(template => template.id));
     assert.equal(result.templates[0]?.id, allowedIds[1]);
     assert.equal(result.recommendations[0]?.source, "AI_ASSISTED");
@@ -95,7 +96,7 @@ test("AI-assisted search reorders only already-filtered candidate IDs and retain
 });
 
 test("AI request failures and invalid candidate IDs fall back to deterministic rules", async () => {
-  const query = {
+  const query: CampaignTemplateQuery = {
     businessName: "Northstar Clothing",
     businessDescription: "We are an online clothing brand selling casual wear and footwear to customers.",
     productOrService: "New autumn clothing collection",

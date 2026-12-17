@@ -593,10 +593,6 @@ function PreviewDialog({
   const [tab, setTab] = useState(0);
   const creativeFormats = template ? getTemplateCreativeFormats(template) : [];
 
-  useEffect(() => {
-    if (open) setTab(0);
-  }, [open, template?.id]);
-
   return (
     <Dialog
       open={open}
@@ -808,7 +804,7 @@ export default function CampaignTemplatePickerPage() {
         }
       : undefined,
     campaign: {
-      ...(manuallyEditedFields.current.businessName
+      ...(businessName.trim() !== (savedBusinessProfile?.businessName ?? "").trim()
         ? { businessNameOverride: businessName.trim() }
         : {}),
       businessContext: businessDescription.trim(),
@@ -821,12 +817,11 @@ export default function CampaignTemplatePickerPage() {
     },
   };
 
+  const displayedBusinessProfileStatus: ProfileStatus =
+    isLoaded && !isSignedIn ? "MISSING" : businessProfileStatus;
+
   useEffect(() => {
-    if (!isLoaded) return;
-    if (!isSignedIn) {
-      setBusinessProfileStatus("MISSING");
-      return;
-    }
+    if (!isLoaded || !isSignedIn) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -1068,7 +1063,7 @@ export default function CampaignTemplatePickerPage() {
                 </Box>
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
-                Describe your business — we'll match it to campaign and creative templates with real ad previews you can customize.
+                Describe your business — we&apos;ll match it to campaign and creative templates with real ad previews you can customize.
               </Typography>
               <div className="mt-4 flex flex-wrap gap-2">
                 {[
@@ -1084,18 +1079,18 @@ export default function CampaignTemplatePickerPage() {
             <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
               <Box component="form" onSubmit={(e) => { e.preventDefault(); void startBrowsing(); }}>
                 <Stack spacing={2.5}>
-                  {businessProfileStatus === "LOADED" && savedBusinessProfile && !profileAlertDismissed && (
+                  {displayedBusinessProfileStatus === "LOADED" && savedBusinessProfile && !profileAlertDismissed && (
                     <Alert severity="success" sx={{ borderRadius: 2 }} onClose={() => setProfileAlertDismissed(true)}>
                       Using your saved onboarding profile for <strong>{savedBusinessProfile.businessName}</strong>. Review or edit before choosing.
                     </Alert>
                   )}
-                  {businessProfileStatus === "LOADING" && (
+                  {displayedBusinessProfileStatus === "LOADING" && (
                     <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved onboarding business details…</Alert>
                   )}
-                  {businessProfileStatus === "MISSING" && (
+                  {displayedBusinessProfileStatus === "MISSING" && (
                     <Alert severity="info" sx={{ borderRadius: 2 }}>No saved onboarding business profile found. Enter your details below.</Alert>
                   )}
-                  {businessProfileStatus === "ERROR" && (
+                  {displayedBusinessProfileStatus === "ERROR" && (
                     <Alert
                       severity="warning"
                       sx={{ borderRadius: 2 }}
@@ -1112,7 +1107,7 @@ export default function CampaignTemplatePickerPage() {
                   <TextField
                     fullWidth
                     label="Business name (optional)"
-                    disabled={loadingTemplates || businessProfileStatus === "LOADING"}
+                    disabled={loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
                     value={businessName}
                     onChange={(e) => { manuallyEditedFields.current.businessName = true; setBusinessName(e.target.value); setProfileAlertDismissed(false); }}
                     placeholder="e.g. BrightHome Services"
@@ -1127,7 +1122,7 @@ export default function CampaignTemplatePickerPage() {
                     minRows={4}
                     maxRows={8}
                     label="Briefly describe your business"
-                    disabled={loadingTemplates || businessProfileStatus === "LOADING"}
+                    disabled={loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
                     value={businessDescription}
                     onChange={(e) => { manuallyEditedFields.current.businessDescription = true; setBusinessDescription(e.target.value); setDescriptionError(""); setProfileAlertDismissed(false); }}
                     inputProps={{ maxLength: 500, "aria-label": "Business description" }}
@@ -1139,7 +1134,7 @@ export default function CampaignTemplatePickerPage() {
                   <TextField
                     fullWidth
                     label="Website (optional)"
-                    disabled={loadingTemplates || businessProfileStatus === "LOADING"}
+                    disabled={loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
                     value={websiteUrl}
                     onChange={(e) => { manuallyEditedFields.current.websiteUrl = true; setWebsiteUrl(e.target.value); setUrlError(""); setProfileAlertDismissed(false); }}
                     placeholder="https://yourbusiness.com"
@@ -1175,7 +1170,7 @@ export default function CampaignTemplatePickerPage() {
                       variant="contained"
                       size="large"
                       endIcon={<ArrowForwardRoundedIcon />}
-                      disabled={businessDescription.trim().length < 20 || loadingTemplates || businessProfileStatus === "LOADING"}
+                      disabled={businessDescription.trim().length < 20 || loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
                       sx={{
                         textTransform: "none",
                         fontWeight: 800,
@@ -1188,7 +1183,7 @@ export default function CampaignTemplatePickerPage() {
                         "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
                       }}
                     >
-                      {businessProfileStatus === "LOADING" ? "Loading profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
+                      {displayedBusinessProfileStatus === "LOADING" ? "Loading profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
                     </Button>
                   </div>
                 </Stack>
@@ -1685,6 +1680,7 @@ export default function CampaignTemplatePickerPage() {
         </Stack>
 
         <PreviewDialog
+          key={preview?.id ?? "closed"}
           open={Boolean(preview)}
           template={preview ? personalizers.personalizeCampaignTemplateStrings(preview, currentPersonalization) : null}
           businessName={businessName}

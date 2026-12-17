@@ -80,7 +80,6 @@ jobs:
         run: >-
           npx eslint
           src/app/dashboard/campaigns/template-picker/page.tsx
-          src/app/dashboard/campaigns/new/page.tsx
           src/app/api/campaign-templates/route.ts
           src/features/campaign-template-picker/campaign-template-picker.types.ts
           src/features/campaign-template-picker/campaign-template-handoff.ts

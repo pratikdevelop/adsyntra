@@ -136,10 +136,9 @@ test("Mongo worker atomically claims prerequisites, checkpoints once and runs pr
       false,
     );
 
-    const [googleCompleted, metaCompleted] = await Promise.all([
-      completeGenerationTask(googleLease, { assetIds: ["google-creative-1"] }),
-      Promise.resolve(true),
-    ]);
+    const googleCompleted = await completeGenerationTask(googleLease, {
+      assetIds: ["google-creative-1"],
+    });
     assert.equal(googleCompleted, true);
     const whileMetaRuns = await AiCampaignGenerationJobModel.findById(job._id).lean().exec();
     assert.equal(whileMetaRuns?.tasks.metaAds.status, "running");

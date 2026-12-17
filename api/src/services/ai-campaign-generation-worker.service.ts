@@ -412,9 +412,15 @@ export interface GenerationWorker {
   stop(): Promise<void>;
 }
 
+export interface GenerationWorkerOptions {
+  /** Optional isolated job scope for integration tests; production workers scan the shared queue. */
+  jobId?: string;
+}
+
 export function startGenerationWorker(
   handlers: Partial<Record<GenerationTaskName, GenerationTaskHandler>>,
   overrides: Partial<GenerationWorkerConfig> = {},
+  options: GenerationWorkerOptions = {},
 ): GenerationWorker {
   const config = { ...DEFAULT_GENERATION_WORKER_CONFIG, ...overrides };
   let stopped = false;
@@ -489,7 +495,7 @@ export function startGenerationWorker(
           if (task === "metaAds") return counts.metaAds < config.providerConcurrency.metaAds;
           return counts.shared < config.providerConcurrency.shared;
         });
-        const lease = await claimNextGenerationTask(config, new Date(), allowed);
+        const lease = await claimNextGenerationTask(config, new Date(), allowed, options.jobId);
         if (!lease) break;
         let task!: Promise<void>;
         task = execute(lease).finally(() => active.delete(task));

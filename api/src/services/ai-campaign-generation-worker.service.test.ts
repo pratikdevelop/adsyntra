@@ -6,6 +6,7 @@ import AiCampaignGenerationJobModel from "../models/ai-campaign-generation-job.m
 import {
   claimNextGenerationTask,
   completeGenerationTask,
+  deriveGenerationJobStatus,
   heartbeatGenerationTask,
   recordGenerationTaskCheckpoint,
   startGenerationWorker,
@@ -29,6 +30,51 @@ const integrationConfig = {
 
 const claimForJob = (jobId: string, tasks?: Array<"businessContext" | "logo" | "googleAds" | "metaAds">) =>
   claimNextGenerationTask(integrationConfig, new Date(), tasks ?? ["businessContext", "logo", "googleAds", "metaAds"], jobId);
+
+test("generation lifecycle derivation does not report completion while a provider branch is running", () => {
+  const base = {
+    businessContext: { status: "succeeded" as const },
+    logo: { status: "succeeded" as const },
+    googleAds: { status: "succeeded" as const },
+    metaAds: { status: "running" as const },
+  };
+  assert.equal(deriveGenerationJobStatus(base), "generating");
+  assert.equal(
+    deriveGenerationJobStatus({ ...base, metaAds: { status: "succeeded" } }),
+    "completed",
+  );
+  assert.equal(
+    deriveGenerationJobStatus({ ...base, googleAds: { status: "failed" }, metaAds: { status: "succeeded" } }),
+    "partially_completed",
+  );
+  assert.equal(
+    deriveGenerationJobStatus({
+      businessContext: { status: "succeeded" },
+      logo: { status: "succeeded" },
+      googleAds: { status: "failed" },
+      metaAds: { status: "skipped" },
+    }),
+    "partially_completed",
+  );
+  assert.equal(
+    deriveGenerationJobStatus({
+      businessContext: { status: "failed" },
+      logo: { status: "skipped" },
+      googleAds: { status: "skipped" },
+      metaAds: { status: "skipped" },
+    }),
+    "failed",
+  );
+  assert.equal(
+    deriveGenerationJobStatus({
+      businessContext: { status: "succeeded" },
+      logo: { status: "pending" },
+      googleAds: { status: "queued" },
+      metaAds: { status: "skipped" },
+    }),
+    "queued",
+  );
+});
 
 async function createJob(ownerUserId: string, idempotencyKey: string) {
   return AiCampaignGenerationJobModel.create({

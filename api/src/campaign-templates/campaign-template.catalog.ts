@@ -1,5 +1,7 @@
 import type {
   CampaignCreativeBlueprint,
+  CampaignCreativeLayout,
+  CampaignCreativeStyle,
   CampaignStarterTemplate,
   CampaignTemplateCreativeRequirement,
   CampaignCreativeFormatTemplate,

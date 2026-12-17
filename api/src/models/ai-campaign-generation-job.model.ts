@@ -34,6 +34,7 @@ export interface GenerationTaskState {
   leaseToken?: string;
   leaseExpiresAt?: Date;
   lastHeartbeatAt?: Date;
+  nextAttemptAt?: Date;
   errorCode?: string;
   errorMessage?: string;
   assetIds: string[];
@@ -87,6 +88,7 @@ const taskStateSchema = new Schema<GenerationTaskState>(
     leaseToken: { type: String, select: false },
     leaseExpiresAt: Date,
     lastHeartbeatAt: Date,
+    nextAttemptAt: Date,
     errorCode: { type: String, trim: true, maxlength: 100 },
     errorMessage: { type: String, trim: true, maxlength: 500 },
     assetIds: { type: [String], default: [] },

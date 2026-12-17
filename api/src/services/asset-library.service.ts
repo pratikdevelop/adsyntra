@@ -1385,6 +1385,41 @@ export async function syncProviderAsset(
 /* Local uploaded assets                                                      */
 /* -------------------------------------------------------------------------- */
 
+
+export interface GeneratedAssetGenerationKeyRecord {
+  id: string;
+  generationKey: string;
+}
+
+/** Resolve already-saved AI outputs so a recovered worker can reuse them. */
+export async function findGeneratedAssetsByKeys(
+  ownerUserId: string,
+  generationKeys: string[],
+): Promise<GeneratedAssetGenerationKeyRecord[]> {
+  const owner = requireOwnerUserId(ownerUserId);
+  const keys = [...new Set(
+    generationKeys
+      .filter((key) => typeof key === "string")
+      .map((key) => key.trim())
+      .filter((key) => key.length > 0 && key.length <= 200),
+  )];
+  if (!keys.length) return [];
+
+  const assets = await AssetModel.find({
+    ownerUserId: owner,
+    generationKey: { $in: keys },
+  })
+    .select("_id +generationKey")
+    .lean()
+    .exec();
+
+  return assets.flatMap((asset) =>
+    typeof asset.generationKey === "string"
+      ? [{ id: String(asset._id), generationKey: asset.generationKey }]
+      : [],
+  );
+}
+
 export async function createUploadedAsset(
   input: CreateUploadedAssetInput,
 ): Promise<AssetResponse> {

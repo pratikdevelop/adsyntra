@@ -143,7 +143,7 @@ export default function AiCampaignGenerationContextReview({
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
       <Stack spacing={2}>
         <Box>
-          <Typography variant="h6" fontWeight={700}>Business context &amp; research</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Business context &amp; research</Typography>
           <Typography variant="body2" color="text.secondary">
             Review where the campaign context came from before using AI-generated recommendations.
           </Typography>
@@ -170,7 +170,7 @@ export default function AiCampaignGenerationContextReview({
 
         {snapshot.resolvedBusinessIdentity && (
           <Box>
-            <Typography variant="subtitle2" fontWeight={700} gutterBottom>Resolved business identity</Typography>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }} gutterBottom>Resolved business identity</Typography>
             <Typography variant="body2">
               <strong>{snapshot.resolvedBusinessIdentity.businessName || "Business name unavailable"}</strong>
               {snapshot.resolvedBusinessIdentity.businessNameSource
@@ -211,7 +211,7 @@ export default function AiCampaignGenerationContextReview({
 
         {snapshot.campaignBrief && Object.keys(snapshot.campaignBrief).length > 0 && (
           <Box>
-            <Typography variant="subtitle2" fontWeight={700} gutterBottom>Campaign-specific brief</Typography>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }} gutterBottom>Campaign-specific brief</Typography>
             <Stack spacing={0.5}>
               {Object.entries(snapshot.campaignBrief).map(([key, value]) => (
                 <Typography key={key} variant="body2"><strong>{key.replace(/([A-Z])/g, " $1").replace(/^./, letter => letter.toUpperCase())}:</strong> {value}</Typography>
@@ -234,7 +234,7 @@ export default function AiCampaignGenerationContextReview({
         <Divider />
 
         <Box>
-          <Typography variant="subtitle2" fontWeight={700} gutterBottom>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }} gutterBottom>
             Evidence sources ({evidence.length})
           </Typography>
           {evidence.length === 0 ? (
@@ -244,7 +244,7 @@ export default function AiCampaignGenerationContextReview({
               {evidence.map((item) => (
                 <Box key={item.id} sx={{ p: 1.25, bgcolor: "action.hover", borderRadius: 1 }}>
                   <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-                    <Typography variant="body2" fontWeight={600}>{item.source.replace(/_/g, " ")}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{item.source.replace(/_/g, " ")}</Typography>
                     <Chip size="small" label={sourceLabels[item.status]} variant="outlined" />
                     <Chip size="small" label={`${item.trustLevel.toLowerCase()} trust`} color={trustColors[item.trustLevel]} variant="outlined" />
                   </Stack>
@@ -265,7 +265,7 @@ export default function AiCampaignGenerationContextReview({
         <Divider />
 
         <Box>
-          <Typography variant="subtitle2" fontWeight={700} gutterBottom>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }} gutterBottom>
             AI strategy hypotheses ({hypotheses.length})
           </Typography>
           <Alert severity="info" sx={{ mb: 1 }}>

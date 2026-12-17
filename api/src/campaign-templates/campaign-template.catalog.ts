@@ -326,7 +326,8 @@ function buildCampaignTemplateHierarchy(
           ).slice(0, 5),
           descriptions: [...item.googleDescriptions].slice(0, 5),
           businessName: "[Brand Name]",
-          searchThemes: [],
+          searchThemes: [...(item.marketingPlaybook?.providerPlans.googleAds?.assetGroup?.searchThemeSuggestions ?? [])],
+          searchThemesRecommendationOnly: true,
           targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
           mediaRequirements: [
             { kind: "LANDSCAPE_IMAGE", aspectRatio: "1.91:1", minAssets: 1 },
@@ -387,8 +388,25 @@ function buildCampaignTemplateHierarchy(
                   purpose: groupPlan.purpose,
                   rationale: groupPlan.rationale,
                   keywordThemes: [...groupPlan.keywordThemes],
+                  negativeKeywordThemes: [...(groupPlan.negativeKeywordThemes ?? [])],
+                  negativeKeywordRationale: groupPlan.negativeKeywordRationale,
                   recommendationOnly: true as const,
                 },
+              } : {}),
+              ...(item.googleCampaignType === "SEARCH" && groupPlan.keywordThemes.length > 0 ? {
+                keywordRequirements: [{
+                  id: `${item.id}-google-${groupPlan.id}-keywords`,
+                  kind: "KEYWORDS" as const,
+                  positiveThemes: [...groupPlan.keywordThemes],
+                  negativeThemes: [...(groupPlan.negativeKeywordThemes ?? [])],
+                  matchTypeOptions: [...(groupPlan.matchTypeOptions?.length
+                    ? groupPlan.matchTypeOptions
+                    : ["BROAD", "PHRASE", "EXACT"] as const)],
+                  suggestedMatchType: groupPlan.suggestedMatchType ?? "PHRASE" as const,
+                  recommendationOnly: true as const,
+                  requiresAdvertiserReview: true as const,
+                  rationale: groupPlan.rationale,
+                }],
               } : {}),
               targetingSuggestions: buildGoogleTargetingSuggestions(item, googlePlacementSuggestions(item.googleCampaignType)),
               ads,
@@ -603,6 +621,10 @@ function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPl
           ...input.adGroup,
           negativeKeywordThemes: input.adGroup.negativeKeywordThemes ?? [],
           negativeKeywordRationale: input.adGroup.negativeKeywordRationale ?? "Negative themes require review against advertiser-supplied search intent; none are pre-applied.",
+          matchTypeOptions: input.adGroup.matchTypeOptions?.length
+            ? [...input.adGroup.matchTypeOptions]
+            : ["BROAD", "PHRASE", "EXACT"],
+          suggestedMatchType: input.adGroup.suggestedMatchType ?? "PHRASE",
         }],
       },
       metaAds: { ...input.meta, availability: "PREVIEW_ONLY" },

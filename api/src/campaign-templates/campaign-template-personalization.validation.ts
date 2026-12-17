@@ -19,7 +19,7 @@ const FIELD_MAX_LENGTH: Record<CampaignTemplatePersonalizationField, number> = {
   locationOverride: 160,
 };
 
-const ALLOWED_REQUEST_KEYS = ["websiteUrl", "businessDescription"] as const;
+const ALLOWED_REQUEST_KEYS = ["businessName", "websiteUrl", "businessDescription"] as const;
 const ALLOWED_MODEL_KEYS = ["suggestions"] as const;
 const ALLOWED_SUGGESTION_KEYS = ["field", "suggestedValue", "explanation", "basis", "evidence"] as const;
 const ALLOWED_EVIDENCE_KEYS = ["sourceId", "quote"] as const;
@@ -63,6 +63,17 @@ export function validateCampaignTemplatePersonalizationRequest(
   assertOnlyKeys(value, ALLOWED_REQUEST_KEYS, "request");
 
   const result: CampaignTemplatePersonalizationSuggestionsRequest = {};
+
+  if (Object.prototype.hasOwnProperty.call(value, "businessName")) {
+    if (typeof value.businessName !== "string") {
+      throw new CampaignTemplatePersonalizationValidationError("businessName must be text.");
+    }
+    const businessName = value.businessName.trim();
+    if (businessName) {
+      result.businessName = normalizeText(businessName, 120, "businessName");
+    }
+  }
+
   if (Object.prototype.hasOwnProperty.call(value, "websiteUrl")) {
     if (value.websiteUrl === null || value.websiteUrl === "") {
       result.websiteUrl = null;
@@ -80,10 +91,22 @@ export function validateCampaignTemplatePersonalizationRequest(
   }
 
   if (Object.prototype.hasOwnProperty.call(value, "businessDescription")) {
-    result.businessDescription = normalizeText(
-      value.businessDescription,
-      2_000,
-      "businessDescription",
+    if (typeof value.businessDescription !== "string") {
+      throw new CampaignTemplatePersonalizationValidationError("businessDescription must be text.");
+    }
+    const businessDescription = value.businessDescription.trim();
+    if (businessDescription) {
+      result.businessDescription = normalizeText(
+        businessDescription,
+        2_000,
+        "businessDescription",
+      );
+    }
+  }
+
+  if (!result.businessDescription && !result.websiteUrl) {
+    throw new CampaignTemplatePersonalizationValidationError(
+      "Add a business description or website URL before requesting AI suggestions.",
     );
   }
 

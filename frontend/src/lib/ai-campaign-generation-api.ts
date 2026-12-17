@@ -54,6 +54,28 @@ export interface AiCampaignGenerationJobResponse {
     generationSessionId?: string;
     status?: string;
     tasks?: Record<string, { status?: string; attemptCount?: number; assetIds?: string[] }>;
+    normalizedContext?: {
+      schemaVersion?: string;
+      contextSnapshot?: {
+        warnings?: string[];
+        evidenceProvenance?: Array<{
+          id: string;
+          source: string;
+          url: string | null;
+          retrievedAt: string;
+          status: "SAVED" | "ADVERTISER_SUPPLIED" | "CATALOG" | "RESEARCHED";
+          trustLevel: "HIGH" | "MEDIUM" | "LOW";
+        }>;
+        modelHypotheses?: Array<{
+          fieldPath: string;
+          summary: string;
+          evidenceIds: string[];
+          confidence: number | null;
+          requiresAdvertiserConfirmation: true;
+        }>;
+      };
+      research?: { status?: string; limitations?: string[] };
+    };
     [key: string]: unknown;
   };
   reused?: boolean;

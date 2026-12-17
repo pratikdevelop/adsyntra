@@ -13402,6 +13402,17 @@ function CampaignBuilder({
     return { applied, skipped, assetCount: mapped.length };
   };
 
+  if (needsAiSetup && !aiSetupReady && selectedPlatforms.length === 0) {
+    return (
+      <Alert severity="warning" sx={{ m: 3, borderRadius: 2 }}>
+        Connect at least one Google Ads or Meta Ads account to prepare platform-specific campaign drafts.
+        <div className="mt-2 font-semibold underline">
+          <Link href="/dashboard/provider">Connect an advertising account</Link>
+        </div>
+      </Alert>
+    );
+  }
+
   if (needsAiSetup && !aiSetupReady && userId) {
     return (
       <AiCampaignGenerationPanel

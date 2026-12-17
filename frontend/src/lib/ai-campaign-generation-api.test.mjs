@@ -51,6 +51,21 @@ test("provider ordering does not create a duplicate generation session", () => {
   assert.equal(first.idempotencyKey, second.idempotencyKey);
 });
 
+test("changed campaign-specific overrides create a new generation session", () => {
+  const storage = createStorage();
+  const first = getOrCreateAiCampaignGenerationSession("user-1", input, storage);
+  const changed = {
+    ...input,
+    campaignContext: {
+      productOrService: "Custom apparel",
+      targetCustomer: "Adult runners",
+    },
+  };
+  const second = getOrCreateAiCampaignGenerationSession("user-1", changed, storage);
+  assert.notEqual(first.idempotencyKey, second.idempotencyKey);
+  assert.equal(getStoredAiCampaignGenerationSessions("user-1", input.draftId, storage).length, 2);
+});
+
 test("changed brief input creates a new key while retaining the previous session", () => {
   const storage = createStorage();
   const first = getOrCreateAiCampaignGenerationSession("user-1", input, storage);

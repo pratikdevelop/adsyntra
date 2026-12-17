@@ -136,3 +136,21 @@ GitHub Actions [run 50044733425](https://github.com/pratikdevelop/adsyntra/actio
 - Frontend generation-session tests passed.
 - Campaign-template handoff and builder regression tests passed, including canonical template-version persistence and legacy fallback.
 - Frontend focused TypeScript checks and lint for the AI context review / builder integration passed.
+
+### PRA-30 worker validation — atomic claims and bounded crash recovery
+
+- Verified MongoDB `findOneAndUpdate` task claiming under concurrent worker contention; added a regression test in which eight claimers race for one queued prerequisite and exactly one lease is granted.
+- Kept lease-token compare-and-set guards for heartbeats, checkpoints, completion and failure so stale workers cannot write after a lease is replaced.
+- Hardened crash recovery: expired running leases are reclaimed with a fresh token only while attempts remain. An expired lease at the configured attempt cap is now finalized as a non-retryable task failure, with dependent tasks skipped and the parent job lifecycle recalculated instead of leaving the job permanently running.
+- Added regression coverage for the exhausted-lease path, including downstream task state and terminal job status.
+- Existing Mongo-backed worker coverage also verifies prerequisite ordering, shared logo checkpoint/persistence, reuse of the same shared logo ID by both provider leases, stale checkpoint rejection, and independent concurrent Google Ads / Meta Ads handlers.
+- Existing worker startup remains on the shared MongoDB connection and is stopped during SIGINT/SIGTERM shutdown. No parallel job store or new worker infrastructure was introduced.
+
+### PRA-30 verification
+
+GitHub Actions [run 50045896018](https://github.com/pratikdevelop/adsyntra/actions/runs/50045896018) passed on commit `b1fadc2a23188ed96cb8d4ecebdab5dbfd5a0c1f`:
+
+- Mongo-backed AI campaign setup, generation-job and worker tests passed (50 tests, 0 failures).
+- API focused TypeScript checks passed.
+- Frontend generation-session tests and campaign-template handoff regressions passed.
+- Frontend focused TypeScript checks and builder-integration lint passed.

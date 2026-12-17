@@ -439,6 +439,8 @@ export interface CampaignTemplatePersonalizationData {
 }
 
 interface CampaignTemplateHandoffPayloadBase {
+  /** Backend-owned generation job ID; stored with the handoff so builder remounts can resume it. */
+  generationSessionId?: string;
   templateId: string;
   templateName: string;
   hierarchy: CampaignTemplateHierarchy;

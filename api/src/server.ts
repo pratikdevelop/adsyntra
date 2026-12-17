@@ -15,6 +15,8 @@ import adsRouter from "./routes/ads.routes.js";
 import assetRouter from "./routes/asset.routes.js";
 import aiCreativeRouter from "./routes/ai-creative.routes.js";
 import aiCampaignGenerationRouter from "./routes/ai-campaign-generation.routes.js";
+import { startGenerationWorker, readGenerationWorkerConfigFromEnv, type GenerationWorker } from "./services/ai-campaign-generation-worker.service.js";
+import { createAiCampaignGenerationHandlers } from "./services/ai-campaign-generation-handlers.service.js";
 import audiencesRouter from "./routes/audiences.routes.js";
 import overviewRouter from './routes/overview.routes.js';
 import conversionsRouter from './routes/conversions.routes.js';
@@ -265,11 +267,21 @@ async function startServer(): Promise<void> {
   let server:
     | ReturnType<typeof app.listen>
     | undefined;
+  let generationWorker: GenerationWorker | undefined;
 
   try {
     // Connect to MongoDB through the existing Mongoose configuration.
     await connectToMongoDB();
 
+    if (process.env.AI_CAMPAIGN_GENERATION_WORKER_ENABLED?.toLowerCase() === "false") {
+      console.log("[AI Campaign Generation Worker] Disabled by configuration.");
+    } else {
+      generationWorker = startGenerationWorker(
+        createAiCampaignGenerationHandlers(),
+        readGenerationWorkerConfigFromEnv(),
+      );
+      console.log("[AI Campaign Generation Worker] Started on the existing MongoDB connection.");
+    }
 
     server = app.listen(PORT, () => {
       console.log(`Server is running on http://localhost:${PORT}`);
@@ -293,6 +305,7 @@ async function startServer(): Promise<void> {
             console.error("HTTP server shutdown error:", error);
           }
 
+          await generationWorker?.stop();
           await disconnectFromMongoDB();
 
           console.log("API server shutdown completed.");

@@ -93,6 +93,53 @@ function makeStorageKey(ownerUserId: string, draftId: string): string {
 }
 
 
+const CAMPAIGN_CONTEXT_FIELDS = [
+  "businessNameOverride",
+  "businessContext",
+  "locationOverride",
+  "productOrService",
+  "targetCustomer",
+  "differentiator",
+  "workflow",
+  "offer",
+] as const;
+
+export function readAiCampaignContextFromTemplateHandoff(
+  handoffStorageKey: string,
+  handoffStorage: StorageLike,
+): AiCampaignGenerationCampaignContext | undefined {
+  if (!handoffStorageKey.trim()) return undefined;
+  const raw = handoffStorage.getItem(handoffStorageKey);
+  if (!raw) throw new Error("The saved template handoff could not be found.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("The saved template handoff is invalid.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("The saved template handoff is invalid.");
+  }
+  const personalization = (parsed as Record<string, unknown>).personalization;
+  if (!personalization || typeof personalization !== "object" || Array.isArray(personalization)) {
+    return undefined;
+  }
+  const campaign = (personalization as Record<string, unknown>).campaign;
+  if (!campaign || typeof campaign !== "object" || Array.isArray(campaign)) {
+    return undefined;
+  }
+  const result: Record<string, string> = {};
+  for (const key of CAMPAIGN_CONTEXT_FIELDS) {
+    const value = (campaign as Record<string, unknown>)[key];
+    if (value === undefined || value === null || value === "") continue;
+    if (typeof value !== "string") throw new Error("Template handoff campaign context is invalid.");
+    const normalized = value.trim();
+    if (normalized) result[key] = normalized;
+  }
+  return Object.keys(result).length ? result as AiCampaignGenerationCampaignContext : undefined;
+}
+
+
 export function getStoredAiCampaignGenerationSessions(
   ownerUserId: string,
   draftId: string,
@@ -279,19 +326,36 @@ export async function startOrResumeAiCampaignGeneration(
   options: { storage?: StorageLike; handoffStorage?: StorageLike; apiBaseUrl?: string } = {},
 ): Promise<AiCampaignGenerationJobResponse> {
   const storage = storageOrThrow(options.storage);
-  const session = getOrCreateAiCampaignGenerationSession(ownerUserId, input, storage);
+  const handoffStorage = options.handoffStorage ?? (
+    typeof window !== "undefined" ? window.sessionStorage : undefined
+  );
+  if (input.handoffStorageKey && !handoffStorage) {
+    throw new Error("Template handoff storage is unavailable.");
+  }
+  const handoffCampaignContext = input.handoffStorageKey && handoffStorage
+    ? readAiCampaignContextFromTemplateHandoff(input.handoffStorageKey, handoffStorage)
+    : undefined;
+  const mergedCampaignContext = {
+    ...(handoffCampaignContext ?? {}),
+    ...(input.campaignContext ?? {}),
+  };
+  const requestInput: StartAiCampaignGenerationInput = {
+    ...input,
+    ...(Object.keys(mergedCampaignContext).length ? { campaignContext: mergedCampaignContext } : {}),
+  };
+  const session = getOrCreateAiCampaignGenerationSession(ownerUserId, requestInput, storage);
   const response = await generationRequest<AiCampaignGenerationJobResponse>(
     "/api/ai-campaign-generation/jobs",
     token,
     {
       method: "POST",
       body: JSON.stringify({
-        draftId: input.draftId,
-        templateId: input.templateId,
-        templateVersion: input.templateVersion,
+        draftId: requestInput.draftId,
+        templateId: requestInput.templateId,
+        templateVersion: requestInput.templateVersion,
         idempotencyKey: session.idempotencyKey,
-        intake: input.intake,
-        ...(input.campaignContext ? { campaignContext: input.campaignContext } : {}),
+        intake: requestInput.intake,
+        ...(requestInput.campaignContext ? { campaignContext: requestInput.campaignContext } : {}),
       }),
     },
     options.apiBaseUrl,

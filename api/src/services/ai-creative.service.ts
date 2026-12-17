@@ -1,6 +1,6 @@
 
 import axios from "axios";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
     CREATIVE_ASPECT_RATIOS,
@@ -1805,6 +1805,45 @@ function generateImageQueued(
     );
 
     return task;
+}
+
+
+export interface AiLogoConceptGenerationInput {
+    businessName: string;
+    industry: string;
+    generationKey: string;
+}
+
+/**
+ * Generate one general square logo concept using the existing image queue.
+ * The result is a draft concept only; it is not a verified or approved brand logo.
+ */
+export async function generateAiLogoConceptMedia(
+    input: AiLogoConceptGenerationInput,
+): Promise<{ media: GeneratedMedia; prompt: string }> {
+    const businessName = input.businessName.trim();
+    const industry = input.industry.trim();
+    if (businessName.length < 2 || !input.generationKey.trim()) {
+        throw new Error("A business name and stable generation key are required for a logo concept.");
+    }
+
+    const prompt = [
+        "Create one original, professional, minimal brand-mark concept for the business named below.",
+        `BUSINESS NAME (identity context only; do not render text): ${businessName}.`,
+        `INDUSTRY CONTEXT: ${industry}.`,
+        "Design a distinctive symbol or abstract mark that can work as a small profile/avatar icon.",
+        "Do not include lettering, words, initials, mockup scenes, stationery, product packaging, watermarks or decorative frames.",
+        "Use a clean centered composition, high contrast, crisp edges and a plain neutral background.",
+        "Do not imitate known trademarks, famous logos or existing brand identities.",
+        "This is an exploratory AI concept, not a claim about the advertiser's official brand identity.",
+        "Required output: square 1:1 image.",
+    ].join("\\n\\n");
+    const seed = Number.parseInt(
+        createHash("sha256").update(input.generationKey).digest("hex").slice(0, 8),
+        16,
+    ) % 2_147_483_647;
+    const media = await generateImageQueued(prompt, "1:1", seed);
+    return { media, prompt };
 }
 
 /* -------------------------------------------------------------------------- */

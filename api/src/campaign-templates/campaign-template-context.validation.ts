@@ -1,3 +1,4 @@
+import { normalizeResearchUrl } from "../ai-campaign-setup/website-research/safe-url.js";
 import type { CampaignTemplateFinderContext } from "../models/user.model.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -37,23 +38,15 @@ function normalizeWebsiteUrl(value: unknown): string {
   const candidate = normalizeText(value, "websiteUrl", 2048);
   if (!candidate) return "";
 
-  let parsed: URL;
   try {
-    parsed = new URL(candidate);
-  } catch {
-    throw new Error("websiteUrl must be a valid HTTP or HTTPS URL.");
+    return normalizeResearchUrl(candidate).toString();
+  } catch (error) {
+    throw new Error(
+      error instanceof Error
+        ? error.message
+        : "websiteUrl must be a public HTTP or HTTPS URL without embedded credentials.",
+    );
   }
-
-  if (
-    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
-    !parsed.hostname ||
-    parsed.username ||
-    parsed.password
-  ) {
-    throw new Error("websiteUrl must be a public HTTP or HTTPS URL without embedded credentials.");
-  }
-
-  return parsed.toString();
 }
 
 export function validateCampaignTemplateFinderContext(value: unknown): CampaignTemplateFinderContext {

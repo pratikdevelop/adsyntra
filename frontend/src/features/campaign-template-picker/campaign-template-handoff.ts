@@ -376,6 +376,8 @@ export type CampaignStart =
       personalization: CampaignTemplatePersonalizationData | null;
       creativeFormats: CampaignCreativeFormatSummary[];
       generationSessionId?: string;
+      /** Canonical catalog version selected in Template Finder; older handoffs may omit it. */
+      templateVersion?: string;
       marketingPlaybook?: CampaignTemplateMarketingPlaybook;
     };
 
@@ -440,6 +442,9 @@ export function resolveCampaignTemplate(
       ...(typeof data.generationSessionId === "string" && data.generationSessionId.trim()
         ? { generationSessionId: data.generationSessionId.trim() }
         : {}),
+      templateVersion: typeof data.templateVersion === "string" && data.templateVersion.trim()
+        ? data.templateVersion.trim()
+        : validPlaybook?.version ?? "1.0.0",
       ...(isTemplateMarketingPlaybook(data.marketingPlaybook) ? { marketingPlaybook: data.marketingPlaybook } : {}),
     };
   } catch {
@@ -602,6 +607,7 @@ export function prepareTemplateHandoff(
   const handoffStorageKey = templateHandoffKey(handoffId);
   const handoffFields = {
     templateId: item.id,
+    templateVersion: item.version,
     templateName: personalizedTemplate.name,
     hierarchy: personalizeCampaignTemplateHierarchy(personalizedTemplate.hierarchy, personalization),
     creativeFormats: getCreativeFormatSummaries(item),

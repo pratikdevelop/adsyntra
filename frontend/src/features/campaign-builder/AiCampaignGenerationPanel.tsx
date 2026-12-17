@@ -129,7 +129,10 @@ export default function AiCampaignGenerationPanel({
   const [error, setError] = useState("");
   const [applyFailed, setApplyFailed] = useState(false);
   const startRequestRef = useRef<{ key: string; promise: Promise<AiCampaignGenerationJobResponse> } | null>(null);
+  const automaticRetryPromiseRef = useRef<{ jobId: string; promise: Promise<AiCampaignGenerationJobResponse> } | null>(null);
+  const automaticallyRetriedJobIdRef = useRef("");
   const appliedJobIdRef = useRef("");
+  const applyOutputsPromiseRef = useRef<{ jobId: string; promise: Promise<void> } | null>(null);
   const applyCallbackRef = useRef(onApplyGeneratedOutputs);
   const readyCallbackRef = useRef(onReady);
 
@@ -220,40 +223,60 @@ export default function AiCampaignGenerationPanel({
   // marker prevents repeated page visits from retrying a permanently failing job forever.
   useEffect(() => {
     if (!jobId || jobStatus !== "failed" || typeof window === "undefined") return;
+    let active = true;
+
+    const attachRetryResult = (promise: Promise<AiCampaignGenerationJobResponse>) => {
+      setBusy(true);
+      setError("");
+      promise
+        .then((next) => {
+          automaticallyRetriedJobIdRef.current = jobId;
+          if (active) {
+            updateFromResponse(next);
+            setBusy(false);
+          }
+        })
+        .catch((cause: unknown) => {
+          automaticallyRetriedJobIdRef.current = jobId;
+          if (active) {
+            setError(cause instanceof Error ? cause.message : "The automatic generation retry could not be started.");
+            setBusy(false);
+          }
+        });
+    };
+
+    // React Strict Mode replays effects. Reattach to the in-flight request
+    // rather than starting a duplicate or treating the first setup as a failure.
+    if (automaticRetryPromiseRef.current?.jobId === jobId) {
+      attachRetryResult(automaticRetryPromiseRef.current.promise);
+      return () => { active = false; };
+    }
+
     const marker = "adsyntra:ai-campaign-generation:auto-retry:" + jobId;
-    let alreadyRetried = false;
+    let alreadyRetried = automaticallyRetriedJobIdRef.current === jobId;
     try {
-      alreadyRetried = window.sessionStorage.getItem(marker) === "1";
+      alreadyRetried = alreadyRetried || window.sessionStorage.getItem(marker) === "1";
     } catch {
       alreadyRetried = true;
     }
     if (alreadyRetried) {
       setError("Campaign generation could not finish. Retry the failed generation tasks to continue.");
-      return;
+      return () => { active = false; };
     }
 
     try {
       window.sessionStorage.setItem(marker, "1");
     } catch {
-      // The in-memory effect still limits this automatic retry to the current visit.
+      // The in-memory job ID guard still limits this automatic retry to once.
     }
 
-    let active = true;
-    void (async () => {
-      setBusy(true);
-      setError("");
-      try {
-        const token = await getToken();
-        if (!token) throw new Error("Your sign-in session has expired. Sign in again to retry generation.");
-        const next = await retryAiCampaignGenerationJob(token, jobId);
-        if (active) updateFromResponse(next);
-      } catch (cause) {
-        if (active) {
-          setError(cause instanceof Error ? cause.message : "The automatic generation retry could not be started.");
-          setBusy(false);
-        }
-      }
+    const promise = (async () => {
+      const token = await getToken();
+      if (!token) throw new Error("Your sign-in session has expired. Sign in again to retry generation.");
+      return retryAiCampaignGenerationJob(token, jobId);
     })();
+    automaticRetryPromiseRef.current = { jobId, promise };
+    attachRetryResult(promise);
 
     return () => { active = false; };
   }, [jobId, jobStatus, getToken, updateFromResponse]);
@@ -265,25 +288,37 @@ export default function AiCampaignGenerationPanel({
     appliedJobIdRef.current = jobId;
     let active = true;
 
-    void (async () => {
-      setBusy(true);
-      setError("");
-      setApplyFailed(false);
-      try {
-        await applyCallbackRef.current?.(job);
+    const promise = (async () => {
+      await applyCallbackRef.current?.(job);
+    })();
+    applyOutputsPromiseRef.current = { jobId, promise };
+    setBusy(true);
+    setError("");
+    setApplyFailed(false);
+
+    promise
+      .then(() => {
         if (active) readyCallbackRef.current();
-      } catch (cause) {
+      })
+      .catch((cause: unknown) => {
         appliedJobIdRef.current = "";
+        applyOutputsPromiseRef.current = null;
         if (active) {
           setApplyFailed(true);
           setError(cause instanceof Error ? cause.message : "Generated drafts could not be added to the campaign builder.");
           setBusy(false);
         }
-      }
-    })();
+      });
 
     return () => { active = false; };
   }, [jobId, jobStatus, job]);
+
+  useEffect(() => {
+    if (jobStatus === "cancelled") {
+      setError("Campaign generation was cancelled. Retry to prepare a new set of drafts.");
+      setBusy(false);
+    }
+  }, [jobStatus]);
 
   const retry = async () => {
     setBusy(true);

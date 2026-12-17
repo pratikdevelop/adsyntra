@@ -102,6 +102,8 @@ export interface CreateUploadedAssetInput {
   origin?: AssetOrigin;
   prompt?: string | null;
   platformTargets?: AssetProvider[];
+  /** Internal stable key used to safely reuse an output after worker retries. */
+  generationKey?: string;
 }
 
 export interface CreateTextAssetInput {
@@ -112,6 +114,8 @@ export interface CreateTextAssetInput {
   prompt?: string | null;
   platformTargets?: AssetProvider[];
   googlePack?: GoogleCreativePackRecord | null;
+  /** Internal stable key used to safely reuse an output after worker retries. */
+  generationKey?: string;
 }
 
 /**

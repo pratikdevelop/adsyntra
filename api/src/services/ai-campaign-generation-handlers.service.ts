@@ -334,6 +334,13 @@ async function prepareBusinessContext(
   if (research.status === "NOT_PROVIDED") warnings.push("Website research was skipped because no public website URL was available.");
   else if (research.status === "UNAVAILABLE" || research.status === "DISALLOWED") warnings.push("Website research could not provide usable evidence; business claims must remain limited to saved or advertiser-supplied facts.");
   else if (research.status === "PARTIAL") warnings.push("Website research was partial; review the listed research limitations.");
+  else if (
+    research.status === "COMPLETE" &&
+    research.pages.length <= 1 &&
+    research.pages.reduce((total, page) => total + page.textExcerpt.length, 0) < 600
+  ) {
+    warnings.push("Website research returned very little readable business information; confirm the product, service, audience and location details before using generated drafts.");
+  }
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
   const evidence = summarizeResearch(research, userEvidence, additionalEvidence);
   if (research.status === "COMPLETE" || research.status === "PARTIAL") {
@@ -489,6 +496,11 @@ async function prepareBusinessContext(
     trustedEvidenceSources: evidence.sources,
     trustedCurrencyCode: trustedCurrency(lease),
   });
+  if (blueprint.research.conflicts.length > 0) {
+    warnings.push(
+      `Potential conflicts across profile, campaign brief and website evidence need advertiser review: ${blueprint.research.conflicts.slice(0, 5).join(" | ").slice(0, 900)}`,
+    );
+  }
   const capabilityResolution = resolveBlueprintCampaignCapabilities(blueprint, intake);
   const providerCurrencies = [...new Set(
     Object.values(lease.providerAccounts ?? {})

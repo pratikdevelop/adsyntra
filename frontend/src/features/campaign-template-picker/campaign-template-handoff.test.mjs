@@ -104,6 +104,7 @@ test("new active schema-v2 playbooks write an outer v2 handoff envelope", () => 
   assert.equal(prepared.handoffPayload.version, 2);
   assert.equal(prepared.handoffPayload.marketingPlaybook.schemaVersion, 2);
   assert.equal(prepared.handoffPayload.marketingPlaybook.version, "1.0.0");
+  assert.equal(prepared.handoffPayload.templateVersion, item.version);
 });
 
 test("restores session-stored builder fields when the short handoff URL omits them", () => {
@@ -159,7 +160,7 @@ test("invalid stored values and non-string fields are ignored safely", () => {
 
 const shortLink = "?fromTemplate=1&templateId=sample&templateHandoffId=abcd";
 const stored = {
-  version: 1, templateId: "sample", templateName: "Sample",
+  version: 1, templateId: "sample", templateVersion: "3.2.1", templateName: "Sample",
   hierarchy: { campaign: {
     name: "Sample", description: "Example", objective: "LEADS",
     metaAds: { optimizationGoal: "LEAD_GENERATION", adSets: [{
@@ -172,6 +173,18 @@ const stored = {
   creativeFormats: [],
 };
 
+
+test("restores the canonical template catalog version and falls back for older handoffs", () => {
+  const restored = resolveCampaignTemplate(shortLink, () => JSON.stringify(stored));
+  assert.equal(restored.kind, "restored");
+  assert.equal(restored.templateVersion, "3.2.1");
+
+  const legacyWithoutVersion = { ...stored };
+  delete legacyWithoutVersion.templateVersion;
+  const legacy = resolveCampaignTemplate(shortLink, () => JSON.stringify(legacyWithoutVersion));
+  assert.equal(legacy.kind, "restored");
+  assert.equal(legacy.templateVersion, "1.0.0");
+});
 
 test("version-one handoff preserves a validated marketing playbook without breaking legacy payloads", () => {
   const marketingPlaybook = {

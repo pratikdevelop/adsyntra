@@ -8,6 +8,7 @@ import {
   getStoredAiCampaignGenerationSessions,
   persistAiCampaignGenerationJobId,
   readAiCampaignContextFromTemplateHandoff,
+  refreshAiCampaignGenerationContext,
   resumeAiCampaignGenerationSession,
   startOrResumeAiCampaignGeneration,
 } from "./ai-campaign-generation-api.ts";
@@ -278,6 +279,36 @@ test("posts handoff campaign personalization to the API and attaches the generat
   assert.equal(storedHandoff.generationSessionId, "65fd8ce1de52b2f9b2f0a123");
   const sessions = getStoredAiCampaignGenerationSessions("user-1", input.draftId, storage);
   assert.equal(sessions[0].generationSessionId, "65fd8ce1de52b2f9b2f0a123");
+});
+
+test("explicit refresh posts a new refresh ID and returns a separate generation job", async () => {
+  const storage = createStorage();
+  const originalFetch = globalThis.fetch;
+  let body;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://api.example.test/api/ai-campaign-generation/jobs");
+      body = JSON.parse(init.body);
+      return new Response(JSON.stringify({
+        success: true,
+        job: { _id: "65fd8ce1de52b2f9b2f0a124", status: "queued" },
+      }), { status: 202, headers: { "Content-Type": "application/json" } });
+    };
+
+    await refreshAiCampaignGenerationContext(
+      "user-1",
+      "test-token",
+      input,
+      { storage, apiBaseUrl: "https://api.example.test" },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.match(body.contextRefreshId, /^context-refresh-/);
+  const sessions = getStoredAiCampaignGenerationSessions("user-1", input.draftId, storage);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].generationSessionId, "65fd8ce1de52b2f9b2f0a124");
 });
 
 test("does not overwrite a malformed or missing template handoff", () => {

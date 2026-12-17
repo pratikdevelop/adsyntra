@@ -50,6 +50,97 @@ export const DEFAULT_GENERATION_WORKER_CONFIG: GenerationWorkerConfig = {
   providerConcurrency: { googleAds: 1, metaAds: 1, shared: 1 },
 };
 
+
+function readBoundedWorkerInteger(
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const parsed = Number.parseInt(process.env[name] ?? "", 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, parsed));
+}
+
+/** Environment-backed knobs keep the worker bounded without a new queue service. */
+export function readGenerationWorkerConfigFromEnv(): GenerationWorkerConfig {
+  const heartbeatIntervalMs = readBoundedWorkerInteger(
+    "AI_CAMPAIGN_WORKER_HEARTBEAT_MS",
+    DEFAULT_GENERATION_WORKER_CONFIG.heartbeatIntervalMs,
+    1_000,
+    60_000,
+  );
+  const leaseDurationMs = Math.max(
+    heartbeatIntervalMs * 3,
+    readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_LEASE_MS",
+      DEFAULT_GENERATION_WORKER_CONFIG.leaseDurationMs,
+      10_000,
+      15 * 60_000,
+    ),
+  );
+  return {
+    leaseDurationMs,
+    heartbeatIntervalMs,
+    taskTimeoutMs: readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_TASK_TIMEOUT_MS",
+      DEFAULT_GENERATION_WORKER_CONFIG.taskTimeoutMs,
+      10_000,
+      30 * 60_000,
+    ),
+    maxAttempts: readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_MAX_ATTEMPTS",
+      DEFAULT_GENERATION_WORKER_CONFIG.maxAttempts,
+      1,
+      5,
+    ),
+    retryBaseDelayMs: readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_RETRY_BASE_MS",
+      DEFAULT_GENERATION_WORKER_CONFIG.retryBaseDelayMs,
+      500,
+      5 * 60_000,
+    ),
+    retryMaxDelayMs: readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_RETRY_MAX_MS",
+      DEFAULT_GENERATION_WORKER_CONFIG.retryMaxDelayMs,
+      1_000,
+      30 * 60_000,
+    ),
+    pollIntervalMs: readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_POLL_MS",
+      DEFAULT_GENERATION_WORKER_CONFIG.pollIntervalMs,
+      250,
+      30_000,
+    ),
+    concurrency: readBoundedWorkerInteger(
+      "AI_CAMPAIGN_WORKER_CONCURRENCY",
+      DEFAULT_GENERATION_WORKER_CONFIG.concurrency,
+      1,
+      8,
+    ),
+    providerConcurrency: {
+      googleAds: readBoundedWorkerInteger(
+        "AI_CAMPAIGN_WORKER_GOOGLE_CONCURRENCY",
+        DEFAULT_GENERATION_WORKER_CONFIG.providerConcurrency.googleAds,
+        1,
+        4,
+      ),
+      metaAds: readBoundedWorkerInteger(
+        "AI_CAMPAIGN_WORKER_META_CONCURRENCY",
+        DEFAULT_GENERATION_WORKER_CONFIG.providerConcurrency.metaAds,
+        1,
+        4,
+      ),
+      shared: readBoundedWorkerInteger(
+        "AI_CAMPAIGN_WORKER_SHARED_CONCURRENCY",
+        DEFAULT_GENERATION_WORKER_CONFIG.providerConcurrency.shared,
+        1,
+        4,
+      ),
+    },
+  };
+}
+
 export class GenerationTaskError extends Error {
   constructor(
     message: string,

@@ -332,6 +332,7 @@ async function generateSharedLogo(
     businessName,
     industry: intake.industry,
     generationKey: lease.idempotencyKey,
+    signal,
   });
   if (signal.aborted) throw new GenerationTaskError("Generation was cancelled.", "CANCELLED", false);
   if (media.isPlaceholder) {
@@ -630,6 +631,7 @@ async function generateProviderCreatives(
   try {
     result = await generateCreativeVariations(lease.ownerUserId, body, {
       skipCopyGeneration: hasExistingCopy,
+      signal,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Provider creative generation failed.";

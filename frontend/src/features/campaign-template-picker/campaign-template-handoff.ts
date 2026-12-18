@@ -148,7 +148,21 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
       typeof meta.rationale !== "string" ||
       typeof meta.destinationIntent !== "string" ||
       !isTemplateStringArray(meta.prerequisites) ||
-      (meta.limitation !== undefined && typeof meta.limitation !== "string")
+      (meta.limitation !== undefined && typeof meta.limitation !== "string") ||
+      (meta.destinationType !== undefined && !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(meta.destinationType as string)) ||
+      (meta.supportedCreativeFormats !== undefined && (
+        !isTemplateStringArray(meta.supportedCreativeFormats) ||
+        !meta.supportedCreativeFormats.every(format => ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(format))
+      )) ||
+      (meta.previewOnlyCreativeFormats !== undefined && (
+        !isTemplateStringArray(meta.previewOnlyCreativeFormats) ||
+        !meta.previewOnlyCreativeFormats.every(format => ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(format))
+      )) ||
+      (meta.availability === "SUPPORTED" && (
+        !isTemplateStringArray(meta.supportedCreativeFormats) ||
+        !meta.supportedCreativeFormats.includes("SINGLE_IMAGE") ||
+        !["WEBSITE", "INSTANT_FORM"].includes(meta.destinationType as string)
+      ))
     )) return false;
 
   const creative = value.creativePlan;

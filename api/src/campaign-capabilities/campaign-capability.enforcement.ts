@@ -154,8 +154,9 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
 
 /**
  * Enforce the registry's create-operation status at the API boundary.
- * PARTIAL workflows remain available for validate-only requests, but cannot
- * perform live provider mutations until their documented limitations are fixed.
+ * PARTIAL workflows are blocked by default. Meta has a narrow, explicit
+ * configuration-aware exception for the supported Single Image Website and
+ * Page-owned Instant Form combinations; all other Meta configurations fail closed.
  */
 export function evaluateCampaignCreateGate(
   provider: CampaignProvider,

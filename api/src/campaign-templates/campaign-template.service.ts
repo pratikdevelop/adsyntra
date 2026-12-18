@@ -490,6 +490,32 @@ export function validateCampaignTemplateMarketingPlaybook(
     if (meta.availability === "PREVIEW_ONLY" && template.providers.includes("metaAds")) add("preview-only Meta plans must not appear in the executable provider list.");
     if (meta.availability === "SUPPORTED" && !template.providers.includes("metaAds")) add("supported Meta plans must appear in the executable provider list.");
     if (meta.availability === "PREVIEW_ONLY" && !meta.limitation?.trim()) add("preview-only Meta plans must explain the launch limitation.");
+    const validMetaFormats = ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"];
+    if (meta.supportedCreativeFormats !== undefined &&
+        (!Array.isArray(meta.supportedCreativeFormats) ||
+         meta.supportedCreativeFormats.some(format => !validMetaFormats.includes(format)))) {
+      add("Meta supported creative formats must use known provider formats.");
+    }
+    if (meta.previewOnlyCreativeFormats !== undefined &&
+        (!Array.isArray(meta.previewOnlyCreativeFormats) ||
+         meta.previewOnlyCreativeFormats.some(format => !validMetaFormats.includes(format)))) {
+      add("Meta preview-only creative formats must use known provider formats.");
+    }
+    if (meta.destinationType !== undefined &&
+        !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(meta.destinationType)) {
+      add("Meta destination type must use a supported destination identifier.");
+    }
+    if (meta.availability === "SUPPORTED") {
+      if (!meta.supportedCreativeFormats?.includes("SINGLE_IMAGE")) {
+        add("Live-supported Meta templates must explicitly include the Single Image creative format.");
+      }
+      if (!["WEBSITE", "INSTANT_FORM"].includes(meta.destinationType ?? "")) {
+        add("Live-supported template Meta plans must use the Website or Instant Form destination.");
+      }
+      if (meta.supportedCreativeFormats?.some(format => meta.previewOnlyCreativeFormats?.includes(format))) {
+        add("Meta formats cannot be both launch-supported and preview-only.");
+      }
+    }
   }
 
   const hierarchyGroups = template.hierarchy.campaign.googleAds?.adGroups ?? [];

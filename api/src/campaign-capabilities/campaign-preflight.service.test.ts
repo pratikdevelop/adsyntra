@@ -104,6 +104,36 @@ test("Meta requires a confirmed account role and ads_management permission", () 
   assert.equal(noPermission.canRunProviderValidation, false);
 });
 
+test("Meta Website Single Image preflight enables the guarded live subset after Page/account checks", () => {
+  const result = evaluateCampaignCapabilityPreflight({
+    provider: "metaAds",
+    providerCampaignType: "CAMPAIGN",
+    providerObjective: "OUTCOME_SALES",
+    configuration: {
+      campaign: { objective: "OUTCOME_SALES", buyingType: "AUCTION" },
+      adSet: { optimization_goal: "OFFSITE_CONVERSIONS" },
+      ad: {
+        creativeDraft: {
+          format: "SINGLE_IMAGE",
+          pageId: "123456789",
+          destination: { type: "WEBSITE", url: "https://example.com/products" },
+        },
+      },
+    },
+    accountRecordStatus: "active",
+    providerReadiness: "ready",
+    accountCanAdvertise: true,
+    adsManagementPermission: "granted",
+    pagesShowListPermission: "granted",
+  });
+
+  assert.equal(result.status, "attention");
+  assert.equal(result.canRunProviderValidation, true);
+  assert.equal(result.liveCreationAllowedByRegistry, true);
+  assert.ok(result.checks.some((check) => check.id === "pages-show-list" && check.status === "passed"));
+  assert.ok(result.checks.some((check) => check.id === "meta-live-creation-configuration" && check.status !== "blocked"));
+});
+
 test("Meta Instant Form live readiness requires the additional Page permissions", () => {
   const base = {
     provider: "metaAds" as const,

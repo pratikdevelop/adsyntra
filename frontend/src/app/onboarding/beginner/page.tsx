@@ -246,15 +246,6 @@ setProvidersManuallySelected(savedProviders.length > 0);
       setError("Choose the type of business you operate.");
       return;
     }
-    if (!primaryGoal) {
-      setError("Choose the main result you want from advertising.");
-      return;
-    }
-    if (selectedProviders.length === 0) {
-      setError("Choose Google Ads, Meta Ads, or both.");
-      return;
-    }
-
     const country = countryCode.trim().toUpperCase();
     const industryLabel = industry.trim();
     if (!/^[A-Z]{2}$/.test(country)) {
@@ -318,13 +309,13 @@ setProvidersManuallySelected(savedProviders.length > 0);
       await authenticatedApiRequest(`/api/onboarding/runs/${encodeURIComponent(runId)}`, token, {
         method: "PATCH",
         body: JSON.stringify({
-          primaryGoal,
+          ...(primaryGoal ? { primaryGoal } : {}),
           selectedProviders,
         }),
       });
 
-      setNotice("Your business profile and onboarding choices have been saved.");
-      router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
+      setNotice("Your business profile is saved. Let’s prepare your first AI campaign ideas.");
+      router.push("/dashboard/campaigns/template-picker");
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -512,8 +503,8 @@ setProvidersManuallySelected(savedProviders.length > 0);
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-lg font-bold text-slate-900">What do you want to achieve?</h2>
-            <p className="mt-1 text-sm text-slate-500">Choose the main result you want from advertising. You can work on other goals later.</p>
+            <h2 className="text-lg font-bold text-slate-900">What do you want to achieve? <span className="text-xs font-medium text-slate-400">Optional</span></h2>
+            <p className="mt-1 text-sm text-slate-500">This helps tailor your AI campaign ideas. You can skip it and choose an objective later.</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {GOALS.map((goal) => {
                 const checked = primaryGoal === goal.id;
@@ -531,7 +522,8 @@ setProvidersManuallySelected(savedProviders.length > 0);
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-lg font-bold text-slate-900">Which platforms should we prepare?</h2>
+            <h2 className="text-lg font-bold text-slate-900">Recommended advertising channels <span className="text-xs font-medium text-slate-400">Optional</span></h2>
+            <p className="mt-1 text-sm text-slate-500">These are planning suggestions only. You do not need to connect Google Ads or Meta during onboarding.</p>
             {/* <p className="mt-1 text-sm text-slate-500">Choose Google, Meta, or both. AdSyntra will guide setup for the platforms you select.</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {PROVIDERS.map((provider) => {
@@ -649,14 +641,14 @@ setProvidersManuallySelected(savedProviders.length > 0);
               Back
             </Link>
             <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-              {saving ? "Saving your details…" : "Save and connect platforms"}
+              {saving ? "Saving your details…" : "Save and explore AI campaigns"}
               {!saving && <span aria-hidden="true">→</span>}
             </button>
           </div>
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-          Your profile is saved in AdSyntra. Provider account currency, timezone, ownership, verification and payment steps will be confirmed separately before any applicable account creation or campaign launch.
+          Your business profile powers AI campaign recommendations. Connect an advertising account later, only when you are ready to create or publish campaigns on that platform.
         </p>
       </div>
     </main>

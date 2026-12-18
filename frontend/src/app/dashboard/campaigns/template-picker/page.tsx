@@ -492,7 +492,7 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
           <Typography variant="body2" fontWeight={800}>Provider availability</Typography>
           {limitedProviders.map((row) => (
             <Typography key={row.provider} variant="body2" sx={{ mt: 0.35, lineHeight: 1.6 }}>
-              <strong>{row.provider}:</strong> {row.limitation || "Available for planning and preview only; campaign launch is not supported in this workflow."}
+              <strong>{row.provider}:</strong> {row.availability === "PREVIEW_ONLY" ? "Planning and creative preview only. " : ""}{row.limitation || "Campaign launch is not supported in this workflow."}
             </Typography>
           ))}
         </Alert>

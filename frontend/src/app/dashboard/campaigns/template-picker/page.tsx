@@ -1509,7 +1509,7 @@ export default function CampaignTemplatePickerPage() {
       controller.abort();
       setLoadingTemplates(false);
     };
-  }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
+  }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, providerFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
 
   const openTemplate = (item: CampaignStarterTemplate) => {
     if (navigating) return;

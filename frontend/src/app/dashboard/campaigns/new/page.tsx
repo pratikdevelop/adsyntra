@@ -3101,12 +3101,17 @@ function CampaignBuilder({
     templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes)
       .map((value) => value.trim())
       .filter(Boolean),
-  )].slice(0, 30);
-  const templateNegativeKeywordThemes = [...new Set(
-    templateKeywordRequirements.flatMap((requirement) => requirement.negativeThemes ?? [])
-      .map((value) => value.trim())
-      .filter(Boolean),
-  )].slice(0, 30);
+  )].filter((value, index, values) =>
+    values.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
+  ).slice(0, 30);
+  const templateNegativeKeywordThemes = templateKeywordRequirements
+    .flatMap((requirement) => requirement.negativeThemes ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value, index, values) =>
+      values.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
+    )
+    .slice(0, 30);
   const googlePositiveKeywordValidation = inspectGoogleAdsKeywordLines(googleKeywordLines);
   const googleNegativeKeywordValidation = inspectGoogleAdsKeywordLines(
     googleNegativeKeywordLines,
@@ -16884,7 +16889,7 @@ function CampaignBuilder({
                                 <button
                                   type="button"
                                   onClick={() => void requestAiKeywordAssistance("SUGGEST_MORE_KEYWORDS")}
-                                  disabled={keywordAiLoading}
+                                  disabled={keywordAiLoading || (templatePositiveKeywordThemes.length === 0 && googlePositiveKeywordValidation.count === 0)}
                                   className="rounded-md bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}

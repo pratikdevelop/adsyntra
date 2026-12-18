@@ -124,7 +124,7 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
   }
 
   const pageId = readString(creative, "pageId", "page_id");
-  if (!pageId || !/^\\d+$/.test(pageId)) {
+  if (!pageId || !/^\d+$/.test(pageId)) {
     return result(false, "Select a Facebook Page with advertising access before creating a Meta ad.");
   }
 

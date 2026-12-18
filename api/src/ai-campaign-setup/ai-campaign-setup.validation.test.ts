@@ -97,6 +97,18 @@ test("allows the model to omit an unused trusted website source and restores the
   assert.equal(validated.research.sources[1]?.summary, websiteSource.summary);
 });
 
+test("still rejects a model-invented research source when optional trusted sources may be omitted", () => {
+  const blueprint = blueprintFixture();
+  blueprint.research.sources.push({
+    ...structuredClone(trustedEvidence[0]!),
+    id: "model-invented-source",
+  });
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  }), /business-rule validation/);
+});
+
 test("rejects model-invented budgets and unknown evidence IDs", () => {
   const withBudget = blueprintFixture();
   withBudget.campaignDefaults.dailyBudgetMinor = 50000;

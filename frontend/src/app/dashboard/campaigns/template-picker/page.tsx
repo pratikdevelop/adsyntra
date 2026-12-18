@@ -1252,7 +1252,7 @@ export default function CampaignTemplatePickerPage() {
   // -----------------------------------------------------------------------
   if (!industry) {
     return (
-      <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
+      <div className={`template-picker-page min-h-screen ${theme.palette.mode === "dark" ? "bg-slate-950" : "bg-gradient-to-br from-slate-50 via-white to-indigo-50/50"}`}>
         <Container maxWidth="md" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
             onClick={() => router.push("/dashboard/campaigns")}
@@ -1268,7 +1268,7 @@ export default function CampaignTemplatePickerPage() {
             sx={{
               borderRadius: 4,
               borderColor: "divider",
-              boxShadow: "0 24px 60px -20px rgba(37,99,235,.18)",
+              boxShadow: theme.palette.mode === "dark" ? "0 20px 48px rgba(2,6,23,.32)" : "0 24px 60px -20px rgba(37,99,235,.18)",
               overflow: "hidden",
             }}
           >
@@ -1276,7 +1276,7 @@ export default function CampaignTemplatePickerPage() {
               sx={{
                 px: { xs: 2.5, sm: 3, md: 4 },
                 py: { xs: 3, sm: 4 },
-                background: "linear-gradient(135deg, rgba(37,99,235,.10) 0%, rgba(124,58,237,.10) 60%, rgba(236,72,153,.06) 100%)",
+                background: theme.palette.mode === "dark" ? "linear-gradient(135deg, rgba(30,41,59,.95), rgba(30,41,59,.88) 60%, rgba(49,46,129,.32))" : "linear-gradient(135deg, rgba(37,99,235,.10) 0%, rgba(124,58,237,.10) 60%, rgba(236,72,153,.06) 100%)",
                 borderBottom: "1px solid",
                 borderColor: "divider",
                 position: "relative",
@@ -1861,7 +1861,7 @@ export default function CampaignTemplatePickerPage() {
             sx={{
               display: "grid",
               gap: 2.5,
-              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
+              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))", xl: "repeat(3, minmax(0, 1fr))" },
             }}
           >
             {loadingTemplates
@@ -1877,14 +1877,14 @@ export default function CampaignTemplatePickerPage() {
                       flexDirection: "column",
                       position: "relative",
                       overflow: "hidden",
-                      borderColor: "rgba(148,163,184,.28)",
-                      background: "linear-gradient(180deg, #ffffff 0%, #fcfdff 100%)",
-                      boxShadow: "0 8px 28px rgba(15,23,42,.045)",
+                      borderColor: theme.palette.divider,
+                      bgcolor: "background.paper",
+                      boxShadow: theme.palette.mode === "dark" ? "0 8px 28px rgba(2,6,23,.22)" : "0 8px 28px rgba(15,23,42,.045)",
                       transition: "transform .22s ease, box-shadow .22s ease, border-color .22s ease",
                       "&:hover": {
-                        transform: "translateY(-5px)",
-                        boxShadow: "0 22px 48px -24px rgba(49,46,129,.32)",
-                        borderColor: "rgba(99,102,241,.48)",
+                        transform: "translateY(-3px)",
+                        boxShadow: theme.palette.mode === "dark" ? "0 18px 40px -22px rgba(99,102,241,.48)" : "0 18px 40px -22px rgba(49,46,129,.28)",
+                        borderColor: "primary.main",
                       },
                       "&:focus-within": {
                         boxShadow: "0 0 0 3px rgba(37,99,235,.25)",

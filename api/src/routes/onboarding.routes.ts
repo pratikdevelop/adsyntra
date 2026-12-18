@@ -384,11 +384,27 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
         },
       },
     };
-    run.aiCampaignDraft = updatedDraft;
-    run.markModified("aiCampaignDraft");
-    await run.save();
+    // Compare-and-swap on updatedAt prevents concurrent edits from silently
+    // overwriting one another inside the Mixed aiCampaignDraft document.
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: req.params.runId,
+        clerkUserId,
+        updatedAt: run.updatedAt,
+      },
+      { $set: { aiCampaignDraft: updatedDraft } },
+      { new: true, runValidators: true },
+    ).exec();
 
-    return res.status(200).json({ success: true, draft: updatedDraft });
+    if (!savedRun) {
+      return sendError(
+        res,
+        409,
+        "This campaign draft changed while you were editing. Reload the latest draft and apply your change again.",
+      );
+    }
+
+    return res.status(200).json({ success: true, draft: savedRun.aiCampaignDraft });
   } catch (error) {
     if (error instanceof ProviderDraftFieldUpdateError) {
       return sendError(res, error.statusCode, error.message);

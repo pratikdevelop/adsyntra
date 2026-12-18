@@ -54,11 +54,12 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "campaign.budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
-  assert.equal(fieldByPath(search, "campaign.conversionActions").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(search, "campaign.targeting.geoTargetConstants").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.ok(fieldByPath(search, "campaign.bidding.strategy").constraints?.acceptedValues?.length);
   assert.equal(fieldByPath(search, "campaign.bidding.targetCpa").required, false);
   assert.equal(fieldByPath(search, "adGroups[0].keywordMatchType").blocking, true);
-  assert.ok(search.fields.some((item) => item.path === "adGroups[0].keywords"));
+  assert.equal(fieldByPath(search, "adGroups[0].keywordThemes").requirement, "AI_PROPOSABLE");
+  assert.equal(fieldByPath(search, "adGroups[0].keywords").requirement, "ADVERTISER_REQUIRED");
   assert.ok(search.fields.some((item) => item.path === "ads[0].responsiveSearch.headlines"));
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
 });
@@ -114,7 +115,7 @@ test("uses the Google Performance Max asset-group hierarchy and leaves missing r
   assert.equal(fieldByPath(pmax, "assetGroups[0].landscapeMarketingImages").state, "MISSING");
   assert.equal(fieldByPath(pmax, "assetGroups[0].squareMarketingImages").state, "MISSING");
   assert.equal(fieldByPath(pmax, "campaign.brandGuidelinesEnabled").blocking, true);
-  assert.equal(fieldByPath(pmax, "campaign.assets.squareLogo").blocking, true);
+  assert.equal(fieldByPath(pmax, "campaign.branding.squareLogo").blocking, true);
   assert.equal(fieldByPath(pmax, "campaign.budget.amount").value, null);
 });
 
@@ -135,12 +136,12 @@ test("switches Performance Max brand assets to the correct campaign-level config
 
   assert.equal(fieldByPath(draft, "assetGroups[0].squareLogo").state, "CONDITIONAL");
   assert.equal(fieldByPath(draft, "assetGroups[0].squareLogo").blocking, false);
-  assert.equal(fieldByPath(draft, "campaign.assets.squareLogo").state, "CONDITIONAL");
+  assert.equal(fieldByPath(draft, "campaign.branding.squareLogo").state, "CONDITIONAL");
 
   const enabled = updateProviderDraftField(draft, "campaign.brandGuidelinesEnabled", true);
-  assert.equal(fieldByPath(enabled, "campaign.assets.squareLogo").state, "MISSING");
-  assert.equal(fieldByPath(enabled, "campaign.assets.squareLogo").blocking, true);
-  assert.equal(fieldByPath(enabled, "campaign.assets.businessName").required, true);
+  assert.equal(fieldByPath(enabled, "campaign.branding.squareLogo").state, "MISSING");
+  assert.equal(fieldByPath(enabled, "campaign.branding.squareLogo").blocking, true);
+  assert.equal(fieldByPath(enabled, "campaign.branding.businessName").required, true);
   assert.equal(fieldByPath(enabled, "assetGroups[0].squareLogo").state, "NOT_APPLICABLE");
   assert.equal(fieldByPath(enabled, "assetGroups[0].businessName").state, "NOT_APPLICABLE");
 
@@ -148,8 +149,8 @@ test("switches Performance Max brand assets to the correct campaign-level config
   assert.equal(fieldByPath(disabled, "assetGroups[0].squareLogo").state, "MISSING");
   assert.equal(fieldByPath(disabled, "assetGroups[0].squareLogo").blocking, true);
   assert.equal(fieldByPath(disabled, "assetGroups[0].businessName").required, true);
-  assert.equal(fieldByPath(disabled, "campaign.assets.squareLogo").state, "NOT_APPLICABLE");
-  assert.equal(fieldByPath(disabled, "campaign.assets.businessName").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(disabled, "campaign.branding.squareLogo").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(disabled, "campaign.branding.businessName").state, "NOT_APPLICABLE");
 });
 
 test("creates only the guarded Meta Single Image candidate and marks account-owned resources as lookups", () => {

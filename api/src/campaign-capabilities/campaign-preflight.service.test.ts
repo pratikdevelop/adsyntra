@@ -88,6 +88,7 @@ test("Meta requires a confirmed account role and ads_management permission", () 
     accountMessage: "The Meta ad account is active.",
     accountCanAdvertise: true,
     adsManagementPermission: "granted" as const,
+    pagesShowListPermission: "granted" as const,
   };
   const result = evaluateCampaignCapabilityPreflight(base);
   assert.equal(result.status, "attention");

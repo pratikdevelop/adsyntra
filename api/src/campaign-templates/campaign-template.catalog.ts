@@ -222,8 +222,8 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
       placementRequirements: [{ placement: "META_FEED", aspectRatios: ["1:1"], minAssets: 2 }],
       copyRequirements,
     },
-  ];  ];
-  return formats.filter((format) => format.format === "SINGLE_IMAGE");
+  ]; 
+    return formats.filter((format) => format.format === "SINGLE_IMAGE");
 }
 
 
@@ -936,7 +936,7 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
     (hasPlaybook || item.id === "general-website-traffic" ? "ACTIVE" as const : "DEPRECATED" as const);
   const sourceMetaPlan = item.marketingPlaybook?.providerPlans.metaAds;
   const metaPlanMatchesSharedObjective = !sourceMetaPlan || sourceMetaPlan.objective === item.objective;
-  const metaPlan = sourceMetaPlan && !metaPlanMatchesSharedObjective
+  const metaPlan_1 = sourceMetaPlan && !metaPlanMatchesSharedObjective
     ? {
         ...sourceMetaPlan,
         availability: "PREVIEW_ONLY" as const,
@@ -950,7 +950,7 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
       ...item.marketingPlaybook,
       providerPlans: {
         ...item.marketingPlaybook.providerPlans,
-        ...(metaPlan ? { metaAds: metaPlan } : {}),
+        ...(metaPlan_1 ? { metaAds: metaPlan_1 } : {}),
       },
       schemaVersion: 2 as const,
       version: item.marketingPlaybook.version ?? "1.1.0",

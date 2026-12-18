@@ -403,11 +403,19 @@ test("objective, provider and search filters are applied on the server", () => {
     objective: "SALES",
     provider: "metaAds",
   });
-  assert.equal(sales.totalCount, 0);
-  assert.deepEqual(sales.templates, []);
-  assert.ok(CAMPAIGN_STARTER_TEMPLATES
-    .filter(item => item.lifecycleStatus === "ACTIVE")
-    .every(item => item.providers.includes("googleAds")));
+  assert.ok(sales.totalCount > 0);
+  assert.ok(sales.templates.every((item) => Boolean(item.marketingPlaybook?.providerPlans.metaAds)));
+  assert.ok(sales.templates.some((item) =>
+    item.marketingPlaybook?.providerPlans.metaAds?.availability === "SUPPORTED" &&
+    item.providers.includes("metaAds"),
+  ));
+
+  const google = searchCampaignTemplates({
+    ...clothingBusiness,
+    objective: "SALES",
+    provider: "googleAds",
+  });
+  assert.ok(google.templates.every((item) => item.providers.includes("googleAds")));
 
   const empty = searchCampaignTemplates({
     ...clothingBusiness,

@@ -436,92 +436,139 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
     }] : []),
   ];
   const primaryAudience = playbook.audienceSegments[0];
+  const limitedProviders = providerRows.filter((row) => row.availability !== "SUPPORTED" || row.limitation);
 
   return (
-    <Stack spacing={2}>
-      <Box sx={{ p: { xs: 2, sm: 2.5 }, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+    <Stack spacing={2.25}>
+      <Box
+        sx={{
+          p: { xs: 2, sm: 2.5 },
+          border: 1,
+          borderColor: "divider",
+          borderRadius: 3,
+          bgcolor: "background.paper",
+          backgroundImage: (theme) => theme.palette.mode === "dark"
+            ? `linear-gradient(145deg, ${alpha(theme.palette.primary.main, 0.10)}, transparent 58%)`
+            : `linear-gradient(145deg, ${alpha(theme.palette.primary.main, 0.055)}, transparent 62%)`,
+        }}
+      >
+        <Stack direction="row" spacing={0.8} useFlexGap flexWrap="wrap" alignItems="center">
           <Chip size="small" color="primary" label={playbook.useCaseLabel} />
           <Chip size="small" variant="outlined" label={playbook.strategy.funnelStage.toLowerCase()} />
-          {providerRows.map((row) => (
-            <Chip key={row.provider} size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} variant="outlined" label={row.provider + (row.availability === "SUPPORTED" ? " · supported" : " · preview only")} />
-          ))}
         </Stack>
-        <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
-        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.75 }}>What your campaign should achieve</Typography>
-        <Typography variant="body2">{playbook.strategy.primaryAction}</Typography>
-        {primaryAudience && (
-          <Box sx={{ mt: 1.75, p: 1.5, borderRadius: 2, bgcolor: "background.default" }}>
-            <Typography variant="caption" color="text.secondary" fontWeight={800}>AUDIENCE FOCUS</Typography>
-            <Typography variant="body2" fontWeight={750} sx={{ mt: 0.35 }}>{primaryAudience.label}</Typography>
-            <Typography variant="body2" color="text.secondary">{primaryAudience.intent}</Typography>
+        <Typography variant="overline" color="text.secondary" fontWeight={800} sx={{ display: "block", mt: 2, letterSpacing: ".09em" }}>
+          THE STRATEGY
+        </Typography>
+        <Typography variant="h5" fontWeight={850} sx={{ mt: 0.25, letterSpacing: "-.025em", lineHeight: 1.25 }}>
+          {playbook.strategy.businessProblem}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.75, maxWidth: 900 }}>
+          {playbook.strategy.whyThisFits}
+        </Typography>
+
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: primaryAudience ? "repeat(2, minmax(0, 1fr))" : "1fr" }, gap: 1.25, mt: 2.25 }}>
+          <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={850} sx={{ letterSpacing: ".06em" }}>
+              CAMPAIGN OUTCOME
+            </Typography>
+            <Typography variant="body2" fontWeight={700} sx={{ mt: 0.6, lineHeight: 1.55 }}>
+              {playbook.strategy.primaryAction}
+            </Typography>
           </Box>
-        )}
+          {primaryAudience && (
+            <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+              <Typography variant="caption" color="text.secondary" fontWeight={850} sx={{ letterSpacing: ".06em" }}>
+                AUDIENCE FOCUS
+              </Typography>
+              <Typography variant="body2" fontWeight={750} sx={{ mt: 0.6 }}>{primaryAudience.label}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, lineHeight: 1.5 }}>{primaryAudience.intent}</Typography>
+            </Box>
+          )}
+        </Box>
       </Box>
 
-      {providerRows.some((row) => row.availability !== "SUPPORTED" || row.limitation) && (
-        <Alert severity="warning" variant="outlined">
-          {providerRows.filter((row) => row.availability !== "SUPPORTED" || row.limitation).map((row) => (
-            <Typography key={row.provider} variant="body2">
-              <strong>{row.provider}:</strong> {row.limitation || "This template is a preview only for this provider; campaign launch is not currently supported in this workflow."}
+      {limitedProviders.length > 0 && (
+        <Alert severity="warning" variant="outlined" sx={{ borderRadius: 2.5, alignItems: "flex-start", "& .MuiAlert-message": { py: 0.25 } }}>
+          <Typography variant="body2" fontWeight={800}>Provider availability</Typography>
+          {limitedProviders.map((row) => (
+            <Typography key={row.provider} variant="body2" sx={{ mt: 0.35, lineHeight: 1.6 }}>
+              <strong>{row.provider}:</strong> {row.availability === "PREVIEW_ONLY" ? "Planning and creative preview only. " : ""}{row.limitation || "Campaign launch is not supported in this workflow."}
             </Typography>
           ))}
         </Alert>
       )}
 
-      <details className="rounded-xl border border-solid border-[color:var(--mui-palette-divider)] bg-[var(--mui-palette-background-paper)] p-3">
-        <summary className="cursor-pointer select-none font-semibold">More strategy and setup details</summary>
-        <Stack spacing={2} sx={{ mt: 2 }}>
+      <details className="rounded-xl border border-solid border-[color:var(--mui-palette-divider)] bg-[var(--mui-palette-background-paper)] p-4">
+        <summary className="cursor-pointer select-none font-semibold">Explore strategy details</summary>
+        <Stack spacing={2.5} sx={{ mt: 2.25 }}>
           <Box>
-            <Typography variant="subtitle2" fontWeight={800}>When this template is a good fit</Typography>
-            {playbook.strategy.whenToUse.slice(0, 3).map((value) => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+            <Typography variant="subtitle2" fontWeight={850}>When this template is a good fit</Typography>
+            <Stack spacing={0.6} sx={{ mt: 0.8 }}>
+              {playbook.strategy.whenToUse.slice(0, 3).map((value) => (
+                <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>
+              ))}
+            </Stack>
             {playbook.strategy.whenNotToUse.length > 0 && (
               <>
-                <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.25 }}>When it may not fit</Typography>
-                {playbook.strategy.whenNotToUse.slice(0, 3).map((value) => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+                <Typography variant="subtitle2" fontWeight={850} sx={{ mt: 1.75 }}>When it may not fit</Typography>
+                <Stack spacing={0.6} sx={{ mt: 0.8 }}>
+                  {playbook.strategy.whenNotToUse.slice(0, 3).map((value) => (
+                    <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>
+                  ))}
+                </Stack>
               </>
             )}
           </Box>
+
           {playbook.strategy.messageAngles.length > 0 && (
             <Box>
-              <Typography variant="subtitle2" fontWeight={800}>Suggested message angles</Typography>
-              <Stack spacing={1} sx={{ mt: 1 }}>
+              <Typography variant="subtitle2" fontWeight={850}>Suggested message angles</Typography>
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1, mt: 1 }}>
                 {playbook.strategy.messageAngles.slice(0, 4).map((angle) => (
-                  <Box key={angle.id} sx={{ p: 1.25, borderRadius: 2, bgcolor: "background.default" }}>
-                    <Typography variant="body2" fontWeight={750}>{angle.label}</Typography>
-                    <Typography variant="body2" color="text.secondary">{angle.angle}</Typography>
-                    {angle.proofRequired.length > 0 && <Typography variant="caption" color="text.secondary">Proof to confirm: {angle.proofRequired.join(" · ")}</Typography>}
+                  <Box key={angle.id} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+                    <Typography variant="body2" fontWeight={800}>{angle.label}</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35, lineHeight: 1.55 }}>{angle.angle}</Typography>
+                    {angle.proofRequired.length > 0 && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.8 }}>
+                        Proof to confirm: {angle.proofRequired.join(" · ")}
+                      </Typography>
+                    )}
                   </Box>
                 ))}
-              </Stack>
+              </Box>
             </Box>
           )}
+
           <Box>
-            <Typography variant="subtitle2" fontWeight={800}>Provider compatibility</Typography>
-            {providerRows.map((row) => (
-              <Box key={row.provider} sx={{ mt: 1, p: 1.25, borderRadius: 2, bgcolor: "background.default" }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                  <Typography variant="body2" fontWeight={750}>{row.provider}</Typography>
-                  <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
-                </Stack>
-                <Typography variant="body2" color="text.secondary">{row.summary}</Typography>
-                {row.limitation && <Typography variant="body2" color="warning.main" sx={{ mt: 0.5 }}>{row.limitation}</Typography>}
-              </Box>
+            <Typography variant="subtitle2" fontWeight={850}>Provider compatibility</Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1, mt: 1 }}>
+              {providerRows.map((row) => (
+                <Box key={row.provider} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                    <Typography variant="body2" fontWeight={800}>{row.provider}</Typography>
+                    <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>{row.summary}</Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+
+          <Box>
+            <Typography variant="subtitle2" fontWeight={850}>Creative direction</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>{playbook.creativePlan.concept}</Typography>
+            <Typography variant="body2" sx={{ mt: 0.75, lineHeight: 1.6 }}>{playbook.creativePlan.copyApproach}</Typography>
+            {playbook.creativePlan.formatRecommendations.slice(0, 4).map((value) => (
+              <Typography key={value} variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>• {value}</Typography>
             ))}
           </Box>
-          <Box>
-            <Typography variant="subtitle2" fontWeight={800}>Creative direction</Typography>
-            <Typography variant="body2" color="text.secondary">{playbook.creativePlan.concept}</Typography>
-            <Typography variant="body2" sx={{ mt: 0.75 }}>{playbook.creativePlan.copyApproach}</Typography>
-            {playbook.creativePlan.formatRecommendations.slice(0, 4).map((value) => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+
+          <Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={850}>MEASUREMENT GOAL</Typography>
+            <Typography variant="body2" fontWeight={700} sx={{ mt: 0.5 }}>{playbook.measurement.primaryOutcome}</Typography>
           </Box>
-          <Box>
-            <Typography variant="subtitle2" fontWeight={800}>Measurement goal</Typography>
-            <Typography variant="body2" color="text.secondary">{playbook.measurement.primaryOutcome}</Typography>
-          </Box>
-          <Alert severity="info" variant="outlined">
-            Strategy only. Final settings and launch checks happen in Campaign Builder.
+          <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
+            Strategy guidance only. Final account settings and launch checks happen in Campaign Builder.
           </Alert>
         </Stack>
       </details>
@@ -557,14 +604,13 @@ function PreviewDialog({
     >
       {template && (
         <>
-          <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: 2.5, pr: 7, background: "linear-gradient(120deg, rgba(238,242,255,.96), rgba(248,250,252,.98) 58%, rgba(245,243,255,.96))", borderBottom: 1, borderColor: "divider" }}>
+          <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: { xs: 2, sm: 2.5 }, pr: 7, background: theme.palette.mode === "dark" ? `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.17)}, ${theme.palette.background.paper} 62%, ${alpha(theme.palette.secondary.main, 0.12)})` : `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.075)}, #ffffff 58%, ${alpha(theme.palette.secondary.main, 0.07)})`, borderBottom: 1, borderColor: "divider" }}>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Chip size="small" color="primary" label={OBJECTIVE_LABELS[template.objective] ?? template.objective} />
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
               {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
-              {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
-                <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta · preview only" color="warning" variant="outlined" />}
+
             </div>
             <Typography component="div" variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 780, lineHeight: 1.6 }}>{template.description}</Typography>
@@ -573,33 +619,22 @@ function PreviewDialog({
             </IconButton>
           </DialogTitle>
           <Box sx={{ px: { xs: 1, sm: 3 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 54, "& .MuiTab-root": { minHeight: 54, textTransform: "none", fontWeight: 800, fontSize: 13 } }}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 56, "& .MuiTabs-indicator": { height: 3, borderRadius: "3px 3px 0 0" }, "& .MuiTab-root": { minHeight: 56, px: 2.25, textTransform: "none", fontWeight: 750, fontSize: 13, borderRadius: "10px 10px 0 0", transition: "background .18s ease", "&.Mui-selected": { color: "primary.main", bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.12 : 0.055) } } }>
               <Tab label="Preview" /><Tab label="Ad copy" /><Tab label="Formats" />
               {template.marketingPlaybook && <Tab label="Strategy" />}
             </Tabs>
           </Box>
-          <DialogContent dividers sx={{ minHeight: 420, maxHeight: { sm: "66vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
+          <DialogContent dividers sx={{ minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
             {tab === 0 && (
               <Stack spacing={2.5}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <Typography variant="subtitle1" fontWeight={900}>How the ad could look</Typography>
-                    <Typography variant="caption" color="text.secondary">Illustrative layouts using this template’s sample copy and creative direction.</Typography>
-                  </div>
-                  <Chip size="small" icon={<VisibilityRoundedIcon />} label="Preview only" variant="outlined" />
-                </div>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={900}>Ad concept preview</Typography>
+                  <Typography variant="body2" color="text.secondary">Explore the visual direction and sample layout for this campaign.</Typography>
+                </Box>
                 <TemplateAdPreviewGallery template={template} businessName={businessName} />
-                {creativeFormats.length > 0 && (
-                  <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-                    <Typography variant="caption" fontWeight={900} color="text.secondary">AVAILABLE CREATIVE FORMATS</Typography>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {creativeFormats.map((format) => <Chip key={format.id} size="small" variant="outlined" label={`${format.provider === "googleAds" ? "Google" : "Meta"} · ${format.format.replace(/_/g, " ")}`} />)}
-                    </div>
-                  </Box>
-                )}
-                <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  Illustrative preview only. Final appearance depends on your selected account and placements.
-                </Alert>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", pt: 0.5 }}>
+                  Concept mock-up. Final appearance can vary by account, placement and selected assets.
+                </Typography>
               </Stack>
             )}
             {tab === 1 && (
@@ -680,7 +715,7 @@ function PreviewDialog({
               <MarketingPlaybookPreview playbook={template.marketingPlaybook} />
             )}
           </DialogContent>
-          <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
+          <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider", boxShadow: (theme) => theme.palette.mode === "dark" ? "0 -8px 24px rgba(0,0,0,.18)" : "0 -8px 24px rgba(15,23,42,.035)" }}>
             <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
             <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 10px 22px -10px rgba(79,70,229,.62)" }}>
               Use this template

@@ -354,6 +354,19 @@ function googleFields(
     );
   } else if (campaignType === "DISPLAY") {
     fields.push(
+      field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
+      field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
+      field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        note: "Complete when applicable to campaigns delivered in the EU; do not infer from website content.",
+      }),
+      field("adGroups[0].defaultCpcBidAmount", "Default CPC bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+        constraints: { minValue: 0.01 },
+        note: "Used only with supported Manual CPC bidding.",
+      }),
+      field("adGroups[0].defaultCpmBidAmount", "Default CPM bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+        constraints: { minValue: 0.01 },
+        note: "Used only with supported Manual CPM bidding.",
+      }),
       field("adGroups[0].name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Display", { required: true }),
       field("ads[0].responsiveDisplay.headlines", "Responsive Display headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
@@ -388,6 +401,29 @@ function googleFields(
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
+      field("campaign.budget.period", "Budget period", "BUDGET", "ADVERTISER_REQUIRED", "DAILY", {
+        required: true,
+        constraints: { acceptedValues: ["DAILY", "CUSTOM_PERIOD"] },
+        requiresConfirmation: true,
+        note: "Confirm daily versus custom-period budget behavior before setting the budget amount.",
+      }),
+      field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
+      field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
+      field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        note: "Complete when applicable to campaigns delivered in the EU; do not infer from website content.",
+      }),
+      field("campaign.assetAutomation.finalUrlExpansionEnabled", "Final URL expansion", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        note: "Optional automation control. Confirm the landing-page expansion behavior before enabling.",
+      }),
+      field("campaign.assetAutomation.textAssetCustomizationEnabled", "Text asset customization", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        note: "Optional automation control. Validate its relationship to final URL expansion before create.",
+      }),
+      field("campaign.assetAutomation.generateEnhancedYoutubeVideos", "Enhanced YouTube video generation", "CAMPAIGN", "ADVERTISER_REQUIRED", null),
+      field("campaign.assetAutomation.generateImageEnhancement", "Image enhancement", "CAMPAIGN", "ADVERTISER_REQUIRED", null),
+      field("assetGroups[0].callToAction", "Asset group call to action", "ASSET_GROUP", "ADVERTISER_REQUIRED", null, {
+        constraints: { acceptedValues: ["APPLY_NOW", "BOOK_NOW", "CONTACT_US", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SHOP_NOW", "SIGN_UP", "SUBSCRIBE"] },
+        note: "Optional explicit CTA. Leave unset to let Google choose automatically.",
+      }),
       field("assetGroups[0].name", "Asset group name", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Assets", { required: true }),
       field("assetGroups[0].finalUrls", "Asset group final URLs", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl ? [blueprint.businessProfile.websiteUrl] : [], {
         required: true,
@@ -506,7 +542,7 @@ function metaFields(
     }),
     field("campaign.specialAdCategories", "Special Ad Category declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
-      constraints: { acceptedValues: ["NONE", "HOUSING", "EMPLOYMENT", "CREDIT", "SOCIAL_ISSUES_ELECTIONS_POLITICS"] },
+      constraints: { acceptedValues: ["NONE", "HOUSING", "EMPLOYMENT", "CREDIT", "SOCIAL_ISSUES_ELECTIONS_POLITICS", "FINANCIAL_PRODUCTS_SERVICES", "ONLINE_GAMBLING_AND_GAMING"] },
       note: "Advertiser must explicitly declare applicable categories or confirm NONE. Apply category-specific targeting rules.",
     }),
     field("campaign.specialAdCategoryCountries", "Special Ad Category countries", "CAMPAIGN", "ADVERTISER_REQUIRED", [], {
@@ -517,18 +553,30 @@ function metaFields(
       editable: false,
       note: "Only Auction is in the current guarded live-creation path. Reservation is not enabled.",
     }),
-    field("campaign.budgetLevel", "Budget owner", "BUDGET", "ADVERTISER_REQUIRED", null, {
+    field("campaign.budgetMode", "Budget mode", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
-      constraints: { acceptedValues: ["CAMPAIGN", "AD_SET"] },
-      note: "Choose campaign-level or Ad Set-level budgeting; do not configure both.",
+      constraints: { acceptedValues: ["CAMPAIGN_DAILY", "CAMPAIGN_LIFETIME", "AD_SET_DAILY", "AD_SET_LIFETIME"] },
+      note: "Choose one owner and one budget period. This maps to exactly one provider budget level and one daily/lifetime amount.",
     }),
-    field("campaign.budget.amount", "Campaign budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
+    field("campaign.dailyBudgetAmount", "Campaign daily budget", "BUDGET", "ADVERTISER_REQUIRED", null, {
+      required: true,
       constraints: { minValue: 0.01 },
-      note: "Required only when campaign-level budget is selected.",
+      appliesWhen: { fieldPath: "campaign.budgetMode", equals: "CAMPAIGN_DAILY" },
     }),
-    field("adSets[0].budget.amount", "Ad Set budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
+    field("campaign.lifetimeBudgetAmount", "Campaign lifetime budget", "BUDGET", "ADVERTISER_REQUIRED", null, {
+      required: true,
       constraints: { minValue: 0.01 },
-      note: "Required only when Ad Set-level budget is selected.",
+      appliesWhen: { fieldPath: "campaign.budgetMode", equals: "CAMPAIGN_LIFETIME" },
+    }),
+    field("adSets[0].dailyBudgetAmount", "Ad Set daily budget", "BUDGET", "ADVERTISER_REQUIRED", null, {
+      required: true,
+      constraints: { minValue: 0.01 },
+      appliesWhen: { fieldPath: "campaign.budgetMode", equals: "AD_SET_DAILY" },
+    }),
+    field("adSets[0].lifetimeBudgetAmount", "Ad Set lifetime budget", "BUDGET", "ADVERTISER_REQUIRED", null, {
+      required: true,
+      constraints: { minValue: 0.01 },
+      appliesWhen: { fieldPath: "campaign.budgetMode", equals: "AD_SET_LIFETIME" },
     }),
     field("adSets[0].budget.currencyCode", "Ad Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
@@ -573,6 +621,10 @@ function metaFields(
       ])],
       requiresConfirmation: true,
       note: "Must be advertiser-confirmed and resolved into Meta's targeting schema. Respect Special Ad Category restrictions.",
+    }),
+    field("adSets[0].targeting.geoResourceIds", "Resolved Meta geo resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: true,
+      note: "Resolve advertiser-confirmed location names and exclusions using Meta's targeting search. AI location names are not provider location keys.",
     }),
     field("adSets[0].targeting.audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
       evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
@@ -632,7 +684,8 @@ function metaFields(
     }),
     field("adSets[0].placements", "Placements", "AD_SET", "ADVERTISER_REQUIRED", null, {
       required: true,
-      note: "Select supported placements or the explicitly supported Advantage+ configuration; validate placement/creative compatibility.",
+      editable: false,
+      note: "Structured placement selection is required. This field stays blocked until the supported automatic/manual placement selector is wired; do not enter a JSON blob or free-text placement string.",
     }),
     ...(!guardedCandidate ? [
       field("provider.liveCreateGate", "Live-create compatibility", "CAMPAIGN", "UNSUPPORTED", null, {

@@ -315,7 +315,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
       });
 
       setNotice("Your business profile is saved. Let’s prepare your first AI campaign ideas.");
-      router.push("/dashboard/campaigns/template-picker");
+      router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -342,7 +342,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
           <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
             ← Change onboarding path
           </Link>
-          <span className="text-xs font-semibold text-slate-500">Step 1 of guided setup</span>
+          <span className="text-xs font-semibold text-slate-500">Step 1 of 3 · Business profile</span>
         </div>
 
         <header className="mb-8">

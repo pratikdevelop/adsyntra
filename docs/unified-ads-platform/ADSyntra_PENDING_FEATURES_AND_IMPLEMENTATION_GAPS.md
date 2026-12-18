@@ -126,30 +126,33 @@ All other Meta formats/objective/destination combinations fail closed for live c
 
 - Explicit `confirm:true` is required; the created Campaign, Ad Set and Ad remain PAUSED.
 - The selected Ad Account and Page are revalidated. The Page must be accessible to the connected identity and expose the `ADVERTISE` task.
-- `ads_management` and Page discovery permission are checked; Instant Form Lead Ads additionally require `pages_manage_ads` and `pages_read_engagement`. The form must belong to the selected Page.
+- `ads_management` and `pages_show_list` are checked; Instant Form Lead Ads additionally require `pages_manage_ads` and `pages_read_engagement`. The selected Page must return a Page Access Token and expose the `ADVERTISE` task; the existing Page-owned active form must belong to that same Page.
+- For Instant Form live bundles, the service re-resolves the Page Access Token from the authenticated identity and uses it in-memory for the Campaign/Ad Set/Creative/Ad Graph API calls with the bundle's configured API version. The token is not returned to the client or persisted.
 - Website destinations must be HTTPS; Pixel/Dataset and conversion resources are checked by the existing account-scoped prerequisite path.
 - Upload/creative/Ad resource checkpoints are persisted by the existing route, so partial provider failure is not described as a successful complete campaign.
 
-**Remaining release gates:** Meta Login for Business must request and grant the required scopes; any needed App Review/Advanced Access must be approved by the Meta app owner. Confirm the deployed `META_GRAPH_API_VERSION` / `META_ADS_API_VERSION` values and align Meta modules. Run validate-only plus an authorized test-account live create with PAUSED status, persistence/retry checks and final QA before calling this production-certified. No provider-side Meta mutation was performed for the PRA-26 source change.
+**Remaining release gates:** Meta Login for Business must request and grant the required scopes; any needed App Review/Advanced Access must be approved by the Meta app owner. Confirm the deployed `META_GRAPH_API_VERSION` / `META_ADS_API_VERSION` values and align Meta modules deliberately rather than blindly upgrading. Meta's current changelog identifies Graph API `v27.0` as latest, with `v26.0` released on 29 July 2026 and still listed as available; the current project has different service defaults, so deployed configuration and endpoint compatibility still need confirmation. Run authorised provider validate-only/live creation with PAUSED status, persistence/retry checks and final QA before calling this production-certified. No provider-side Meta mutation was performed for the PRA-26 source change.
 
-### META-02 — Make the creative UI match the real backend capability
+### META-02 — Keep creative-format enablement aligned with provider verification
 
-**Status:** PARTIAL  
+**Status:** PARTIAL — provider release remains gated  
 **Priority:** P0/P1  
-**Evidence:** The frontend exposes Single Image, Single Video and Carousel choices; `CreateMetaAdsAdCreativeInput` currently models image hash/URL, text, Page identity and destination URL, while `createMetaAdsAdCreative` builds a link-based image creative or an existing-post creative.
+**Evidence:** The current source contains typed image, video, carousel and Catalog creative inputs. The route includes account-owned image/video upload, video processing, ordered carousel card uploads and child-attachment mapping; the creative service builds distinct `link_data`, `video_data`, carousel `child_attachments` and Catalog `template_data` shapes. These source paths do not by themselves certify provider acceptance or account eligibility.
 
-The current Meta creative service does not accept a video ID, carousel card collection or catalog Product Set structure. The UI therefore offers formats which do not have a matching complete provider-native execution contract.
+**Current Template Finder decision:**
 
-**Required work:**
+- Single Image is the only format promoted into the Template Picker's guarded live-launch hierarchy for the allowlisted Website Sales/Traffic and Page-owned Instant Form Leads combinations.
+- Video and Carousel remain fully-described preview specifications and cannot enter the Template Picker's live request.
+- Catalog Dynamic Product Ads remain a separate environment-gated Campaign/Ad Set/Creative flow with selected Catalog/Product Set validation.
+- Other Meta destination/objective combinations remain gated even where their provider-specific service helpers exist.
 
-- Complete single-image creation and uploaded image-hash attachment first.
-- Implement Meta video upload, processing-status polling and `video_data` creative creation.
-- Implement ordered carousel child attachments with card-level media, headline, destination and CTA validation.
-- Implement catalog/dynamic product creative using a selected Catalog and Product Set, with the correct promoted object / creative structure.
-- Keep existing Page-post creation as a separate explicit mode.
-- Until each format is implemented and tested, mark it preview-only or block it from live submission with a clear message.
+**Required release work:**
 
-**Acceptance criteria:** Each enabled format has its own typed request contract, server validation, media upload/processing path, provider creative payload, returned IDs and successful end-to-end test.
+- Keep the preview-only labels and server fail-closed gate until authorized validate-only/live creation, returned IDs, PAUSED status, persistence and retry recovery have been verified for each additional format/destination pair.
+- Keep existing Page-post creation as a separate explicit mode; never use a sample/default Page-post ID.
+- Reconcile the Meta API version defaults/configuration across lookup and campaign modules before final provider QA.
+
+**Acceptance criteria:** Every format/destination combination marked live-supported has a distinct typed contract, server validation, account-owned media upload/processing, provider-native payload, returned IDs, PAUSED status and verified persistence/retry behavior. Preview-only formats never enter the live provider request.
 
 ## 4.2 Google campaign-type execution coverage
 

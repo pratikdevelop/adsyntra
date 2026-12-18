@@ -1,7 +1,7 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 
-const META_GRAPH_API_VERSION =
-  process.env.META_ADS_API_VERSION || "v27.0";
+const META_GRAPH_API_VERSION = getMetaGraphApiVersion();
 
 const PAGE_SIZE = 100;
 const MAX_PAGE_ACCOUNT_PAGES = 25;

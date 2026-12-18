@@ -92,7 +92,6 @@ const googleCampaigns: CampaignCapabilityDefinition[] = [
         { value: "CONVERSIONS", label: "Conversions" },
         { value: "CONVERSION_VALUE", label: "Conversion Value" },
         { value: "CLICKS", label: "Website Clicks" },
-        { value: "IMPRESSION_SHARE", label: "Search Impression Share" },
       ],
       biddingStrategies: [
         { value: "MANUAL_CPC", label: "Manual CPC" },
@@ -320,7 +319,7 @@ const metaCampaign: CampaignCapabilityDefinition = {
   hierarchy: ["Meta Ad Account", "Campaign", "Ad Set", "Ad"],
   apiVersion: "v26.0",
   operations: {
-    create: partial("Campaign → Ad Set → Creative → Ad orchestration exists, but the project backlog records a critical hard-coded existing-Page-post fallback in the creative service. Do not mark Meta live creative creation production-ready until that issue is fixed and retested.", ["Single-image fresh-creative path requires the META-01 fix and live retest.", "Video, carousel and catalog/Product Set creative execution are not complete end-to-end."]),
+    create: partial("The guarded live-creation slice supports new Single Image creatives for Website Sales/Traffic and Page-owned Instant Form Leads after server-side account, Page, destination, Pixel/Form, billing and targeting validation. Video, Carousel, Catalog and other Meta objective/destination combinations remain separately gated.", ["Live Meta creation requires explicit confirmation and leaves new Campaign/Ad Set/Ad resources PAUSED.", "Video and Carousel remain validation/preview-only until their end-to-end creative pipelines are separately enabled and verified.", "Catalog Dynamic Product Ads retain their own environment-gated Catalog/Product Set workflow."]),
     list: implemented("Meta campaign listing is present in the campaign service."),
     read: implemented("Campaign/ad set/ad read and reporting foundations are present."),
     rename: implemented("Campaign rename action is present in the campaign route."),

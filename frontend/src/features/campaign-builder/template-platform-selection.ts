@@ -1,0 +1,124 @@
+import type { CampaignStart } from "../campaign-template-picker/campaign-template-handoff";
+import type {
+  CampaignStarterTemplate,
+  CampaignTemplateProvider as Provider,
+} from "../campaign-template-picker/campaign-template-picker.types";
+import type { ProviderConnection } from "../../interfaces/campaign-creation.interface";
+
+const providers: Provider[] = ["googleAds", "metaAds"];
+type Accounts = Record<Provider, Pick<ProviderConnection, "connected" | "selectedAccountId">>;
+
+export function availablePlatforms(accounts: Accounts): Provider[] {
+  return providers.filter(key => accounts[key].connected && accounts[key].selectedAccountId?.trim());
+}
+
+export function selectTemplatePlatforms(
+  start: CampaignStart,
+  accounts: Accounts,
+  explicit: readonly Provider[] | null = null,
+) {
+  const available = availablePlatforms(accounts);
+  const supported = providers.filter(key => start.kind !== "invalid" &&
+    (start.kind !== "restored" || start.hierarchy.campaign[key]));
+  const raw = start.kind === "invalid" ? [] : start.params.getAll("providers");
+  const requested = [...new Set(raw.flatMap(value => value.split(",")).map(value => value.trim()).filter(Boolean))];
+  const unsupported = requested.filter(value => !supported.some(key => key === value));
+  const restricted = raw.length > 0 && (start.kind !== "manual" || requested.some(value => providers.some(key => key === value)));
+  const eligible = supported.filter(key => !restricted || requested.includes(key));
+  const missing = eligible.filter(key => !available.includes(key));
+  // An explicit empty list is meaningful after the selected account was removed.
+  const selected = start.kind === "invalid" ? [] : available.filter(key => (explicit ?? eligible).includes(key));
+  return { available, supported, selected, missing, unsupported, emptyRestriction: restricted && !requested.length };
+}
+
+export function alternativeStarters(
+  templates: CampaignStarterTemplate[],
+  currentId: string,
+  available: Provider[],
+) {
+  return templates.filter(item => item.id !== currentId &&
+    available.some(key => item.providers.includes(key) && item.hierarchy?.campaign?.[key])
+  ).slice(0, 2);
+}
+
+// Catalog rows can contain flat copy for a platform with no hierarchy branch.
+// Shared fields remain available when the advertiser adds that platform manually.
+export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" }>) {
+  const params = start.kind === "manual" ? new URLSearchParams() : start.params;
+  const campaign = start.kind === "restored" ? start.hierarchy.campaign : undefined;
+  const google = !campaign || Boolean(campaign.googleAds);
+  const meta = !campaign || Boolean(campaign.metaAds);
+  const field = (name: string) => params.get(name) ?? "";
+  const googleField = (name: string) => google ? field(name) : "";
+  const metaField = (name: string) => meta ? field(name) : "";
+  const businessName = field("businessName").trim();
+  const websiteUrl = field("websiteUrl").trim();
+  const templateName = start.kind === "manual" ? "" : field("templateName").trim() || "Campaign template";
+  const pmax = campaign?.googleAds?.assetGroups?.[0];
+  const oneOf = <T extends string>(value: string, choices: readonly T[], fallback: T): T =>
+    choices.find(choice => choice === value) ?? fallback;
+  const objective = oneOf(field("objective"), [
+    "SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_PROMOTION",
+  ], "");
+  const app = meta && objective === "APP_PROMOTION";
+  const metaPlan = start.kind === "restored"
+    ? start.marketingPlaybook?.providerPlans.metaAds
+    : undefined;
+  const metaOptimizationGoal = metaPlan?.optimizationGoal ||
+    metaField("metaOptimizationGoal") ||
+    "OFFSITE_CONVERSIONS";
+  const metaHierarchyFormats = start.kind === "restored"
+    ? start.creativeFormats.filter((format) => format.provider === "metaAds").map((format) => format.format)
+    : [];
+  const metaSupportedCreativeFormats = [
+    ...new Set(metaPlan?.supportedCreativeFormats ?? metaHierarchyFormats),
+  ];
+  const metaPreviewOnlyCreativeFormats = [
+    ...new Set(metaPlan?.previewOnlyCreativeFormats ?? []),
+  ];
+  const requestedMetaFormat = metaField("metaCreativeFormat");
+  const defaultMetaFormat = requestedMetaFormat === "SINGLE_VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE";
+  const metaCreativeFormat = metaSupportedCreativeFormats.length
+    ? metaSupportedCreativeFormats.includes(defaultMetaFormat as typeof metaSupportedCreativeFormats[number])
+      ? defaultMetaFormat
+      : metaSupportedCreativeFormats[0]
+    : defaultMetaFormat;
+  const metaDestinationType = metaPlan?.destinationType ??
+    (metaOptimizationGoal === "LEAD_GENERATION" ? "INSTANT_FORM" :
+      metaOptimizationGoal === "CONVERSATIONS" ? "MESSAGING" :
+        metaOptimizationGoal === "APP_INSTALLS" ? "APP" : "WEBSITE");
+  const ratios = ["1:1", "4:5", "9:16", "16:9", "1.91:1"] as const;
+  return {
+    templateName, businessName, websiteUrl, objective,
+    campaignName: field("campaignName").trim() || [templateName, businessName].filter(Boolean).join(" - "),
+    googleObjective: google ? objective : "",
+    googleCampaignType: oneOf(googleField("googleCampaignType"),
+      ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"], "SEARCH"),
+    googlePerformanceGoal: oneOf(googleField("googlePerformanceGoal"),
+      ["CONVERSIONS", "CLICKS", "IMPRESSIONS", "IMPRESSION_SHARE", "CONVERSION_VALUE"], "CONVERSIONS"),
+    googleAdGroupName: campaign?.googleAds?.adGroups[0]?.name ?? "",
+    googleHeadlines: googleField("googleHeadlines"),
+    googleDescriptions: googleField("googleDescriptions"),
+    googleBusinessName: google ? businessName : "",
+    googleUrl: google ? websiteUrl : "",
+    pmax,
+    metaAdSetName: campaign?.metaAds?.adSets[0]?.name ?? "",
+    metaOptimizationGoal,
+    metaDestinationType: app ? "APP" : metaDestinationType,
+    metaCreativeFormat,
+    metaSupportedCreativeFormats,
+    metaPreviewOnlyCreativeFormats,
+    metaCallToAction: oneOf(metaField("metaCallToAction"),
+      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
+    metaUrl: meta ? websiteUrl : "",
+    metaPrimaryText: metaField("metaPrimaryText"),
+    metaHeadline: metaField("metaHeadline"),
+    metaDescription: metaField("metaDescription"),
+    creativePrompt: field("creativePrompt").trim().slice(0, 2000),
+    creativeStyle: oneOf(field("creativeStyle"), [
+      "Premium lifestyle", "Minimal product focus", "Bold promotional", "Editorial / magazine", "Playful and energetic",
+    ], "Premium lifestyle"),
+    creativeAspectRatio: oneOf(field("creativeAspectRatio"), ratios, "1:1"),
+    googleCreativeAspectRatio: oneOf(googleField("googleCreativeAspectRatio"), ratios, "1.91:1"),
+  } as const;
+}

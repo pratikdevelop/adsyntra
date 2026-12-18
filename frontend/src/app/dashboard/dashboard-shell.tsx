@@ -427,7 +427,7 @@ export default function DashboardLayout({
     {
       label: "Campaign",
       description: "Choose a template or start from scratch",
-      href: "/dashboard/campaigns?create=1",
+      href: "/dashboard/campaigns/start",
       icon: CampaignOutlinedIcon,
     },
     {

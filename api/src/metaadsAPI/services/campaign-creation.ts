@@ -1,4 +1,7 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
+import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
+import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 export interface MetaAdsCreationContext {
@@ -136,6 +139,13 @@ export interface MetaAdsAdCreationResult {
   status: "PAUSED";
   metaResponse: Record<string, unknown> | null;
 }
+export interface MetaAdsCarouselCardInput {
+  imageHash: string;
+  linkUrl: string;
+  headline: string;
+  description?: string;
+}
+
 export type MetaAdsCallToAction =
   | "LEARN_MORE"
   | "SHOP_NOW"
@@ -169,6 +179,7 @@ export interface CreateMetaAdsAdCreativeInput {
   description?: string;
   imageUrl?: string;
   imageHash?: string;
+  carouselCards?: MetaAdsCarouselCardInput[];
   videoId?: string;
   videoThumbnailUrl?: string;
   destinationUrl?: string;
@@ -851,19 +862,14 @@ function normalizeAdAccountId(value: string): string {
 }
 
 function getMetaApiVersion(): string {
-  const version =
-    process.env.META_GRAPH_API_VERSION?.trim() ||
-    process.env.META_ADS_API_VERSION?.trim() ||
-    "v26.0";
-
-  if (!/^v\d+\.\d+$/.test(version)) {
+  try {
+    return getMetaGraphApiVersion();
+  } catch {
     throw new MetaAdsCampaignCreationError(
-      "Invalid META_GRAPH_API_VERSION (or legacy META_ADS_API_VERSION). Expected a version such as v26.0.",
+      "Invalid Meta Graph API version configuration.",
       500,
     );
   }
-
-  return version;
 }
 
 export interface MetaAdsBillingCapabilities {
@@ -1250,11 +1256,8 @@ function validateCreateCampaignInput(
     }
   }
 
-  console.log(
-    "Validated Meta Ads Campaign Input:",
-    input,
-    "Normalized:",
-  );
+  // Do not log raw campaign input: it may contain advertiser copy,
+  // destination URLs, audience configuration and provider resource IDs.
 
   // 10. Campaign schedule
   const campaignSchedule = normalizeMetaSchedule(
@@ -2982,30 +2985,15 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  console.info("[META AD SET REQUEST DIAGNOSTICS]", {
+  console.info("[META AD SET REQUEST]", {
+    provider: "metaAds",
     apiVersion: context.apiVersion,
-    adAccountId: context.adAccountId,
-    campaignId,
-    name,
-
+    mode: input.validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective,
     optimizationGoal,
     billingEvent,
-
-    destinationType:
-      objectiveValidation.destinationType ?? null,
-
+    destinationType: objectiveValidation.destinationType ?? null,
     budgetLevel,
-    bidStrategy: bidStrategy ?? null,
-
-    targeting: normalizedTargeting,
-
-    promotedObject: input.promoted_object ?? null,
-
-    startTime: normalizedSchedule.startTime ?? null,
-    endTime: normalizedSchedule.endTime ?? null,
-
-    dailyBudgetMinorUnits: dailyBudgetMinorUnits ?? null,
-    lifetimeBudgetMinorUnits: lifetimeBudgetMinorUnits ?? null,
   });
   // 11. Call Meta API
   let response: Response;
@@ -3106,6 +3094,42 @@ function validateMetaHttpsUrl(
 
   return parsedUrl.toString();
 }
+
+export function normalizeMetaCarouselCards(value: unknown): MetaAdsCarouselCardInput[] {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 5) {
+    throw new MetaAdsCampaignCreationError("Meta Carousel requires 2–5 ordered image cards.", 400);
+  }
+
+  return value.map((candidate, index) => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} must be an object.`, 400);
+    }
+
+    const card = candidate as Record<string, unknown>;
+    const imageHash = typeof card.imageHash === "string" ? card.imageHash.trim() : "";
+    const headline = typeof card.headline === "string" ? card.headline.trim() : "";
+    const linkUrl = typeof card.linkUrl === "string" ? card.linkUrl.trim() : "";
+    const description = typeof card.description === "string" ? card.description.trim() : "";
+
+    if (!imageHash || imageHash.length > 300) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} requires a Meta image hash.`, 400);
+    }
+    if (!headline || headline.length > 100) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} headline is required and must not exceed 100 characters.`, 400);
+    }
+    if (description.length > 200) {
+      throw new MetaAdsCampaignCreationError(`Carousel card ${index + 1} description must not exceed 200 characters.`, 400);
+    }
+
+    return {
+      imageHash,
+      linkUrl: validateMetaHttpsUrl(linkUrl, `Carousel card ${index + 1} destination URL`),
+      headline,
+      ...(description ? { description } : {}),
+    };
+  });
+}
+
 export async function createMetaAdsAdCreative(
   context: MetaAdsCreationContext,
   input: CreateMetaAdsAdCreativeInput,
@@ -3117,9 +3141,9 @@ export async function createMetaAdsAdCreative(
     : input.format === undefined || input.format === null
       ? "SINGLE_IMAGE"
       : "";
-  if (creativeFormat !== "SINGLE_IMAGE" && creativeFormat !== "SINGLE_VIDEO" && creativeFormat !== "CATALOG_TEMPLATE") {
+  if (!["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL", "CATALOG_TEMPLATE"].includes(creativeFormat)) {
     throw new MetaAdsCampaignCreationError(
-      "The current Meta creative service supports SINGLE_IMAGE, SINGLE_VIDEO and CATALOG_TEMPLATE. Carousel requires its own child-attachment workflow.",
+      "Meta creative format must be SINGLE_IMAGE, SINGLE_VIDEO, CAROUSEL or CATALOG_TEMPLATE.",
       400,
     );
   }
@@ -3130,6 +3154,9 @@ export async function createMetaAdsAdCreative(
       : "";
   if (!["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP_STORE"].includes(destinationType)) {
     throw new MetaAdsCampaignCreationError("The current Meta creative service supports WEBSITE, INSTANT_FORM, MESSAGING and APP_STORE destinations.", 400);
+  }
+  if (creativeFormat === "CAROUSEL" && destinationType !== "WEBSITE") {
+    throw new MetaAdsCampaignCreationError("Meta Carousel currently requires a Website destination.", 400);
   }
   const suppliedProductSetId = input.productSetId?.trim();
   if (creativeFormat === "CATALOG_TEMPLATE") {
@@ -3257,6 +3284,9 @@ export async function createMetaAdsAdCreative(
   const existingPostId = typeof input.existingPostId === "string"
     ? input.existingPostId.trim()
     : "";
+  const normalizedCarouselCards = creativeFormat === "CAROUSEL"
+    ? normalizeMetaCarouselCards(input.carouselCards)
+    : undefined;
 
   let imageUrl: string | undefined;
   let imageHash: string | undefined;
@@ -3264,7 +3294,7 @@ export async function createMetaAdsAdCreative(
   let videoThumbnailUrl: string | undefined;
   let destinationUrl: string | undefined;
 
-  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CATALOG_TEMPLATE") && existingPostId) {
+  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CAROUSEL" || creativeFormat === "CATALOG_TEMPLATE") && existingPostId) {
     throw new MetaAdsCampaignCreationError(
       "Existing Page-post mode cannot be combined with a new Single Video creative.",
       400,
@@ -3297,6 +3327,14 @@ export async function createMetaAdsAdCreative(
       if (!imageHash && suppliedImageUrl) {
         imageUrl = validateMetaHttpsUrl(suppliedImageUrl, "Creative image URL");
       }
+    } else if (creativeFormat === "CAROUSEL") {
+      if (!normalizedCarouselCards?.length) {
+        throw new MetaAdsCampaignCreationError("Meta Carousel requires ordered child image cards.", 400);
+      }
+      if (!validationOnlyMode && normalizedCarouselCards.some((card) => card.imageHash === "VALIDATION_ONLY")) {
+        throw new MetaAdsCampaignCreationError("Meta Carousel images must be uploaded to the selected Ad Account before live creation.", 400);
+      }
+      destinationUrl = validateMetaHttpsUrl(input.destinationUrl, "Carousel website destination URL");
     } else {
       const suppliedVideoId = input.videoId?.trim();
       if (suppliedVideoId && !/^\d+$/.test(suppliedVideoId)) {
@@ -3419,9 +3457,10 @@ export async function createMetaAdsAdCreative(
 
     form.set("object_story_id", existingPostId);
 
-    console.info("[META CREATIVE EXISTING POST MODE]", {
-      pageId,
-      existingPostId,
+    console.info("[META CREATIVE REQUEST]", {
+      provider: "metaAds",
+      format: creativeFormat,
+      mode: "EXISTING_PAGE_POST",
     });
   } else {
     // New unpublished Page post creative
@@ -3483,7 +3522,28 @@ export async function createMetaAdsAdCreative(
               },
             },
           }
-        : creativeFormat === "CATALOG_TEMPLATE"
+        : creativeFormat === "CAROUSEL"
+          ? {
+              link_data: {
+                link: destinationUrl!,
+                message: primaryText,
+                name: headline,
+                ...(description && { description }),
+                child_attachments: normalizedCarouselCards!.map((card) => ({
+                  image_hash: card.imageHash,
+                  link: card.linkUrl,
+                  name: card.headline,
+                  ...(card.description && { description: card.description }),
+                })),
+                // Preserve advertiser-supplied order; do not let Meta reorder cards.
+                multi_share_optimized: false,
+                call_to_action: {
+                  type: resolvedCallToAction,
+                  value: callToActionValue,
+                },
+              },
+            }
+          : creativeFormat === "CATALOG_TEMPLATE"
           ? {
               template_data: {
                 message: primaryText,
@@ -3804,34 +3864,43 @@ export async function createMetaAdsCampaignForUser(
   const creativeFormat = String(input.creative.format ?? "").trim().toUpperCase();
   const isCatalogDynamicProductAd = creativeFormat === "CATALOG_TEMPLATE";
 
-  // The service layer is a second safety boundary. During this test phase,
-  // live Meta mutations are restricted to the explicitly enabled Catalog DPA
-  // workflow. Validation-only requests remain available without this flag.
+  // The service layer is a second safety boundary. General live creation is
+  // restricted to the explicitly supported Single Image Website/Instant Form
+  // combinations. Video, Carousel and other Meta objective/destination paths
+  // remain validation-only until their end-to-end pipelines are completed.
   if (!validateOnly) {
-    if (!isCatalogDynamicProductAd) {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.",
-        403,
-      );
-    }
-    if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
-        403,
-      );
+    if (isCatalogDynamicProductAd) {
+      if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
+        throw new MetaAdsCampaignCreationError(
+          "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
+          403,
+        );
+      }
+    } else {
+      const support = evaluateMetaLiveCreationSupport(input);
+      if (!support.allowed) {
+        throw new MetaAdsCampaignCreationError(
+          support.reason ?? "This Meta Campaign configuration is not enabled for live creation.",
+          403,
+        );
+      }
     }
     if (confirm !== true) {
       throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation requires confirm:true.",
+        "Live Meta Ads creation requires confirm:true.",
         400,
       );
     }
   }
 
-  console.info("[META ADS CAMPAIGN BUNDLE INPUT]", {
-    userId,
-    selectedAccountId,
-    input,
+  // Keep logs operational and low-sensitivity. Never log advertiser copy,
+  // destination URLs, targeting, Page IDs or raw provider request payloads.
+  console.info("[META ADS CAMPAIGN BUNDLE REQUEST]", {
+    provider: "metaAds",
+    mode: validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective: input.campaign.objective,
+    creativeFormat,
+    destinationType: input.creative.destinationType ?? null,
   });
 
   const budgetLevel = input.campaign.budgetLevel ?? "CAMPAIGN";
@@ -3934,10 +4003,43 @@ export async function createMetaAdsCampaignForUser(
   }
 
   // Resolve credentials only after local configuration and live-mode guards pass.
-  const context = await getMetaAdsCreationContext(
+  // Meta's Lead Ads creation flow requires a Page Access Token for the
+  // Ad Set, Ad Creative and Ad operations. Resolve it from the authenticated
+  // identity and use it only in this in-memory bundle execution context.
+  let context = await getMetaAdsCreationContext(
     userId,
     selectedAccountId,
   );
+  if (input.creative.destinationType === "INSTANT_FORM") {
+    const pageId = input.creative.pageId?.trim() ?? "";
+    if (!/^\d+$/.test(pageId)) {
+      throw new MetaAdsCampaignCreationError(
+        "A numeric Facebook Page ID is required for a Meta Instant Form Lead Ad.",
+        400,
+      );
+    }
+    try {
+      const pageAccessToken = await getAccessiblePageAccessToken(
+        userId,
+        pageId,
+        context.apiVersion,
+      );
+      context = { ...context, accessToken: pageAccessToken };
+    } catch (error) {
+      const record = error && typeof error === "object"
+        ? error as Record<string, unknown>
+        : null;
+      const statusCode = typeof record?.statusCode === "number"
+        ? record.statusCode
+        : 502;
+      throw new MetaAdsCampaignCreationError(
+        error instanceof Error
+          ? error.message
+          : "Unable to resolve a Page Access Token for the selected Meta Lead Ad.",
+        statusCode,
+      );
+    }
+  }
 
   const adSetInput = {
     ...input.adSet,

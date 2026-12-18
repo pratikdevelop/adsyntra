@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   evaluateCampaignCreateGate,
+  evaluateMetaLiveCreationSupport,
   getCapabilityConfigurationError,
 } from "./campaign-capability.enforcement.js";
 import { findCampaignCapabilityByProviderType } from "./campaign-capability.registry.js";
@@ -27,13 +28,53 @@ test("unimplemented and external-blocked Google workflows are rejected", () => {
   }
 });
 
-test("partial Meta creation is validate-only until its limitation is fixed", () => {
+test("PARTIAL Meta capability allows only the guarded Single Image Website/Instant Form subset", () => {
   const validationGate = evaluateCampaignCreateGate("metaAds", "CAMPAIGN", true);
-  const liveGate = evaluateCampaignCreateGate("metaAds", "CAMPAIGN", false);
   assert.equal(validationGate.allowed, true);
   assert.match(validationGate.warning ?? "", /validation-only/i);
-  assert.equal(liveGate.allowed, false);
-  assert.match(liveGate.reason ?? "", /PARTIAL/);
+
+  const supportedWebsite = {
+    campaign: { objective: "OUTCOME_SALES", buyingType: "AUCTION" },
+    adSet: { optimization_goal: "OFFSITE_CONVERSIONS" },
+    creative: {
+      format: "SINGLE_IMAGE",
+      pageId: "123456789",
+      destinationType: "WEBSITE",
+      destinationUrl: "https://example.com/products",
+    },
+  };
+  const support = evaluateMetaLiveCreationSupport(supportedWebsite);
+  assert.equal(support.allowed, true);
+  assert.equal(support.destinationType, "WEBSITE");
+  assert.equal(evaluateCampaignCreateGate("metaAds", "CAMPAIGN", false, supportedWebsite).allowed, true);
+
+  const unsupportedCarousel = {
+    ...supportedWebsite,
+    creative: { ...supportedWebsite.creative, format: "CAROUSEL" },
+  };
+  assert.equal(evaluateMetaLiveCreationSupport(unsupportedCarousel).allowed, false);
+  assert.equal(evaluateCampaignCreateGate("metaAds", "CAMPAIGN", false, unsupportedCarousel).allowed, false);
+
+  const missingForm = {
+    campaign: { objective: "OUTCOME_LEADS", buyingType: "AUCTION" },
+    adSet: { optimization_goal: "LEAD_GENERATION" },
+    creative: {
+      format: "SINGLE_IMAGE",
+      pageId: "123456789",
+      destinationType: "INSTANT_FORM",
+      instantFormId: "987654321",
+    },
+  };
+  const formSupport = evaluateMetaLiveCreationSupport(missingForm);
+  assert.equal(formSupport.allowed, true);
+  assert.equal(formSupport.destinationType, "INSTANT_FORM");
+  const missingFormId = {
+    ...missingForm,
+    creative: { ...missingForm.creative, instantFormId: undefined },
+  };
+  const blockedForm = evaluateMetaLiveCreationSupport(missingFormId);
+  assert.equal(blockedForm.allowed, false);
+  assert.match(blockedForm.reason ?? "", /Instant Form/i);
 });
 
 test("unknown provider campaign types fail closed", () => {

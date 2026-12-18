@@ -115,12 +115,16 @@ import {
 } from "../metaadsAPI/services/meta-pixel-resource-lookups.service.js";
 import {
     evaluateCampaignCreateGate,
+    evaluateMetaLiveCreationSupport,
     getCapabilityConfigurationError,
 } from "../campaign-capabilities/campaign-capability.enforcement.js";
 import {
     MetaCampaignPrerequisiteError,
     validateMetaCampaignPrerequisites,
 } from "../metaadsAPI/services/meta-campaign-prerequisites.service.js";
+import {
+    discoverMetaCampaignAccountReadiness,
+} from "../services/meta-asset-discovery.service.js";
 
 const router = Router();
 
@@ -187,12 +191,22 @@ function isMetaCatalogDynamicProductAdsConfiguration(configuration: unknown): bo
 
 function getMetaCatalogLiveCreationBlockReason(configuration: unknown): string | null {
     if (!isMetaCatalogDynamicProductAdsConfiguration(configuration)) {
-        return "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.";
+        return "Meta Catalog Dynamic Product Ads require the Catalog creative and account-verified Catalog/Product Set selection.";
     }
     if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
         return "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.";
     }
     return null;
+}
+
+function getMetaLiveCreationBlockReason(configuration: unknown): string | null {
+    if (isMetaCatalogDynamicProductAdsConfiguration(configuration)) {
+        return getMetaCatalogLiveCreationBlockReason(configuration);
+    }
+    const support = evaluateMetaLiveCreationSupport(configuration);
+    return support.allowed
+        ? null
+        : support.reason ?? "This Meta campaign configuration is not enabled for live creation.";
 }
 
 type MetaCampaignResourceType = "campaign" | "adSet" | "creative" | "ad";
@@ -1571,6 +1585,12 @@ function buildMetaCampaignBundleInput(
     },
     uploadedMetaImageHash?: string,
     uploadedMetaVideo?: { videoId: string; thumbnailUrl: string },
+    uploadedMetaCarouselCards?: Array<{
+        imageHash: string;
+        linkUrl: string;
+        headline: string;
+        description?: string;
+    }>,
     resolvedMessagingDestination?: ResolvedMetaMessagingDestination,
     resolvedMetaAppDestination?: {
         applicationId: string;
@@ -1615,9 +1635,9 @@ function buildMetaCampaignBundleInput(
     const creativeFormat = String(
         getConfigValue(creativeConfig, "format", "creativeFormat") ?? "SINGLE_IMAGE",
     ).trim().toUpperCase();
-    if (creativeFormat !== "SINGLE_IMAGE" && creativeFormat !== "SINGLE_VIDEO" && creativeFormat !== "CATALOG_TEMPLATE") {
+    if (!["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL", "CATALOG_TEMPLATE"].includes(creativeFormat)) {
         throw new CampaignRequestValidationError(
-            "The current Meta campaign execution path supports SINGLE_IMAGE, SINGLE_VIDEO and native CATALOG_TEMPLATE creatives. Carousel requires its own child-attachment workflow.",
+            "Meta creative format must be SINGLE_IMAGE, SINGLE_VIDEO, CAROUSEL or CATALOG_TEMPLATE.",
         );
     }
     if (creativeFormat === "CATALOG_TEMPLATE" && !resolvedMetaCatalogDestination) {
@@ -2162,6 +2182,9 @@ function buildMetaCampaignBundleInput(
             imageHash: creativeFormat === "CATALOG_TEMPLATE" ? undefined : creativeImageHash,
             videoId: creativeFormat === "CATALOG_TEMPLATE" ? undefined : uploadedMetaVideo?.videoId,
             videoThumbnailUrl: creativeFormat === "CATALOG_TEMPLATE" ? undefined : uploadedMetaVideo?.thumbnailUrl,
+            ...(creativeFormat === "CAROUSEL" && {
+                carouselCards: uploadedMetaCarouselCards ?? [],
+            }),
             ...(creativeFormat === "CATALOG_TEMPLATE" && resolvedMetaCatalogDestination && {
                 productSetId: resolvedMetaCatalogDestination.productSetId,
             }),
@@ -4065,12 +4088,12 @@ router.post("/", async (req: Request, res: Response) => {
                 const isPreliminaryMetaCatalogCreative = preliminaryCreativeFormat === "CATALOG_TEMPLATE" && preliminaryMetaCatalog.enabled === true;
 
                 if (!execution.validateOnly) {
-                    const liveBlockReason = getMetaCatalogLiveCreationBlockReason(metaRequest.configuration);
+                    const liveBlockReason = getMetaLiveCreationBlockReason(metaRequest.configuration);
                     if (liveBlockReason) {
                         throw new CampaignRequestValidationError(liveBlockReason);
                     }
                     if (execution.confirm !== true) {
-                        throw new CampaignRequestValidationError("Live Meta Catalog creation requires execution.confirm:true.");
+                        throw new CampaignRequestValidationError("Live Meta Ads creation requires execution.confirm:true.");
                     }
                 }
 
@@ -4078,6 +4101,7 @@ router.post("/", async (req: Request, res: Response) => {
                     "metaAds",
                     metaRequest.providerCampaignType,
                     execution.validateOnly,
+                    metaRequest.configuration,
                 );
                 const optedInCatalogLiveCreation =
                     !execution.validateOnly &&
@@ -4108,13 +4132,62 @@ router.post("/", async (req: Request, res: Response) => {
                     externalAccountId: metaRequest.accountId,
                     status: "active",
                 })
-                    .select("_id externalAccountId")
+                    .select("_id externalAccountId name providerData")
                     .lean();
 
                 if (!ownedMetaAccount) {
                     throw new Error(
                         "The selected Meta Ads account does not belong to this user or is not active.",
                     );
+                }
+
+                if (!execution.validateOnly) {
+                    const readinessContext = await getMetaAdsCreationContext(
+                        userId,
+                        metaRequest.accountId,
+                    );
+                    const accountReadiness = await discoverMetaCampaignAccountReadiness(
+                        readinessContext.accessToken,
+                        {
+                            externalAccountId: metaRequest.accountId,
+                            name: typeof ownedMetaAccount.name === "string" ? ownedMetaAccount.name : "",
+                            ...(ownedMetaAccount.providerData && typeof ownedMetaAccount.providerData === "object"
+                                ? { providerData: ownedMetaAccount.providerData as Record<string, unknown> }
+                                : {}),
+                        },
+                    );
+                    const permissionState = (name: string) =>
+                        accountReadiness.permissions.find((permission) => permission.name === name)?.state ?? "unknown";
+
+                    if (
+                        accountReadiness.account?.readiness !== "ready" ||
+                        accountReadiness.account.userAccess.canAdvertise !== true
+                    ) {
+                        throw new CampaignRequestValidationError(
+                            accountReadiness.account?.message ??
+                            "Meta could not confirm that the connected identity can advertise on this Ad Account.",
+                        );
+                    }
+                    for (const permission of ["ads_management", "pages_show_list"]) {
+                        if (permissionState(permission) !== "granted") {
+                            throw new CampaignRequestValidationError(
+                                `Meta live creation requires the ${permission} permission to be granted in Login for Business. Reconnect the account after updating the Meta app permission configuration.`,
+                            );
+                        }
+                    }
+
+                    const destinationValue = getConfigValue(preliminaryMetaCreative, "destination");
+                    const destination = isRecord(destinationValue) ? destinationValue : {};
+                    const destinationType = String(getConfigValue(destination, "type") ?? "WEBSITE").trim().toUpperCase();
+                    if (destinationType === "INSTANT_FORM") {
+                        for (const permission of ["pages_manage_ads", "pages_read_engagement"]) {
+                            if (permissionState(permission) !== "granted") {
+                                throw new CampaignRequestValidationError(
+                                    `Meta Instant Form Lead Ads require the ${permission} permission. Add it to the Meta Login for Business configuration, complete any required App Review/Advanced Access, then reconnect.`,
+                                );
+                            }
+                        }
+                    }
                 }
 
                 // Phase 2B: resolve every Page, Pixel, Custom Conversion,
@@ -4336,12 +4409,15 @@ router.post("/", async (req: Request, res: Response) => {
                 }
 
                 if (
-                    (!isMetaCatalogCreative && !["SINGLE_IMAGE", "SINGLE_VIDEO"].includes(requestedMetaCreativeFormat)) ||
+                    (!isMetaCatalogCreative && !["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(requestedMetaCreativeFormat)) ||
                     (isMetaCatalogCreative && requestedMetaCreativeFormat !== "CATALOG_TEMPLATE") ||
                     !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(requestedMetaDestinationType) ||
                     (isMetaCatalogCreative && requestedMetaDestinationType !== "WEBSITE")
                 ) {
-                    throw new CampaignRequestValidationError("The current Meta execution path supports Single Image and Single Video destination workflows plus the account-verified Catalog Template Dynamic Product Ad flow. Carousel requires a separate child-attachment workflow.");
+                    throw new CampaignRequestValidationError("The current Meta execution path supports Single Image, Single Video, Website Carousel and the account-verified Catalog Template Dynamic Product Ad flow.");
+                }
+                if (requestedMetaCreativeFormat === "CAROUSEL" && requestedMetaDestinationType !== "WEBSITE") {
+                    throw new CampaignRequestValidationError("Meta Carousel currently requires a Website destination.");
                 }
                 let resolvedMetaMessagingDestination: ResolvedMetaMessagingDestination | undefined;
                 if (requestedMetaDestinationType === "MESSAGING") {
@@ -4383,6 +4459,12 @@ router.post("/", async (req: Request, res: Response) => {
                 let uploadedMetaImageHash: string | undefined;
                 let uploadedMetaImageRecord: Record<string, unknown> | null = null;
                 let uploadedMetaVideo: { videoId: string; thumbnailUrl: string } | undefined;
+                let uploadedMetaCarouselCards: Array<{
+                    imageHash: string;
+                    linkUrl: string;
+                    headline: string;
+                    description?: string;
+                }> = [];
 
                 const selectedMetaMedia = isMetaCatalogCreative ? [] : selectedAssetReferences.filter(
                     (reference) =>
@@ -4595,6 +4677,157 @@ router.post("/", async (req: Request, res: Response) => {
 
                 // 2. Convert the provider configuration into the
                 // Campaign -> Ad Set -> Creative -> Ad service input.
+                if (requestedMetaCreativeFormat === "CAROUSEL") {
+                    const rawCards = getConfigValue(metaCreativeDraft, "cards");
+                    if (!Array.isArray(rawCards) || rawCards.length < 2 || rawCards.length > 5) {
+                        throw new CampaignRequestValidationError("Meta Carousel requires 2–5 ordered cards selected from the Asset Library.");
+                    }
+                    if (selectedMetaVideos.length > 0) {
+                        throw new CampaignRequestValidationError("Meta Carousel accepts image cards only; remove any selected Meta video asset.");
+                    }
+
+                    const websiteDestination = (
+                        optionalConfigString(
+                            isRecord(requestedMetaDestination) ? requestedMetaDestination : {},
+                            ["url"],
+                            "Meta Carousel website destination URL",
+                        ) || request.websiteUrl || ""
+                    ).trim();
+
+                    const cardDrafts = rawCards.map((value: unknown, index: number) => {
+                        if (!isRecord(value)) {
+                            throw new CampaignRequestValidationError(`Meta Carousel card ${index + 1} is invalid.`);
+                        }
+                        const assetId = optionalConfigString(value, ["assetId", "asset_id"], `Meta Carousel card ${index + 1} Asset Library ID`);
+                        const headline = optionalConfigString(value, ["headline", "name"], `Meta Carousel card ${index + 1} headline`);
+                        const description = optionalConfigString(value, ["description"], `Meta Carousel card ${index + 1} description`);
+                        const destination = optionalConfigString(value, ["destinationUrl", "linkUrl", "link_url"], `Meta Carousel card ${index + 1} destination URL`) || websiteDestination;
+                        if (!assetId || !/^[a-fA-F0-9]{24}$/.test(assetId)) {
+                            throw new CampaignRequestValidationError(`Meta Carousel card ${index + 1} must reference a valid private Asset Library image ID.`);
+                        }
+                        if (!headline || headline.length > 100) {
+                            throw new CampaignRequestValidationError(`Meta Carousel card ${index + 1} needs a headline of at most 100 characters.`);
+                        }
+                        let parsedDestination: URL;
+                        try {
+                            parsedDestination = new URL(destination);
+                        } catch {
+                            throw new CampaignRequestValidationError(`Meta Carousel card ${index + 1} needs a valid HTTPS destination URL.`);
+                        }
+                        if (parsedDestination.protocol !== "https:" || parsedDestination.username || parsedDestination.password) {
+                            throw new CampaignRequestValidationError(`Meta Carousel card ${index + 1} destination must use HTTPS without embedded credentials.`);
+                        }
+                        return {
+                            assetId,
+                            headline,
+                            ...(description ? { description } : {}),
+                            linkUrl: parsedDestination.toString(),
+                        };
+                    });
+
+                    const cardAssetIds = cardDrafts.map((card: { assetId: string }) => card.assetId);
+                    if (new Set(cardAssetIds).size !== cardAssetIds.length) {
+                        throw new CampaignRequestValidationError("Each Meta Carousel card must use a different Asset Library image.");
+                    }
+
+                    const cardAssetDocuments = await AssetModel.find({
+                        _id: { $in: cardAssetIds },
+                        ownerUserId: userId,
+                    })
+                        .select("_id kind platformTargets")
+                        .lean()
+                        .exec();
+                    const cardAssetsById = new Map(
+                        cardAssetDocuments.map((asset: any) => [String(asset._id), asset]),
+                    );
+
+                    for (const card of cardDrafts) {
+                        const asset: any = cardAssetsById.get(card.assetId);
+                        if (!asset || asset.kind !== "IMAGE") {
+                            throw new CampaignRequestValidationError("Every Meta Carousel card must reference an IMAGE owned by the signed-in advertiser in the Asset Library.");
+                        }
+                        if (Array.isArray(asset.platformTargets) && asset.platformTargets.length > 0 && !asset.platformTargets.includes("metaAds")) {
+                            throw new CampaignRequestValidationError("A selected Carousel image is not enabled for Meta Ads. Update its platform targets in the Asset Library.");
+                        }
+                    }
+
+                    const attachedMetaImageIds = new Set(selectedMetaImages.map((asset: any) => String(asset.assetId)));
+                    if (cardAssetIds.some((assetId: string) => !attachedMetaImageIds.has(assetId))) {
+                        throw new CampaignRequestValidationError("Attach every Carousel card image to this campaign from the Asset Library before validating.");
+                    }
+                    if (selectedMetaImages.some((asset: any) => !cardAssetIds.includes(String(asset.assetId)))) {
+                        throw new CampaignRequestValidationError("Only the images assigned to Meta Carousel cards may be attached to this Meta creative. Remove unrelated Meta image attachments.");
+                    }
+
+                    let metaCarouselContext: Awaited<ReturnType<typeof getMetaAdsCreationContext>> | null = null;
+                    let currentMetaConfiguration = isRecord(metaProvider.configuration) ? metaProvider.configuration : {};
+                    let currentCreativeUploads = Array.isArray(currentMetaConfiguration.creativeAssetUploads)
+                        ? [...currentMetaConfiguration.creativeAssetUploads]
+                        : [];
+
+                    if (!execution.validateOnly) {
+                        metaCarouselContext = await getMetaAdsCreationContext(userId, metaRequest.accountId);
+                    }
+
+                    uploadedMetaCarouselCards = [];
+                    for (const card of cardDrafts) {
+                        const imageFile = await readOwnedCampaignImageAsset(userId, card.assetId);
+                        let imageHash = "VALIDATION_ONLY";
+
+                        if (!execution.validateOnly && metaCarouselContext) {
+                            const matchingUpload = currentCreativeUploads.find((item: unknown) =>
+                                isRecord(item) &&
+                                item.provider === "metaAds" &&
+                                item.assetId === card.assetId &&
+                                typeof item.imageHash === "string" &&
+                                item.imageHash.trim() &&
+                                normalizeMetaAccountId(item.adAccountId) === normalizeMetaAccountId(metaRequest.accountId),
+                            ) as Record<string, unknown> | undefined;
+
+                            if (typeof matchingUpload?.imageHash === "string" && matchingUpload.imageHash.trim()) {
+                                imageHash = matchingUpload.imageHash.trim();
+                            } else {
+                                const uploadResult = await uploadMetaAdsImageAsset(metaCarouselContext, {
+                                    buffer: imageFile.buffer,
+                                    fileName: imageFile.fileName,
+                                    mimeType: imageFile.mimeType,
+                                });
+                                imageHash = uploadResult.imageHash;
+                                const uploadRecord = {
+                                    provider: "metaAds",
+                                    assetId: card.assetId,
+                                    imageHash,
+                                    adAccountId: uploadResult.adAccountId,
+                                    fileName: imageFile.fileName,
+                                    mimeType: imageFile.mimeType,
+                                    uploadedAt: new Date(),
+                                };
+                                currentCreativeUploads = currentCreativeUploads.filter((item: unknown) =>
+                                    !(isRecord(item) && item.provider === "metaAds" && item.assetId === card.assetId &&
+                                        normalizeMetaAccountId(item.adAccountId) === normalizeMetaAccountId(uploadResult.adAccountId)),
+                                );
+                                currentCreativeUploads.push(uploadRecord);
+                                currentMetaConfiguration = {
+                                    ...currentMetaConfiguration,
+                                    creativeAssetUploads: currentCreativeUploads,
+                                };
+                                metaProvider.configuration = currentMetaConfiguration;
+                                campaign.markModified("providers.metaAds");
+                                await campaign.save();
+                            }
+                        }
+
+                        uploadedMetaCarouselCards.push({
+                            imageHash,
+                            linkUrl: card.linkUrl,
+                            headline: card.headline,
+                            ...(card.description ? { description: card.description } : {}),
+                        });
+                    }
+                }
+
+                // 2. Convert the provider configuration into the
+                // Campaign -> Ad Set -> Creative -> Ad service input.
 
                 const metaBundleInput = buildMetaCampaignBundleInput(
                     request.name,
@@ -4605,6 +4838,7 @@ router.post("/", async (req: Request, res: Response) => {
                     execution,
                     uploadedMetaImageHash,
                     uploadedMetaVideo,
+                    uploadedMetaCarouselCards,
                     resolvedMetaMessagingDestination,
                     resolvedMetaAppDestination,
                     resolvedMetaCatalogDestination,

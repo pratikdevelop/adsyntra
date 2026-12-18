@@ -323,6 +323,7 @@ function validateCampaignAssetRequests(
             if (
                 !isObjectRecord(templateAdValue) ||
                 (templateAdValue.groupType !== "GOOGLE_AD_GROUP" &&
+                    templateAdValue.groupType !== "GOOGLE_ASSET_GROUP" &&
                     templateAdValue.groupType !== "META_AD_SET") ||
                 typeof templateAdValue.groupId !== "string" ||
                 !templateAdValue.groupId.trim() ||
@@ -344,7 +345,9 @@ function validateCampaignAssetRequests(
             }
 
             const expectedGroupType = candidate.platform === "googleAds"
-                ? "GOOGLE_AD_GROUP"
+                ? candidate.campaignType === "PERFORMANCE_MAX"
+                    ? "GOOGLE_ASSET_GROUP"
+                    : "GOOGLE_AD_GROUP"
                 : "META_AD_SET";
             if (templateAdValue.groupType !== expectedGroupType) {
                 throw new Error(`Template ad context does not match the provider for ${capabilityId}.`);

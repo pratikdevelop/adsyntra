@@ -1586,4 +1586,18 @@ Run the focused catalog and matching tests from the `api` directory:
 
 ```bash
 npm run test:campaign-templates
+npm run test:campaign-template-backlog
 ```
+
+
+## Campaign template integration preflight
+
+The authenticated endpoint `POST /api/campaign-capabilities/preflight` runs a read-only check against the prepared campaign request. It checks provider campaign-type registration, objective/bidding compatibility, account ownership and active state, live provider account access and (for Meta) campaign prerequisites. It does not create an AdSyntra Campaign record or mutate Google Ads / Meta Ads resources.
+
+Run the backend campaign-template regression suite with:
+
+```bash
+npm run test:campaign-template-backlog
+```
+
+Run the frontend personalization regression suite from the `frontend` directory with `npm run test:campaign-template-backlog`. The browser scenarios and provider validate-only runs are documented in `docs/campaign-template-verification.md`.

@@ -133,7 +133,7 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
   if (destinationType === "WEBSITE") {
     let isHttps = false;
     try {
-      isHttps = new URL(destinationUrl).protocol === "https:";
+      isHttps = typeof destinationUrl === "string" && new URL(destinationUrl).protocol === "https:";
     } catch {
       isHttps = false;
     }

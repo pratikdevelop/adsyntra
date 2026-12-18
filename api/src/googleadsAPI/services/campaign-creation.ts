@@ -39,6 +39,7 @@ import type {
 
 
 import { buildBiddingConfig } from "../../utils/bidding.js";
+import { getGoogleAdsKeywordTextError } from "../../utils/google-ads-keyword.validation.js";
 import { imageSize } from "image-size";
 import { randomUUID } from "node:crypto";
 import type { GoogleAdsCampaignType, GoogleAdsMutateOperation, PerformanceMaxAssetFieldType } from "../../types/campaign-creation.types.js";
@@ -192,7 +193,7 @@ function buildGoogleAdsSearchAdGroupKeywordOperations(
 
     // 2. Reuse the existing keyword validator.
 
-    const keywords = validateGoogleAdsKeywords(input.keywords);
+    const keywords = validateGoogleAdsKeywords(input.keywords, negative);
 
     // 3. Build one operation for each keyword.
 
@@ -3186,6 +3187,7 @@ export async function createGoogleAdsCampaign(
 
 function validateGoogleAdsKeywords(
     keywords: GoogleAdsKeywordInput[],
+    negative = false,
 ): GoogleAdsKeywordInput[] {
     if (
         !Array.isArray(keywords) ||
@@ -3203,16 +3205,11 @@ function validateGoogleAdsKeywords(
     return keywords.map((keyword) => {
         const text = keyword?.text?.trim();
 
-        if (
-            !text ||
-            text.length > 80 ||
-            text.split(/\s+/).length > 10 ||
-            /[\0\r\n]/.test(text)
-        ) {
-            throw new GoogleAdsCreationError(
-                "Keyword text must contain at most 80 characters and 10 words.",
-                400,
-            );
+        const keywordTextError = text
+            ? getGoogleAdsKeywordTextError(text, { negative })
+            : "Keyword cannot be empty.";
+        if (keywordTextError) {
+            throw new GoogleAdsCreationError(keywordTextError, 400);
         }
 
         if (!["BROAD", "PHRASE", "EXACT"].includes(keyword.matchType)) {

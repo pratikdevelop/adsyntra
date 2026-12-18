@@ -979,8 +979,10 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
   const normalizedMetaPlan = marketingPlaybook?.providerPlans.metaAds;
   const canLaunchMetaFromTemplate = normalizedMetaPlan?.availability === "SUPPORTED" &&
     normalizedMetaPlan.supportedCreativeFormats?.includes("SINGLE_IMAGE") === true;
-  const providers = canLaunchMetaFromTemplate
-    ? [...new Set([...item.providers, "metaAds" as CampaignTemplateProvider])]
+  const providers = normalizedMetaPlan
+    ? canLaunchMetaFromTemplate
+      ? [...new Set([...item.providers.filter((provider) => provider !== "metaAds"), "metaAds" as CampaignTemplateProvider])]
+      : item.providers.filter((provider) => provider !== "metaAds")
     : item.providers;
   const normalized = {
     ...item,

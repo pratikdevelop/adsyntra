@@ -61,10 +61,12 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     "SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_PROMOTION",
   ], "");
   const app = meta && objective === "APP_PROMOTION";
-  const metaOptimizationGoal = metaField("metaOptimizationGoal") || "OFFSITE_CONVERSIONS";
   const metaPlan = start.kind === "restored"
     ? start.marketingPlaybook?.providerPlans.metaAds
     : undefined;
+  const metaOptimizationGoal = metaPlan?.optimizationGoal ||
+    metaField("metaOptimizationGoal") ||
+    "OFFSITE_CONVERSIONS";
   const metaHierarchyFormats = start.kind === "restored"
     ? start.creativeFormats.filter((format) => format.provider === "metaAds").map((format) => format.format)
     : [];

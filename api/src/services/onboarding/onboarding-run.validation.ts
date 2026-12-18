@@ -64,10 +64,10 @@ export function parseUpdateOnboardingRun(input: unknown): UpdateOnboardingRunInp
       throw new Error("selectedProviders must be an array.");
     }
     const providers = record.selectedProviders;
-    if (providers.length < 1 || providers.some((provider) =>
+    if (providers.some((provider) =>
       typeof provider !== "string" || !ONBOARDING_PROVIDERS.includes(provider as OnboardingProvider),
     )) {
-      throw new Error("Select at least one supported provider: google or meta.");
+      throw new Error("selectedProviders may contain only google or meta.");
     }
     result.selectedProviders = [...new Set(providers as OnboardingProvider[])];
   }

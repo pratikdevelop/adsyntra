@@ -311,7 +311,8 @@ function googleFields(
       note: "Resolve advertiser-confirmed location/exclusion names to current Google Ads GeoTargetConstant resources before creating location criteria.",
     }),
     field("proximities", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
-      note: "Optional address/radius targeting. Require a complete address, country and distance unit; never infer a radius automatically.",
+      editable: false,
+      note: "Optional structured address/radius targeting. The current review editor does not collect address, coordinates, radius and unit as a typed object; configure this in the full campaign builder.",
     }),
   ];
 
@@ -387,15 +388,15 @@ function googleFields(
       field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
       field("adCreativeDraft.imageAssets.landscapeImageUrl", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
       field("adCreativeDraft.imageAssets.squareImageUrl", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
-      field("adGroups[0].audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
+      field("adGroup.audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
         evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
         note: "Review as audience ideas; resolve to eligible account audiences or supported targeting criteria.",
       }),
-      field("adGroups[0].audienceResources", "Eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      field("adGroup.audienceCriteria", "Eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Optional account-owned audience resources must be selected from authenticated Google Ads lookups.",
       }),
-      field("campaign.targeting.languages", "Display language targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
-        note: "Display-only optional selection. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
+      field("languages", "Display language targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Resolve selected languages to Google languageConstant resource names. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
       }),
       field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
     );
@@ -448,7 +449,7 @@ function googleFields(
         required: true,
         note: "Choose enabled or disabled. It changes whether business name and logo assets are linked at Campaign or Asset Group level.",
       }),
-      field("assetGroups[0].mediaAssets.businessName", "Asset Group business name text asset", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
+      field("assetGroups[0].businessName", "Asset Group business name text asset", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
         constraints: { maxLength: 25 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
@@ -499,10 +500,12 @@ function googleFields(
         note: "Resolve selected languages to Google languageConstant resource names. This is not a free-text language field.",
       }),
       field("negativeKeywords", "Negative keyword criteria", "TARGETING", "ADVERTISER_REQUIRED", [], {
-        note: "Optional explicit negative keywords. Each entry must include real text and an eligible match type.",
+        editable: false,
+        note: "Optional typed keyword criteria require concrete text plus an allowed match type. Use the full campaign builder until the structured negative-keyword editor is available.",
       }),
       field("urlExclusions", "Final URL expansion exclusions", "TARGETING", "ADVERTISER_REQUIRED", [], {
-        note: "Optional URL exclusions map to WEBPAGE criteria (EXACT or CONTAINS). Each entry needs both a URL/string and a match type.",
+        editable: false,
+        note: "Optional structured WEBPAGE criteria require value plus EXACT/CONTAINS match type. Use the full campaign builder until the URL-exclusion editor is available.",
       }),
       field("assetGroups[0].searchThemes", "Search themes", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "Signals for Google's automation, not strict keyword targeting.",
@@ -741,9 +744,7 @@ function metaFields(
       constraints: { acceptedValues: ["mobile", "desktop"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
-    field("adSets[0].placements.deviceExpansion", "Allow device expansion", "AD_SET", "ADVERTISER_REQUIRED", null, {
-      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
-    }),
+
     ...(!guardedCandidate ? [
       field("provider.liveCreateGate", "Live-create compatibility", "CAMPAIGN", "UNSUPPORTED", null, {
         required: true,

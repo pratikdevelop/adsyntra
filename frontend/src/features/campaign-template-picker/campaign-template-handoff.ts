@@ -165,7 +165,13 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
           detail.provider === "metaAds" &&
           ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(detail.format as string) &&
           isTemplateRecord(detail.media) &&
-          isTemplateStringArray(detail.media.aspectRatios) &&
+          (detail.format === "CAROUSEL"
+            ? Array.isArray(detail.media.cards) && detail.media.cards.length > 0 &&
+              detail.media.cards.every((card) =>
+                isTemplateRecord(card) && isTemplateRecord(card.media) &&
+                isTemplateStringArray(card.media.aspectRatios) && card.media.aspectRatios.length > 0
+              )
+            : isTemplateStringArray(detail.media.aspectRatios) && detail.media.aspectRatios.length > 0) &&
           Array.isArray(detail.placements) && detail.placements.length > 0 &&
           isTemplateStringArray(detail.placements) &&
           Array.isArray(detail.placementRequirements) && detail.placementRequirements.length > 0 &&
@@ -179,7 +185,13 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
           detail.provider === "metaAds" &&
           ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(detail.format as string) &&
           isTemplateRecord(detail.media) &&
-          isTemplateStringArray(detail.media.aspectRatios) &&
+          (detail.format === "CAROUSEL"
+            ? Array.isArray(detail.media.cards) && detail.media.cards.length > 0 &&
+              detail.media.cards.every((card) =>
+                isTemplateRecord(card) && isTemplateRecord(card.media) &&
+                isTemplateStringArray(card.media.aspectRatios) && card.media.aspectRatios.length > 0
+              )
+            : isTemplateStringArray(detail.media.aspectRatios) && detail.media.aspectRatios.length > 0) &&
           Array.isArray(detail.placements) && detail.placements.length > 0 &&
           isTemplateStringArray(detail.placements) &&
           Array.isArray(detail.placementRequirements) && detail.placementRequirements.length > 0 &&

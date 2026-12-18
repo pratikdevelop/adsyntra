@@ -68,7 +68,7 @@ import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/te
 // Constants
 // ---------------------------------------------------------------------------
 
-const OBJECTIVE_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
+const GOAL_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
   { value: "ALL", label: "All objectives" },
   { value: "LEADS", label: "Leads" },
   { value: "SALES", label: "Sales" },
@@ -1778,16 +1778,16 @@ export default function CampaignTemplatePickerPage() {
               <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1}>
                 <Box>
                   <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.02em" }}>
-                    Find the right campaign
+                    Filters
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Filter by business goal or search a use case
+                    Choose a goal or search by use case
                   </Typography>
                 </Box>
                 <Chip
                   size="small"
                   icon={<TuneRoundedIcon />}
-                  label={loadingTemplates ? "Updating templates" : `${templates.length} templates available`}
+                  label={loadingTemplates ? "Updating…" : `${templates.length} matches`}
                   variant="outlined"
                   sx={{ alignSelf: { xs: "flex-start", sm: "center" }, fontWeight: 750, bgcolor: "background.paper" }}
                 />
@@ -1838,7 +1838,7 @@ export default function CampaignTemplatePickerPage() {
                 onChange={(e) => setQuery(e.target.value)}
                 size="small"
                 fullWidth
-                placeholder="Search by goal, campaign type or use case…"
+                placeholder="Search templates by goal or use case…"
                 inputProps={{ "aria-label": "Search templates" }}
                 InputProps={{
                   startAdornment: (
@@ -1876,11 +1876,9 @@ export default function CampaignTemplatePickerPage() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>
-                Campaign starters
+                Templates
               </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {loadingTemplates ? "Refreshing your recommendations…" : `${templates.length} ${templates.length === 1 ? "template" : "templates"} matched to your business`}
-              </Typography>
+              <Typogra
             </div>
             {(objectiveFilter !== "ALL" || query) && (
               <Button
@@ -1894,11 +1892,7 @@ export default function CampaignTemplatePickerPage() {
             )}
           </div>
 
-          {matchingExplanation && !loadingTemplates && (
-            <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
-              {matchingExplanation}
-            </Alert>
-          )}
+          
           <Box
             aria-busy={loadingTemplates}
             aria-live="polite"

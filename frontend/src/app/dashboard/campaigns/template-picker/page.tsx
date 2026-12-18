@@ -264,8 +264,8 @@ function TemplateCreativeArtwork({
       <Box
         sx={{
           position: "relative",
-          height: compact ? 210 : "auto",
-          minHeight: compact ? 210 : 320,
+          height: compact ? 176 : "auto",
+          minHeight: compact ? 176 : 320,
           aspectRatio: compact ? "auto" : ratioCss,
           overflow: "hidden",
           display: "flex",
@@ -1939,16 +1939,20 @@ export default function CampaignTemplatePickerPage() {
                     </Box>
 
                     <CardContent sx={{ p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
                         <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} />
-                        <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
-                        {item.marketingPlaybook && <Chip size="small" color="secondary" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />}
-                        {item.marketingPlaybook?.strategy.funnelStage &&
-                          <Chip size="small" variant="outlined" label={`${item.marketingPlaybook.strategy.funnelStage.toLowerCase()} stage`} />}
+                        {item.marketingPlaybook?.useCaseLabel && (
+                          <Chip size="small" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />
+                        )}
+                        {item.providers?.includes("googleAds") && (
+                          <Chip size="small" icon={<GoogleIcon />} variant="outlined" label="Google Ads" />
+                        )}
+                        {item.providers?.includes("metaAds") && (
+                          <Chip size="small" icon={<FacebookRoundedIcon />} variant="outlined" label="Meta Ads" />
+                        )}
                         {item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
                           <Chip size="small" color="warning" variant="outlined" label="Meta preview only" />}
                       </Stack>
-
                       <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>
                         {personalizers.personalizeCampaignTemplateCopy(item.name, currentPersonalization)}
                       </Typography>
@@ -1961,7 +1965,7 @@ export default function CampaignTemplatePickerPage() {
                           lineHeight: 1.6,
                           flex: 1,
                           display: "-webkit-box",
-                          WebkitLineClamp: 3,
+                          WebkitLineClamp: 2,
                           WebkitBoxOrient: "vertical",
                           overflow: "hidden",
                         }}
@@ -1972,45 +1976,23 @@ export default function CampaignTemplatePickerPage() {
                       {(() => {
                         const recommendation = recommendations.find(candidate => candidate.templateId === item.id);
                         return recommendation ? (
-                          <Box sx={{ mt: 1.75, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.default" }}>
-                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-                              <Chip size="small" color={recommendation.source === "AI_ASSISTED" ? "secondary" : "default"} label={recommendation.source === "AI_ASSISTED" ? "AI-assisted match" : "Rules-based match"} />
-                              <Typography variant="caption" color="text.secondary">Match #{recommendation.rank}</Typography>
-                            </Stack>
-                            <Typography variant="body2" sx={{ mt: 0.8, lineHeight: 1.55 }}>{recommendation.fitReason}</Typography>
-                            {recommendation.matchedSignals.length > 0 && (
-                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-                                Matched: {recommendation.matchedSignals.join(" · ")}
-                              </Typography>
-                            )}
+                          <Box sx={{ mt: 1.5, pl: 1.25, borderLeft: 2, borderColor: "primary.main" }}>
+                            <Typography variant="caption" color="text.secondary" fontWeight={800}>
+                              WHY IT FITS
+                            </Typography>
+                            <Typography variant="body2" sx={{ mt: 0.25, lineHeight: 1.5 }}>
+                              {recommendation.fitReason}
+                            </Typography>
                           </Box>
                         ) : null;
                       })()}
-                      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {getProviderCreativeFormatGroups(item).map((group) => (
-                          <div key={group.provider} className="min-w-0 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${group.provider === "googleAds" ? "bg-blue-100 text-blue-700" : "bg-indigo-100 text-indigo-700"}`}>
-                                {group.provider === "googleAds" ? <GoogleIcon sx={{ fontSize: 16 }} /> : <FacebookRoundedIcon sx={{ fontSize: 16 }} />}
-                              </span>
-                              <span className="truncate text-xs font-extrabold text-slate-800">{group.provider === "googleAds" ? "Google Ads" : "Meta Ads"}</span>
-                            </div>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {group.formats.map((format) => <span key={format} className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">{format}</span>)}
-                            </div>
-                            {group.placements.length > 0 && (
-                              <p className="mt-2 break-words text-[10px] leading-4 text-slate-500">{group.placements.join(" · ")}</p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
                       <Divider sx={{ my: 2 }} />
                       <div className="mt-auto flex flex-col gap-2 sm:flex-row">
                         <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
                           Preview
                         </Button>
                         <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
-                          {navigating ? "Opening…" : "Customize template"}
+                          {navigating ? "Opening…" : "Use template"}
                         </Button>
                       </div>
                     </CardContent>

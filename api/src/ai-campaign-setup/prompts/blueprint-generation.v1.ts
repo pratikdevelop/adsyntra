@@ -28,15 +28,19 @@ Important operating rules:
 export function buildBlueprintGenerationUserPrompt(args: {
   intake: AiCampaignSetupIntake;
   evidenceSources: AiCampaignSetupEvidenceSource[];
-  evidenceSummaries: Array<{ sourceId: string; content: string }>;
   schemaVersion: "1.0.0";
+  researchStatus?: string;
+  researchLimitations?: string[];
 }): string {
   return JSON.stringify({
     task: "Create an evidence-backed business and campaign blueprint for human review.",
     schemaVersion: args.schemaVersion,
     intake: args.intake,
     trustedEvidenceSources: args.evidenceSources,
-    evidenceSummaries: args.evidenceSummaries,
+    research: {
+      status: args.researchStatus ?? "UNAVAILABLE",
+      limitations: (args.researchLimitations ?? []).slice(0, 4),
+    },
     requiredOutputRules: {
       output: "One JSON object only",
       preserveUserBusinessName: true,

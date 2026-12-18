@@ -274,19 +274,18 @@ export default function OnboardingAiCampaignPage() {
         setProfile(business);
         void loadTemplates(business, runPayload.run.primaryGoal);
 
-        if (runPayload.run.aiCampaignDraft) {
-          setDraft(runPayload.run.aiCampaignDraft);
-        } else {
-          const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
-            method: "POST",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify({}),
-            cache: "no-store",
-          });
-          const payload = await response.json().catch(() => ({})) as DraftResponse;
-          if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
-          setDraft(payload.draft);
-        }
+        // Always ask the server for the canonical saved draft. The API reuses
+        // existing generations and deterministically backfills providerDrafts
+        // for older onboarding runs without another AI generation.
+        const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({})) as DraftResponse;
+        if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
+        setDraft(payload.draft);
       } catch (error) {
         setDraftError(error instanceof Error ? error.message : "Unable to prepare your AI campaign draft.");
       } finally {

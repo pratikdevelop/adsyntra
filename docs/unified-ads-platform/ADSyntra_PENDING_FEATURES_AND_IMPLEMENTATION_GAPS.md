@@ -14,7 +14,7 @@ The current project is more advanced than the October and November 20 research n
 
 The main risk is no longer simply “missing modules”. Several screens expose more functionality than the live provider execution path can safely deliver. The most important examples are:
 
-1. **Meta Ad Creative has a hard-coded existing-post fallback.** In `api/src/metaadsAPI/services/campaign-creation.ts`, the creative service assigns an existing Page post ID when the request does not provide one. This makes the normal new-creative path unreachable by default. Fix this before relying on live Meta creative creation.
+1. **Meta live execution remains a limited capability, not a general provider release.** The earlier META-01 hard-coded existing-post fallback has been removed in current source. A guarded Single Image subset is now enabled for Website Sales/Traffic and Page-owned Instant Form Leads. Video, Carousel, Catalog DPA and other objectives/destinations remain separately gated or preview-only; Meta still needs provider-side verification and external permission/configuration readiness.
 2. **Google's global campaign creation route only dispatches Search, Display and Performance Max.** Other visible or partially prepared campaign types are rejected by the global execution route. Some lower-level Demand Gen helpers exist, but that is not a complete campaign workflow.
 3. **Google Proximity Radius Targeting is not present in the current source.** Pass 4.1A and 4.1B are present; Pass 4.1C remains pending.
 4. **Meta Catalog and Product Set lookup routes exist in the backend, but the Campaign Creation page does not yet call them.** The selector workflow is therefore incomplete.
@@ -52,7 +52,7 @@ A lookup route returning an empty list is not proof that the provider resource d
 | Campaign persistence | IMPLEMENTED IN SOURCE | Campaign model and create/list/details/update-related routes are present. |
 | Campaign-level rename/status/delete/retry paths | IMPLEMENTED IN SOURCE | Campaign endpoints include rename, status, delete and retry/resume-related handlers. Each action still needs end-to-end regression tests. |
 | Google Search, Display and Performance Max execution | IMPLEMENTED IN SOURCE | These are the only three campaign types currently dispatched by the global Google campaign creation route. |
-| Meta Campaign → Ad Set → Creative → Ad orchestration | PARTIAL | The orchestration exists, but the current creative implementation has the blocker described in Section 4.1. |
+| Meta Campaign → Ad Set → Creative → Ad orchestration | PARTIAL | New Single Image Website Sales/Traffic and Page-owned Instant Form Leads have guarded live source paths; full Video/Carousel/Catalog and other objective/destination workflows remain incomplete. See the PRA-26 release note in Section 4.1. |
 
 ### 3.2 Pass 2 — Meta account-owned resources
 
@@ -102,25 +102,35 @@ These were also tested in earlier work discussions. Keep them as existing functi
 
 ## 4. Confirmed gaps and incomplete implementation areas
 
-## 4.1 Critical — fix before trusting live Meta creative creation
+## 4.1 Meta live-creation capability and remaining release gates
 
-### META-01 — Remove the hard-coded existing Page post fallback
+### META-01 — Existing Page-post fallback removed in source
 
-**Status:** CONFIRMED DEFECT IN SOURCE  
-**Priority:** P0 — live-creation blocker  
-**Evidence:** `api/src/metaadsAPI/services/campaign-creation.ts`, inside `createMetaAdsAdCreative` (around the existing-post selection logic).
+**Status:** FIXED IN CURRENT SOURCE; provider verification pending  
+**Priority:** P0 closed for source defect; final provider release remains gated  
+**Evidence:** `api/src/metaadsAPI/services/campaign-creation.ts`, `createMetaAdsAdCreative`.
 
-The service sets an existing-post ID when `input.existingPostId` is empty. Because that value is always non-empty after the fallback, the service takes the `object_story_id` existing-post branch instead of building a new `object_story_spec` image/link creative.
+The current service treats existing-post mode as explicit opt-in. When no `existingPostId` is supplied, a Single Image creative is built through a new `object_story_spec` using the selected Page, uploaded image hash or HTTPS image URL, copy, destination and CTA. The route and service validate the new creative before provider mutation.
 
-**Required work:**
+**Current guarded live subset (source implementation):**
 
-- Make existing-post mode explicitly opt-in; never inject a demo post ID.
-- When no existing post is selected, validate the selected Page, image hash or supported image URL, destination URL, text, headline and CTA, then create a new creative.
-- Ensure any selected existing post belongs to the selected Page and is user-authorized.
-- Add a test proving that an ordinary new-image request creates a new `object_story_spec` rather than referencing an existing post.
-- Remove any test/demo resource IDs from live defaults and reject them server-side.
+- `OUTCOME_SALES + OFFSITE_CONVERSIONS + WEBSITE + SINGLE_IMAGE`
+- `OUTCOME_TRAFFIC + LANDING_PAGE_VIEWS + WEBSITE + SINGLE_IMAGE`
+- `OUTCOME_TRAFFIC + LINK_CLICKS + WEBSITE + SINGLE_IMAGE`
+- `OUTCOME_LEADS + LEAD_GENERATION + INSTANT_FORM + SINGLE_IMAGE`
+- `OUTCOME_LEADS + OFFSITE_CONVERSIONS + WEBSITE + SINGLE_IMAGE`
 
-**Acceptance criteria:** A new image ad can complete validate-only and confirmed live creation using the selected account/Page and newly uploaded image; an existing-post ad works only when the user deliberately selects a valid post.
+All other Meta formats/objective/destination combinations fail closed for live creation. Video and Carousel remain available as planning/preview specifications only. Catalog Dynamic Product Ads use their own server-side environment flag and stricter Catalog/Product Set validation.
+
+**Live execution safeguards:**
+
+- Explicit `confirm:true` is required; the created Campaign, Ad Set and Ad remain PAUSED.
+- The selected Ad Account and Page are revalidated. The Page must be accessible to the connected identity and expose the `ADVERTISE` task.
+- `ads_management` and Page discovery permission are checked; Instant Form Lead Ads additionally require `pages_manage_ads` and `pages_read_engagement`. The form must belong to the selected Page.
+- Website destinations must be HTTPS; Pixel/Dataset and conversion resources are checked by the existing account-scoped prerequisite path.
+- Upload/creative/Ad resource checkpoints are persisted by the existing route, so partial provider failure is not described as a successful complete campaign.
+
+**Remaining release gates:** Meta Login for Business must request and grant the required scopes; any needed App Review/Advanced Access must be approved by the Meta app owner. Confirm the deployed `META_GRAPH_API_VERSION` / `META_ADS_API_VERSION` values and align Meta modules. Run validate-only plus an authorized test-account live create with PAUSED status, persistence/retry checks and final QA before calling this production-certified. No provider-side Meta mutation was performed for the PRA-26 source change.
 
 ### META-02 — Make the creative UI match the real backend capability
 

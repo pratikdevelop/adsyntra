@@ -63,6 +63,8 @@ export interface CampaignTemplateMarketingPlaybook {
       destinationType?: "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP";
       supportedCreativeFormats?: CampaignCreativeFormat[];
       previewOnlyCreativeFormats?: CampaignCreativeFormat[];
+      supportedCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      previewOnlyCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
       rationale: string; destinationIntent: string; prerequisites: string[]; limitation?: string;
     };
   };

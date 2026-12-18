@@ -62,6 +62,9 @@ router.post("/preflight", async (req: Request, res: Response) => {
       let accountMessage = "No active AdSyntra account connection was found for this provider/account selection.";
       let accountCanAdvertise: boolean | null = null;
       let adsManagementPermission: "granted" | "declined" | "expired" | "not_granted" | "unknown" = "unknown";
+      let pagesShowListPermission: "granted" | "declined" | "expired" | "not_granted" | "unknown" = "unknown";
+      let pagesManageAdsPermission: "granted" | "declined" | "expired" | "not_granted" | "unknown" = "unknown";
+      let pagesReadEngagementPermission: "granted" | "declined" | "expired" | "not_granted" | "unknown" = "unknown";
       let prerequisiteError: string | null = null;
       const warnings: string[] = [];
 
@@ -116,6 +119,15 @@ router.post("/preflight", async (req: Request, res: Response) => {
             adsManagementPermission = readiness.permissions.find((permission) =>
               permission.name === "ads_management",
             )?.state ?? "unknown";
+            pagesShowListPermission = readiness.permissions.find((permission) =>
+              permission.name === "pages_show_list",
+            )?.state ?? "unknown";
+            pagesManageAdsPermission = readiness.permissions.find((permission) =>
+              permission.name === "pages_manage_ads",
+            )?.state ?? "unknown";
+            pagesReadEngagementPermission = readiness.permissions.find((permission) =>
+              permission.name === "pages_read_engagement",
+            )?.state ?? "unknown";
             warnings.push(...readiness.warnings);
 
             if (
@@ -158,6 +170,9 @@ router.post("/preflight", async (req: Request, res: Response) => {
         accountMessage,
         accountCanAdvertise,
         adsManagementPermission,
+        pagesShowListPermission,
+        pagesManageAdsPermission,
+        pagesReadEngagementPermission,
         prerequisiteError,
         warnings,
       });
@@ -179,7 +194,7 @@ router.post("/preflight", async (req: Request, res: Response) => {
       checkedAt: new Date().toISOString(),
       overallStatus,
       providers,
-      notice: "This preflight does not create or modify provider resources. Google still requires its provider validate-only request; Meta checks the selected account, permissions and configured campaign prerequisites. Final live eligibility remains subject to provider validation and the campaign creation gate.",
+      notice: "This preflight does not create or modify provider resources. Google still requires its provider validate-only request. Meta checks the selected account, ads_management and pages_show_list permissions, Page identity and campaign resources; Instant Form Lead Ads additionally require pages_manage_ads and pages_read_engagement. Final live eligibility remains subject to the configured Meta Login for Business scopes, provider validation and the campaign creation gate.",
     });
   } catch (error) {
     if (error instanceof CampaignRequestValidationError) {

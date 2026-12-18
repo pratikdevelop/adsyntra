@@ -2,6 +2,8 @@ import { Router, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { getAuth } from "@clerk/express";
 import BusinessProfileModel from "../models/business-profile.model.js";
+import UserModel from "../models/user.model.js";
+import { validateCampaignTemplateFinderContext } from "../campaign-templates/campaign-template-context.validation.js";
 import {
   CampaignTemplateValidationError,
   isCampaignTemplateObjective,
@@ -17,6 +19,13 @@ import {
 import {
   suggestCampaignTemplatePersonalization,
 } from "../campaign-templates/campaign-template-personalization.service.js";
+import {
+  CampaignTemplateKeywordAssistanceValidationError,
+  validateCampaignTemplateKeywordAssistanceRequest,
+} from "../campaign-templates/campaign-template-keyword-assistance.validation.js";
+import {
+  assistCampaignTemplateKeywords,
+} from "../campaign-templates/campaign-template-keyword-assistance.service.js";
 
 const router = Router();
 
@@ -31,6 +40,17 @@ const personalizationSuggestionsLimiter = rateLimit({
   },
 });
 
+const keywordAssistanceLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many AI keyword requests. Please wait a moment and try again.",
+  },
+});
+
 function readOptionalQueryString(
   value: unknown,
   field: string,
@@ -41,6 +61,80 @@ function readOptionalQueryString(
   }
   return value;
 }
+
+router.get("/context", async (req: Request, res: Response) => {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+
+  try {
+    const user = await UserModel.findOne({ clerkUserId: userId })
+      .select("preferences.campaignTemplateFinder")
+      .lean()
+      .exec();
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      context: user?.preferences?.campaignTemplateFinder ?? null,
+    });
+  } catch (error) {
+    console.error("[Campaign Templates] Failed to load saved Template Finder context:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load your saved business details right now.",
+    });
+  }
+});
+
+router.put("/context", async (req: Request, res: Response) => {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required." });
+  }
+
+  let context;
+  try {
+    context = validateCampaignTemplateFinderContext(req.body);
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Invalid Template Finder details.",
+    });
+  }
+
+  try {
+    const user = await UserModel.findOneAndUpdate(
+      { clerkUserId: userId },
+      {
+        $set: { "preferences.campaignTemplateFinder": context },
+        $setOnInsert: { clerkUserId: userId },
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+      },
+    )
+      .select("preferences.campaignTemplateFinder")
+      .lean()
+      .exec();
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      message: "Template Finder business details saved.",
+      context: user?.preferences?.campaignTemplateFinder ?? context,
+    });
+  } catch (error) {
+    console.error("[Campaign Templates] Failed to save Template Finder context:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save your business details right now.",
+    });
+  }
+});
 
 router.get("/", async (req: Request, res: Response) => {
   const { userId } = getAuth(req);
@@ -199,6 +293,69 @@ router.post(
       return res.status(502).json({
         success: false,
         message: "Unable to generate personalization suggestions right now.",
+      });
+    }
+  },
+);
+
+
+router.post(
+  "/keyword-assistance",
+  keywordAssistanceLimiter,
+  async (req: Request, res: Response) => {
+    const { userId } = getAuth(req);
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+    }
+
+    let input;
+    try {
+      input = validateCampaignTemplateKeywordAssistanceRequest(req.body);
+    } catch (error) {
+      if (error instanceof CampaignTemplateKeywordAssistanceValidationError) {
+        return res.status(400).json({
+          success: false,
+          message: error.message,
+        });
+      }
+      throw error;
+    }
+
+    if (!process.env.GROQ_API_KEY?.trim()) {
+      return res.status(503).json({
+        success: false,
+        message: "AI keyword suggestions are temporarily unavailable.",
+      });
+    }
+
+    try {
+      const data = await assistCampaignTemplateKeywords(input);
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(200).json({ success: true, data });
+    } catch (error) {
+      if (error instanceof CampaignTemplateKeywordAssistanceValidationError) {
+        console.error("[Campaign Templates] AI keywords failed validation:", error.message);
+        return res.status(502).json({
+          success: false,
+          message: "The AI response did not contain valid Google Ads keywords. Please try again.",
+        });
+      }
+
+      if (error && typeof error === "object" &&
+        "code" in error && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
+        return res.status(504).json({
+          success: false,
+          message: "AI keyword suggestions took too long. Please try again.",
+        });
+      }
+
+      console.error("[Campaign Templates] AI keyword assistance failed:", error);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to generate AI keyword suggestions right now.",
       });
     }
   },

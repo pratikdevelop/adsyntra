@@ -1,4 +1,7 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
+import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
+import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 export interface MetaAdsCreationContext {
@@ -859,19 +862,14 @@ function normalizeAdAccountId(value: string): string {
 }
 
 function getMetaApiVersion(): string {
-  const version =
-    process.env.META_GRAPH_API_VERSION?.trim() ||
-    process.env.META_ADS_API_VERSION?.trim() ||
-    "v26.0";
-
-  if (!/^v\d+\.\d+$/.test(version)) {
+  try {
+    return getMetaGraphApiVersion();
+  } catch {
     throw new MetaAdsCampaignCreationError(
-      "Invalid META_GRAPH_API_VERSION (or legacy META_ADS_API_VERSION). Expected a version such as v26.0.",
+      "Invalid Meta Graph API version configuration.",
       500,
     );
   }
-
-  return version;
 }
 
 export interface MetaAdsBillingCapabilities {
@@ -1258,11 +1256,8 @@ function validateCreateCampaignInput(
     }
   }
 
-  console.log(
-    "Validated Meta Ads Campaign Input:",
-    input,
-    "Normalized:",
-  );
+  // Do not log raw campaign input: it may contain advertiser copy,
+  // destination URLs, audience configuration and provider resource IDs.
 
   // 10. Campaign schedule
   const campaignSchedule = normalizeMetaSchedule(
@@ -2990,30 +2985,15 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  console.info("[META AD SET REQUEST DIAGNOSTICS]", {
+  console.info("[META AD SET REQUEST]", {
+    provider: "metaAds",
     apiVersion: context.apiVersion,
-    adAccountId: context.adAccountId,
-    campaignId,
-    name,
-
+    mode: input.validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective,
     optimizationGoal,
     billingEvent,
-
-    destinationType:
-      objectiveValidation.destinationType ?? null,
-
+    destinationType: objectiveValidation.destinationType ?? null,
     budgetLevel,
-    bidStrategy: bidStrategy ?? null,
-
-    targeting: normalizedTargeting,
-
-    promotedObject: input.promoted_object ?? null,
-
-    startTime: normalizedSchedule.startTime ?? null,
-    endTime: normalizedSchedule.endTime ?? null,
-
-    dailyBudgetMinorUnits: dailyBudgetMinorUnits ?? null,
-    lifetimeBudgetMinorUnits: lifetimeBudgetMinorUnits ?? null,
   });
   // 11. Call Meta API
   let response: Response;
@@ -3477,9 +3457,10 @@ export async function createMetaAdsAdCreative(
 
     form.set("object_story_id", existingPostId);
 
-    console.info("[META CREATIVE EXISTING POST MODE]", {
-      pageId,
-      existingPostId,
+    console.info("[META CREATIVE REQUEST]", {
+      provider: "metaAds",
+      format: creativeFormat,
+      mode: "EXISTING_PAGE_POST",
     });
   } else {
     // New unpublished Page post creative
@@ -3883,34 +3864,43 @@ export async function createMetaAdsCampaignForUser(
   const creativeFormat = String(input.creative.format ?? "").trim().toUpperCase();
   const isCatalogDynamicProductAd = creativeFormat === "CATALOG_TEMPLATE";
 
-  // The service layer is a second safety boundary. During this test phase,
-  // live Meta mutations are restricted to the explicitly enabled Catalog DPA
-  // workflow. Validation-only requests remain available without this flag.
+  // The service layer is a second safety boundary. General live creation is
+  // restricted to the explicitly supported Single Image Website/Instant Form
+  // combinations. Video, Carousel and other Meta objective/destination paths
+  // remain validation-only until their end-to-end pipelines are completed.
   if (!validateOnly) {
-    if (!isCatalogDynamicProductAd) {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.",
-        403,
-      );
-    }
-    if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
-        403,
-      );
+    if (isCatalogDynamicProductAd) {
+      if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
+        throw new MetaAdsCampaignCreationError(
+          "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
+          403,
+        );
+      }
+    } else {
+      const support = evaluateMetaLiveCreationSupport(input);
+      if (!support.allowed) {
+        throw new MetaAdsCampaignCreationError(
+          support.reason ?? "This Meta Campaign configuration is not enabled for live creation.",
+          403,
+        );
+      }
     }
     if (confirm !== true) {
       throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation requires confirm:true.",
+        "Live Meta Ads creation requires confirm:true.",
         400,
       );
     }
   }
 
-  console.info("[META ADS CAMPAIGN BUNDLE INPUT]", {
-    userId,
-    selectedAccountId,
-    input,
+  // Keep logs operational and low-sensitivity. Never log advertiser copy,
+  // destination URLs, targeting, Page IDs or raw provider request payloads.
+  console.info("[META ADS CAMPAIGN BUNDLE REQUEST]", {
+    provider: "metaAds",
+    mode: validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective: input.campaign.objective,
+    creativeFormat,
+    destinationType: input.creative.destinationType ?? null,
   });
 
   const budgetLevel = input.campaign.budgetLevel ?? "CAMPAIGN";
@@ -4013,10 +4003,43 @@ export async function createMetaAdsCampaignForUser(
   }
 
   // Resolve credentials only after local configuration and live-mode guards pass.
-  const context = await getMetaAdsCreationContext(
+  // Meta's Lead Ads creation flow requires a Page Access Token for the
+  // Ad Set, Ad Creative and Ad operations. Resolve it from the authenticated
+  // identity and use it only in this in-memory bundle execution context.
+  let context = await getMetaAdsCreationContext(
     userId,
     selectedAccountId,
   );
+  if (input.creative.destinationType === "INSTANT_FORM") {
+    const pageId = input.creative.pageId?.trim() ?? "";
+    if (!/^\d+$/.test(pageId)) {
+      throw new MetaAdsCampaignCreationError(
+        "A numeric Facebook Page ID is required for a Meta Instant Form Lead Ad.",
+        400,
+      );
+    }
+    try {
+      const pageAccessToken = await getAccessiblePageAccessToken(
+        userId,
+        pageId,
+        context.apiVersion,
+      );
+      context = { ...context, accessToken: pageAccessToken };
+    } catch (error) {
+      const record = error && typeof error === "object"
+        ? error as Record<string, unknown>
+        : null;
+      const statusCode = typeof record?.statusCode === "number"
+        ? record.statusCode
+        : 502;
+      throw new MetaAdsCampaignCreationError(
+        error instanceof Error
+          ? error.message
+          : "Unable to resolve a Page Access Token for the selected Meta Lead Ad.",
+        statusCode,
+      );
+    }
+  }
 
   const adSetInput = {
     ...input.adSet,

@@ -115,12 +115,16 @@ import {
 } from "../metaadsAPI/services/meta-pixel-resource-lookups.service.js";
 import {
     evaluateCampaignCreateGate,
+    evaluateMetaLiveCreationSupport,
     getCapabilityConfigurationError,
 } from "../campaign-capabilities/campaign-capability.enforcement.js";
 import {
     MetaCampaignPrerequisiteError,
     validateMetaCampaignPrerequisites,
 } from "../metaadsAPI/services/meta-campaign-prerequisites.service.js";
+import {
+    discoverMetaCampaignAccountReadiness,
+} from "../services/meta-asset-discovery.service.js";
 
 const router = Router();
 
@@ -187,12 +191,22 @@ function isMetaCatalogDynamicProductAdsConfiguration(configuration: unknown): bo
 
 function getMetaCatalogLiveCreationBlockReason(configuration: unknown): string | null {
     if (!isMetaCatalogDynamicProductAdsConfiguration(configuration)) {
-        return "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.";
+        return "Meta Catalog Dynamic Product Ads require the Catalog creative and account-verified Catalog/Product Set selection.";
     }
     if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
         return "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.";
     }
     return null;
+}
+
+function getMetaLiveCreationBlockReason(configuration: unknown): string | null {
+    if (isMetaCatalogDynamicProductAdsConfiguration(configuration)) {
+        return getMetaCatalogLiveCreationBlockReason(configuration);
+    }
+    const support = evaluateMetaLiveCreationSupport(configuration);
+    return support.allowed
+        ? null
+        : support.reason ?? "This Meta campaign configuration is not enabled for live creation.";
 }
 
 type MetaCampaignResourceType = "campaign" | "adSet" | "creative" | "ad";
@@ -4074,12 +4088,12 @@ router.post("/", async (req: Request, res: Response) => {
                 const isPreliminaryMetaCatalogCreative = preliminaryCreativeFormat === "CATALOG_TEMPLATE" && preliminaryMetaCatalog.enabled === true;
 
                 if (!execution.validateOnly) {
-                    const liveBlockReason = getMetaCatalogLiveCreationBlockReason(metaRequest.configuration);
+                    const liveBlockReason = getMetaLiveCreationBlockReason(metaRequest.configuration);
                     if (liveBlockReason) {
                         throw new CampaignRequestValidationError(liveBlockReason);
                     }
                     if (execution.confirm !== true) {
-                        throw new CampaignRequestValidationError("Live Meta Catalog creation requires execution.confirm:true.");
+                        throw new CampaignRequestValidationError("Live Meta Ads creation requires execution.confirm:true.");
                     }
                 }
 
@@ -4087,6 +4101,7 @@ router.post("/", async (req: Request, res: Response) => {
                     "metaAds",
                     metaRequest.providerCampaignType,
                     execution.validateOnly,
+                    metaRequest.configuration,
                 );
                 const optedInCatalogLiveCreation =
                     !execution.validateOnly &&
@@ -4117,13 +4132,62 @@ router.post("/", async (req: Request, res: Response) => {
                     externalAccountId: metaRequest.accountId,
                     status: "active",
                 })
-                    .select("_id externalAccountId")
+                    .select("_id externalAccountId name providerData")
                     .lean();
 
                 if (!ownedMetaAccount) {
                     throw new Error(
                         "The selected Meta Ads account does not belong to this user or is not active.",
                     );
+                }
+
+                if (!execution.validateOnly) {
+                    const readinessContext = await getMetaAdsCreationContext(
+                        userId,
+                        metaRequest.accountId,
+                    );
+                    const accountReadiness = await discoverMetaCampaignAccountReadiness(
+                        readinessContext.accessToken,
+                        {
+                            externalAccountId: metaRequest.accountId,
+                            name: typeof ownedMetaAccount.name === "string" ? ownedMetaAccount.name : "",
+                            ...(ownedMetaAccount.providerData && typeof ownedMetaAccount.providerData === "object"
+                                ? { providerData: ownedMetaAccount.providerData as Record<string, unknown> }
+                                : {}),
+                        },
+                    );
+                    const permissionState = (name: string) =>
+                        accountReadiness.permissions.find((permission) => permission.name === name)?.state ?? "unknown";
+
+                    if (
+                        accountReadiness.account?.readiness !== "ready" ||
+                        accountReadiness.account.userAccess.canAdvertise !== true
+                    ) {
+                        throw new CampaignRequestValidationError(
+                            accountReadiness.account?.message ??
+                            "Meta could not confirm that the connected identity can advertise on this Ad Account.",
+                        );
+                    }
+                    for (const permission of ["ads_management", "pages_show_list"]) {
+                        if (permissionState(permission) !== "granted") {
+                            throw new CampaignRequestValidationError(
+                                `Meta live creation requires the ${permission} permission to be granted in Login for Business. Reconnect the account after updating the Meta app permission configuration.`,
+                            );
+                        }
+                    }
+
+                    const destinationValue = getConfigValue(preliminaryMetaCreative, "destination");
+                    const destination = isRecord(destinationValue) ? destinationValue : {};
+                    const destinationType = String(getConfigValue(destination, "type") ?? "WEBSITE").trim().toUpperCase();
+                    if (destinationType === "INSTANT_FORM") {
+                        for (const permission of ["pages_manage_ads", "pages_read_engagement"]) {
+                            if (permissionState(permission) !== "granted") {
+                                throw new CampaignRequestValidationError(
+                                    `Meta Instant Form Lead Ads require the ${permission} permission. Add it to the Meta Login for Business configuration, complete any required App Review/Advanced Access, then reconnect.`,
+                                );
+                            }
+                        }
+                    }
                 }
 
                 // Phase 2B: resolve every Page, Pixel, Custom Conversion,

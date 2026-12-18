@@ -59,8 +59,13 @@ export interface CampaignTemplateMarketingPlaybook {
     };
     metaAds?: {
       availability: "SUPPORTED" | "PREVIEW_ONLY" | "UNSUPPORTED";
-      objective: CampaignTemplateObjective; optimizationGoal: string; rationale: string;
-      destinationIntent: string; prerequisites: string[]; limitation?: string;
+      objective: CampaignTemplateObjective; optimizationGoal: string;
+      destinationType?: "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP";
+      supportedCreativeFormats?: CampaignCreativeFormat[];
+      previewOnlyCreativeFormats?: CampaignCreativeFormat[];
+      supportedCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      previewOnlyCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      rationale: string; destinationIntent: string; prerequisites: string[]; limitation?: string;
     };
   };
   creativePlan: { concept: string; copyApproach: string; formatRecommendations: string[]; requiredAssets: string[]; destinationIntent: string };

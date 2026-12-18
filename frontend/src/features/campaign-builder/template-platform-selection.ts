@@ -61,6 +61,32 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     "SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_PROMOTION",
   ], "");
   const app = meta && objective === "APP_PROMOTION";
+  const metaPlan = start.kind === "restored"
+    ? start.marketingPlaybook?.providerPlans.metaAds
+    : undefined;
+  const metaOptimizationGoal = metaPlan?.optimizationGoal ||
+    metaField("metaOptimizationGoal") ||
+    "OFFSITE_CONVERSIONS";
+  const metaHierarchyFormats = start.kind === "restored"
+    ? start.creativeFormats.filter((format) => format.provider === "metaAds").map((format) => format.format)
+    : [];
+  const metaSupportedCreativeFormats = [
+    ...new Set(metaPlan?.supportedCreativeFormats ?? metaHierarchyFormats),
+  ];
+  const metaPreviewOnlyCreativeFormats = [
+    ...new Set(metaPlan?.previewOnlyCreativeFormats ?? []),
+  ];
+  const requestedMetaFormat = metaField("metaCreativeFormat");
+  const defaultMetaFormat = requestedMetaFormat === "SINGLE_VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE";
+  const metaCreativeFormat = metaSupportedCreativeFormats.length
+    ? metaSupportedCreativeFormats.includes(defaultMetaFormat as typeof metaSupportedCreativeFormats[number])
+      ? defaultMetaFormat
+      : metaSupportedCreativeFormats[0]
+    : defaultMetaFormat;
+  const metaDestinationType = metaPlan?.destinationType ??
+    (metaOptimizationGoal === "LEAD_GENERATION" ? "INSTANT_FORM" :
+      metaOptimizationGoal === "CONVERSATIONS" ? "MESSAGING" :
+        metaOptimizationGoal === "APP_INSTALLS" ? "APP" : "WEBSITE");
   const ratios = ["1:1", "4:5", "9:16", "16:9", "1.91:1"] as const;
   return {
     templateName, businessName, websiteUrl, objective,
@@ -77,9 +103,11 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleUrl: google ? websiteUrl : "",
     pmax,
     metaAdSetName: campaign?.metaAds?.adSets[0]?.name ?? "",
-    metaOptimizationGoal: metaField("metaOptimizationGoal") || "OFFSITE_CONVERSIONS",
-    metaDestinationType: app ? "APP" : "WEBSITE",
-    metaCreativeFormat: metaField("metaCreativeFormat") === "SINGLE_VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE",
+    metaOptimizationGoal,
+    metaDestinationType: app ? "APP" : metaDestinationType,
+    metaCreativeFormat,
+    metaSupportedCreativeFormats,
+    metaPreviewOnlyCreativeFormats,
     metaCallToAction: oneOf(metaField("metaCallToAction"),
       ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
     metaUrl: meta ? websiteUrl : "",

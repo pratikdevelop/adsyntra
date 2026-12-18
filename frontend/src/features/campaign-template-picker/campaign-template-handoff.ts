@@ -148,7 +148,61 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
       typeof meta.rationale !== "string" ||
       typeof meta.destinationIntent !== "string" ||
       !isTemplateStringArray(meta.prerequisites) ||
-      (meta.limitation !== undefined && typeof meta.limitation !== "string")
+      (meta.limitation !== undefined && typeof meta.limitation !== "string") ||
+      (meta.destinationType !== undefined && !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(meta.destinationType as string)) ||
+      (meta.supportedCreativeFormats !== undefined && (
+        !isTemplateStringArray(meta.supportedCreativeFormats) ||
+        !meta.supportedCreativeFormats.every(format => ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(format))
+      )) ||
+      (meta.previewOnlyCreativeFormats !== undefined && (
+        !isTemplateStringArray(meta.previewOnlyCreativeFormats) ||
+        !meta.previewOnlyCreativeFormats.every(format => ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(format))
+      )) ||
+      (meta.supportedCreativeFormatDetails !== undefined && (
+        !Array.isArray(meta.supportedCreativeFormatDetails) ||
+        !meta.supportedCreativeFormatDetails.every((detail) =>
+          isTemplateRecord(detail) &&
+          detail.provider === "metaAds" &&
+          ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(detail.format as string) &&
+          isTemplateRecord(detail.media) &&
+          (detail.format === "CAROUSEL"
+            ? Array.isArray(detail.media.cards) && detail.media.cards.length > 0 &&
+              detail.media.cards.every((card) =>
+                isTemplateRecord(card) && isTemplateRecord(card.media) &&
+                isTemplateStringArray(card.media.aspectRatios) && card.media.aspectRatios.length > 0
+              )
+            : isTemplateStringArray(detail.media.aspectRatios) && detail.media.aspectRatios.length > 0) &&
+          Array.isArray(detail.placements) && detail.placements.length > 0 &&
+          isTemplateStringArray(detail.placements) &&
+          Array.isArray(detail.placementRequirements) && detail.placementRequirements.length > 0 &&
+          isTemplateRecord(detail.copyRequirements)
+        )
+      )) ||
+      (meta.previewOnlyCreativeFormatDetails !== undefined && (
+        !Array.isArray(meta.previewOnlyCreativeFormatDetails) ||
+        !meta.previewOnlyCreativeFormatDetails.every((detail) =>
+          isTemplateRecord(detail) &&
+          detail.provider === "metaAds" &&
+          ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(detail.format as string) &&
+          isTemplateRecord(detail.media) &&
+          (detail.format === "CAROUSEL"
+            ? Array.isArray(detail.media.cards) && detail.media.cards.length > 0 &&
+              detail.media.cards.every((card) =>
+                isTemplateRecord(card) && isTemplateRecord(card.media) &&
+                isTemplateStringArray(card.media.aspectRatios) && card.media.aspectRatios.length > 0
+              )
+            : isTemplateStringArray(detail.media.aspectRatios) && detail.media.aspectRatios.length > 0) &&
+          Array.isArray(detail.placements) && detail.placements.length > 0 &&
+          isTemplateStringArray(detail.placements) &&
+          Array.isArray(detail.placementRequirements) && detail.placementRequirements.length > 0 &&
+          isTemplateRecord(detail.copyRequirements)
+        )
+      )) ||
+      (meta.availability === "SUPPORTED" && (
+        !isTemplateStringArray(meta.supportedCreativeFormats) ||
+        !meta.supportedCreativeFormats.includes("SINGLE_IMAGE") ||
+        !["WEBSITE", "INSTANT_FORM"].includes(meta.destinationType as string)
+      ))
     )) return false;
 
   const creative = value.creativePlan;

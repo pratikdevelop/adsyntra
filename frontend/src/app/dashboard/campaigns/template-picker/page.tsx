@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import {
@@ -27,8 +27,9 @@ import {
   TextField,
   Tooltip,
   Typography,
+  ThemeProvider,
 } from "@mui/material";
-import { alpha, useTheme } from "@mui/material/styles";
+import { alpha, createTheme, useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
@@ -41,12 +42,10 @@ import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
-import { authenticatedApiRequest } from "@/lib/api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import { saveTemplateHandoff, prepareTemplateHandoff, truncateSafe, getTemplateCreativeFormats } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
@@ -55,6 +54,7 @@ import {
   type CampaignStarterTemplate,
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
+  type CampaignTemplateProvider,
   type CampaignTemplatePersonalizationData,
   type CampaignTemplateMarketingPlaybook,
   type CampaignTemplateRecommendation,
@@ -69,8 +69,8 @@ import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/te
 // Constants
 // ---------------------------------------------------------------------------
 
-const OBJECTIVE_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
-  { value: "ALL", label: "All objectives" },
+const GOAL_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
+  { value: "ALL", label: "All goals" },
   { value: "LEADS", label: "Leads" },
   { value: "SALES", label: "Sales" },
   { value: "WEBSITE_TRAFFIC", label: "Website traffic" },
@@ -106,6 +106,26 @@ interface SavedBusinessProfile {
 
 interface BusinessProfileApiResponse {
   profile?: SavedBusinessProfile | null;
+}
+
+interface SavedTemplateFinderContext {
+  businessName: string;
+  businessDescription: string;
+  websiteUrl: string;
+  personalization: {
+    productOrService: string;
+    targetCustomer: string;
+    differentiator: string;
+    workflow: string;
+    offer: string;
+    locationOverride: string;
+  };
+}
+
+interface TemplateFinderContextApiResponse {
+  success?: boolean;
+  context?: SavedTemplateFinderContext | null;
+  message?: string;
 }
 
 type ProfileStatus = "LOADING" | "LOADED" | "MISSING" | "ERROR";
@@ -211,7 +231,7 @@ function TemplateCreativeArtwork({
 
   const brand = businessName?.trim() || "[Brand Name]";
   const bg = c.backgroundColor || "#f5f6f8";
-  const accent = c.accentColor || "#4f46e5";
+  const accent = c.accentColor || "#B8873B";
   const text = c.textColor || "#111827";
   const ratioCss = (c.aspectRatio || "4:5").replace(":", " / ");
   const conceptLabel = c.layout === "PRODUCT_HERO"
@@ -245,8 +265,8 @@ function TemplateCreativeArtwork({
       <Box
         sx={{
           position: "relative",
-          height: compact ? 210 : "auto",
-          minHeight: compact ? 210 : 320,
+          height: compact ? 176 : "auto",
+          minHeight: compact ? 176 : 320,
           aspectRatio: compact ? "auto" : ratioCss,
           overflow: "hidden",
           display: "flex",
@@ -326,34 +346,6 @@ function TemplateCreativeArtwork({
     </div>
   );
 }
-
-function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
-  const grouped = new Map<string, { formats: Set<string>; placements: Set<string> }>();
-  for (const provider of template.providers ?? []) {
-    grouped.set(provider, { formats: new Set<string>(), placements: new Set<string>() });
-  }
-  for (const format of getTemplateCreativeFormats(template)) {
-    const current = grouped.get(format.provider) ?? { formats: new Set<string>(), placements: new Set<string>() };
-    current.formats.add(format.format.replace(/_/g, " ").replace("SINGLE ", ""));
-    for (const placement of format.placements) current.placements.add(placement.replace(/_/g, " "));
-    grouped.set(format.provider, current);
-  }
-  return [...grouped.entries()].map(([provider, values]) => ({
-    provider,
-    formats: values.formats.size > 0
-      ? [...values.formats]
-      : provider === "googleAds" && template.googleCampaignType === "SEARCH"
-        ? ["Text-only search"]
-        : provider === "googleAds" && template.googleCampaignType === "PERFORMANCE_MAX"
-          ? ["Performance Max Asset Group"]
-          : ["Campaign setup"],
-    placements: [...values.placements],
-  }));
-}
-
-// ---------------------------------------------------------------------------
-// Skeleton
-// ---------------------------------------------------------------------------
 
 function TemplateCardSkeleton() {
   return (
@@ -435,154 +427,156 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
     ...(playbook.providerPlans.googleAds ? [{
       provider: "Google Ads",
       availability: playbook.providerPlans.googleAds.availability,
-      summary: `${playbook.providerPlans.googleAds.campaignType.replace(/_/g, " ")} · ${playbook.providerPlans.googleAds.performanceGoal.replace(/_/g, " ")}`,
-      destination: playbook.providerPlans.googleAds.destinationIntent,
-      prerequisites: playbook.providerPlans.googleAds.prerequisites,
+      summary: playbook.providerPlans.googleAds.campaignType.replace(/_/g, " "),
+      limitation: "",
     }] : []),
     ...(playbook.providerPlans.metaAds ? [{
       provider: "Meta Ads",
       availability: playbook.providerPlans.metaAds.availability,
-      summary: `${playbook.providerPlans.metaAds.objective.replace(/_/g, " ")} · ${playbook.providerPlans.metaAds.optimizationGoal.replace(/_/g, " ")}`,
-      destination: playbook.providerPlans.metaAds.destinationIntent,
-      prerequisites: playbook.providerPlans.metaAds.prerequisites,
+      summary: playbook.providerPlans.metaAds.objective.replace(/_/g, " "),
+      limitation: playbook.providerPlans.metaAds.limitation ?? "",
     }] : []),
   ];
+  const primaryAudience = playbook.audienceSegments[0];
+  const limitedProviders = providerRows.filter((row) => row.availability !== "SUPPORTED" || row.limitation);
+
   return (
     <Stack spacing={2.25}>
-      <Alert severity="info" variant="outlined">
-        <strong>Prefilled:</strong> campaign objective/type, the playbook&apos;s purposeful campaign hierarchy, editable copy frameworks and provider creative requirements.
-        <br />
-        <strong>Still to confirm:</strong> destination URL, budget, bidding, schedule, connected account, conversion action/tracking resources, location/audience selections and final media assets. Nothing here activates targeting or launches a campaign.
-      </Alert>
-      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+      <Box
+        sx={{
+          p: { xs: 2, sm: 2.5 },
+          border: 1,
+          borderColor: "divider",
+          borderRadius: 3,
+          bgcolor: "background.paper",
+          backgroundImage: (theme) => theme.palette.mode === "dark"
+            ? `linear-gradient(145deg, ${alpha(theme.palette.primary.main, 0.10)}, transparent 58%)`
+            : `linear-gradient(145deg, ${alpha(theme.palette.primary.main, 0.055)}, transparent 62%)`,
+        }}
+      >
+        <Stack direction="row" spacing={0.8} useFlexGap flexWrap="wrap" alignItems="center">
           <Chip size="small" color="primary" label={playbook.useCaseLabel} />
           <Chip size="small" variant="outlined" label={playbook.strategy.funnelStage.toLowerCase()} />
-          <Chip size="small" variant="outlined" label={playbook.verticalId.replace(/_/g, " ")} />
-          {playbook.subIndustry && <Chip size="small" variant="outlined" label={playbook.subIndustry} />}
-          {playbook.version && <Chip size="small" variant="outlined" label={`Playbook v${playbook.version}`} />}
-          {playbook.lifecycleStatus && <Chip size="small" variant="outlined" color={playbook.lifecycleStatus === "ACTIVE" ? "success" : "warning"} label={playbook.lifecycleStatus.toLowerCase()} />}
         </Stack>
-        <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
-        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.75 }}>Primary customer action</Typography>
-        <Typography variant="body2">{playbook.strategy.primaryAction}</Typography>
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div>
-            <Typography variant="caption" color="text.secondary" fontWeight={800}>USE THIS WHEN</Typography>
-            {playbook.strategy.whenToUse.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-          </div>
-          <div>
-            <Typography variant="caption" color="text.secondary" fontWeight={800}>AVOID WHEN</Typography>
-            {playbook.strategy.whenNotToUse.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-          </div>
-        </div>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.75 }}>MESSAGE ANGLES</Typography>
-        <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
-          {playbook.strategy.messageAngles.map(angle => (
-            <Box key={angle.id} sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-              <Typography variant="body2" fontWeight={750}>{angle.label}</Typography>
-              <Typography variant="caption" color="text.secondary">{angle.angle}</Typography>
-              {angle.proofRequired.length > 0 &&
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Confirm: {angle.proofRequired.join(" · ")}</Typography>}
-            </Box>
-          ))}
-        </div>
-      </Box>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Best-fit business</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{playbook.businessFit.summary}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>PRODUCT CATEGORIES</Typography>
-          <Typography variant="body2">{playbook.businessFit.productCategories.join(" · ")}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>BUSINESS MODELS</Typography>
-          <Typography variant="body2">{playbook.businessFit.businessModels.map(v => v.replace(/_/g, " ")).join(" · ")}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>NOT A FIT WHEN</Typography>
-          {playbook.businessFit.notSuitableFor.map(item => <Typography key={item} variant="body2" color="text.secondary">• {item}</Typography>)}
-        </Box>
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Audience segments</Typography>
-          {playbook.audienceSegments.map(segment => (
-            <Box key={segment.id} sx={{ mt: 1.25 }}>
-              <Typography variant="body2" fontWeight={750}>{segment.label}</Typography>
-              <Typography variant="body2" color="text.secondary">{segment.intent}</Typography>
-              <Typography variant="caption" color="text.secondary">{segment.rationale}</Typography>
-            </Box>
-          ))}
-        </Box>
-      </div>
-      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-        <Typography variant="subtitle2" fontWeight={850}>Provider plan</Typography>
-        <Stack spacing={1.5} sx={{ mt: 1.25 }}>
-          {providerRows.map(row => (
-            <Box key={row.provider} sx={{ p: 1.5, borderRadius: 2, bgcolor: "background.default" }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                <Typography variant="body2" fontWeight={800}>{row.provider}</Typography>
-                <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
-              </Stack>
-              <Typography variant="body2" sx={{ mt: 0.5 }}>{row.summary}</Typography>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Destination: {row.destination}</Typography>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Prerequisites: {row.prerequisites.join(" · ")}</Typography>
-              {row.provider === "Meta Ads" && playbook.providerPlans.metaAds?.limitation &&
-                <Alert severity="warning" sx={{ mt: 1 }}>{playbook.providerPlans.metaAds.limitation}</Alert>}
-            </Box>
-          ))}
-        </Stack>
-        {playbook.providerPlans.googleAds?.adGroups?.map(group => (
-          <Box key={group.id} sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-            <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
-            <Typography variant="body2" color="text.secondary">{group.purpose} {group.rationale}</Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (recommendation only; not applied): {group.keywordThemes.join(" · ")}</Typography>
-            {group.suggestedMatchType && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Suggested starting match type: {group.suggestedMatchType} · Available choices: {(group.matchTypeOptions ?? ["BROAD", "PHRASE", "EXACT"]).join(" / ")}</Typography>}
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-              Negative keyword themes (review before use): {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "No negative themes pre-filled; review real search terms before excluding traffic."}
+        <Typography variant="overline" color="text.secondary" fontWeight={800} sx={{ display: "block", mt: 2, letterSpacing: ".09em" }}>
+          THE STRATEGY
+        </Typography>
+        <Typography variant="h5" fontWeight={850} sx={{ mt: 0.25, letterSpacing: "-.025em", lineHeight: 1.25 }}>
+          {playbook.strategy.businessProblem}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.75, maxWidth: 900 }}>
+          {playbook.strategy.whyThisFits}
+        </Typography>
+
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: primaryAudience ? "repeat(2, minmax(0, 1fr))" : "1fr" }, gap: 1.25, mt: 2.25 }}>
+          <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={850} sx={{ letterSpacing: ".06em" }}>
+              CAMPAIGN OUTCOME
             </Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Add or edit actual keywords in the Search Ad Group. These template themes are not submitted as targeting until the advertiser reviews and enters them.</Typography>
-            {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{group.negativeKeywordRationale}</Typography>}
+            <Typography variant="body2" fontWeight={700} sx={{ mt: 0.6, lineHeight: 1.55 }}>
+              {playbook.strategy.primaryAction}
+            </Typography>
           </Box>
-        ))}
-        {playbook.providerPlans.googleAds?.assetGroup &&
-          <Box sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-            <Typography variant="body2" fontWeight={800}>{playbook.providerPlans.googleAds.assetGroup.name}</Typography>
-            <Typography variant="body2" color="text.secondary">{playbook.providerPlans.googleAds.assetGroup.rationale}</Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Performance Max search themes (not Search keywords; recommendation only): {playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.length ? playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ") : "No search-theme suggestions are supplied by this playbook."}</Typography>
-          </Box>}
-      </Box>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Creative direction</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{playbook.creativePlan.concept}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>COPY APPROACH</Typography>
-          <Typography variant="body2">{playbook.creativePlan.copyApproach}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>FORMAT IDEAS</Typography>
-          {playbook.creativePlan.formatRecommendations.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>ASSETS TO PREPARE</Typography>
-          {playbook.creativePlan.requiredAssets.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-        </Box>
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Setup checklist</Typography>
-          {playbook.setupRequirements.map(requirement => (
-            <Box key={requirement.id} sx={{ mt: 1 }}>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Typography variant="body2" fontWeight={750}>{requirement.label}</Typography>
-                <Chip size="small" variant="outlined" label={requirement.requiredBeforeLaunch ? "Required" : "Optional"} />
-                <Chip size="small" variant="outlined" label={requirement.inputType.replace(/_/g, " ").toLowerCase()} />
-              </Stack>
-              <Typography variant="caption" color="text.secondary">{requirement.whyNeeded}</Typography>
+          {primaryAudience && (
+            <Box sx={{ p: 1.75, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+              <Typography variant="caption" color="text.secondary" fontWeight={850} sx={{ letterSpacing: ".06em" }}>
+                AUDIENCE FOCUS
+              </Typography>
+              <Typography variant="body2" fontWeight={750} sx={{ mt: 0.6 }}>{primaryAudience.label}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, lineHeight: 1.5 }}>{primaryAudience.intent}</Typography>
             </Box>
-          ))}
+          )}
         </Box>
-      </div>
-      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-        <Typography variant="subtitle2" fontWeight={850}>Measurement plan</Typography>
-        <Typography variant="body2" sx={{ mt: 0.5 }}>{playbook.measurement.primaryOutcome}</Typography>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>Supporting metrics: {playbook.measurement.supportingMetrics.join(" · ")}</Typography>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Tracking to verify: {playbook.measurement.trackingRequirements.join(" · ")}</Typography>
       </Box>
+
+      {limitedProviders.length > 0 && (
+        <Alert severity="warning" variant="outlined" sx={{ borderRadius: 2.5, alignItems: "flex-start", "& .MuiAlert-message": { py: 0.25 } }}>
+          <Typography variant="body2" fontWeight={800}>Provider availability</Typography>
+          {limitedProviders.map((row) => (
+            <Typography key={row.provider} variant="body2" sx={{ mt: 0.35, lineHeight: 1.6 }}>
+              <strong>{row.provider}:</strong> {row.availability === "PREVIEW_ONLY" ? "Planning and creative preview only. " : ""}{row.limitation || "Campaign launch is not supported in this workflow."}
+            </Typography>
+          ))}
+        </Alert>
+      )}
+
+      <details className="rounded-xl border border-solid border-[color:var(--mui-palette-divider)] bg-[var(--mui-palette-background-paper)] p-4">
+        <summary className="cursor-pointer select-none font-semibold">Explore strategy details</summary>
+        <Stack spacing={2.5} sx={{ mt: 2.25 }}>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={850}>When this template is a good fit</Typography>
+            <Stack spacing={0.6} sx={{ mt: 0.8 }}>
+              {playbook.strategy.whenToUse.slice(0, 3).map((value) => (
+                <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>
+              ))}
+            </Stack>
+            {playbook.strategy.whenNotToUse.length > 0 && (
+              <>
+                <Typography variant="subtitle2" fontWeight={850} sx={{ mt: 1.75 }}>When it may not fit</Typography>
+                <Stack spacing={0.6} sx={{ mt: 0.8 }}>
+                  {playbook.strategy.whenNotToUse.slice(0, 3).map((value) => (
+                    <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>
+                  ))}
+                </Stack>
+              </>
+            )}
+          </Box>
+
+          {playbook.strategy.messageAngles.length > 0 && (
+            <Box>
+              <Typography variant="subtitle2" fontWeight={850}>Suggested message angles</Typography>
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1, mt: 1 }}>
+                {playbook.strategy.messageAngles.slice(0, 4).map((angle) => (
+                  <Box key={angle.id} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+                    <Typography variant="body2" fontWeight={800}>{angle.label}</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35, lineHeight: 1.55 }}>{angle.angle}</Typography>
+                    {angle.proofRequired.length > 0 && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.8 }}>
+                        Proof to confirm: {angle.proofRequired.join(" · ")}
+                      </Typography>
+                    )}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          )}
+
+          <Box>
+            <Typography variant="subtitle2" fontWeight={850}>Provider compatibility</Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1, mt: 1 }}>
+              {providerRows.map((row) => (
+                <Box key={row.provider} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                    <Typography variant="body2" fontWeight={800}>{row.provider}</Typography>
+                    <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>{row.summary}</Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+
+          <Box>
+            <Typography variant="subtitle2" fontWeight={850}>Creative direction</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>{playbook.creativePlan.concept}</Typography>
+            <Typography variant="body2" sx={{ mt: 0.75, lineHeight: 1.6 }}>{playbook.creativePlan.copyApproach}</Typography>
+            {playbook.creativePlan.formatRecommendations.slice(0, 4).map((value) => (
+              <Typography key={value} variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>• {value}</Typography>
+            ))}
+          </Box>
+
+          <Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={850}>MEASUREMENT GOAL</Typography>
+            <Typography variant="body2" fontWeight={700} sx={{ mt: 0.5 }}>{playbook.measurement.primaryOutcome}</Typography>
+          </Box>
+          <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
+            Strategy guidance only. Final account settings and launch checks happen in Campaign Builder.
+          </Alert>
+        </Stack>
+      </details>
     </Stack>
   );
 }
-
 function PreviewDialog({
   open,
   template,
@@ -600,6 +594,11 @@ function PreviewDialog({
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const [tab, setTab] = useState(0);
   const creativeFormats = template ? getTemplateCreativeFormats(template) : [];
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) contentRef.current?.scrollTo({ top: 0, left: 0 });
+  }, [open, tab, template?.id]);
 
   return (
     <Dialog
@@ -612,14 +611,35 @@ function PreviewDialog({
     >
       {template && (
         <>
-          <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: 2.5, pr: 7, background: "linear-gradient(120deg, rgba(238,242,255,.96), rgba(248,250,252,.98) 58%, rgba(245,243,255,.96))", borderBottom: 1, borderColor: "divider" }}>
+          <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: { xs: 2, sm: 2.5 }, pr: 7, background: theme.palette.mode === "dark" ? `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.17)}, ${theme.palette.background.paper} 62%, ${alpha(theme.palette.secondary.main, 0.12)})` : `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.075)}, #ffffff 58%, ${alpha(theme.palette.secondary.main, 0.07)})`, borderBottom: 1, borderColor: "divider" }}>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Chip size="small" color="primary" label={OBJECTIVE_LABELS[template.objective] ?? template.objective} />
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
-              {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
-              {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
-                <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta · preview only" color="warning" variant="outlined" />}
+              {template.providers?.includes("metaAds") && (
+                <Chip
+                  size="small"
+                  icon={<FacebookRoundedIcon />}
+                  label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "SUPPORTED" ? "Meta Ads · Single Image" : "Meta Ads"}
+                  variant="outlined"
+                />
+              )}
+              {!template.providers?.includes("metaAds") && template.marketingPlaybook?.providerPlans.metaAds && (
+                <Chip
+                  size="small"
+                  icon={<FacebookRoundedIcon />}
+                  label={
+                    template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY"
+                      ? "Meta · preview only"
+                      : template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED"
+                        ? "Meta · supported"
+                        : "Meta · unavailable"
+                  }
+                  color={template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY" ? "warning" : "default"}
+                  variant="outlined"
+                />
+              )}
+
             </div>
             <Typography component="div" variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 780, lineHeight: 1.6 }}>{template.description}</Typography>
@@ -628,114 +648,338 @@ function PreviewDialog({
             </IconButton>
           </DialogTitle>
           <Box sx={{ px: { xs: 1, sm: 3 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 54, "& .MuiTab-root": { minHeight: 54, textTransform: "none", fontWeight: 800, fontSize: 13 } }}>
-              <Tab label="Ad preview" /><Tab label="Copy & messaging" /><Tab label="Creative requirements" />
-              {template.marketingPlaybook && <Tab label="Strategy & setup" />}
+            <Tabs
+              value={tab}
+              onChange={(_, v) => setTab(v)}
+              variant="scrollable"
+              scrollButtons="auto"
+              sx={{
+                minHeight: 56,
+                "& .MuiTabs-indicator": { height: 3, borderRadius: "3px 3px 0 0" },
+                "& .MuiTab-root": {
+                  minHeight: 56,
+                  px: 2.25,
+                  textTransform: "none",
+                  fontWeight: 750,
+                  fontSize: 13,
+                  borderRadius: "10px 10px 0 0",
+                  transition: "background .18s ease",
+                  "&.Mui-selected": {
+                    color: "primary.main",
+                    bgcolor: (theme) =>
+                      alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.12 : 0.055),
+                  },
+                },
+              }}
+            >
+              <Tab label="Preview" /><Tab label="Ad copy" /><Tab label="Formats" />
+              {template.marketingPlaybook && <Tab label="Strategy" />}
             </Tabs>
           </Box>
-          <DialogContent dividers sx={{ minHeight: 420, maxHeight: { sm: "66vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
+          <DialogContent ref={contentRef} dividers sx={{ minWidth: 0, overflowX: "hidden", minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
             {tab === 0 && (
               <Stack spacing={2.5}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <Typography variant="subtitle1" fontWeight={900}>How the ad could look</Typography>
-                    <Typography variant="caption" color="text.secondary">Illustrative layouts using this template’s sample copy and creative direction.</Typography>
-                  </div>
-                  <Chip size="small" icon={<VisibilityRoundedIcon />} label="Preview only" variant="outlined" />
-                </div>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={900}>Ad concept preview</Typography>
+                  <Typography variant="body2" color="text.secondary">Explore the visual direction and sample layout for this campaign.</Typography>
+                </Box>
                 <TemplateAdPreviewGallery template={template} businessName={businessName} />
-                {creativeFormats.length > 0 && (
-                  <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-                    <Typography variant="caption" fontWeight={900} color="text.secondary">AVAILABLE CREATIVE FORMATS</Typography>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {creativeFormats.map((format) => <Chip key={format.id} size="small" variant="outlined" label={`${format.provider === "googleAds" ? "Google" : "Meta"} · ${format.format.replace(/_/g, " ")}`} />)}
-                    </div>
-                  </Box>
+                {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+                  <Card variant="outlined" sx={{ maxWidth: 760, mx: "auto", width: "100%", overflow: "hidden", borderRadius: 3, bgcolor: "background.paper" }}>
+                    <Box sx={{ p: { xs: 1.75, sm: 2.25 } }}>
+                      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
+                        <Box sx={{ width: 38, height: 38, borderRadius: "50%", display: "grid", placeItems: "center", color: "primary.contrastText", bgcolor: "primary.main", fontWeight: 900 }}>
+                          {(businessName.trim() || "B").slice(0, 1).toUpperCase()}
+                        </Box>
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography variant="body2" fontWeight={850} noWrap>{businessName.trim() || "Your business"}</Typography>
+                          <Typography variant="caption" color="text.secondary">Sponsored · Facebook Feed concept</Typography>
+                        </Box>
+                        <Chip size="small" color="warning" variant="outlined" label="Preview only" />
+                      </Stack>
+                      <Typography variant="body2" sx={{ lineHeight: 1.65, whiteSpace: "pre-wrap" }}>
+                        {template.metaPrimaryText}
+                      </Typography>
+                    </Box>
+                    <Box
+                      sx={{
+                        aspectRatio: (template.creative?.aspectRatio ?? "4:5").replace(":", " / "),
+                        maxHeight: 440,
+                        minHeight: 240,
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        p: { xs: 2, sm: 3 },
+                        color: template.creative?.textColor ?? "#30251f",
+                        background: `radial-gradient(circle at 82% 22%, ${alpha(template.creative?.accentColor ?? "#A97932", 0.25)}, transparent 36%), ${template.creative?.backgroundColor ?? "#F3EEE7"}`,
+                        borderTop: 1,
+                        borderBottom: 1,
+                        borderColor: "divider",
+                      }}
+                    >
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Typography variant="overline" fontWeight={900} sx={{ color: template.creative?.accentColor ?? "primary.main", letterSpacing: ".12em" }}>
+                          CREATIVE CONCEPT
+                        </Typography>
+                        <Typography variant="caption" fontWeight={800}> {template.creative?.style ?? "Editorial"} </Typography>
+                      </Stack>
+                      <Box sx={{ maxWidth: 520 }}>
+                        <Typography variant="h4" fontWeight={900} sx={{ lineHeight: 1.08, letterSpacing: "-.04em", fontSize: { xs: "1.65rem", sm: "2.35rem" } }}>
+                          {template.creative?.overlayHeadline ?? template.metaHeadline}
+                        </Typography>
+                        <Typography variant="body1" sx={{ mt: 1, lineHeight: 1.55, opacity: 0.82 }}>
+                          {template.creative?.overlaySupport ?? template.metaDescription}
+                        </Typography>
+                      </Box>
+                      <Chip size="small" label={template.creative?.cta ?? "Learn more"} sx={{ alignSelf: "flex-start", color: "#fff", bgcolor: template.creative?.accentColor ?? "primary.main", fontWeight: 850 }} />
+                    </Box>
+                    <Box sx={{ p: { xs: 1.75, sm: 2.25 } }}>
+                      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" fontWeight={850}>{template.metaHeadline}</Typography>
+                          {template.metaDescription?.trim() && <Typography variant="caption" color="text.secondary">{template.metaDescription}</Typography>}
+                        </Box>
+                        <Chip size="small" color="primary" label={template.creative?.cta ?? "Learn more"} />
+                      </Stack>
+                      <Divider sx={{ my: 1.5 }} />
+                      <Stack direction="row" justifyContent="space-around" spacing={1}>
+                        {["Like", "Comment", "Share"].map((action) => (
+                          <Typography key={action} variant="caption" color="text.secondary" fontWeight={750}>{action}</Typography>
+                        ))}
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
+                        Illustrative Meta feed concept · {template.creative?.formatLabel ?? "Single image"} · {template.creative?.aspectRatio ?? "4:5"}
+                      </Typography>
+                    </Box>
+                    {template.marketingPlaybook.providerPlans.metaAds.limitation && (
+                      <Alert severity="warning" variant="outlined" sx={{ mx: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 2 }}>
+                        {template.marketingPlaybook.providerPlans.metaAds.limitation}
+                      </Alert>
+                    )}
+                  </Card>
                 )}
-                <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  These are design previews, not exact live-placement screenshots. Actual media, account eligibility and provider rendering are verified separately in the campaign workflow.
-                </Alert>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", pt: 0.5 }}>
+                  Concept mock-up. Final appearance can vary by account, placement and selected assets.
+                </Typography>
               </Stack>
             )}
             {tab === 1 && (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <CopyBlock label="Meta primary text" value={template.metaPrimaryText} />
-                <CopyBlock label="Meta headline" value={template.metaHeadline} />
-                <CopyBlock label="Meta description" value={template.metaDescription} />
-                <CopyBlock label="Google headlines" value={safeArray(template.googleHeadlines).join("\n")} multiline />
-                <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />
+                {(template.providers?.includes("metaAds") || template.marketingPlaybook?.providerPlans.metaAds) && (
+                  <>
+                    {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+                      <Alert severity="warning" variant="outlined" sx={{ gridColumn: "1 / -1", borderRadius: 2 }}>
+                        Meta ad copy is available to review, but this template is not enabled for Meta campaign launch.
+                      </Alert>
+                    )}
+                    {template.metaPrimaryText?.trim() && <CopyBlock label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" ? "Meta primary text · preview only" : "Meta primary text"} value={template.metaPrimaryText} multiline />}
+                    {template.metaHeadline?.trim() && <CopyBlock label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" ? "Meta headline · preview only" : "Meta headline"} value={template.metaHeadline} />}
+                    {template.metaDescription?.trim() && <CopyBlock label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" ? "Meta description · preview only" : "Meta description"} value={template.metaDescription} />}
+                  </>
+                )}
+                {template.providers?.includes("googleAds") && (
+                  <>
+                    {safeArray(template.googleHeadlines).length > 0 && <CopyBlock label="Google headlines" value={safeArray(template.googleHeadlines).join("\n")} multiline />}
+                    {safeArray(template.googleDescriptions).length > 0 && <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />}
+                  </>
+                )}
               </div>
             )}
             {tab === 2 && (
-              <Stack spacing={2.5}>
-                <Box sx={{ p: 2.25, borderRadius: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-                  <Typography variant="subtitle1" fontWeight={900}>Creative direction</Typography>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Chip size="small" label={template.creative?.formatLabel ?? "—"} />
-                    <Chip size="small" label={`Aspect ratio ${template.creative?.aspectRatio ?? "—"}`} />
-                    <Chip size="small" label={template.creative?.style ?? "—"} />
-                    <Chip size="small" label={(template.creative?.layout ?? "—").replace(/_/g, " ")} />
-                  </div>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.75 }}>{template.creative?.visualDirection || "No visual direction provided."}</Typography>
+              <Stack spacing={2.25}>
+                <Box sx={{ p: { xs: 1.75, sm: 2.25 }, borderRadius: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+                  <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={1}>
+                    <Box>
+                      <Typography variant="subtitle1" fontWeight={900}>Creative concept</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        The visual direction for this template, separate from each ad platform&apos;s launch format.
+                      </Typography>
+                    </Box>
+                    <Chip size="small" color="secondary" variant="outlined" label={template.creative?.formatLabel ?? template.creative?.format ?? "Creative direction"} />
+                  </Stack>
+                  <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1.5 }}>
+                    {template.creative?.aspectRatio && <Chip size="small" label={`${template.creative.aspectRatio} aspect ratio`} />}
+                    {template.creative?.style && <Chip size="small" label={template.creative.style} />}
+                    {template.creative?.layout && <Chip size="small" label={template.creative.layout.replace(/_/g, " ").toLowerCase()} />}
+                  </Stack>
+                  {template.creative?.visualDirection && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.7 }}>
+                      {template.creative.visualDirection}
+                    </Typography>
+                  )}
                 </Box>
-                <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div>
-                    <Typography variant="subtitle1" fontWeight={900}>Provider & placement requirements</Typography>
-                    <Typography variant="caption" color="text.secondary">Format recommendations carried into the campaign builder.</Typography>
-                  </div>
-                  <Typography variant="caption" color="text.secondary">{creativeFormats.length} creative options</Typography>
-                </div>
-                {creativeFormats.length === 0 ? (
-                  <Alert severity="info">This template has no visual media format for its provider campaign type.</Alert>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                    {creativeFormats.map((format) => (
-                      <Box key={format.id} className="template-format-card" sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper", minWidth: 0 }}>
-                        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
-                          <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
-                          <Chip size="small" variant="outlined" label={format.format.replace(/_/g, " ")} />
-                          {format.deliveryModel === "ASSET_INPUT" && <Chip size="small" variant="outlined" color="info" label="Asset input" />}
+
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={900}>Provider format availability</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Launch formats and planning-only concepts are listed separately so a preview is not mistaken for launch support.
+                  </Typography>
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5, mt: 1.25 }}>
+                    {template.providers?.includes("googleAds") && (
+                      <Box sx={{ minWidth: 0, p: 1.75, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.paper" }}>
+                        <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75}>
+                          <Chip size="small" icon={<GoogleIcon />} label="Google Ads" />
+                          <Chip size="small" color="success" variant="outlined" label="Supported" />
                         </Stack>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25, lineHeight: 1.6, overflowWrap: "anywhere" }}>
-                          Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
+                        <Typography variant="subtitle2" fontWeight={850} sx={{ mt: 1.25 }}>
+                          {template.hierarchy?.campaign.googleAds?.campaignType === "SEARCH"
+                            ? "Responsive Search Ad"
+                            : (template.hierarchy?.campaign.googleAds?.campaignType ?? template.googleCampaignType).replace(/_/g, " ")}
                         </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75, lineHeight: 1.6 }}>
-                          Copy fields: {[`Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`, `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`, `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`, `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`, `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`].join(" · ")}
+                        {template.hierarchy?.campaign.googleAds?.campaignType === "SEARCH" ? (
+                          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6, lineHeight: 1.6 }}>
+                            Text-only format: headlines and descriptions. Google Search does not use image, video or carousel assets in this template.
+                          </Typography>
+                        ) : (
+                          <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                            {creativeFormats.filter((format) => format.provider === "googleAds").map((format) => (
+                              <Box key={format.id} sx={{ p: 1.1, borderRadius: 2, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+                                <Typography variant="body2" fontWeight={800}>{format.format.replace(/_/g, " ")}</Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {format.media.kind === "IMAGE"
+                                    ? `${format.media.minAssets} image minimum · ${format.media.aspectRatios.join(", ")}`
+                                    : format.media.kind === "VIDEO"
+                                      ? `Video · ${format.media.aspectRatios.join(", ")}`
+                                      : `Carousel · ${format.media.minCards}–${format.media.maxCards} cards`}
+                                </Typography>
+                              </Box>
+                            ))}
+                          </Stack>
+                        )}
+                        {template.hierarchy?.campaign.googleAds?.assetGroups?.[0]?.mediaRequirements?.length ? (
+                          <Box sx={{ mt: 1.1 }}>
+                            <Typography variant="caption" fontWeight={850} color="text.secondary">ASSET GROUP MEDIA</Typography>
+                            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.6} sx={{ mt: 0.6 }}>
+                              {template.hierarchy.campaign.googleAds.assetGroups[0].mediaRequirements.map((requirement) => (
+                                <Chip
+                                  key={requirement.kind}
+                                  size="small"
+                                  variant="outlined"
+                                  label={`${requirement.kind.replace(/_/g, " ")} · ${requirement.aspectRatio} · min ${requirement.minAssets}`}
+                                />
+                              ))}
+                            </Stack>
+                          </Box>
+                        ) : null}
+                      </Box>
+                    )}
+
+                    {template.marketingPlaybook?.providerPlans.metaAds && (
+                      <Box sx={{ minWidth: 0, p: 1.75, border: 1, borderColor: template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success.main" : "warning.main", borderRadius: 2.5, bgcolor: (theme) => alpha(template.marketingPlaybook!.providerPlans.metaAds!.availability === "SUPPORTED" ? theme.palette.success.main : theme.palette.warning.main, theme.palette.mode === "dark" ? 0.055 : 0.025) }}>
+                        <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75}>
+                          <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" />
+                          <Chip
+                            size="small"
+                            color={template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success" : "warning"}
+                            variant="outlined"
+                            label={template.marketingPlaybook.providerPlans.metaAds.availability.replace(/_/g, " ")}
+                          />
+                        </Stack>
+                        <Typography variant="subtitle2" fontWeight={850} sx={{ mt: 1.25 }}>
+                          {template.creative?.formatLabel ?? "Social creative concept"}
                         </Typography>
-                        {format.format === "SINGLE_IMAGE" && <Box sx={{ mt: 1, display: "grid", gap: 0.75 }}>{format.placementRequirements.map((requirement) => <Typography key={requirement.placement} variant="body2" sx={{ fontSize: 12.5 }}>{requirement.placement.replace(/_/g, " ")} · Minimum {requirement.minAssets ?? format.media.minAssets} image · Recommended {requirement.aspectRatios.join(", ")}</Typography>)}</Box>}
-                        {format.format === "SINGLE_VIDEO" && (
-                          <Typography variant="body2" sx={{ mt: 1, fontSize: 12.5 }}>
-                            {format.media.minAssets === 0 ? "Optional video asset" : `Minimum ${format.media.minAssets} video`}{format.placementRequirements.map((requirement) => ` · ${requirement.placement.replace(/_/g, " ")}: ${requirement.aspectRatios.join(", ")}`).join("")}
-                            {format.media.recommendedDurationSeconds
-                              ? ` · Recommended duration ${format.media.recommendedDurationSeconds.min}–${format.media.recommendedDurationSeconds.max} seconds`
-                              : format.provider === "metaAds"
-                                ? " · Duration depends on selected Meta placement and objective"
-                                : ""}
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.55, lineHeight: 1.6 }}>
+                          {template.creative?.aspectRatio ?? "Advertiser-selected ratio"} aspect ratio · {template.creative?.style ?? "Creative style"}
+                        </Typography>
+                        <Typography variant="body2" sx={{ mt: 0.75 }}>
+                          Launch-supported formats: {template.marketingPlaybook.providerPlans.metaAds.supportedCreativeFormats?.length
+                            ? template.marketingPlaybook.providerPlans.metaAds.supportedCreativeFormats.map((format) => format.replace(/_/g, " ")).join(", ")
+                            : "None"}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4 }}>
+                          Preview-only formats: {template.marketingPlaybook.providerPlans.metaAds.previewOnlyCreativeFormats?.length
+                            ? template.marketingPlaybook.providerPlans.metaAds.previewOnlyCreativeFormats.map((format) => format.replace(/_/g, " ")).join(", ")
+                            : "None"}
+                        </Typography>
+                        {template.marketingPlaybook.providerPlans.metaAds.destinationType && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.65 }}>
+                            Destination · {template.marketingPlaybook.providerPlans.metaAds.destinationType.replace(/_/g, " ")}
                           </Typography>
                         )}
-                        {format.format === "CAROUSEL" && (
-                          <Box sx={{ mt: 1.25 }}>
-                            <Typography variant="body2" sx={{ fontSize: 12.5 }}>
-                              {format.media.minCards}–{format.media.maxCards} ordered cards
-                              {format.media.maxCardsWithMultiShareOptimization ? ` · Up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization` : ""}
+                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+                          Objective · {template.marketingPlaybook.providerPlans.metaAds.objective.replace(/_/g, " ")}
+                          {" · "}
+                          Optimization · {template.marketingPlaybook.providerPlans.metaAds.optimizationGoal.replace(/_/g, " ")}
+                        </Typography>
+                        {[
+                          ...(template.marketingPlaybook.providerPlans.metaAds.supportedCreativeFormatDetails ?? []).map((format) => ({ format, status: "SUPPORTED" as const })),
+                          ...(template.marketingPlaybook.providerPlans.metaAds.previewOnlyCreativeFormatDetails ?? []).map((format) => ({ format, status: "PREVIEW_ONLY" as const })),
+                        ].map(({ format, status }) => (
+                          <Box key={format.id} sx={{ mt: 1.15, p: 1.25, borderRadius: 2, border: 1, borderColor: status === "SUPPORTED" ? "success.main" : "divider", bgcolor: "background.default" }}>
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" spacing={0.75}>
+                              <Typography variant="body2" fontWeight={850}>
+                                {format.format.replace(/_/g, " ").replace("SINGLE ", "")}
+                              </Typography>
+                              <Chip
+                                size="small"
+                                color={status === "SUPPORTED" ? "success" : "warning"}
+                                variant="outlined"
+                                label={status === "SUPPORTED" ? "Launch supported" : "Preview only"}
+                              />
+                            </Stack>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.6, lineHeight: 1.55 }}>
+                              {format.media.kind === "IMAGE"
+                                ? `${format.media.minAssets} image minimum · ${format.media.aspectRatios.join(", ")}`
+                                : format.media.kind === "VIDEO"
+                                  ? `${format.media.minAssets} video minimum · ${format.media.aspectRatios.join(", ")}${format.media.audioRecommended ? " · audio recommended" : ""}`
+                                  : `${format.media.minCards}–${format.media.maxCards} cards · ${format.media.cards.map((card) => card.media.aspectRatios.join("/")).filter((value, index, values) => values.indexOf(value) === index).join(", ")}${format.media.maxCardsWithMultiShareOptimization ? ` · up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization` : ""}`}
                             </Typography>
-                            <div className="mt-3 grid grid-cols-3 gap-2">
-                              {format.media.cards.map((card) => (
-                                <div key={card.position} className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-2">
-                                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-xs font-black text-slate-700 shadow-sm">{card.position}</span>
-                                  <p className="mt-2 break-words text-[10px] font-bold text-slate-700">{card.media.kind} · {card.media.aspectRatios.join(", ")}</p>
-                                  <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{card.headline ?? "Card headline"}</p>
-                                </div>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                              Placements · {format.placements.map((placement) => placement.replace(/_/g, " ")).join(" · ")}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                              Copy · {[
+                                format.copyRequirements.primaryTextRequired ? "Primary text" : null,
+                                format.copyRequirements.headlineRequired ? "Headline" : null,
+                                format.copyRequirements.descriptionRequired ? "Description" : null,
+                                format.copyRequirements.callToActionRequired ? "CTA" : null,
+                                format.copyRequirements.destinationUrlRequired ? "Destination URL" : null,
+                              ].filter(Boolean).join(" · ")} required
+                            </Typography>
+                          </Box>
+                        ))}
+                        <Typography variant="body2" sx={{ mt: 0.9, lineHeight: 1.6 }}>
+                          {template.marketingPlaybook.providerPlans.metaAds.rationale}
+                        </Typography>
+                        {template.marketingPlaybook.providerPlans.metaAds.prerequisites.length > 0 && (
+                          <Box sx={{ mt: 1 }}>
+                            <Typography variant="caption" fontWeight={850} color="text.secondary">BEFORE LAUNCH</Typography>
+                            <Stack spacing={0.45} sx={{ mt: 0.45 }}>
+                              {template.marketingPlaybook.providerPlans.metaAds.prerequisites.slice(0, 4).map((item) => (
+                                <Typography key={item} variant="caption" color="text.secondary">• {item}</Typography>
                               ))}
-                            </div>
+                            </Stack>
                           </Box>
                         )}
+                        {template.marketingPlaybook.providerPlans.metaAds.limitation && (
+                          <Alert severity="warning" variant="outlined" sx={{ mt: 1.25, borderRadius: 2 }}>
+                            {template.marketingPlaybook.providerPlans.metaAds.limitation}
+                          </Alert>
+                        )}
                       </Box>
-                    ))}
-                  </div>
-                )}
+                    )}
+                  </Box>
+                </Box>
+
+                {template.marketingPlaybook?.creativePlan.formatRecommendations?.length ? (
+                  <Box>
+                    <Typography variant="subtitle1" fontWeight={900}>Creative format recommendations</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      These are template suggestions; provider compatibility is shown above.
+                    </Typography>
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1, mt: 1.1 }}>
+                      {template.marketingPlaybook.creativePlan.formatRecommendations.map((recommendation, index) => (
+                        <Box key={`${index}-${recommendation}`} sx={{ display: "flex", gap: 1, alignItems: "flex-start", p: 1.4, borderRadius: 2.25, bgcolor: "background.paper", border: 1, borderColor: "divider" }}>
+                          <CheckCircleRoundedIcon color="secondary" fontSize="small" sx={{ mt: 0.2 }} />
+                          <Typography variant="body2" sx={{ lineHeight: 1.55 }}>{recommendation}</Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  </Box>
+                ) : null}
+
                 <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  These are template recommendations. They do not attach media or bypass provider and connected-account capability checks.
+                  Account, Page, destination, Pixel/Form, asset and placement eligibility is checked again in Campaign Builder. Meta Video and Carousel remain preview-only; only formats explicitly marked launch-supported can be submitted for live creation.
                 </Alert>
               </Stack>
             )}
@@ -743,10 +987,10 @@ function PreviewDialog({
               <MarketingPlaybookPreview playbook={template.marketingPlaybook} />
             )}
           </DialogContent>
-          <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
+          <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider", boxShadow: (theme) => theme.palette.mode === "dark" ? "0 -8px 24px rgba(0,0,0,.18)" : "0 -8px 24px rgba(15,23,42,.035)" }}>
             <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
-            <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 10px 22px -10px rgba(79,70,229,.62)" }}>
-              Customize this template
+            <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, boxShadow: "0 10px 22px -10px rgba(143,105,48,.48)" }}>
+              Use this template
             </Button>
           </DialogActions>
         </>
@@ -761,16 +1005,41 @@ function PreviewDialog({
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useAuth();
   const theme = useTheme();
+  const templatePickerTheme = useMemo(
+    () => createTheme(theme, {
+      palette: {
+        primary: {
+          main: "#A97932",
+          light: "#D6B875",
+          dark: "#79521F",
+          contrastText: "#FFFFFF",
+        },
+        secondary: {
+          main: "#586653",
+          light: "#84917A",
+          dark: "#394536",
+          contrastText: "#FFFFFF",
+        },
+      },
+    }),
+    [theme],
+  );
 
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
+  const [savedTemplateFinderContext, setSavedTemplateFinderContext] = useState<SavedTemplateFinderContext | null>(null);
   const [businessProfileStatus, setBusinessProfileStatus] = useState<ProfileStatus>("LOADING");
   const [businessProfileError, setBusinessProfileError] = useState("");
+  const [profileLoadRetry, setProfileLoadRetry] = useState(0);
+  const [loadingSavedContext, setLoadingSavedContext] = useState(true);
+  const [templateFinderContextError, setTemplateFinderContextError] = useState("");
   const [profileAlertDismissed, setProfileAlertDismissed] = useState(false);
+  const [savingBusinessDetails, setSavingBusinessDetails] = useState(false);
+  const hasHydratedBusinessContext = useRef(false);
 
   const manuallyEditedFields = useRef({ businessName: false, businessDescription: false, websiteUrl: false });
 
@@ -803,10 +1072,11 @@ export default function CampaignTemplatePickerPage() {
   const [industry, setIndustry] = useState<CampaignTemplateIndustry | null>(null);
   const [industryLabel, setIndustryLabel] = useState("");
   const [objectiveFilter, setObjectiveFilter] = useState<CampaignTemplateObjective | "ALL">("ALL");
+  const [providerFilter, setProviderFilter] = useState<CampaignTemplateProvider | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
   const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
-  const [matchingExplanation, setMatchingExplanation] = useState("");
+  const [, setMatchingExplanation] = useState("");
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
@@ -819,12 +1089,12 @@ export default function CampaignTemplatePickerPage() {
     profile: savedBusinessProfile
       ? {
           businessName: savedBusinessProfile.businessName,
-          industry: savedBusinessProfile.industry?.label,
-          businessModel: formatBusinessModel(savedBusinessProfile.businessModel),
+          industry: savedBusinessProfile?.industry?.label,
+          businessModel: formatBusinessModel(savedBusinessProfile?.businessModel),
           websiteUrl: savedBusinessProfile.websiteUrl,
           location: savedProfileLocation,
           serviceAreas: getSavedProfileServiceAreas(savedBusinessProfile),
-          description: savedBusinessProfile.description?.trim(),
+          description: savedBusinessProfile?.description?.trim(),
         }
       : undefined,
     campaign: {
@@ -844,7 +1114,7 @@ export default function CampaignTemplatePickerPage() {
   const displayedBusinessProfileStatus: ProfileStatus =
     isLoaded && !isSignedIn ? "MISSING" : businessProfileStatus;
   const hasBusinessAnalysisContext = Boolean(
-    savedBusinessProfile || businessDescription.trim() || websiteUrl.trim(),
+    savedBusinessProfile || savedTemplateFinderContext || businessDescription.trim() || websiteUrl.trim(),
   );
 
   const currentPersonalizationValue = (field: CampaignTemplatePersonalizationField): string => {
@@ -916,7 +1186,7 @@ export default function CampaignTemplatePickerPage() {
       case "offer": setOffer(suggestion.suggestedValue); break;
       case "locationOverride": setLocationOverride(suggestion.suggestedValue); break;
     }
-    manuallyEditedPersonalizationFields.current[suggestion.field] = false;
+    manuallyEditedPersonalizationFields.current[suggestion.field] = true;
     setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
     setDismissedSuggestionFields((current) => {
       const next = new Set(current);
@@ -973,35 +1243,119 @@ export default function CampaignTemplatePickerPage() {
   };
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setLoadingSavedContext(false);
+      setBusinessProfileStatus("MISSING");
+      return;
+    }
+    setLoadingSavedContext(true);
     let cancelled = false;
+
     const load = async () => {
-      try {
-        const token = await getToken();
-        if (!token) throw new Error("Unable to get your authentication token.");
-        const response = (await authenticatedApiRequest("/api/onboarding/business-profile", token)) as BusinessProfileApiResponse;
-        if (cancelled) return;
-        const profile = response.profile ?? null;
-        if (!profile) { setBusinessProfileStatus("MISSING"); return; }
+      const profileRequest = fetch("/api/onboarding/business-profile", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as (BusinessProfileApiResponse & { success?: boolean; message?: string }) | null;
+        if (!response.ok || !payload) {
+          throw new Error(payload?.message || "Unable to load your saved business profile.");
+        }
+        return payload;
+      });
+
+      const contextRequest = fetch("/api/campaign-templates/context", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as TemplateFinderContextApiResponse | null;
+        if (!response.ok || !payload?.success) {
+          throw new Error(payload?.message || "Unable to load saved Template Finder details.");
+        }
+        return payload.context ?? null;
+      });
+
+      const [profileResult, contextResult] = await Promise.allSettled([profileRequest, contextRequest]);
+      if (cancelled) return;
+      const shouldHydrateSavedContext = !hasHydratedBusinessContext.current;
+
+      let profile: SavedBusinessProfile | null = null;
+      if (profileResult.status === "fulfilled") {
+        profile = profileResult.value.profile ?? null;
         setSavedBusinessProfile(profile);
-        if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
-        if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
-        if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
-        setBusinessProfileStatus("LOADED");
-      } catch (error) {
-        if (cancelled) return;
-        setBusinessProfileError(error instanceof Error ? error.message : "Unable to load your saved business profile.");
+        setBusinessProfileError("");
+        setBusinessProfileStatus(profile ? "LOADED" : "MISSING");
+      } else {
+        setBusinessProfileError(
+          profileResult.reason instanceof Error
+            ? profileResult.reason.message
+            : "Your saved business profile could not be loaded.",
+        );
         setBusinessProfileStatus("ERROR");
       }
+
+      if (contextResult.status === "fulfilled") {
+        const context = contextResult.value;
+        setSavedTemplateFinderContext(context);
+        setTemplateFinderContextError("");
+
+        if (context) {
+          if (shouldHydrateSavedContext && !manuallyEditedFields.current.businessName) {
+            setBusinessName(context.businessName || profile?.businessName || "");
+          }
+          if (shouldHydrateSavedContext && !manuallyEditedFields.current.websiteUrl) {
+            setWebsiteUrl(context.websiteUrl || profile?.websiteUrl || "");
+          }
+          if (shouldHydrateSavedContext && !manuallyEditedFields.current.businessDescription) {
+            setBusinessDescription(context.businessDescription || (profile ? buildBusinessProfileContext(profile) : ""));
+            manuallyEditedFields.current.businessDescription = Boolean(context.businessDescription);
+          }
+
+          const savedFields = context.personalization;
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
+        } else if (profile && shouldHydrateSavedContext) {
+          if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
+          if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
+          if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
+        }
+      } else {
+        setTemplateFinderContextError(
+          contextResult.reason instanceof Error
+            ? contextResult.reason.message
+            : "Saved Template Finder details could not be loaded.",
+        );
+        if (!profile && profileResult.status === "fulfilled") {
+          setBusinessProfileStatus("MISSING");
+        }
+        if (profile && shouldHydrateSavedContext) {
+          if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
+          if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
+          if (!manuallyEditedFields.current.businessDescription) {
+            setBusinessDescription(buildBusinessProfileContext(profile));
+          }
+        }
+      }
+
+      if (contextResult.status === "fulfilled") {
+        hasHydratedBusinessContext.current = true;
+      }
+      setLoadingSavedContext(false);
     };
+
     void load();
     return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, profileLoadRetry]);
 
   const startBrowsing = async () => {
     setDescriptionError("");
     setUrlError("");
     setCatalogError("");
+
     if (businessDescription.trim().length < 20) {
       setDescriptionError("Add a short description of what your business offers and who it serves.");
       return;
@@ -1010,39 +1364,74 @@ export default function CampaignTemplatePickerPage() {
       try {
         const parsed = new URL(websiteUrl.trim());
         if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Invalid protocol");
+        if (parsed.username || parsed.password) throw new Error("Embedded credentials are not allowed");
       } catch {
-        setUrlError("Enter a valid website URL, including https://.");
+        setUrlError("Enter a valid public website URL, including https://.");
         return;
       }
     }
 
     trackEvent("template_browse_start", { hasName: Boolean(businessName.trim()) });
-
     setLoadingTemplates(true);
-    const initialKey = JSON.stringify({
+    setSavingBusinessDetails(true);
+
+    const savedContext = {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
-      productOrService: productOrService.trim(),
-      targetCustomer: targetCustomer.trim(),
-      differentiator: differentiator.trim(),
-      workflow: workflow.trim(),
-      offer: offer.trim(),
-      industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
-      businessModel: savedBusinessProfile?.businessModel || "",
-      objective: "ALL",
-      search: "",
-    });
-    try {
-      const result = await fetchCampaignTemplates({
-        businessName: businessName.trim(),
-        businessDescription: businessDescription.trim(),
+      websiteUrl: websiteUrl.trim(),
+      personalization: {
         productOrService: productOrService.trim(),
         targetCustomer: targetCustomer.trim(),
         differentiator: differentiator.trim(),
         workflow: workflow.trim(),
         offer: offer.trim(),
+        locationOverride: locationOverride.trim(),
+      },
+    };
+
+    const initialKey = JSON.stringify({
+      businessName: savedContext.businessName,
+      businessDescription: savedContext.businessDescription,
+      productOrService: savedContext.personalization.productOrService,
+      targetCustomer: savedContext.personalization.targetCustomer,
+      differentiator: savedContext.personalization.differentiator,
+      workflow: savedContext.personalization.workflow,
+      offer: savedContext.personalization.offer,
+      industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
+      businessModel: savedBusinessProfile?.businessModel || "",
+      objective: "ALL",
+      provider: "ALL",
+      search: "",
+    });
+
+    try {
+      const saveResponse = await fetch("/api/campaign-templates/context", {
+        method: "PUT",
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(savedContext),
+      });
+      const savedPayload = await saveResponse.json().catch(() => null) as TemplateFinderContextApiResponse | null;
+      if (!saveResponse.ok || !savedPayload?.success) {
+        throw new Error(savedPayload?.message || "Unable to save your business details.");
+      }
+      setSavedTemplateFinderContext(savedPayload.context ?? savedContext);
+      setTemplateFinderContextError("");
+
+      const result = await fetchCampaignTemplates({
+        businessName: savedContext.businessName,
+        businessDescription: savedContext.businessDescription,
+        productOrService: savedContext.personalization.productOrService,
+        targetCustomer: savedContext.personalization.targetCustomer,
+        differentiator: savedContext.personalization.differentiator,
+        workflow: savedContext.personalization.workflow,
+        offer: savedContext.personalization.offer,
         industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
         businessModel: savedBusinessProfile?.businessModel,
+        provider: providerFilter === "ALL" ? undefined : providerFilter,
       });
       lastLoadedQueryKey.current = initialKey;
       setIndustry(result.matching.industry);
@@ -1052,8 +1441,9 @@ export default function CampaignTemplatePickerPage() {
       setRecommendations(safeArray(result.recommendations));
     } catch (error) {
       lastLoadedQueryKey.current = "";
-      setCatalogError(error instanceof Error ? error.message : "Unable to load campaign templates.");
+      setCatalogError(error instanceof Error ? error.message : "Unable to save your details or load campaign templates.");
     } finally {
+      setSavingBusinessDetails(false);
       setLoadingTemplates(false);
     }
   };
@@ -1071,6 +1461,7 @@ export default function CampaignTemplatePickerPage() {
       industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
       businessModel: savedBusinessProfile?.businessModel || "",
       objective: objectiveFilter,
+      provider: providerFilter,
       search: query.trim(),
     });
     if (lastLoadedQueryKey.current === requestKey) return;
@@ -1091,6 +1482,7 @@ export default function CampaignTemplatePickerPage() {
             industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
             businessModel: savedBusinessProfile?.businessModel,
             objective: objectiveFilter,
+            provider: providerFilter === "ALL" ? undefined : providerFilter,
             query,
           },
           controller.signal,
@@ -1117,7 +1509,7 @@ export default function CampaignTemplatePickerPage() {
       controller.abort();
       setLoadingTemplates(false);
     };
-  }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
+  }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, providerFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
 
   const openTemplate = (item: CampaignStarterTemplate) => {
     if (navigating) return;
@@ -1191,8 +1583,16 @@ export default function CampaignTemplatePickerPage() {
   // -----------------------------------------------------------------------
   if (!industry) {
     return (
-      <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
-        <Container maxWidth="md" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
+      <ThemeProvider theme={templatePickerTheme}>
+      <div
+        className="template-picker-page min-h-screen"
+        style={{
+          background: theme.palette.mode === "dark"
+            ? "linear-gradient(135deg, #17150F 0%, #1E1A12 55%, #211B10 100%)"
+            : "linear-gradient(135deg, #FBF8F1 0%, #FFFDF9 54%, #F2EBDD 100%)",
+        }}
+      >
+        <Container maxWidth="lg" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
             onClick={() => router.push("/dashboard/campaigns")}
             color="inherit"
@@ -1207,7 +1607,7 @@ export default function CampaignTemplatePickerPage() {
             sx={{
               borderRadius: 4,
               borderColor: "divider",
-              boxShadow: "0 24px 60px -20px rgba(37,99,235,.18)",
+              boxShadow: theme.palette.mode === "dark" ? "0 20px 48px rgba(0,0,0,.34)" : "0 24px 60px -20px rgba(143,105,48,.22)",
               overflow: "hidden",
             }}
           >
@@ -1215,7 +1615,7 @@ export default function CampaignTemplatePickerPage() {
               sx={{
                 px: { xs: 2.5, sm: 3, md: 4 },
                 py: { xs: 3, sm: 4 },
-                background: "linear-gradient(135deg, rgba(37,99,235,.10) 0%, rgba(124,58,237,.10) 60%, rgba(236,72,153,.06) 100%)",
+                background: theme.palette.mode === "dark" ? "linear-gradient(135deg, rgba(77,59,30,.42), rgba(43,37,26,.92) 60%, rgba(121,82,31,.22))" : "linear-gradient(135deg, rgba(185,139,62,.16) 0%, rgba(232,211,164,.24) 60%, rgba(248,241,224,.72) 100%)",
                 borderBottom: "1px solid",
                 borderColor: "divider",
                 position: "relative",
@@ -1233,45 +1633,35 @@ export default function CampaignTemplatePickerPage() {
                 fontWeight={900}
                 sx={{ letterSpacing: "-.04em", lineHeight: 1.1, fontSize: { xs: "1.7rem", sm: "2.1rem" } }}
               >
-                Find the perfect starting point
-                <Box component="span" sx={{ display: "block", background: "linear-gradient(90deg,#2563eb,#7c3aed)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-                  for your next campaign
-                </Box>
+                Tell us about your business
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
-                Describe your business — we&apos;ll match it to campaign and creative templates with real ad previews you can customize.
+                We&apos;ll save these details and suggest campaign templates you can customize.
               </Typography>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {[
-                  { icon: <BoltRoundedIcon fontSize="small" />, label: "Instant match" },
-                  { icon: <CheckCircleRoundedIcon fontSize="small" />, label: "Real ad previews" },
-                  { icon: <AutoAwesomeRoundedIcon fontSize="small" />, label: "Editable copy" },
-                ].map((b) => (
-                  <Chip key={b.label} size="small" icon={b.icon} label={b.label} variant="outlined" sx={{ bgcolor: "background.paper" }} />
-                ))}
-              </div>
             </Box>
 
             <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
               <Box component="form" onSubmit={(e) => { e.preventDefault(); void startBrowsing(); }}>
                 <Stack spacing={2.5}>
-                  {displayedBusinessProfileStatus === "LOADED" && savedBusinessProfile && !profileAlertDismissed && (
+                  {(savedBusinessProfile || savedTemplateFinderContext) && !profileAlertDismissed && (
                     <Alert severity="success" sx={{ borderRadius: 2 }} onClose={() => setProfileAlertDismissed(true)}>
-                      Using your saved onboarding profile for <strong>{savedBusinessProfile.businessName}</strong>. Review or edit before choosing.
+                      Using saved business details for <strong>{businessName.trim() || savedBusinessProfile?.businessName || "your business"}</strong>. Review or edit before choosing.
                     </Alert>
                   )}
                   {displayedBusinessProfileStatus === "LOADING" && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved onboarding business details…</Alert>
+                    <Typography variant="caption" color="text.secondary">Loading saved business details…</Typography>
                   )}
-                  {displayedBusinessProfileStatus === "MISSING" && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>No saved onboarding business profile found. Enter your details below.</Alert>
+                  {templateFinderContextError && (
+                    <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                      {templateFinderContextError} You can still enter details and save them.
+                    </Alert>
                   )}
                   {displayedBusinessProfileStatus === "ERROR" && (
                     <Alert
                       severity="warning"
                       sx={{ borderRadius: 2 }}
                       action={
-                        <Button color="inherit" size="small" onClick={() => setBusinessProfileStatus("LOADING")}>
+                        <Button type="button" color="inherit" size="small" onClick={() => { setBusinessProfileStatus("LOADING"); setProfileLoadRetry((current) => current + 1); }}>
                           Retry
                         </Button>
                       }
@@ -1283,7 +1673,7 @@ export default function CampaignTemplatePickerPage() {
                   <TextField
                     fullWidth
                     label="Business name (optional)"
-                    disabled={loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
+                    disabled={loadingTemplates || loadingSavedContext || displayedBusinessProfileStatus === "LOADING"}
                     value={businessName}
                     onChange={(e) => { manuallyEditedFields.current.businessName = true; setBusinessName(e.target.value); setProfileAlertDismissed(false); }}
                     placeholder="e.g. BrightHome Services"
@@ -1295,8 +1685,8 @@ export default function CampaignTemplatePickerPage() {
                     required
                     autoFocus
                     multiline
-                    minRows={4}
-                    maxRows={8}
+                    minRows={3}
+                    maxRows={5}
                     label="Briefly describe your business"
                     disabled={loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
                     value={businessDescription}
@@ -1304,7 +1694,7 @@ export default function CampaignTemplatePickerPage() {
                     inputProps={{ maxLength: 500, "aria-label": "Business description" }}
                     placeholder="We provide home cleaning and deep-cleaning services for homes and small offices. Customers can request a quote online."
                     error={Boolean(descriptionError)}
-                    helperText={descriptionError || `${businessDescription.length}/500 · Tell us what you offer and who your customers are.`}
+                    helperText={descriptionError || "What do you offer, and who do you serve?"}
                   />
 
                   <TextField
@@ -1315,7 +1705,7 @@ export default function CampaignTemplatePickerPage() {
                     onChange={(e) => { manuallyEditedFields.current.websiteUrl = true; setWebsiteUrl(e.target.value); setUrlError(""); setProfileAlertDismissed(false); }}
                     placeholder="https://yourbusiness.com"
                     error={Boolean(urlError)}
-                    helperText={urlError || "Used as a suggested destination in the campaign builder."}
+                    helperText={urlError || "Optional. AI can use it to understand your business and suggest a destination."}
                     inputProps={{ "aria-label": "Website URL" }}
                     InputProps={{
                       startAdornment: (
@@ -1326,12 +1716,238 @@ export default function CampaignTemplatePickerPage() {
                     }}
                   />
 
+                  <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "divider", boxShadow: "none" }}>
+                    <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+                      <details className="group">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-600">
+                          <div className="min-w-0">
+                            <Typography variant="subtitle1" fontWeight={850}>
+                              Optional campaign details
+                              <Chip size="small" variant="outlined" label="6 fields" sx={{ ml: 1, verticalAlign: "middle" }} />
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Add extra context or let AI suggest it. You can skip this and continue.
+                            </Typography>
+                          </div>
+                          <span className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 group-open:hidden">
+                            Add details
+                          </span>
+                          <span className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 group-open:inline-flex">
+                            Hide details
+                          </span>
+                        </summary>
+
+                        <Stack spacing={2} sx={{ mt: 2.25 }}>
+                          {(savedBusinessProfile || savedTemplateFinderContext) && (
+                            <Typography variant="caption" color="text.secondary">
+                              Saved business information is already included. Only add details that are specific to this campaign.
+                            </Typography>
+                          )}
+
+                          <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between", gap: 1.5 }}>
+                            <Box>
+                              <Typography variant="body2" fontWeight={800}>Need help filling these in?</Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                AI reviews your business description and website when available.
+                              </Typography>
+                            </Box>
+                            <Button
+                              type="button"
+                              variant="outlined"
+                              size="medium"
+                              startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
+                              onClick={analyzeBusinessForPersonalization}
+                              disabled={analyzingPersonalization || savingBusinessDetails || loadingTemplates || loadingSavedContext || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
+                              sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
+                            >
+                              {analyzingPersonalization ? "Analyzing…" : personalizationSuggestions ? "Analyze again" : "Suggest details with AI"}
+                            </Button>
+                          </Box>
+
+                          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Product or service" value={productOrService} onChange={(e) => { markPersonalizationFieldEdited("productOrService"); setProductOrService(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="What are you promoting?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Ideal customer" value={targetCustomer} onChange={(e) => { markPersonalizationFieldEdited("targetCustomer"); setTargetCustomer(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Who is most likely to buy or enquire?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Key differentiator" value={differentiator} onChange={(e) => { markPersonalizationFieldEdited("differentiator"); setDifferentiator(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="What genuine benefit sets you apart?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Workflow or use case" value={workflow} onChange={(e) => { markPersonalizationFieldEdited("workflow"); setWorkflow(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="What problem or task does it help with?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Offer or promotion" value={offer} onChange={(e) => { markPersonalizationFieldEdited("offer"); setOffer(e.target.value); }} inputProps={{ maxLength: 160 }} helperText="Only enter an offer that is currently available." />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Campaign location (optional)" value={locationOverride} onChange={(e) => { markPersonalizationFieldEdited("locationOverride"); setLocationOverride(e.target.value); }} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
+                              ? "Use only when this campaign targets a different area."
+                              : "Where should this campaign focus, if relevant?"} />
+                          </Box>
+
+                          {personalizationAnalysisError && (
+                            <Alert severity="error" variant="outlined" onClose={() => setPersonalizationAnalysisError("")}>
+                              {personalizationAnalysisError}
+                            </Alert>
+                          )}
+
+                          {personalizationSuggestions && (
+                            <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2.5, p: { xs: 1.5, sm: 2 }, bgcolor: "background.default" }}>
+                              <Stack spacing={1.5}>
+                                <Box>
+                                  <Typography variant="subtitle2" fontWeight={850}>AI suggestions</Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    Review each idea. Nothing changes until you apply it.
+                                  </Typography>
+                                </Box>
+                                {personalizationSuggestions.limitations.length > 0 && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    {personalizationSuggestions.limitations.join(" ")}
+                                  </Typography>
+                                )}
+                                {personalizationSuggestions.suggestions.filter((suggestion) => Boolean(suggestion.suggestedValue) && !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
+                                  <Typography variant="body2" color="text.secondary">
+                                    No usable suggestions were found. Add more business details and analyze again.
+                                  </Typography>
+                                ) : personalizationSuggestions.suggestions
+                                  .filter((suggestion) => Boolean(suggestion.suggestedValue) && !dismissedSuggestionFields.has(suggestion.field))
+                                  .map((suggestion) => {
+                                    const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());
+                                    const applied = appliedSuggestionFields.has(suggestion.field);
+                                    const statusLabel: Record<CampaignTemplatePersonalizationSuggestion["status"], string> = {
+                                      PROFILE_INFORMATION: "Profile",
+                                      WEBSITE_EVIDENCE: "Website",
+                                      AI_HYPOTHESIS: "AI hypothesis",
+                                      CONFIRMATION_REQUIRED: "Confirm first",
+                                      NOT_FOUND: "Not found",
+                                    };
+                                    const fieldLabel: Record<CampaignTemplatePersonalizationField, string> = {
+                                      productOrService: "Product or service",
+                                      targetCustomer: "Ideal customer",
+                                      differentiator: "Key differentiator",
+                                      workflow: "Workflow or use case",
+                                      offer: "Offer or promotion",
+                                      locationOverride: "Campaign location",
+                                    };
+                                    return (
+                                      <Box key={suggestion.field} sx={{ p: 1.5, borderRadius: 2, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+                                        <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "flex-start" }} justifyContent="space-between" spacing={1.25}>
+                                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                                            <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={0.75}>
+                                              <Typography variant="body2" fontWeight={850}>{fieldLabel[suggestion.field]}</Typography>
+                                              <Chip size="small" variant="outlined" label={statusLabel[suggestion.status]} />
+                                              {applied && <Chip size="small" color="success" icon={<CheckCircleRoundedIcon />} label="Applied" />}
+                                            </Stack>
+                                            <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 750, overflowWrap: "anywhere" }}>
+                                              {suggestion.suggestedValue}
+                                            </Typography>
+                                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, lineHeight: 1.55 }}>
+                                              {suggestion.explanation}
+                                            </Typography>
+                                            {suggestion.requiresConfirmation && (
+                                              <Alert severity="warning" variant="outlined" sx={{ mt: 1, py: 0 }}>
+                                                Confirm this detail before using it.
+                                              </Alert>
+                                            )}
+                                            {suggestion.sources.length > 0 && (
+                                              <details className="mt-2 rounded-lg border border-slate-200 px-3 py-2">
+                                                <summary className="cursor-pointer select-none text-xs font-semibold text-slate-700">
+                                                  View source{suggestion.sources.length === 1 ? "" : "s"} ({suggestion.sources.length})
+                                                </summary>
+                                                <Stack spacing={1} sx={{ mt: 1 }}>
+                                                  {suggestion.sources.map((source, index) => (
+                                                    <Box key={suggestion.field + "-source-" + index} sx={{ pl: 1.25, borderLeft: 2, borderColor: "divider" }}>
+                                                      <Typography variant="caption" color="text.secondary" fontWeight={800}>
+                                                        {source.type === "WEBSITE" ? "Website" : source.type === "USER_INPUT" ? "Your description" : "Saved profile"}
+                                                      </Typography>
+                                                      <Typography variant="caption" sx={{ display: "block", mt: 0.25, lineHeight: 1.5 }}>
+                                                        “{source.excerpt}”
+                                                      </Typography>
+                                                      {source.url && (
+                                                        <Typography component="a" href={source.url} target="_blank" rel="noreferrer" variant="caption" sx={{ display: "inline-block", mt: 0.25 }}>
+                                                          Open source
+                                                        </Typography>
+                                                      )}
+                                                    </Box>
+                                                  ))}
+                                                </Stack>
+                                              </details>
+                                            )}
+                                            {editingSuggestionFields.has(suggestion.field) && (
+                                              <TextField
+                                                size="small"
+                                                fullWidth
+                                                label="Edit suggested value"
+                                                disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                value={editedSuggestionValues[suggestion.field] ?? ""}
+                                                onChange={(event) => setEditedSuggestionValues((current) => ({
+                                                  ...current,
+                                                  [suggestion.field]: event.target.value,
+                                                }))}
+                                                inputProps={{ maxLength: suggestion.field === "offer" || suggestion.field === "locationOverride" ? 160 : 180 }}
+                                                sx={{ mt: 1 }}
+                                              />
+                                            )}
+                                          </Box>
+                                          <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ flexShrink: 0 }}>
+                                            {editingSuggestionFields.has(suggestion.field) ? (
+                                              <>
+                                                <Button
+                                                  type="button"
+                                                  size="small"
+                                                  variant="contained"
+                                                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext || !editedSuggestionValues[suggestion.field]?.trim()}
+                                                  onClick={() => applyEditedPersonalizationSuggestion(suggestion)}
+                                                  sx={{ textTransform: "none", fontWeight: 800 }}
+                                                >
+                                                  {suggestion.requiresConfirmation
+                                                    ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
+                                                    : hasCurrentValue ? "Replace value" : "Apply edit"}
+                                                </Button>
+                                                <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                  onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                                                  Cancel
+                                                </Button>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Button
+                                                  type="button"
+                                                  size="small"
+                                                  variant="contained"
+                                                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                  onClick={() => applyPersonalizationSuggestion(suggestion)}
+                                                  sx={{ textTransform: "none", fontWeight: 800 }}
+                                                >
+                                                  {suggestion.requiresConfirmation
+                                                    ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
+                                                    : hasCurrentValue ? "Replace value" : "Apply"}
+                                                </Button>
+                                                <Button
+                                                  type="button"
+                                                  size="small"
+                                                  variant="outlined"
+                                                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                  onClick={() => startEditingPersonalizationSuggestion(suggestion)}
+                                                  sx={{ textTransform: "none", fontWeight: 750 }}
+                                                >
+                                                  Edit
+                                                </Button>
+                                              </>
+                                            )}
+                                            <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                              onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                                              Dismiss
+                                            </Button>
+                                          </Stack>
+                                        </Stack>
+                                      </Box>
+                                    );
+                                  })}
+                              </Stack>
+                            </Box>
+                          )}
+                        </Stack>
+                      </details>
+                    </CardContent>
+                  </Card>
+
                   {catalogError && (
                     <Alert
                       severity="error"
                       sx={{ borderRadius: 2 }}
                       action={
-                        <Button color="inherit" size="small" startIcon={<RefreshRoundedIcon />} onClick={retryCatalog}>
+                        <Button type="button" color="inherit" size="small" startIcon={<RefreshRoundedIcon />} onClick={retryCatalog}>
                           Retry
                         </Button>
                       }
@@ -1346,7 +1962,7 @@ export default function CampaignTemplatePickerPage() {
                       variant="contained"
                       size="large"
                       endIcon={<ArrowForwardRoundedIcon />}
-                      disabled={businessDescription.trim().length < 20 || loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
+                      disabled={businessDescription.trim().length < 20 || loadingTemplates || savingBusinessDetails || loadingSavedContext || displayedBusinessProfileStatus === "LOADING"}
                       sx={{
                         textTransform: "none",
                         fontWeight: 800,
@@ -1354,12 +1970,12 @@ export default function CampaignTemplatePickerPage() {
                         px: 3,
                         py: 1.25,
                         borderRadius: 2,
-                        background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
-                        boxShadow: "0 10px 24px -10px rgba(37,99,235,.6)",
-                        "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
+                        background: "linear-gradient(135deg,#B98A3D 0%,#886126 100%)",
+                        boxShadow: "0 10px 24px -10px rgba(143,105,48,.52)",
+                        "&:hover": { background: "linear-gradient(135deg,#A97932 0%,#79521F 100%)" },
                       }}
                     >
-                      {displayedBusinessProfileStatus === "LOADING" ? "Loading profile…" : loadingTemplates ? "Finding templates…" : "Find templates"}
+                      {displayedBusinessProfileStatus === "LOADING" ? "Loading saved details…" : savingBusinessDetails ? "Saving details…" : loadingTemplates ? "Choosing templates…" : "Save details & choose template"}
                     </Button>
                   </div>
                 </Stack>
@@ -1374,6 +1990,7 @@ export default function CampaignTemplatePickerPage() {
           </Snackbar>
         </Container>
       </div>
+    </ThemeProvider>
     );
   }
 
@@ -1381,48 +1998,36 @@ export default function CampaignTemplatePickerPage() {
   // STEP 2: template browse
   // -----------------------------------------------------------------------
   return (
-    <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
+    <ThemeProvider theme={templatePickerTheme}>
+      <div
+        className="template-picker-page min-h-screen"
+        style={{
+          background: theme.palette.mode === "dark"
+            ? "linear-gradient(135deg, #17150F 0%, #1E1A12 55%, #211B10 100%)"
+            : "linear-gradient(135deg, #FBF8F1 0%, #FFFDF9 54%, #F2EBDD 100%)",
+        }}
+      >
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
         <Stack spacing={{ xs: 2, md: 3 }}>
           <Box
             className="template-finder-hero"
             sx={{
-              position: "relative",
-              overflow: "hidden",
               display: "flex",
-              flexDirection: { xs: "column", md: "row" },
-              alignItems: { xs: "stretch", md: "center" },
+              flexDirection: { xs: "column", sm: "row" },
+              alignItems: { xs: "stretch", sm: "center" },
               justifyContent: "space-between",
-              gap: 3,
-              p: { xs: 2.25, sm: 3, md: 3.5 },
+              gap: 2,
+              p: { xs: 2, sm: 2.5, md: 3 },
               border: "1px solid",
-              borderColor: theme.palette.mode === "dark" ? "rgba(129,140,248,.22)" : "rgba(99,102,241,.16)",
-              borderRadius: 4,
-              background: theme.palette.mode === "dark"
-                ? "linear-gradient(118deg, #111c34 0%, #172746 58%, #1c2750 100%)"
-                : "linear-gradient(118deg, #f1f5ff 0%, #ffffff 56%, #eef3ff 100%)",
+              borderColor: "divider",
+              borderRadius: 3,
+              bgcolor: "background.paper",
               boxShadow: theme.palette.mode === "dark"
-                ? "0 18px 42px rgba(2,6,23,.18)"
-                : "0 18px 42px rgba(49,70,130,.07)",
+                ? "0 12px 30px rgba(2,6,23,.16)"
+                : "0 12px 30px rgba(143,105,48,.045)",
             }}
           >
-            <Box
-              sx={{
-                position: "absolute",
-                width: 250,
-                height: 250,
-                right: { xs: -150, md: 160 },
-                top: -165,
-                borderRadius: "50%",
-                border: "1px solid",
-                borderColor: theme.palette.mode === "dark" ? "rgba(165,180,252,.13)" : "rgba(99,102,241,.12)",
-                boxShadow: theme.palette.mode === "dark"
-                  ? "0 0 0 24px rgba(129,140,248,.035), 0 0 0 50px rgba(129,140,248,.025)"
-                  : "0 0 0 24px rgba(99,102,241,.035), 0 0 0 50px rgba(99,102,241,.025)",
-                pointerEvents: "none",
-              }}
-            />
-            <Box sx={{ position: "relative", zIndex: 1, minWidth: 0, maxWidth: 760 }}>
+            <Box sx={{ minWidth: 0 }}>
               <Button
                 color="inherit"
                 size="small"
@@ -1435,305 +2040,36 @@ export default function CampaignTemplatePickerPage() {
                   setQuery("");
                   lastLoadedQueryKey.current = "";
                 }}
-                sx={{
-                  mb: 1.5,
-                  textTransform: "none",
-                  fontWeight: 700,
-                  color: "text.secondary",
-                  "&:hover": { bgcolor: theme.palette.mode === "dark" ? "rgba(255,255,255,.06)" : "rgba(79,70,229,.06)" },
-                }}
+                sx={{ mb: 1, textTransform: "none", fontWeight: 700, color: "text.secondary" }}
               >
                 Edit business details
               </Button>
-              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-                <AutoAwesomeRoundedIcon sx={{ fontSize: 17, color: "primary.main" }} />
-                <Typography variant="overline" sx={{ letterSpacing: ".16em", fontWeight: 900, color: "primary.main", lineHeight: 1.5 }}>
-                  CAMPAIGN TEMPLATE STUDIO
-                </Typography>
-              </Stack>
               <Typography
                 variant="h4"
                 fontWeight={900}
                 sx={{
-                  letterSpacing: "-.045em",
-                  lineHeight: 1.08,
-                  fontSize: { xs: "1.7rem", sm: "2.15rem", lg: "2.45rem" },
-                  maxWidth: 700,
+                  letterSpacing: "-.04em",
+                  lineHeight: 1.12,
+                  fontSize: { xs: "1.55rem", sm: "1.9rem", md: "2.1rem" },
                 }}
               >
-                Choose a campaign starting point
+                Choose a campaign template
               </Typography>
-              <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 680, fontSize: { xs: ".9rem", sm: ".98rem" }, lineHeight: 1.7 }}>
-                Explore campaign ideas shaped around your business, then customize the platforms, creative and messaging.
-              </Typography>
-            </Box>
-            <Box
-              className="template-finder-match-card"
-              sx={{
-                position: "relative",
-                zIndex: 1,
-                flex: { md: "0 0 280px" },
-                minWidth: 0,
-                p: 2.25,
-                border: "1px solid",
-                borderColor: theme.palette.mode === "dark" ? "rgba(148,163,184,.2)" : "rgba(148,163,184,.28)",
-                borderRadius: 3,
-                bgcolor: theme.palette.mode === "dark" ? "rgba(15,23,42,.52)" : "rgba(255,255,255,.82)",
-                backdropFilter: "blur(10px)",
-                boxShadow: theme.palette.mode === "dark" ? "0 12px 28px rgba(2,6,23,.16)" : "0 12px 28px rgba(49,70,130,.06)",
-              }}
-            >
-              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-                <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: ".12em", fontWeight: 900 }}>
-                  BUSINESS MATCH
-                </Typography>
-                <Chip size="small" color="success" variant="outlined" label="Personalized" />
-              </Stack>
-              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mt: 1.25 }}>
-                <Box
-                  sx={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: 2.5,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#fff",
-                    background: "linear-gradient(135deg,#315bdc,#6555d9)",
-                    boxShadow: "0 8px 18px rgba(79,70,229,.2)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <BusinessRoundedIcon/>
-                </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="subtitle1" fontWeight={900} noWrap>
-                    {businessName.trim() || "Your business"}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]}
-                  </Typography>
-                </Box>
-              </Stack>
-              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5, lineHeight: 1.55 }}>
-                Template suggestions use your business details. You can edit them at any time.
+              <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: ".9rem", lineHeight: 1.6 }}>
+                Pick a starting point. You can review the ad preview and customize everything before launch.
               </Typography>
             </Box>
+            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{ flexShrink: 0 }}>
+              <Chip
+                size="small"
+                icon={<BusinessRoundedIcon />}
+                label={businessName.trim() || "Your business"}
+                sx={{ maxWidth: { xs: "100%", sm: 220 } }}
+              />
+              <Chip size="small" variant="outlined" label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} />
+            </Stack>
           </Box>
 
-
-          <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "divider", boxShadow: "none" }}>
-            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
-              <Stack spacing={1.75}>
-                <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1.5}>
-                  <Box>
-                    <Typography variant="subtitle1" fontWeight={900}>Personalize the campaign <Chip size="small" color="primary" variant="outlined" label="Optional" sx={{ ml: 0.75 }} /></Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Add campaign-specific details, or ask AI to suggest them from your business details, saved profile and website when available.
-                    </Typography>
-                  </Box>
-                  <Button
-                    variant="outlined"
-                    size="medium"
-                    startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
-                    onClick={analyzeBusinessForPersonalization}
-                    disabled={analyzingPersonalization || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
-                    sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
-                  >
-                    {analyzingPersonalization ? "Analyzing business…" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
-                  </Button>
-                </Stack>
-                {savedBusinessProfile && (
-                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-                    <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED PROFILE VALUES AVAILABLE</Typography>
-                    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1 }}>
-                      {businessName.trim() && <Chip size="small" label={`Brand · ${businessName.trim()}`} />}
-                      {savedBusinessProfile.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile.industry.label}`} />}
-                      {savedBusinessProfile.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile.businessModel)}`} />}
-                      {savedProfileLocation && <Chip size="small" label={`Location · ${savedProfileLocation}`} />}
-                      {getSavedProfileServiceAreas(savedBusinessProfile).length > 0 && (
-                        <Chip size="small" label={`Service areas · ${getSavedProfileServiceAreas(savedBusinessProfile).join(", ")}`} />
-                      )}
-                      {websiteUrl.trim() && <Chip size="small" label={`Website · ${websiteUrl.trim()}`} />}
-                    </Stack>
-                    {savedBusinessProfile.description?.trim() && (
-                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1, lineHeight: 1.5 }}>
-                        Saved business description is also included in the creative brief.
-                      </Typography>
-                    )}
-                  </Box>
-                )}
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
-                  <TextField size="small" fullWidth label="Product or service" value={productOrService} onChange={(e) => { markPersonalizationFieldEdited("productOrService"); setProductOrService(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Product or Service], [Product Name] and [Service]." />
-                  <TextField size="small" fullWidth label="Ideal customer" value={targetCustomer} onChange={(e) => { markPersonalizationFieldEdited("targetCustomer"); setTargetCustomer(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for audience-related placeholders." />
-                  <TextField size="small" fullWidth label="Key differentiator" value={differentiator} onChange={(e) => { markPersonalizationFieldEdited("differentiator"); setDifferentiator(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Only include a real, supportable benefit." />
-                  <TextField size="small" fullWidth label="Workflow or use case" value={workflow} onChange={(e) => { markPersonalizationFieldEdited("workflow"); setWorkflow(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Workflow] or [Use Case]." />
-                  <TextField size="small" fullWidth label="Offer or promotion" value={offer} onChange={(e) => { markPersonalizationFieldEdited("offer"); setOffer(e.target.value); }} inputProps={{ maxLength: 160 }} helperText="Leave blank unless the offer is confirmed." />
-                  <TextField size="small" fullWidth label="Location / service area override" value={locationOverride} onChange={(e) => { markPersonalizationFieldEdited("locationOverride"); setLocationOverride(e.target.value); }} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
-                    ? `Overrides saved location/service areas: ${[savedProfileLocation, ...getSavedProfileServiceAreas(savedBusinessProfile)].filter(Boolean).join(", ")}`
-                    : "Enter a location only when it is relevant to this campaign."} />
-                </Box>
-                {personalizationAnalysisError && (
-                  <Alert severity="error" variant="outlined" onClose={() => setPersonalizationAnalysisError("")}>
-                    {personalizationAnalysisError}
-                  </Alert>
-                )}
-                {personalizationSuggestions && (
-                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2.5, p: { xs: 1.5, sm: 2 }, bgcolor: "background.default" }}>
-                    <Stack spacing={1.5}>
-                      <Box>
-                        <Typography variant="subtitle2" fontWeight={900}>AI business suggestions</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          Review each suggestion and its source. Nothing is added to your fields until you apply it.
-                        </Typography>
-                      </Box>
-                      {personalizationSuggestions.limitations.length > 0 && (
-                        <Alert severity="info" variant="outlined">
-                          {personalizationSuggestions.limitations.join(" ")}
-                        </Alert>
-                      )}
-                      {personalizationSuggestions.suggestions.length === 0 ? (
-                        <Typography variant="body2" color="text.secondary">
-                          No suggestions could be prepared from the available business information. Add more details and analyze again.
-                        </Typography>
-                      ) : personalizationSuggestions.suggestions.filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
-                        <Typography variant="body2" color="text.secondary">
-                          All suggestions are dismissed. Select Analyze again to review a fresh set.
-                        </Typography>
-                      ) : personalizationSuggestions.suggestions
-                        .filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field))
-                        .map((suggestion) => {
-                          const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());
-                          const applied = appliedSuggestionFields.has(suggestion.field);
-                          const statusLabel: Record<CampaignTemplatePersonalizationSuggestion["status"], string> = {
-                            PROFILE_INFORMATION: "Business information",
-                            WEBSITE_EVIDENCE: "Website evidence",
-                            AI_HYPOTHESIS: "AI hypothesis",
-                            CONFIRMATION_REQUIRED: "Confirmation required",
-                            NOT_FOUND: "Not found",
-                          };
-                          return (
-                            <Box key={suggestion.field} sx={{ p: 1.5, borderRadius: 2, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-                              <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "flex-start" }} justifyContent="space-between" spacing={1}>
-                                <Box sx={{ minWidth: 0, flex: 1 }}>
-                                  <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={0.75}>
-                                    <Typography variant="body2" fontWeight={850}>
-                                      {({
-                                        productOrService: "Product or service",
-                                        targetCustomer: "Ideal customer",
-                                        differentiator: "Key differentiator",
-                                        workflow: "Workflow or use case",
-                                        offer: "Offer or promotion",
-                                        locationOverride: "Location / service area",
-                                      } as Record<CampaignTemplatePersonalizationField, string>)[suggestion.field]}
-                                    </Typography>
-                                    <Chip size="small" variant="outlined" label={statusLabel[suggestion.status]} />
-                                    {applied && <Chip size="small" color="success" icon={<CheckCircleRoundedIcon />} label="Applied" />}
-                                  </Stack>
-                                  {suggestion.suggestedValue ? (
-                                    <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 750, overflowWrap: "anywhere" }}>
-                                      {suggestion.suggestedValue}
-                                    </Typography>
-                                  ) : (
-                                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                                      No reliable suggestion found.
-                                    </Typography>
-                                  )}
-                                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, lineHeight: 1.55 }}>
-                                    {suggestion.explanation}
-                                  </Typography>
-                                  {editingSuggestionFields.has(suggestion.field) && (
-                                    <TextField
-                                      size="small"
-                                      fullWidth
-                                      label="Edit suggested value"
-                                      value={editedSuggestionValues[suggestion.field] ?? ""}
-                                      onChange={(event) => setEditedSuggestionValues((current) => ({
-                                        ...current,
-                                        [suggestion.field]: event.target.value,
-                                      }))}
-                                      inputProps={{ maxLength: suggestion.field === "offer" || suggestion.field === "locationOverride" ? 160 : 180 }}
-                                      sx={{ mt: 1 }}
-                                    />
-                                  )}
-                                  {suggestion.requiresConfirmation && suggestion.suggestedValue && (
-                                    <Alert severity="warning" variant="outlined" sx={{ mt: 1, py: 0 }}>
-                                      Confirm this detail before using it in campaign personalization.
-                                    </Alert>
-                                  )}
-                                  {suggestion.sources.map((source, index) => (
-                                    <Box key={`${suggestion.field}-source-${index}`} sx={{ mt: 1, pl: 1.25, borderLeft: 2, borderColor: "divider" }}>
-                                      <Typography variant="caption" color="text.secondary" fontWeight={800}>
-                                        {source.type === "WEBSITE" ? "Website source" : source.type === "USER_INPUT" ? "Your description" : "Saved Business Profile"}
-                                        {source.title ? ` · ${source.title}` : ""}
-                                      </Typography>
-                                      <Typography variant="caption" sx={{ display: "block", mt: 0.25, lineHeight: 1.5 }}>
-                                        “{source.excerpt}”
-                                      </Typography>
-                                      {source.url && (
-                                        <Typography component="a" href={source.url} target="_blank" rel="noreferrer" variant="caption" sx={{ display: "inline-block", mt: 0.25 }}>
-                                          View source page
-                                        </Typography>
-                                      )}
-                                    </Box>
-                                  ))}
-                                </Box>
-                                <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ flexShrink: 0 }}>
-                                  {suggestion.suggestedValue && (
-                                    editingSuggestionFields.has(suggestion.field) ? (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          variant="contained"
-                                          disabled={!editedSuggestionValues[suggestion.field]?.trim()}
-                                          onClick={() => applyEditedPersonalizationSuggestion(suggestion)}
-                                          sx={{ textTransform: "none", fontWeight: 800 }}
-                                        >
-                                          {suggestion.requiresConfirmation
-                                            ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
-                                            : hasCurrentValue ? "Replace value" : "Apply edited value"}
-                                        </Button>
-                                        <Button size="small" color="inherit" onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
-                                          Cancel
-                                        </Button>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          variant="contained"
-                                          onClick={() => applyPersonalizationSuggestion(suggestion)}
-                                          sx={{ textTransform: "none", fontWeight: 800 }}
-                                        >
-                                          {suggestion.requiresConfirmation
-                                            ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
-                                            : hasCurrentValue ? "Replace value" : "Apply"}
-                                        </Button>
-                                        <Button
-                                          size="small"
-                                          variant="outlined"
-                                          onClick={() => startEditingPersonalizationSuggestion(suggestion)}
-                                          sx={{ textTransform: "none", fontWeight: 750 }}
-                                        >
-                                          Edit
-                                        </Button>
-                                      </>
-                                    )
-                                  )}
-                                  <Button size="small" color="inherit" onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
-                                    Dismiss
-                                  </Button>
-                                </Stack>
-                              </Stack>
-                            </Box>
-                          );
-                        })}
-                    </Stack>
-                  </Box>
-                )}
-              </Stack>
-            </CardContent>
-          </Card>
 
           <Box
             sx={{
@@ -1753,16 +2089,16 @@ export default function CampaignTemplatePickerPage() {
               <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1}>
                 <Box>
                   <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.02em" }}>
-                    Find the right campaign
+                    Filters
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Filter by business goal or search a use case
+                    Choose a goal or search by use case
                   </Typography>
                 </Box>
                 <Chip
                   size="small"
                   icon={<TuneRoundedIcon />}
-                  label={loadingTemplates ? "Updating templates" : `${templates.length} templates available`}
+                  label={loadingTemplates ? "Updating…" : `${templates.length} matches`}
                   variant="outlined"
                   sx={{ alignSelf: { xs: "flex-start", sm: "center" }, fontWeight: 750, bgcolor: "background.paper" }}
                 />
@@ -1780,10 +2116,10 @@ export default function CampaignTemplatePickerPage() {
                 }}
               >
                 <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
-                  OBJECTIVE
+                  GOAL
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "nowrap" }}>
-                  {OBJECTIVE_OPTIONS.map((option) => {
+                  {GOAL_OPTIONS.map((option) => {
                     const active = objectiveFilter === option.value;
                     return (
                       <Chip
@@ -1808,12 +2144,38 @@ export default function CampaignTemplatePickerPage() {
                 </Stack>
               </Box>
 
+              <Box sx={{ display: "flex", alignItems: { xs: "flex-start", sm: "center" }, flexWrap: "wrap", gap: 1 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
+                  PLATFORM
+                </Typography>
+                {([
+                  { value: "ALL", label: "All platforms" },
+                  { value: "googleAds", label: "Google Ads" },
+                  { value: "metaAds", label: "Meta Ads" },
+                ] as const).map((option) => {
+                  const active = providerFilter === option.value;
+                  return (
+                    <Chip
+                      key={option.value}
+                      size="small"
+                      clickable
+                      aria-pressed={active}
+                      label={option.label}
+                      color={active ? "primary" : "default"}
+                      variant={active ? "filled" : "outlined"}
+                      onClick={() => setProviderFilter(option.value)}
+                      sx={{ fontWeight: active ? 750 : 500 }}
+                    />
+                  );
+                })}
+              </Box>
+
               <TextField
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 size="small"
                 fullWidth
-                placeholder="Search by goal, campaign type or use case…"
+                placeholder="Search templates by goal or use case…"
                 inputProps={{ "aria-label": "Search templates" }}
                 InputProps={{
                   startAdornment: (
@@ -1851,10 +2213,7 @@ export default function CampaignTemplatePickerPage() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>
-                Campaign starters
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {loadingTemplates ? "Refreshing your recommendations…" : `${templates.length} ${templates.length === 1 ? "template" : "templates"} matched to your business`}
+                Templates
               </Typography>
             </div>
             {(objectiveFilter !== "ALL" || query) && (
@@ -1869,18 +2228,14 @@ export default function CampaignTemplatePickerPage() {
             )}
           </div>
 
-          {matchingExplanation && !loadingTemplates && (
-            <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
-              {matchingExplanation}
-            </Alert>
-          )}
+          
           <Box
             aria-busy={loadingTemplates}
             aria-live="polite"
             sx={{
               display: "grid",
               gap: 2.5,
-              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
+              gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))", xl: "repeat(3, minmax(0, 1fr))" },
             }}
           >
             {loadingTemplates
@@ -1890,23 +2245,24 @@ export default function CampaignTemplatePickerPage() {
                     key={item.id}
                     variant="outlined"
                     sx={{
+                      minWidth: 0,
                       borderRadius: 4,
                       height: "100%",
                       display: "flex",
                       flexDirection: "column",
                       position: "relative",
                       overflow: "hidden",
-                      borderColor: "rgba(148,163,184,.28)",
-                      background: "linear-gradient(180deg, #ffffff 0%, #fcfdff 100%)",
-                      boxShadow: "0 8px 28px rgba(15,23,42,.045)",
+                      borderColor: theme.palette.divider,
+                      bgcolor: "background.paper",
+                      boxShadow: theme.palette.mode === "dark" ? "0 8px 28px rgba(2,6,23,.22)" : "0 8px 28px rgba(15,23,42,.045)",
                       transition: "transform .22s ease, box-shadow .22s ease, border-color .22s ease",
                       "&:hover": {
-                        transform: "translateY(-5px)",
-                        boxShadow: "0 22px 48px -24px rgba(49,46,129,.32)",
-                        borderColor: "rgba(99,102,241,.48)",
+                        transform: "translateY(-3px)",
+                        boxShadow: theme.palette.mode === "dark" ? "0 18px 40px -22px rgba(184,138,61,.34)" : "0 18px 40px -22px rgba(143,105,48,.28)",
+                        borderColor: "primary.main",
                       },
                       "&:focus-within": {
-                        boxShadow: "0 0 0 3px rgba(37,99,235,.25)",
+                        boxShadow: "0 0 0 3px rgba(185,138,61,.28)",
                       },
                     }}
                   >
@@ -1919,17 +2275,21 @@ export default function CampaignTemplatePickerPage() {
                       />
                     </Box>
 
-                    <CardContent sx={{ p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
-                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} />
-                        <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[item.industry]} />
-                        {item.marketingPlaybook && <Chip size="small" color="secondary" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />}
-                        {item.marketingPlaybook?.strategy.funnelStage &&
-                          <Chip size="small" variant="outlined" label={`${item.marketingPlaybook.strategy.funnelStage.toLowerCase()} stage`} />}
-                        {item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
+                    <CardContent sx={{ minWidth: 0, p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ minWidth: 0, "& .MuiChip-root": { maxWidth: "100%", height: "auto" }, "& .MuiChip-label": { whiteSpace: "normal", overflowWrap: "anywhere", py: 0.45 } }}>
+                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} sx={{ maxWidth: "100%" }} />
+                        {item.marketingPlaybook?.useCaseLabel && (
+                          <Chip size="small" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />
+                        )}
+                        {item.providers?.includes("googleAds") && (
+                          <Chip size="small" icon={<GoogleIcon />} variant="outlined" label="Google Ads" />
+                        )}
+                        {item.providers?.includes("metaAds") && (
+                          <Chip size="small" icon={<FacebookRoundedIcon />} variant="outlined" label="Meta Ads · Single Image" />
+                        )}
+                        {!item.providers?.includes("metaAds") && item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
                           <Chip size="small" color="warning" variant="outlined" label="Meta preview only" />}
                       </Stack>
-
                       <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>
                         {personalizers.personalizeCampaignTemplateCopy(item.name, currentPersonalization)}
                       </Typography>
@@ -1942,7 +2302,7 @@ export default function CampaignTemplatePickerPage() {
                           lineHeight: 1.6,
                           flex: 1,
                           display: "-webkit-box",
-                          WebkitLineClamp: 3,
+                          WebkitLineClamp: 2,
                           WebkitBoxOrient: "vertical",
                           overflow: "hidden",
                         }}
@@ -1953,53 +2313,23 @@ export default function CampaignTemplatePickerPage() {
                       {(() => {
                         const recommendation = recommendations.find(candidate => candidate.templateId === item.id);
                         return recommendation ? (
-                          <Box sx={{ mt: 1.75, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.default" }}>
-                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-                              <Chip size="small" color={recommendation.source === "AI_ASSISTED" ? "secondary" : "default"} label={recommendation.source === "AI_ASSISTED" ? "AI-assisted match" : "Rules-based match"} />
-                              <Typography variant="caption" color="text.secondary">Match #{recommendation.rank}</Typography>
-                            </Stack>
-                            <Typography variant="body2" sx={{ mt: 0.8, lineHeight: 1.55 }}>{recommendation.fitReason}</Typography>
-                            {recommendation.matchedSignals.length > 0 && (
-                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-                                Matched: {recommendation.matchedSignals.join(" · ")}
-                              </Typography>
-                            )}
-                            {recommendation.requiredInputs.length > 0 && (
-                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                                Required before launch: {recommendation.requiredInputs.join(" · ")}
-                              </Typography>
-                            )}
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                              Sources: {recommendation.provenance.join(" · ")}
+                          <Box sx={{ mt: 1.5, pl: 1.25, borderLeft: 2, borderColor: "primary.main" }}>
+                            <Typography variant="caption" color="text.secondary" fontWeight={800}>
+                              WHY IT FITS
+                            </Typography>
+                            <Typography variant="body2" sx={{ mt: 0.25, lineHeight: 1.5 }}>
+                              {recommendation.fitReason}
                             </Typography>
                           </Box>
                         ) : null;
                       })()}
-                      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {getProviderCreativeFormatGroups(item).map((group) => (
-                          <div key={group.provider} className="min-w-0 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${group.provider === "googleAds" ? "bg-blue-100 text-blue-700" : "bg-indigo-100 text-indigo-700"}`}>
-                                {group.provider === "googleAds" ? <GoogleIcon sx={{ fontSize: 16 }} /> : <FacebookRoundedIcon sx={{ fontSize: 16 }} />}
-                              </span>
-                              <span className="truncate text-xs font-extrabold text-slate-800">{group.provider === "googleAds" ? "Google Ads" : "Meta Ads"}</span>
-                            </div>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {group.formats.map((format) => <span key={format} className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">{format}</span>)}
-                            </div>
-                            {group.placements.length > 0 && (
-                              <p className="mt-2 break-words text-[10px] leading-4 text-slate-500">{group.placements.join(" · ")}</p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
                       <Divider sx={{ my: 2 }} />
                       <div className="mt-auto flex flex-col gap-2 sm:flex-row">
                         <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
                           Preview
                         </Button>
-                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
-                          {navigating ? "Opening…" : "Customize template"}
+                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, boxShadow: "0 8px 18px -9px rgba(143,105,48,.48)" }}>
+                          {navigating ? "Opening…" : "Use template"}
                         </Button>
                       </div>
                     </CardContent>
@@ -2012,10 +2342,10 @@ export default function CampaignTemplatePickerPage() {
               <CardContent sx={{ py: { xs: 6, md: 8 }, textAlign: "center" }}>
                 <Typography variant="h6" fontWeight={800}>No matching templates</Typography>
                 <Typography color="text.secondary" sx={{ mt: 0.75, mb: 2 }}>
-                  {query ? `No results for "${query}". Try one of these:` : "No templates for this objective. Try one of these:"}
+                  {query ? `No results for "${query}". Try one of these:` : "No templates for this goal. Try one of these:"}
                 </Typography>
                 <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap">
-                  {OBJECTIVE_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
+                  {GOAL_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
                     <Chip key={o.value} label={o.label} clickable onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
                   ))}
                   <Chip label="Show all" color="primary" clickable onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }} />
@@ -2040,6 +2370,7 @@ export default function CampaignTemplatePickerPage() {
           </Alert>
         </Snackbar>
       </Container>
-    </div>
+      </div>
+    </ThemeProvider>
   );
 }

@@ -131,6 +131,15 @@ export interface CampaignTemplateMarketingPlaybook {
       availability: "SUPPORTED" | "PREVIEW_ONLY" | "UNSUPPORTED";
       objective: CampaignTemplateObjective;
       optimizationGoal: string;
+      /** Destination used by the current template handoff when it is supported. */
+      destinationType?: "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP";
+      /** Formats that the current end-to-end provider workflow can launch from this template. */
+      supportedCreativeFormats?: CampaignCreativeFormat[];
+      /** Formats that may be planned or previewed but are not enabled for live launch from this template. */
+      previewOnlyCreativeFormats?: CampaignCreativeFormat[];
+      /** Full provider-native format requirements, split by launch support for accurate preview. */
+      supportedCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      previewOnlyCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
       rationale: string;
       destinationIntent: string;
       prerequisites: string[];

@@ -1,5 +1,6 @@
 import {
   evaluateCampaignCreateGate,
+  evaluateMetaLiveCreationSupport,
   getCapabilityConfigurationError,
 } from "./campaign-capability.enforcement.js";
 import type { CampaignProvider } from "./campaign-capability.types.js";
@@ -25,6 +26,9 @@ export interface CampaignCapabilityPreflightInput {
   accountMessage?: string | null;
   accountCanAdvertise?: boolean | null;
   adsManagementPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
+  pagesShowListPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
+  pagesManageAdsPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
+  pagesReadEngagementPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
   prerequisiteError?: string | null;
   warnings?: string[];
 }
@@ -58,6 +62,13 @@ export function evaluateCampaignCapabilityPreflight(
     input.provider,
     input.providerCampaignType,
     true,
+    input.configuration,
+  );
+  const liveGate = evaluateCampaignCreateGate(
+    input.provider,
+    input.providerCampaignType,
+    false,
+    input.configuration,
   );
   const capability = gate.capability;
 
@@ -176,6 +187,79 @@ export function evaluateCampaignCapabilityPreflight(
       });
     }
 
+    const pagePermissions = [
+      {
+        id: "pages-show-list",
+        label: "Meta pages_show_list permission",
+        state: input.pagesShowListPermission,
+        required: true,
+      },
+    ];
+    for (const permission of pagePermissions) {
+      if (permission.state === "granted") {
+        checks.push({
+          id: permission.id,
+          label: permission.label,
+          status: "passed",
+          message: "Meta confirms that this permission is granted for Facebook Page discovery.",
+        });
+      } else if (!permission.state || permission.state === "unknown") {
+        checks.push({
+          id: permission.id,
+          label: permission.label,
+          status: "unverified",
+          message: "Meta did not confirm Page discovery permission. Reconnect or update the Login for Business permission configuration.",
+        });
+      } else {
+        checks.push({
+          id: permission.id,
+          label: permission.label,
+          status: "blocked",
+          message: `Meta reports ${permission.label} as ${permission.state}. Grant it before creating ads with a Facebook Page identity.`,
+        });
+      }
+    }
+
+    const metaSupport = evaluateMetaLiveCreationSupport(input.configuration);
+    if (metaSupport.destinationType === "INSTANT_FORM") {
+      const leadPermissions = [
+        {
+          id: "pages-manage-ads",
+          label: "Meta pages_manage_ads permission",
+          state: input.pagesManageAdsPermission,
+        },
+        {
+          id: "pages-read-engagement",
+          label: "Meta pages_read_engagement permission",
+          state: input.pagesReadEngagementPermission,
+        },
+      ];
+      for (const permission of leadPermissions) {
+        if (permission.state === "granted") {
+          checks.push({
+            id: permission.id,
+            label: permission.label,
+            status: "passed",
+            message: "Meta confirms that this Page permission is granted for Lead Ads.",
+          });
+        } else if (!permission.state || permission.state === "unknown") {
+          checks.push({
+            id: permission.id,
+            label: permission.label,
+            status: "unverified",
+            message: `Meta did not confirm ${permission.label}. Add it to the Login for Business configuration, complete any required App Review/Advanced Access, then reconnect.`,
+          });
+        } else {
+          checks.push({
+            id: permission.id,
+            label: permission.label,
+            status: "blocked",
+            message: `Meta reports ${permission.label} as ${permission.state}. This scope is required for the selected Instant Form Lead Ads workflow.`,
+          });
+        }
+      }
+    }
+
     if (input.accountCanAdvertise === true) {
       checks.push({
         id: "account-advertising-role",
@@ -228,6 +312,15 @@ export function evaluateCampaignCapabilityPreflight(
     }
   }
 
+  if (input.provider === "metaAds" && !liveGate.allowed) {
+    checks.push({
+      id: "meta-live-creation-configuration",
+      label: "Meta live-creation configuration",
+      status: "warning",
+      message: liveGate.reason ?? "This Meta objective, destination and creative combination is not enabled for live creation.",
+    });
+  }
+
   for (const warning of input.warnings ?? []) {
     if (!warning.trim()) continue;
     checks.push({
@@ -258,7 +351,7 @@ export function evaluateCampaignCapabilityPreflight(
     accountName: input.accountName ?? null,
     accountCanAdvertise: input.accountCanAdvertise ?? null,
     canRunProviderValidation: !hasBlocked && !hasUnverified,
-    liveCreationAllowedByRegistry: capability?.operations.create.status === "IMPLEMENTED_IN_SOURCE" && !hasBlocked && !hasUnverified,
+    liveCreationAllowedByRegistry: liveGate.allowed && !hasBlocked && !hasUnverified,
     checks,
   };
 }

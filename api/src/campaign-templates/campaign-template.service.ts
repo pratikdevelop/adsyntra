@@ -490,6 +490,107 @@ export function validateCampaignTemplateMarketingPlaybook(
     if (meta.availability === "PREVIEW_ONLY" && template.providers.includes("metaAds")) add("preview-only Meta plans must not appear in the executable provider list.");
     if (meta.availability === "SUPPORTED" && !template.providers.includes("metaAds")) add("supported Meta plans must appear in the executable provider list.");
     if (meta.availability === "PREVIEW_ONLY" && !meta.limitation?.trim()) add("preview-only Meta plans must explain the launch limitation.");
+    const validMetaFormats = ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"];
+    if (meta.supportedCreativeFormats !== undefined &&
+        (!Array.isArray(meta.supportedCreativeFormats) ||
+         meta.supportedCreativeFormats.some(format => !validMetaFormats.includes(format)))) {
+      add("Meta supported creative formats must use known provider formats.");
+    }
+    if (meta.previewOnlyCreativeFormats !== undefined &&
+        (!Array.isArray(meta.previewOnlyCreativeFormats) ||
+         meta.previewOnlyCreativeFormats.some(format => !validMetaFormats.includes(format)))) {
+      add("Meta preview-only creative formats must use known provider formats.");
+    }
+
+    const validateMetaFormatDetails = (
+      details: unknown,
+      allowedFormats: CampaignCreativeFormat[] | undefined,
+      label: string,
+    ) => {
+      if (details === undefined) return;
+      if (!Array.isArray(details)) {
+        add(`Meta ${label} format details must be an array.`);
+        return;
+      }
+      for (const detail of details) {
+        if (!detail || typeof detail !== "object" || Array.isArray(detail)) {
+          add(`Meta ${label} format details contain an invalid record.`);
+          continue;
+        }
+        const value = detail as Record<string, unknown>;
+        const media = value.media && typeof value.media === "object" && !Array.isArray(value.media)
+          ? value.media as Record<string, unknown>
+          : null;
+        const copy = value.copyRequirements && typeof value.copyRequirements === "object" && !Array.isArray(value.copyRequirements)
+          ? value.copyRequirements as Record<string, unknown>
+          : null;
+        const expectedMediaKind = value.format === "SINGLE_IMAGE" ? "IMAGE"
+          : value.format === "SINGLE_VIDEO" ? "VIDEO"
+            : value.format === "CAROUSEL" ? "CAROUSEL" : null;
+        const mediaRatiosValid = expectedMediaKind === "CAROUSEL"
+          ? Boolean(Array.isArray(media?.cards) && media.cards.length > 0 &&
+              media.cards.every((card) => {
+                if (!card || typeof card !== "object" || Array.isArray(card)) return false;
+                const cardMedia = (card as Record<string, unknown>).media;
+                return Boolean(cardMedia && typeof cardMedia === "object" && !Array.isArray(cardMedia) &&
+                  Array.isArray((cardMedia as Record<string, unknown>).aspectRatios) &&
+                  ((cardMedia as Record<string, unknown>).aspectRatios as unknown[]).length > 0);
+              }))
+          : Boolean(Array.isArray(media?.aspectRatios) && media.aspectRatios.length > 0 &&
+              media.aspectRatios.every((ratio) => typeof ratio === "string"));
+        const mediaIsValid = Boolean(
+          media &&
+          media.kind === expectedMediaKind &&
+          mediaRatiosValid &&
+          (expectedMediaKind === "CAROUSEL"
+            ? typeof media.minCards === "number" && typeof media.maxCards === "number" &&
+              Array.isArray(media.cards) && media.cards.length >= media.minCards
+            : typeof media.minAssets === "number" && media.minAssets >= 0),
+        );
+        const copyIsValid = Boolean(copy && [
+          "primaryTextRequired", "headlineRequired", "descriptionRequired",
+          "callToActionRequired", "destinationUrlRequired",
+        ].every((key) => typeof copy[key] === "boolean"));
+        const placementsAreValid = Array.isArray(value.placements) &&
+          value.placements.length > 0 &&
+          value.placements.every((placement) => typeof placement === "string") &&
+          Array.isArray(value.placementRequirements) &&
+          value.placementRequirements.length > 0 &&
+          value.placementRequirements.every((requirement) =>
+            Boolean(requirement && typeof requirement === "object" &&
+              typeof (requirement as Record<string, unknown>).placement === "string" &&
+              Array.isArray((requirement as Record<string, unknown>).aspectRatios) &&
+              ((requirement as Record<string, unknown>).aspectRatios as unknown[]).length > 0),
+          );
+        if (
+          typeof value.id !== "string" || !value.id.trim() ||
+          value.provider !== "metaAds" ||
+          !expectedMediaKind ||
+          !allowedFormats?.includes(value.format as CampaignCreativeFormat) ||
+          !["AD_FORMAT", "ASSET_INPUT"].includes(value.deliveryModel as string) ||
+          !mediaIsValid || !copyIsValid || !placementsAreValid
+        ) {
+          add(`Meta ${label} format details must match the provider format contract and its declared availability.`);
+        }
+      }
+    };
+    validateMetaFormatDetails(meta.supportedCreativeFormatDetails, meta.supportedCreativeFormats, "supported");
+    validateMetaFormatDetails(meta.previewOnlyCreativeFormatDetails, meta.previewOnlyCreativeFormats, "preview-only");
+    if (meta.destinationType !== undefined &&
+        !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(meta.destinationType)) {
+      add("Meta destination type must use a supported destination identifier.");
+    }
+    if (meta.availability === "SUPPORTED") {
+      if (!meta.supportedCreativeFormats?.includes("SINGLE_IMAGE")) {
+        add("Live-supported Meta templates must explicitly include the Single Image creative format.");
+      }
+      if (!["WEBSITE", "INSTANT_FORM"].includes(meta.destinationType ?? "")) {
+        add("Live-supported template Meta plans must use the Website or Instant Form destination.");
+      }
+      if (meta.supportedCreativeFormats?.some(format => meta.previewOnlyCreativeFormats?.includes(format))) {
+        add("Meta formats cannot be both launch-supported and preview-only.");
+      }
+    }
   }
 
   const hierarchyGroups = template.hierarchy.campaign.googleAds?.adGroups ?? [];
@@ -671,10 +772,15 @@ export function validateCampaignTemplateHierarchy(
           issues.push(`Template "${template.id}" Meta ads need an ID and image creative requirement.`);
         }
         issues.push(...validateCreativeFormats(ad.creativeFormats, "metaAds", template.id));
-        if (!["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].every((requiredFormat) =>
-          ad.creativeFormats.some((format) => format.format === requiredFormat),
-        )) {
-          issues.push(`Template "${template.id}" Meta ads must expose image, video and carousel formats.`);
+        const metaPlan = template.marketingPlaybook?.providerPlans.metaAds;
+        if (metaPlan?.availability === "SUPPORTED") {
+          if (!metaPlan.supportedCreativeFormats?.length ||
+              ad.creativeFormats.some((format) => !metaPlan.supportedCreativeFormats?.includes(format.format))) {
+            issues.push(`Template "${template.id}" Meta hierarchy contains a creative format that is not launch-supported by its provider plan.`);
+          }
+          if (ad.format !== "SINGLE_IMAGE" || !metaPlan.supportedCreativeFormats.includes("SINGLE_IMAGE")) {
+            issues.push(`Template "${template.id}" live-supported Meta plans must use the declared Single Image creative path.`);
+          }
         }
       }
     }
@@ -934,7 +1040,10 @@ export function searchCampaignTemplates(
     })
     .filter(item => !query.objective ||
       (item.marketingPlaybook?.supportedObjectives?.includes(query.objective) ?? item.objective === query.objective))
-    .filter(item => !query.provider || item.providers.includes(query.provider))
+    .filter(item => !query.provider ||
+      (query.provider === "metaAds"
+        ? Boolean(item.marketingPlaybook?.providerPlans.metaAds)
+        : item.providers.includes(query.provider)))
     .filter(item => {
       if (!businessModel) return true;
       const supportedModels = item.marketingPlaybook?.businessFit.businessModels ?? [];

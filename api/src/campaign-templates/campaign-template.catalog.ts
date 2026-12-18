@@ -4,6 +4,7 @@ import type {
   CampaignCreativeStyle,
   CampaignStarterTemplate,
   CampaignTemplateCreativeRequirement,
+  CampaignCreativeFormat,
   CampaignCreativeFormatTemplate,
   CampaignTemplateHierarchy,
   GoogleCampaignAdTemplate,
@@ -172,7 +173,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
     callToActionRequired: true,
     destinationUrlRequired: true,
   };
-  return [
+  const formats: CampaignCreativeFormatTemplate[] = [
     {
       id: `${adId}-single-image`,
       provider: "metaAds",
@@ -223,6 +224,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
       copyRequirements,
     },
   ];
+  return formats;
 }
 
 
@@ -443,7 +445,7 @@ function buildCampaignTemplateHierarchy(
   const metaAds = item.providers.includes("metaAds")
     ? {
       optimizationGoal: item.metaOptimizationGoal,
-      adSets: ["primary", "alternative"].map((setKey, setIndex) => {
+      adSets: ["primary"].map((setKey, setIndex) => {
         const buildAd = (variant: "primary" | "alternative"): MetaCampaignAdTemplate => ({
           id: `${item.id}-meta-${setKey}-${variant}`,
           name: variant === "primary" ? "Primary ad" : "Alternative ad",
@@ -462,6 +464,8 @@ function buildCampaignTemplateHierarchy(
           }],
           creativeFormats: buildMetaCreativeFormats(
             `${item.id}-meta-${setKey}-${variant}`,
+          ).filter((format) =>
+            item.marketingPlaybook?.providerPlans.metaAds?.supportedCreativeFormats?.includes(format.format) === true,
           ),
         });
         return {
@@ -471,7 +475,7 @@ function buildCampaignTemplateHierarchy(
             ? "Primary creative variations. Budget and schedule are configured later."
             : "A separate creative test. Budget and schedule are configured later.",
           targetingSuggestions: buildMetaTargetingSuggestions(item, ["META_FEED", "META_STORIES", "META_REELS"]),
-          ads: [buildAd("primary"), buildAd("alternative")],
+          ads: [buildAd("primary")],
         };
       }),
     }
@@ -552,13 +556,53 @@ function verticalCreative(input: {
   };
 }
 
+function resolveMetaTemplateCapability(
+  meta: Omit<NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]>, "availability"> |
+    NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]>,
+): NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]> {
+  const destinationType =
+    meta.objective === "SALES" && meta.optimizationGoal === "OFFSITE_CONVERSIONS"
+      ? "WEBSITE"
+      : meta.objective === "WEBSITE_TRAFFIC" && meta.optimizationGoal === "LANDING_PAGE_VIEWS"
+        ? "WEBSITE"
+        : meta.objective === "WEBSITE_TRAFFIC" && meta.optimizationGoal === "LINK_CLICKS"
+          ? "WEBSITE"
+          : meta.objective === "LEADS" && meta.optimizationGoal === "LEAD_GENERATION"
+            ? "INSTANT_FORM"
+            : meta.objective === "LEADS" && meta.optimizationGoal === "OFFSITE_CONVERSIONS"
+              ? "WEBSITE"
+              : null;
+
+  if (destinationType) {
+    return {
+      ...meta,
+      availability: "SUPPORTED",
+      destinationType,
+      supportedCreativeFormats: ["SINGLE_IMAGE"],
+      previewOnlyCreativeFormats: ["SINGLE_VIDEO", "CAROUSEL"],
+      rationale: `This Meta ${meta.objective.toLowerCase().replace(/_/g, " ")} setup is enabled for a new Single Image ad. ${destinationType === "INSTANT_FORM" ? "The advertiser must select a Facebook Page and an active Page-owned Instant Form." : "The advertiser must select a Facebook Page, a verified Website destination and any required Pixel/Dataset conversion event."} Video and Carousel remain preview-only.`,
+      limitation: undefined,
+    };
+  }
+
+  return {
+    ...meta,
+    availability: "PREVIEW_ONLY",
+    supportedCreativeFormats: [],
+    previewOnlyCreativeFormats: ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"],
+    limitation: meta.limitation ??
+      "This objective, optimization goal and destination combination is not yet enabled for live Meta template launch.",
+  };
+}
+
 function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemplateMarketingPlaybook {
   const google = value.providerPlans.googleAds;
+  const meta = value.providerPlans.metaAds;
   return {
     ...value,
-    ...(google?.adGroups ? {
-      providerPlans: {
-        ...value.providerPlans,
+    providerPlans: {
+      ...value.providerPlans,
+      ...(google?.adGroups ? {
         googleAds: {
           ...google,
           adGroups: google.adGroups.map(group => ({
@@ -572,8 +616,9 @@ function apparelPlaybook(value: CampaignTemplateMarketingPlaybook): CampaignTemp
             suggestedMatchType: group.suggestedMatchType ?? "PHRASE",
           })),
         },
-      },
-    } : {}),
+      } : {}),
+      ...(meta ? { metaAds: resolveMetaTemplateCapability(meta) } : {}),
+    },
     schemaVersion: 2,
     version: "1.0.0",
     lifecycleStatus: "ACTIVE",
@@ -655,7 +700,7 @@ function searchPlaybook(input: SearchPlaybookInput): CampaignTemplateMarketingPl
           suggestedMatchType: input.adGroup.suggestedMatchType ?? "PHRASE",
         }],
       },
-      metaAds: { ...input.meta, availability: "PREVIEW_ONLY" },
+      metaAds: resolveMetaTemplateCapability(input.meta),
     },
     creativePlan: {
       concept: input.creativeConcept,
@@ -892,9 +937,38 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
   const hasPlaybook = Boolean(item.marketingPlaybook);
   const lifecycleStatus = item.marketingPlaybook?.lifecycleStatus ??
     (hasPlaybook || item.id === "general-website-traffic" ? "ACTIVE" as const : "DEPRECATED" as const);
+  const sourceMetaPlan = item.marketingPlaybook?.providerPlans.metaAds;
+  const metaPlanMatchesSharedObjective = !sourceMetaPlan || sourceMetaPlan.objective === item.objective;
+  const metaPlan = sourceMetaPlan && !metaPlanMatchesSharedObjective
+    ? {
+        ...sourceMetaPlan,
+        availability: "PREVIEW_ONLY" as const,
+        supportedCreativeFormats: [],
+        previewOnlyCreativeFormats: ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"] as CampaignCreativeFormat[],
+        limitation: `The Meta ${sourceMetaPlan.objective.replace(/_/g, " ")} plan does not match this template's shared ${item.objective.replace(/_/g, " ")} campaign objective. It is preview-only until the provider-specific objective can be handed off independently.`,
+      }
+    : sourceMetaPlan;
+  const metaFormatDetails = sourceMetaPlan
+    ? buildMetaCreativeFormats(`${item.id}-meta-format-spec`)
+    : [];
+  const metaPlanWithFormatDetails = metaPlan
+    ? {
+        ...metaPlan,
+        supportedCreativeFormatDetails: metaFormatDetails.filter((format) =>
+          metaPlan.supportedCreativeFormats?.includes(format.format) === true,
+        ),
+        previewOnlyCreativeFormatDetails: metaFormatDetails.filter((format) =>
+          metaPlan.previewOnlyCreativeFormats?.includes(format.format) === true,
+        ),
+      }
+    : undefined;
   const marketingPlaybook = item.marketingPlaybook
     ? {
       ...item.marketingPlaybook,
+      providerPlans: {
+        ...item.marketingPlaybook.providerPlans,
+        ...(metaPlanWithFormatDetails ? { metaAds: metaPlanWithFormatDetails } : {}),
+      },
       schemaVersion: 2 as const,
       version: item.marketingPlaybook.version ?? "1.1.0",
       lifecycleStatus,
@@ -902,8 +976,17 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
       supportedObjectives: [item.objective],
     }
     : undefined;
+  const normalizedMetaPlan = marketingPlaybook?.providerPlans.metaAds;
+  const canLaunchMetaFromTemplate = normalizedMetaPlan?.availability === "SUPPORTED" &&
+    normalizedMetaPlan.supportedCreativeFormats?.includes("SINGLE_IMAGE") === true;
+  const providers = normalizedMetaPlan
+    ? canLaunchMetaFromTemplate
+      ? [...new Set([...item.providers.filter((provider) => provider !== "metaAds"), "metaAds" as CampaignTemplateProvider])]
+      : item.providers.filter((provider) => provider !== "metaAds")
+    : item.providers;
   const normalized = {
     ...item,
+    providers,
     version: marketingPlaybook?.version ?? "1.0.0",
     lifecycleStatus,
     ...(marketingPlaybook ? { marketingPlaybook } : {}),

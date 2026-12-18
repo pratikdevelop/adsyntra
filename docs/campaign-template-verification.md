@@ -162,3 +162,29 @@ npm run build
 ```
 
 The focused typecheck gates the owned feature modules and extracted Builder guidance. The existing large Template Finder page remains linted and included in the frontend build; its legacy Material UI overload diagnostics are not used as the isolated template-feature typecheck signal.
+
+
+## Meta template live-release gates (PRA-26)
+
+The template catalog and Campaign Builder may advertise a Meta template as launch-supported only when its objective, optimization goal, destination and creative format are explicitly covered by both the catalog capability contract and the server-side live-creation allowlist.
+
+The current controlled live slice is:
+- Auction buying with a new Single Image creative.
+- Website Sales / Offsite Conversions with a verified HTTPS destination and the required Pixel/Dataset conversion setup.
+- Website Traffic / Landing Page Views or Link Clicks with a verified HTTPS destination.
+- Leads / Lead Generation using an active Instant Form owned by the selected Facebook Page.
+- Leads / Offsite Conversions using a verified Website destination only when the account-side conversion setup is available and the server-side allowlist accepts it.
+
+Video, Carousel and all other objective/destination combinations remain preview-only or validation-only until their media upload, creative, placement, provider validation and failure-recovery paths are implemented and verified. Catalog Dynamic Product Ads remain behind their separate environment gate.
+
+Before enabling Meta live creation for external customers, verify all of the following in the deployed Meta app and an authorised test Business:
+- `META_GRAPH_API_VERSION` is the canonical setting. `META_ADS_API_VERSION` is a legacy fallback only. OAuth, Page identity, Page-owned Instant Form, Pixel/Custom Conversion lookups and campaign creation now resolve the same configured version through `getMetaGraphApiVersion()`.
+- The selected Ad Account is active and the connected user has the required advertiser role/task.
+- The selected Facebook Page grants the `ADVERTISE` task and a usable Page Access Token for Page-owned Instant Form creation.
+- Login for Business requests the scopes required by the selected workflow. Website campaigns require the relevant ads permissions; Instant Form Leads additionally require `pages_show_list`, `pages_manage_ads` and `pages_read_engagement`.
+- Advanced Access/App Review and Business verification are complete wherever Meta requires them for users outside app roles.
+- Meta-native validate-only succeeds for each supported objective/destination/creative combination.
+- A controlled live create produces Campaign, Ad Set, Ad Creative and Ad resources in `PAUSED` state; resource checkpoints and retry recovery are verified, and no resource is activated automatically.
+- The deployment has the correct Meta app configuration and feature flags. Never enable Catalog DPA or broaden the live allowlist solely to make a picker badge green.
+
+Do not treat source-level capability or local preflight success as proof of Meta production access. Meta account eligibility, permissions, app review and provider-side validation are external release gates.

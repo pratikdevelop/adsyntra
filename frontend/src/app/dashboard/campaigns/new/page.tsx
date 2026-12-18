@@ -105,6 +105,7 @@ import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
+import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import type {
   CampaignStarterTemplate,
   CampaignTemplateProvider,
@@ -2454,6 +2455,13 @@ function CampaignBuilder({
   refresh: () => void;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const templateMetaLaunchPlan = start.kind === "restored"
+    ? start.marketingPlaybook?.providerPlans.metaAds
+    : undefined;
+  const templateMetaLaunchEnabled = templateMetaLaunchPlan?.availability === "SUPPORTED";
+  const templateMetaFormatLocked =
+    templateMetaLaunchEnabled &&
+    prefill.metaSupportedCreativeFormats.length > 0;
   // Refresh availability without silently adding a new platform to a draft.
   const [defaults] = useState(() => selectTemplatePlatforms(start, connections).selected);
   const selection = useMemo(() => selectTemplatePlatforms(start, connections, explicit ?? defaults),
@@ -2749,6 +2757,15 @@ function CampaignBuilder({
   const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
   const [googleKeywordMatchType, setGoogleKeywordMatchType] =
     useState("PHRASE");
+  const [keywordAiSuggestions, setKeywordAiSuggestions] = useState<Array<{
+    keyword: string;
+    reason: string;
+    sourceKeyword?: string;
+  }>>([]);
+  const [keywordAiMode, setKeywordAiMode] = useState<"REFINE_TEMPLATE_KEYWORDS" | "SUGGEST_MORE_KEYWORDS" | null>(null);
+  const [keywordAiLoading, setKeywordAiLoading] = useState(false);
+  const [keywordAiError, setKeywordAiError] = useState("");
+  const [keywordAiNotice, setKeywordAiNotice] = useState("");
   const [googleDefaultCpcBid, setGoogleDefaultCpcBid] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDefaultCpcBid);
   const [pmaxAssetGroupName, setPmaxAssetGroupName] =
     useState(prefill.pmax?.name ?? "");
@@ -3087,6 +3104,27 @@ function CampaignBuilder({
           (group) => group.keywordRequirements ?? [],
         )
       : [];
+  const templatePositiveKeywordThemes = [...new Set(
+    templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes)
+      .map((value) => value.trim())
+      .filter(Boolean),
+  )].filter((value, index, values) =>
+    values.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
+  ).slice(0, 30);
+  const templateNegativeKeywordThemes = templateKeywordRequirements
+    .flatMap((requirement) => requirement.negativeThemes ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value, index, values) =>
+      values.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
+    )
+    .slice(0, 30);
+  const googlePositiveKeywordValidation = inspectGoogleAdsKeywordLines(googleKeywordLines);
+  const googleNegativeKeywordValidation = inspectGoogleAdsKeywordLines(
+    googleNegativeKeywordLines,
+    { negative: true },
+  );
+
   const addTemplateKeywordSuggestions = () => {
     const mergeLines = (current: string, suggestions: string[]) => {
       const existing = current.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
@@ -3095,23 +3133,137 @@ function CampaignBuilder({
       for (const suggestion of suggestions) {
         const value = suggestion.trim();
         const key = value.toLocaleLowerCase();
-        if (value && !seen.has(key)) {
+        if (value && !seen.has(key) && merged.length < 1_000) {
           merged.push(value);
           seen.add(key);
         }
       }
       return merged.join("\n");
     };
-    setGoogleKeywordLines((current) => mergeLines(
-      current,
-      templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes),
-    ));
-    setGoogleNegativeKeywordLines((current) => mergeLines(
-      current,
-      templateKeywordRequirements.flatMap((requirement) => requirement.negativeThemes),
-    ));
+    const validPositive = templatePositiveKeywordThemes.filter(
+      (value) => !getGoogleAdsKeywordTextError(value),
+    );
+    const validNegative = templateNegativeKeywordThemes.filter(
+      (value) => !getGoogleAdsKeywordTextError(value, { negative: true }),
+    );
+    const skipped = templatePositiveKeywordThemes.length - validPositive.length +
+      templateNegativeKeywordThemes.length - validNegative.length;
+    setGoogleKeywordLines((current) => mergeLines(current, validPositive));
+    setGoogleNegativeKeywordLines((current) => mergeLines(current, validNegative));
     const suggestedMatchType = templateKeywordRequirements[0]?.suggestedMatchType;
     if (suggestedMatchType) setGoogleKeywordMatchType(suggestedMatchType);
+    setKeywordAiNotice(
+      skipped > 0
+        ? skipped + " template keyword theme(s) were not added because they exceed Google Ads text rules. Use AI refine to create shorter alternatives."
+        : "Valid template keyword themes were added to the editable fields.",
+    );
+    setKeywordAiError("");
+    clearPreview();
+  };
+
+  const requestAiKeywordAssistance = async (
+    mode: "REFINE_TEMPLATE_KEYWORDS" | "SUGGEST_MORE_KEYWORDS",
+  ) => {
+    if (keywordAiLoading) return;
+    setKeywordAiLoading(true);
+    setKeywordAiMode(mode);
+    setKeywordAiError("");
+    setKeywordAiNotice("");
+    setKeywordAiSuggestions([]);
+    try {
+      const campaignPersonalization = templatePersonalization?.campaign;
+      const profilePersonalization = templatePersonalization?.profile;
+      const businessContext = [
+        businessName.trim() ? "Business name: " + businessName.trim() : "",
+        profilePersonalization?.industry ? "Industry: " + profilePersonalization.industry : "",
+        campaignPersonalization?.businessContext || profilePersonalization?.description
+          ? "Business description: " + (campaignPersonalization?.businessContext || profilePersonalization?.description)
+          : "",
+        campaignPersonalization?.productOrService ? "Product or service: " + campaignPersonalization.productOrService : "",
+        campaignPersonalization?.targetCustomer ? "Target customer: " + campaignPersonalization.targetCustomer : "",
+        campaignPersonalization?.differentiator ? "Differentiator: " + campaignPersonalization.differentiator : "",
+        campaignPersonalization?.workflow ? "Workflow: " + campaignPersonalization.workflow : "",
+        campaignPersonalization?.offer ? "Offer: " + campaignPersonalization.offer : "",
+        campaignPersonalization?.locationOverride ? "Campaign location: " + campaignPersonalization.locationOverride : "",
+      ].filter(Boolean).join("\n").slice(0, 2_000);
+      const campaignContext = [
+        campaignName.trim() ? "Campaign name: " + campaignName.trim() : "",
+        objective ? "Campaign objective: " + objective : "",
+        googleCampaignType ? "Google campaign type: " + googleCampaignType : "",
+        campaignTemplateName ? "Selected template: " + campaignTemplateName : "",
+        templateMarketingPlaybook?.useCaseLabel ? "Use case: " + templateMarketingPlaybook.useCaseLabel : "",
+        templateMarketingPlaybook?.strategy.businessProblem || "",
+        templateMarketingPlaybook?.strategy.whyThisFits || "",
+        templateKeywordRequirements.map((requirement) => requirement.rationale).join(" "),
+      ].filter(Boolean).join("\n").slice(0, 2_000);
+      const seenExistingKeywords = new Set<string>();
+      const existingKeywords = googleKeywordLines
+        .split(/\r?\n/)
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .filter((value) => {
+          const identity = value.toLocaleLowerCase();
+          if (seenExistingKeywords.has(identity)) return false;
+          seenExistingKeywords.add(identity);
+          return true;
+        })
+        .slice(0, 100);
+      const response = await fetch("/api/campaign-templates/keywords", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          mode,
+          businessContext,
+          campaignContext,
+          sourceKeywords: templatePositiveKeywordThemes,
+          existingKeywords,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.success !== true || !Array.isArray(payload?.data?.suggestions)) {
+        throw new Error(payload?.message || "Unable to generate AI keyword suggestions.");
+      }
+      setKeywordAiSuggestions(payload.data.suggestions);
+      const omitted = Number(payload.data.omittedInvalidOrDuplicateCount || 0);
+      if (omitted > 0) {
+        setKeywordAiNotice(omitted + " invalid or duplicate AI suggestion(s) were removed before display.");
+      } else {
+        setKeywordAiNotice("Review the AI suggestions and add only the keywords you want to use.");
+      }
+    } catch (assistError) {
+      setKeywordAiError(
+        assistError instanceof Error
+          ? assistError.message
+          : "Unable to generate AI keyword suggestions right now.",
+      );
+    } finally {
+      setKeywordAiLoading(false);
+    }
+  };
+
+  const addAiKeywordSuggestion = (keyword: string) => {
+    const value = keyword.trim();
+    const validationError = getGoogleAdsKeywordTextError(value);
+    if (validationError) {
+      setKeywordAiError(validationError);
+      return;
+    }
+    const existing = googleKeywordLines
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (existing.some((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase())) {
+      setKeywordAiNotice("This keyword is already in your Search keyword list.");
+      return;
+    }
+    if (existing.length >= 1_000) {
+      setKeywordAiError("AdSyntra accepts up to 1,000 keywords in one Google Ads request.");
+      return;
+    }
+    setGoogleKeywordLines([...existing, value].join("\n"));
+    setKeywordAiNotice('Added "' + value + '" to the editable Search keyword field.');
+    setKeywordAiError("");
     clearPreview();
   };
   const [aiCreativePrompt, setAiCreativePrompt] = useState(prefill.creativePrompt);
@@ -4623,12 +4775,14 @@ function CampaignBuilder({
   ];
   const liveExecutionReadyProviders = selectedLiveProviderStates
     .filter(({ provider, capability }) =>
+      (provider === "Meta Ads" && templateMetaLaunchEnabled) ||
       (provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) ||
       capability?.operations.create?.status === "IMPLEMENTED_IN_SOURCE",
     )
     .map(({ provider }) => provider);
   const liveExecutionBlockedProviderReasons = selectedLiveProviderStates
     .filter(({ provider, capability }) =>
+      !(provider === "Meta Ads" && templateMetaLaunchEnabled) &&
       !(provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) &&
       capability?.operations.create?.status !== "IMPLEMENTED_IN_SOURCE",
     )
@@ -6901,6 +7055,24 @@ function CampaignBuilder({
             setError("Add at least one keyword for this Search Ad Group.");
             return false;
           }
+          const positiveIssue = googlePositiveKeywordValidation.issues[0];
+          if (positiveIssue) {
+            setError(
+              positiveIssue.message.startsWith("AdSyntra")
+                ? positiveIssue.message
+                : "Google Ads keyword line " + positiveIssue.line + ": " + positiveIssue.message,
+            );
+            return false;
+          }
+          const negativeIssue = googleNegativeKeywordValidation.issues[0];
+          if (negativeIssue) {
+            setError(
+              negativeIssue.message.startsWith("AdSyntra")
+                ? negativeIssue.message
+                : "Google Ads negative keyword line " + negativeIssue.line + ": " + negativeIssue.message,
+            );
+            return false;
+          }
           if (
             googleCampaignType === "SEARCH" &&
             effectiveGoogleBiddingMode === "MANUAL_CPC" &&
@@ -7466,6 +7638,18 @@ function CampaignBuilder({
       }
       if (!metaPrimaryText.trim() || !metaAdHeadline.trim()) {
         setError("Enter the Meta ad primary text and headline.");
+        return false;
+      }
+      if (
+        templateMetaLaunchEnabled &&
+        (
+          objective !== templateMetaLaunchPlan?.objective ||
+          effectiveMetaOptimizationGoal !== templateMetaLaunchPlan?.optimizationGoal ||
+          metaDestinationType !== templateMetaLaunchPlan?.destinationType ||
+          !prefill.metaSupportedCreativeFormats.includes(metaCreativeFormat)
+        )
+      ) {
+        setError("The selected Meta template requires its declared objective, optimization goal, destination and supported creative format. Choose a different template to change this provider setup.");
         return false;
       }
       if (
@@ -8843,6 +9027,25 @@ function CampaignBuilder({
         "Please sign in before submitting the campaign request.",
       );
       return;
+    }
+
+    // Live Meta template execution requires a current, read-only preflight.
+    // The API still repeats all account/Page/resource checks immediately before mutation.
+    if (executionMode === "LIVE" && selectedPlatforms.includes("metaAds") && templateMetaLaunchEnabled) {
+      const preflightProviders = Array.isArray(campaignPreflightResponse?.providers)
+        ? campaignPreflightResponse.providers
+        : [];
+      const metaPreflight = preflightProviders.find((item: any) => item.provider === "metaAds");
+      if (
+        !metaPreflight ||
+        ["blocked", "unverified"].includes(metaPreflight.status) ||
+        metaPreflight.liveCreationAllowedByRegistry !== true
+      ) {
+        setCampaignApiError(
+          "Run the read-only Meta preflight and resolve every blocked or unverified account, Page, permission, destination and Pixel/Form check before creating this campaign.",
+        );
+        return;
+      }
     }
 
     // Explicit confirmation is required before any live provider mutation.
@@ -13421,18 +13624,25 @@ function CampaignBuilder({
               each provider's own campaign model.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {templateMetaLaunchEnabled && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800 sm:col-span-2 lg:col-span-3">
+                  The objective is fixed by this template so the Google and Meta provider configurations remain compatible. Choose a different template to start with another objective.
+                </p>
+              )}
               {objectives.map((item) => (
                 <button
                   key={item.value}
                   type="button"
+                  disabled={templateMetaLaunchEnabled}
                   onClick={() => {
+                    if (templateMetaLaunchEnabled) return;
                     setObjective(item.value);
                     setGoogleMarketingObjective(
                       googleObjectiveFromShared[item.value],
                     );
                     clearPreview();
                   }}
-                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"}`}
+                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${templateMetaLaunchEnabled ? "cursor-not-allowed opacity-70" : ""}`}
                 >
                   <span className="block text-sm font-bold">{item.label}</span>
                   <span className="mt-2 block text-xs leading-5 text-slate-500">
@@ -15437,6 +15647,7 @@ function CampaignBuilder({
                     <label className={labelClass}>Buying Type *</label>
                     <select
                       value={effectiveMetaBuyingType}
+                      disabled={templateMetaLaunchEnabled}
                       onChange={(e) => {
                         setMetaBuyingType(e.target.value as MetaBuyingType);
                         clearPreview();
@@ -15640,6 +15851,7 @@ function CampaignBuilder({
                     </label>
                     <select
                       value={effectiveMetaOptimizationGoal}
+                      disabled={templateMetaLaunchEnabled}
                       onChange={(e) => {
                         setMetaOptimizationGoal(e.target.value);
                         clearPreview();
@@ -16706,35 +16918,117 @@ function CampaignBuilder({
                           }
                           className={inputClass}
                         />
-                        {templateKeywordRequirements.length > 0 && (
-                          <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
+                        <p className="mt-1 text-xs text-slate-500">
+                          {googlePositiveKeywordValidation.count} / 1,000 keywords · Each keyword: up to 80 characters, 10 words and 255 UTF-8 bytes.
+                        </p>
+                        {googlePositiveKeywordValidation.issues.length > 0 && (
+                          <Alert severity="error" className="mt-2">
+                            {googlePositiveKeywordValidation.issues.slice(0, 3).map((issue, index) => (
+                              <p key={issue.line + ":" + index}>
+                                {issue.line > 0 ? "Line " + issue.line + ": " : ""}{issue.message}
+                              </p>
+                            ))}
+                          </Alert>
+                        )}
+                        <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="text-xs font-semibold text-violet-950">
-                                Keyword suggestions from your selected template
+                                AI keyword suggestions
                               </p>
-                              <button
-                                type="button"
-                                onClick={addTemplateKeywordSuggestions}
-                                className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100"
-                              >
-                                Add template suggestions
-                              </button>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void requestAiKeywordAssistance("REFINE_TEMPLATE_KEYWORDS")}
+                                  disabled={keywordAiLoading || templatePositiveKeywordThemes.length === 0}
+                                  className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {keywordAiLoading && keywordAiMode === "REFINE_TEMPLATE_KEYWORDS" ? "Refining…" : "Refine with AI"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void requestAiKeywordAssistance("SUGGEST_MORE_KEYWORDS")}
+                                  disabled={keywordAiLoading || (templatePositiveKeywordThemes.length === 0 && googlePositiveKeywordValidation.count === 0)}
+                                  className="rounded-md bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}
+                                </button>
+                                {templatePositiveKeywordThemes.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={addTemplateKeywordSuggestions}
+                                    disabled={keywordAiLoading}
+                                    className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
+                                  >
+                                    Add valid template themes
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <p className="mt-1 text-xs text-violet-900">
-                              Suggestions are not active by default. Review them and choose which terms to keep. Adding them here copies them into the editable Search keyword field; they will be included only after your campaign validation and submission.
+                              Refine selected template themes or request additional ideas based on your business and the keywords already entered. AI suggestions are never added automatically.
                             </p>
-                            <div className="mt-2 flex flex-wrap gap-1">
-                              {templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes).map((theme, index) => (
-                                <span key={theme + index} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] text-violet-950">{theme}</span>
-                              ))}
-                            </div>
-                            {templateKeywordRequirements[0]?.suggestedMatchType && (
-                              <p className="mt-2 text-[11px] text-violet-900">
-                                Suggested match type: {templateKeywordRequirements[0].suggestedMatchType}. Available: {templateKeywordRequirements[0].matchTypeOptions.join(" / ")}.
-                              </p>
+                            {templatePositiveKeywordThemes.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {templatePositiveKeywordThemes.map((theme, index) => {
+                                  const issue = getGoogleAdsKeywordTextError(theme);
+                                  return (
+                                    <span
+                                      key={theme + index}
+                                      title={issue || "Template keyword idea"}
+                                      className={"rounded-md border px-2 py-1 text-[11px] " + (issue ? "border-amber-300 bg-amber-100 text-amber-900" : "border-violet-200 bg-white text-violet-950")}
+                                    >
+                                      {theme}{issue ? " · refine" : ""}
+                                    </span>
+                                  );
+                                })}
+                              </div>
                             )}
-                          </div>
-                        )}
+                            {keywordAiLoading && (
+                              <div className="mt-3 flex items-center gap-2 text-xs text-violet-900" aria-live="polite">
+                                <CircularProgress size={14} /> Preparing Google Ads-compliant keyword suggestions…
+                              </div>
+                            )}
+                            {keywordAiError && (
+                              <p className="mt-2 text-xs font-medium text-red-700" role="alert">{keywordAiError}</p>
+                            )}
+                            {keywordAiNotice && (
+                              <p className="mt-2 text-xs text-violet-900" aria-live="polite">{keywordAiNotice}</p>
+                            )}
+                            {keywordAiSuggestions.length > 0 && (
+                              <div className="mt-3 space-y-2 rounded-lg border border-violet-200 bg-white p-3">
+                                <p className="text-xs font-semibold text-violet-950">
+                                  {keywordAiMode === "REFINE_TEMPLATE_KEYWORDS" ? "AI-refined template keywords" : "Additional AI keyword ideas"}
+                                </p>
+                                {keywordAiSuggestions.map((suggestion, index) => {
+                                  const alreadyAdded = googleKeywordLines
+                                    .split(/\r?\n/)
+                                    .map((item) => item.trim().toLocaleLowerCase())
+                                    .includes(suggestion.keyword.toLocaleLowerCase());
+                                  return (
+                                    <div key={suggestion.keyword + index} className="flex flex-col gap-2 rounded-md border border-violet-100 p-2 sm:flex-row sm:items-center sm:justify-between">
+                                      <div className="min-w-0">
+                                        {suggestion.sourceKeyword && (
+                                          <p className="text-[10px] text-slate-500">
+                                            Rephrased from: {suggestion.sourceKeyword}
+                                          </p>
+                                        )}
+                                        <p className="break-words text-xs font-semibold text-slate-900">{suggestion.keyword}</p>
+                                        <p className="text-[11px] text-slate-500">{suggestion.reason}</p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => addAiKeywordSuggestion(suggestion.keyword)}
+                                        disabled={alreadyAdded || googlePositiveKeywordValidation.count >= 1_000}
+                                        className="shrink-0 rounded-md border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                      >
+                                        {alreadyAdded ? "Added" : "Add keyword"}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                        </div>
                       </div>
                       <div className="sm:col-span-2">
                         <label className={labelClass}>
@@ -16750,6 +17044,18 @@ function CampaignBuilder({
                           placeholder={"free\njobs\nused"}
                           className={inputClass}
                         />
+                        <p className="mt-1 text-xs text-slate-500">
+                          {googleNegativeKeywordValidation.count} / 1,000 negative keywords.
+                        </p>
+                        {googleNegativeKeywordValidation.issues.length > 0 && (
+                          <Alert severity="error" className="mt-2">
+                            {googleNegativeKeywordValidation.issues.slice(0, 3).map((issue, index) => (
+                              <p key={issue.line + ":" + index}>
+                                {issue.line > 0 ? "Line " + issue.line + ": " : ""}{issue.message}
+                              </p>
+                            ))}
+                          </Alert>
+                        )}
                         <p className="mt-1 text-xs text-slate-500">
                           These become separate negative AdGroupCriterion
                           resources; they do not share the positive keyword
@@ -19507,6 +19813,14 @@ function CampaignBuilder({
                       <div className={`${inputClass} flex items-center bg-blue-50 font-semibold text-blue-800`}>
                         Dynamic Product Catalog Template
                       </div>
+                    ) : templateMetaFormatLocked ? (
+                      <select value={metaCreativeFormat} disabled className={inputClass}>
+                        {prefill.metaSupportedCreativeFormats.map((format) => (
+                          <option key={format} value={format}>
+                            {format === "SINGLE_IMAGE" ? "Single image" : format.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
                     ) : (
                       <select
                         value={metaCreativeFormat}
@@ -19525,12 +19839,17 @@ function CampaignBuilder({
                         </option>
                       </select>
                     )}
+                    {templateMetaFormatLocked && prefill.metaPreviewOnlyCreativeFormats.length > 0 && (
+                      <p className="mt-1 text-xs leading-5 text-amber-700">
+                        This template is launch-enabled for Single Image only. {prefill.metaPreviewOnlyCreativeFormats.map((format) => format.replace(/_/g, " ")).join(" and ")} remain preview-only.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className={labelClass}>Destination Type *</label>
                     <select
                       value={metaCatalogCreativeEnabled ? "WEBSITE" : metaDestinationType}
-                      disabled={metaCatalogCreativeEnabled}
+                      disabled={metaCatalogCreativeEnabled || templateMetaLaunchEnabled}
                       onChange={(e) => {
                         const nextDestination = e.target.value as typeof metaDestinationType;
                         setMetaDestinationType(nextDestination);
@@ -19568,6 +19887,11 @@ function CampaignBuilder({
                         Mobile App (App Install)
                       </option>
                     </select>
+                    {templateMetaLaunchEnabled && (
+                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                        This destination is part of the selected template&apos;s validated Meta launch plan and cannot be changed here.
+                      </p>
+                    )}
                   </div>
                   {metaCreativeFormat === "CAROUSEL" && (
                     <p className="sm:col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
@@ -21424,6 +21748,11 @@ function CampaignBuilder({
                         {providerResult.accountName && (
                           <p className="mt-1 text-xs text-slate-500">Account: {providerResult.accountName}</p>
                         )}
+                        <p className={`mt-2 rounded-lg px-3 py-2 text-xs font-semibold ${providerResult.liveCreationAllowedByRegistry ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                          {providerResult.liveCreationAllowedByRegistry
+                            ? "Configuration is eligible for the guarded live-create path. Explicit confirmation is still required."
+                            : "Configuration is not eligible for live creation. Review the warnings and blocked checks below."}
+                        </p>
                         <div className="mt-3 space-y-2">
                           {(Array.isArray(providerResult.checks) ? providerResult.checks : []).map((check: any, index: number) => (
                             <div key={check.id || index} className="flex items-start gap-2 text-xs leading-5">

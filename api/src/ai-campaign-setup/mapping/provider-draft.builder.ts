@@ -784,6 +784,104 @@ function hasDraftValue(value: ProviderDraftFieldValue): boolean {
     !(typeof value === "string" && value.trim().length === 0);
 }
 
+
+function applyProviderDraftCrossFieldRules(
+  provider: AiCampaignSetupProvider,
+  fields: ProviderDraftField[],
+): ProviderDraftField[] {
+  const updated = fields.map((item) => ({ ...item }));
+  const updateField = (
+    path: string,
+    transform: (field: ProviderDraftField) => ProviderDraftField,
+  ) => {
+    const index = updated.findIndex((item) => item.path === path);
+    if (index >= 0) updated[index] = transform(updated[index]);
+  };
+  const valueOf = (path: string): ProviderDraftFieldValue =>
+    updated.find((item) => item.path === path)?.value ?? null;
+
+  if (provider === "googleAds") {
+    const finalUrlExpansion = valueOf("campaign.assetAutomation.finalUrlExpansionEnabled");
+    const textCustomizationPath = "campaign.assetAutomation.textAssetCustomizationEnabled";
+    if (finalUrlExpansion === true && valueOf(textCustomizationPath) === false) {
+      updateField(textCustomizationPath, (item) => ({
+        ...item,
+        state: "INVALID",
+        blocking: true,
+        validationMessages: [
+          "Text asset customization cannot be disabled while Final URL expansion is enabled.",
+        ],
+      }));
+    } else {
+      updateField(textCustomizationPath, (item) => ({
+        ...item,
+        validationMessages: item.validationMessages?.filter((message) =>
+          !message.includes("Text asset customization cannot be disabled"),
+        ),
+        state: item.state === "INVALID" && item.validationMessages?.some((message) =>
+          message.includes("Text asset customization cannot be disabled"),
+        ) ? (hasDraftValue(item.value) ? "PROPOSED" : "MISSING") : item.state,
+        blocking: item.state === "INVALID" && item.validationMessages?.some((message) =>
+          message.includes("Text asset customization cannot be disabled"),
+        ) ? false : item.blocking,
+      }));
+    }
+  }
+
+  if (provider === "metaAds") {
+    const strategy = valueOf("adSets[0].bidStrategy");
+    const rules = [
+      {
+        path: "adSets[0].bidAmountInput",
+        requiredFor: ["LOWEST_COST_WITH_BID_CAP", "COST_CAP"],
+      },
+      {
+        path: "adSets[0].bidConstraints.roasAverageFloor",
+        requiredFor: ["LOWEST_COST_WITH_MIN_ROAS"],
+      },
+    ] as const;
+
+    for (const rule of rules) {
+      updateField(rule.path, (item) => {
+        if (strategy === null) {
+          return {
+            ...item,
+            required: false,
+            state: "CONDITIONAL",
+            blocking: false,
+            editable: false,
+            requiresConfirmation: false,
+          };
+        }
+        if (!(rule.requiredFor as readonly string[]).includes(String(strategy))) {
+          return {
+            ...item,
+            required: false,
+            state: "NOT_APPLICABLE",
+            blocking: false,
+            editable: false,
+            requiresConfirmation: false,
+            validationMessages: undefined,
+          };
+        }
+        const missing = !hasDraftValue(item.value);
+        const errors = getConstraintErrors(item.value, item.constraints);
+        return {
+          ...item,
+          required: true,
+          state: missing ? "MISSING" : errors.length ? "INVALID" : "PROPOSED",
+          blocking: missing || errors.length > 0,
+          editable: true,
+          requiresConfirmation: false,
+          ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
+        };
+      });
+    }
+  }
+
+  return updated;
+}
+
 function buildProviderDraftReadiness(
   status: ProviderDraftStatus,
   fields: ProviderDraftField[],
@@ -847,7 +945,10 @@ function buildProviderDraft(
     reasons.push("Only the guarded Meta Single Image Website Sales/Traffic and Page-owned Instant Form Leads combinations may proceed to live preflight.");
   }
 
-  const allFields = resolveConditionalDraftFields([...baseFields(blueprint, provider), ...fields]);
+  const allFields = applyProviderDraftCrossFieldRules(
+    provider,
+    resolveConditionalDraftFields([...baseFields(blueprint, provider), ...fields]),
+  );
   if (allFields.some((item) => item.requirement === "UNSUPPORTED") &&
       status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED") {
     status = "PREVIEW_ONLY";
@@ -976,14 +1077,20 @@ export function updateProviderDraftField(
 
   return {
     ...providerDraft,
-    fields: resolveConditionalDraftFields(providerDraft.fields.map((item) =>
-      item.path === fieldPath ? updatedField : item,
-    )),
-    readiness: buildProviderDraftReadiness(
-      providerDraft.status,
+    fields: applyProviderDraftCrossFieldRules(
+      providerDraft.provider,
       resolveConditionalDraftFields(providerDraft.fields.map((item) =>
         item.path === fieldPath ? updatedField : item,
       )),
+    ),
+    readiness: buildProviderDraftReadiness(
+      providerDraft.status,
+      applyProviderDraftCrossFieldRules(
+        providerDraft.provider,
+        resolveConditionalDraftFields(providerDraft.fields.map((item) =>
+          item.path === fieldPath ? updatedField : item,
+        )),
+      ),
     ),
     providerMutationAllowed: false,
   };

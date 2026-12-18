@@ -363,6 +363,7 @@ function isMetaGuardedLiveCandidate(blueprint: AiCampaignBlueprint, resolution: 
   const objective = blueprint.providerRecommendations.metaAds.objective;
   const optimization = resolution.selectedOptimizationIntent;
   const destination = blueprint.providerRecommendations.metaAds.destination;
+  const creativeApproach = blueprint.providerRecommendations.metaAds.creativeApproach;
   const supported = new Set([
     "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
     "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
@@ -370,7 +371,8 @@ function isMetaGuardedLiveCandidate(blueprint: AiCampaignBlueprint, resolution: 
     "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
     "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
   ]);
-  return supported.has(objective + "|" + (optimization ?? "") + "|" + destination);
+  return creativeApproach === "SINGLE_IMAGE" &&
+    supported.has(objective + "|" + (optimization ?? "") + "|" + destination);
 }
 
 function metaFields(

@@ -454,154 +454,109 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
     ...(playbook.providerPlans.googleAds ? [{
       provider: "Google Ads",
       availability: playbook.providerPlans.googleAds.availability,
-      summary: `${playbook.providerPlans.googleAds.campaignType.replace(/_/g, " ")} · ${playbook.providerPlans.googleAds.performanceGoal.replace(/_/g, " ")}`,
-      destination: playbook.providerPlans.googleAds.destinationIntent,
-      prerequisites: playbook.providerPlans.googleAds.prerequisites,
+      summary: playbook.providerPlans.googleAds.campaignType.replace(/_/g, " "),
+      limitation: "",
     }] : []),
     ...(playbook.providerPlans.metaAds ? [{
       provider: "Meta Ads",
       availability: playbook.providerPlans.metaAds.availability,
-      summary: `${playbook.providerPlans.metaAds.objective.replace(/_/g, " ")} · ${playbook.providerPlans.metaAds.optimizationGoal.replace(/_/g, " ")}`,
-      destination: playbook.providerPlans.metaAds.destinationIntent,
-      prerequisites: playbook.providerPlans.metaAds.prerequisites,
+      summary: playbook.providerPlans.metaAds.objective.replace(/_/g, " "),
+      limitation: playbook.providerPlans.metaAds.limitation ?? "",
     }] : []),
   ];
+  const primaryAudience = playbook.audienceSegments[0];
+
   return (
-    <Stack spacing={2.25}>
-      <Alert severity="info" variant="outlined">
-        <strong>Prefilled:</strong> campaign objective/type, the playbook&apos;s purposeful campaign hierarchy, editable copy frameworks and provider creative requirements.
-        <br />
-        <strong>Still to confirm:</strong> destination URL, budget, bidding, schedule, connected account, conversion action/tracking resources, location/audience selections and final media assets. Nothing here activates targeting or launches a campaign.
-      </Alert>
-      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
+    <Stack spacing={2}>
+      <Box sx={{ p: { xs: 2, sm: 2.5 }, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
           <Chip size="small" color="primary" label={playbook.useCaseLabel} />
           <Chip size="small" variant="outlined" label={playbook.strategy.funnelStage.toLowerCase()} />
-          <Chip size="small" variant="outlined" label={playbook.verticalId.replace(/_/g, " ")} />
-          {playbook.subIndustry && <Chip size="small" variant="outlined" label={playbook.subIndustry} />}
-          {playbook.version && <Chip size="small" variant="outlined" label={`Playbook v${playbook.version}`} />}
-          {playbook.lifecycleStatus && <Chip size="small" variant="outlined" color={playbook.lifecycleStatus === "ACTIVE" ? "success" : "warning"} label={playbook.lifecycleStatus.toLowerCase()} />}
+          {providerRows.map((row) => (
+            <Chip key={row.provider} size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} variant="outlined" label={row.provider + (row.availability === "SUPPORTED" ? " · supported" : " · preview only")} />
+          ))}
         </Stack>
         <Typography variant="h6" fontWeight={850} sx={{ mt: 1.5 }}>{playbook.strategy.businessProblem}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.7 }}>{playbook.strategy.whyThisFits}</Typography>
-        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.75 }}>Primary customer action</Typography>
+        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.75 }}>What your campaign should achieve</Typography>
         <Typography variant="body2">{playbook.strategy.primaryAction}</Typography>
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div>
-            <Typography variant="caption" color="text.secondary" fontWeight={800}>USE THIS WHEN</Typography>
-            {playbook.strategy.whenToUse.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-          </div>
-          <div>
-            <Typography variant="caption" color="text.secondary" fontWeight={800}>AVOID WHEN</Typography>
-            {playbook.strategy.whenNotToUse.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-          </div>
-        </div>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.75 }}>MESSAGE ANGLES</Typography>
-        <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
-          {playbook.strategy.messageAngles.map(angle => (
-            <Box key={angle.id} sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-              <Typography variant="body2" fontWeight={750}>{angle.label}</Typography>
-              <Typography variant="caption" color="text.secondary">{angle.angle}</Typography>
-              {angle.proofRequired.length > 0 &&
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Confirm: {angle.proofRequired.join(" · ")}</Typography>}
-            </Box>
-          ))}
-        </div>
-      </Box>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Best-fit business</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{playbook.businessFit.summary}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>PRODUCT CATEGORIES</Typography>
-          <Typography variant="body2">{playbook.businessFit.productCategories.join(" · ")}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>BUSINESS MODELS</Typography>
-          <Typography variant="body2">{playbook.businessFit.businessModels.map(v => v.replace(/_/g, " ")).join(" · ")}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25 }}>NOT A FIT WHEN</Typography>
-          {playbook.businessFit.notSuitableFor.map(item => <Typography key={item} variant="body2" color="text.secondary">• {item}</Typography>)}
-        </Box>
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Audience segments</Typography>
-          {playbook.audienceSegments.map(segment => (
-            <Box key={segment.id} sx={{ mt: 1.25 }}>
-              <Typography variant="body2" fontWeight={750}>{segment.label}</Typography>
-              <Typography variant="body2" color="text.secondary">{segment.intent}</Typography>
-              <Typography variant="caption" color="text.secondary">{segment.rationale}</Typography>
-            </Box>
-          ))}
-        </Box>
-      </div>
-      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-        <Typography variant="subtitle2" fontWeight={850}>Provider plan</Typography>
-        <Stack spacing={1.5} sx={{ mt: 1.25 }}>
-          {providerRows.map(row => (
-            <Box key={row.provider} sx={{ p: 1.5, borderRadius: 2, bgcolor: "background.default" }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                <Typography variant="body2" fontWeight={800}>{row.provider}</Typography>
-                <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
-              </Stack>
-              <Typography variant="body2" sx={{ mt: 0.5 }}>{row.summary}</Typography>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Destination: {row.destination}</Typography>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Prerequisites: {row.prerequisites.join(" · ")}</Typography>
-              {row.provider === "Meta Ads" && playbook.providerPlans.metaAds?.limitation &&
-                <Alert severity="warning" sx={{ mt: 1 }}>{playbook.providerPlans.metaAds.limitation}</Alert>}
-            </Box>
-          ))}
-        </Stack>
-        {playbook.providerPlans.googleAds?.adGroups?.map(group => (
-          <Box key={group.id} sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-            <Typography variant="body2" fontWeight={800}>{group.name}</Typography>
-            <Typography variant="body2" color="text.secondary">{group.purpose} {group.rationale}</Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Suggested keyword themes (recommendation only; not applied): {group.keywordThemes.join(" · ")}</Typography>
-            {group.suggestedMatchType && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Suggested starting match type: {group.suggestedMatchType} · Available choices: {(group.matchTypeOptions ?? ["BROAD", "PHRASE", "EXACT"]).join(" / ")}</Typography>}
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-              Negative keyword themes (review before use): {group.negativeKeywordThemes?.length ? group.negativeKeywordThemes.join(" · ") : "No negative themes pre-filled; review real search terms before excluding traffic."}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Add or edit actual keywords in the Search Ad Group. These template themes are not submitted as targeting until the advertiser reviews and enters them.</Typography>
-            {group.negativeKeywordRationale && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{group.negativeKeywordRationale}</Typography>}
+        {primaryAudience && (
+          <Box sx={{ mt: 1.75, p: 1.5, borderRadius: 2, bgcolor: "background.default" }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={800}>AUDIENCE FOCUS</Typography>
+            <Typography variant="body2" fontWeight={750} sx={{ mt: 0.35 }}>{primaryAudience.label}</Typography>
+            <Typography variant="body2" color="text.secondary">{primaryAudience.intent}</Typography>
           </Box>
-        ))}
-        {playbook.providerPlans.googleAds?.assetGroup &&
-          <Box sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
-            <Typography variant="body2" fontWeight={800}>{playbook.providerPlans.googleAds.assetGroup.name}</Typography>
-            <Typography variant="body2" color="text.secondary">{playbook.providerPlans.googleAds.assetGroup.rationale}</Typography>
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Performance Max search themes (not Search keywords; recommendation only): {playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.length ? playbook.providerPlans.googleAds.assetGroup.searchThemeSuggestions.join(" · ") : "No search-theme suggestions are supplied by this playbook."}</Typography>
-          </Box>}
+        )}
       </Box>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Creative direction</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{playbook.creativePlan.concept}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>COPY APPROACH</Typography>
-          <Typography variant="body2">{playbook.creativePlan.copyApproach}</Typography>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>FORMAT IDEAS</Typography>
-          {playbook.creativePlan.formatRecommendations.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>ASSETS TO PREPARE</Typography>
-          {playbook.creativePlan.requiredAssets.map(value => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
-        </Box>
-        <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-          <Typography variant="subtitle2" fontWeight={850}>Setup checklist</Typography>
-          {playbook.setupRequirements.map(requirement => (
-            <Box key={requirement.id} sx={{ mt: 1 }}>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Typography variant="body2" fontWeight={750}>{requirement.label}</Typography>
-                <Chip size="small" variant="outlined" label={requirement.requiredBeforeLaunch ? "Required" : "Optional"} />
-                <Chip size="small" variant="outlined" label={requirement.inputType.replace(/_/g, " ").toLowerCase()} />
-              </Stack>
-              <Typography variant="caption" color="text.secondary">{requirement.whyNeeded}</Typography>
-            </Box>
+
+      {providerRows.some((row) => row.availability !== "SUPPORTED" || row.limitation) && (
+        <Alert severity="warning" variant="outlined">
+          {providerRows.filter((row) => row.availability !== "SUPPORTED" || row.limitation).map((row) => (
+            <Typography key={row.provider} variant="body2">
+              <strong>{row.provider}:</strong> {row.limitation || "This template is a preview only for this provider; campaign launch is not currently supported in this workflow."}
+            </Typography>
           ))}
-        </Box>
-      </div>
-      <Box sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>
-        <Typography variant="subtitle2" fontWeight={850}>Measurement plan</Typography>
-        <Typography variant="body2" sx={{ mt: 0.5 }}>{playbook.measurement.primaryOutcome}</Typography>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>Supporting metrics: {playbook.measurement.supportingMetrics.join(" · ")}</Typography>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Tracking to verify: {playbook.measurement.trackingRequirements.join(" · ")}</Typography>
-      </Box>
+        </Alert>
+      )}
+
+      <details className="rounded-xl border border-solid border-[color:var(--mui-palette-divider)] bg-[var(--mui-palette-background-paper)] p-3">
+        <summary className="cursor-pointer select-none font-semibold">More strategy and setup details</summary>
+        <Stack spacing={2} sx={{ mt: 2 }}>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={800}>When this template is a good fit</Typography>
+            {playbook.strategy.whenToUse.slice(0, 3).map((value) => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+            {playbook.strategy.whenNotToUse.length > 0 && (
+              <>
+                <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 1.25 }}>When it may not fit</Typography>
+                {playbook.strategy.whenNotToUse.slice(0, 3).map((value) => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+              </>
+            )}
+          </Box>
+          {playbook.strategy.messageAngles.length > 0 && (
+            <Box>
+              <Typography variant="subtitle2" fontWeight={800}>Suggested message angles</Typography>
+              <Stack spacing={1} sx={{ mt: 1 }}>
+                {playbook.strategy.messageAngles.slice(0, 4).map((angle) => (
+                  <Box key={angle.id} sx={{ p: 1.25, borderRadius: 2, bgcolor: "background.default" }}>
+                    <Typography variant="body2" fontWeight={750}>{angle.label}</Typography>
+                    <Typography variant="body2" color="text.secondary">{angle.angle}</Typography>
+                    {angle.proofRequired.length > 0 && <Typography variant="caption" color="text.secondary">Proof to confirm: {angle.proofRequired.join(" · ")}</Typography>}
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+          )}
+          <Box>
+            <Typography variant="subtitle2" fontWeight={800}>Provider compatibility</Typography>
+            {providerRows.map((row) => (
+              <Box key={row.provider} sx={{ mt: 1, p: 1.25, borderRadius: 2, bgcolor: "background.default" }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                  <Typography variant="body2" fontWeight={750}>{row.provider}</Typography>
+                  <Chip size="small" color={row.availability === "SUPPORTED" ? "success" : "warning"} label={row.availability.replace(/_/g, " ")} />
+                </Stack>
+                <Typography variant="body2" color="text.secondary">{row.summary}</Typography>
+                {row.limitation && <Typography variant="body2" color="warning.main" sx={{ mt: 0.5 }}>{row.limitation}</Typography>}
+              </Box>
+            ))}
+          </Box>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={800}>Creative direction</Typography>
+            <Typography variant="body2" color="text.secondary">{playbook.creativePlan.concept}</Typography>
+            <Typography variant="body2" sx={{ mt: 0.75 }}>{playbook.creativePlan.copyApproach}</Typography>
+            {playbook.creativePlan.formatRecommendations.slice(0, 4).map((value) => <Typography key={value} variant="body2" color="text.secondary">• {value}</Typography>)}
+          </Box>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={800}>Measurement goal</Typography>
+            <Typography variant="body2" color="text.secondary">{playbook.measurement.primaryOutcome}</Typography>
+          </Box>
+          <Alert severity="info" variant="outlined">
+            This is a campaign strategy preview. Budget, schedule, final targeting, tracking and launch checks are handled in the campaign builder. Nothing is launched or applied from this preview.
+          </Alert>
+        </Stack>
+      </details>
     </Stack>
   );
 }
-
 function PreviewDialog({
   open,
   template,
@@ -2123,14 +2078,6 @@ export default function CampaignTemplatePickerPage() {
                                 Matched: {recommendation.matchedSignals.join(" · ")}
                               </Typography>
                             )}
-                            {recommendation.requiredInputs.length > 0 && (
-                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                                Required before launch: {recommendation.requiredInputs.join(" · ")}
-                              </Typography>
-                            )}
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                              Sources: {recommendation.provenance.join(" · ")}
-                            </Typography>
                           </Box>
                         ) : null;
                       })()}

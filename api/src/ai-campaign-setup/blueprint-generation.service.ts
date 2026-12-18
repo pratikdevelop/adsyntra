@@ -1,0 +1,303 @@
+import axios from "axios";
+import type { BusinessProfile } from "../models/business-profile.model.js";
+import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
+import {
+  AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+  AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
+  AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
+  buildBlueprintGenerationUserPrompt,
+  createUserInputEvidenceSource,
+  resolveBlueprintCampaignCapabilities,
+  validateAiCampaignBlueprint,
+  validateAiCampaignSetupIntake,
+  type AiCampaignBlueprint,
+  type AiCampaignCapabilityResolution,
+  type AiCampaignSetupEvidenceSource,
+  type AiCampaignSetupGoal,
+  type AiCampaignSetupProvider,
+} from "./index.js";
+import { researchBusinessWebsite } from "./website-research/website-research.service.js";
+import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
+
+const MAX_MODEL_EVIDENCE_SOURCES = 12;
+const WEBSITE_RESEARCH_MAX_PAGES = 4;
+const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
+const GROQ_REQUEST_TIMEOUT_MS = 30_000;
+
+export class AiCampaignDraftGenerationError extends Error {
+  readonly statusCode: number;
+
+  constructor(message: string, statusCode = 502) {
+    super(message);
+    this.name = "AiCampaignDraftGenerationError";
+    this.statusCode = statusCode;
+  }
+}
+
+export interface GenerateOnboardingAiCampaignDraftInput {
+  profile: BusinessProfile;
+  primaryGoal?: string;
+  selectedProviders?: string[];
+}
+
+export interface GeneratedOnboardingAiCampaignDraft {
+  blueprint: AiCampaignBlueprint;
+  capabilityResolution: AiCampaignCapabilityResolution;
+  metadata: {
+    schemaVersion: string;
+    promptVersion: string;
+    model: string;
+    generatedAt: string;
+    researchStatus: WebsiteResearchResult["status"];
+    researchLimitations: string[];
+  };
+}
+
+function toGoal(value?: string): AiCampaignSetupGoal | undefined {
+  const normalized = value?.trim().toUpperCase();
+  const allowed = new Set<string>([
+    "SALES", "LEADS", "WEBSITE_TRAFFIC", "AWARENESS", "ENGAGEMENT", "APP_INSTALLS",
+  ]);
+  return normalized && allowed.has(normalized) ? normalized as AiCampaignSetupGoal : undefined;
+}
+
+function toProviders(values?: string[]): AiCampaignSetupProvider[] | undefined {
+  const normalized = [...new Set((values ?? []).map((value) => value.trim().toLowerCase()))];
+  const providers = normalized.flatMap((value) => {
+    if (value === "google" || value === "googleads") return ["googleAds" as const];
+    if (value === "meta" || value === "metaads") return ["metaAds" as const];
+    return [];
+  });
+  return providers.length ? providers : undefined;
+}
+
+function buildProfileEvidenceSummary(profile: BusinessProfile): string {
+  const marketing = profile.marketingContext;
+  const fields = [
+    `Business name (user-confirmed): ${profile.businessName}`,
+    `Industry (user-confirmed): ${profile.industry?.label ?? profile.industry?.code ?? "Not provided"}`,
+    `Business model (user-confirmed): ${profile.businessModel}`,
+    profile.description?.trim() ? `Business description (user-provided): ${profile.description.trim()}` : "",
+    marketing?.productOrService?.trim() ? `Products or services (user-provided): ${marketing.productOrService.trim()}` : "",
+    marketing?.targetCustomer?.trim() ? `Target customer (user-provided): ${marketing.targetCustomer.trim()}` : "",
+    marketing?.differentiator?.trim() ? `Differentiator (user-provided): ${marketing.differentiator.trim()}` : "",
+    marketing?.workflow?.trim() ? `Customer use case or workflow (user-provided): ${marketing.workflow.trim()}` : "",
+    profile.websiteUrl?.trim() ? `Website supplied by user: ${profile.websiteUrl.trim()}` : "No website URL was provided.",
+    profile.address?.locality || profile.address?.administrativeArea
+      ? `Registered business location (operational context only, not campaign targeting): ${[profile.address.locality, profile.address.administrativeArea, profile.address.countryCode].filter(Boolean).join(", ")}`
+      : "",
+    profile.serviceAreas?.length
+      ? `Operational service areas (not automatically campaign target locations): ${profile.serviceAreas.join(", ")}`
+      : "",
+  ];
+  return fields.filter(Boolean).join("\n").slice(0, 8_000);
+}
+
+function buildWebsiteEvidenceSummaries(research: WebsiteResearchResult): Array<{ sourceId: string; content: string }> {
+  const pageById = new Map(research.pages.map((page) => [page.evidenceId, page]));
+  return research.evidenceSources.slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1).map((source) => {
+    const page = pageById.get(source.id);
+    if (!page) {
+      return { sourceId: source.id, content: source.summary.slice(0, 4_000) };
+    }
+    const structured = page.structuredItems.slice(0, 8).map((item) => [
+      item.name,
+      item.description,
+      item.category,
+      item.price ? `Price text: ${item.price} ${item.currency ?? ""}` : "",
+    ].filter(Boolean).join(" — ")).filter(Boolean);
+    return {
+      sourceId: source.id,
+      content: [
+        page.title ? `Title: ${page.title}` : "",
+        page.description ? `Description: ${page.description}` : "",
+        page.headings.length ? `Headings: ${page.headings.slice(0, 12).join(" | ")}` : "",
+        page.textExcerpt,
+        structured.length ? `Structured data: ${structured.join(" | ")}` : "",
+      ].filter(Boolean).join("\n").slice(0, 5_000),
+    };
+  });
+}
+
+function toResearchStatus(status: WebsiteResearchResult["status"]): "COMPLETE" | "PARTIAL" | "UNAVAILABLE" {
+  if (status === "COMPLETE") return "COMPLETE";
+  if (status === "PARTIAL") return "PARTIAL";
+  return "UNAVAILABLE";
+}
+
+function parseModelJson(raw: string): unknown {
+  const trimmed = raw.trim()
+    .replace(/^\`\`\`(?:json)?\s*/i, "")
+    .replace(/\s*\`\`\`$/, "");
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    throw new AiCampaignDraftGenerationError("The AI response was not valid JSON. Please retry the draft.", 502);
+  }
+}
+
+/**
+ * Creates an account-independent, evidence-backed blueprint for onboarding.
+ * It never reads provider OAuth tokens or performs advertising-account actions.
+ */
+export async function generateOnboardingAiCampaignDraft(
+  input: GenerateOnboardingAiCampaignDraftInput,
+): Promise<GeneratedOnboardingAiCampaignDraft> {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (!apiKey) {
+    throw new AiCampaignDraftGenerationError(
+      "AI campaign generation is not configured yet. Add GROQ_API_KEY to the API environment, or continue without the AI draft.",
+      503,
+    );
+  }
+
+  const profile = input.profile;
+  const rawIntake = {
+    businessName: profile.businessName,
+    websiteUrl: profile.websiteUrl ?? null,
+    industry: profile.industry?.label ?? profile.industry?.code ?? "Not sure",
+    ...(toGoal(input.primaryGoal) ? { primaryGoal: toGoal(input.primaryGoal) } : {}),
+    ...(toProviders(input.selectedProviders) ? { selectedProviders: toProviders(input.selectedProviders) } : {}),
+  };
+  const intake = validateAiCampaignSetupIntake(rawIntake);
+  const retrievedAt = new Date();
+  const profileSummary = buildProfileEvidenceSummary(profile);
+  const userInputSource = createUserInputEvidenceSource(intake, retrievedAt);
+  userInputSource.summary = profileSummary;
+
+  let research: WebsiteResearchResult;
+  try {
+    research = await researchBusinessWebsite(profile.websiteUrl ?? null, {
+      maxPages: WEBSITE_RESEARCH_MAX_PAGES,
+      maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
+    });
+  } catch (error) {
+    research = {
+      status: profile.websiteUrl ? "UNAVAILABLE" : "NOT_PROVIDED",
+      websiteUrl: profile.websiteUrl ?? null,
+      retrievedAt: new Date().toISOString(),
+      robots: {
+        status: "UNAVAILABLE",
+        url: profile.websiteUrl ?? null,
+        message: "Website research could not be completed safely.",
+        sitemapUrls: [],
+      },
+      pages: [],
+      evidenceSources: [],
+      limitations: [
+        error instanceof Error ? error.message : "Website research was unavailable.",
+        "The AI draft uses only the business details supplied by the user.",
+      ],
+    };
+  }
+
+  const websiteSources = research.evidenceSources.slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1);
+  const trustedEvidenceSources: AiCampaignSetupEvidenceSource[] = [
+    userInputSource,
+    ...websiteSources,
+  ];
+  const websiteSummaries = buildWebsiteEvidenceSummaries({
+    ...research,
+    evidenceSources: websiteSources,
+  });
+  const evidenceSummaries = [
+    { sourceId: userInputSource.id, content: profileSummary },
+    ...websiteSummaries,
+  ];
+
+  const userPrompt = buildBlueprintGenerationUserPrompt({
+    intake,
+    evidenceSources: trustedEvidenceSources,
+    evidenceSummaries,
+    schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+  });
+  const systemPrompt = [
+    AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
+    "The primary campaign goal may be absent. When it is absent, use UNKNOWN; do not silently choose a business goal.",
+    "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
+    "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
+    "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
+    "Return a complete object that satisfies this exact JSON Schema:",
+    JSON.stringify(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA),
+  ].join("\n\n");
+
+  let raw: string;
+  try {
+    const response = await axios.post(
+      `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
+      {
+        model: GROQ_TEXT_MODEL,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.15,
+        max_tokens: 10_000,
+        response_format: { type: "json_object" },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        timeout: GROQ_REQUEST_TIMEOUT_MS,
+      },
+    );
+    const content = response.data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+      throw new AiCampaignDraftGenerationError("The AI provider returned an empty campaign draft.", 502);
+    }
+    raw = content;
+  } catch (error) {
+    if (error instanceof AiCampaignDraftGenerationError) throw error;
+    if (axios.isAxiosError(error) && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
+      throw new AiCampaignDraftGenerationError("AI campaign generation timed out. You can retry or continue without the draft.", 504);
+    }
+    console.error("[AI Campaign Setup] Blueprint generation request failed:", {
+      message: error instanceof Error ? error.message : "Unknown AI provider error",
+      status: axios.isAxiosError(error) ? error.response?.status : undefined,
+    });
+    throw new AiCampaignDraftGenerationError("AI campaign generation is temporarily unavailable. You can retry or continue without the draft.", 502);
+  }
+
+  const parsed = parseModelJson(raw);
+  const hasSubstantiveBusinessContext = Boolean(
+    profile.description?.trim() ||
+    profile.marketingContext?.productOrService?.trim() ||
+    profile.marketingContext?.targetCustomer?.trim() ||
+    profile.marketingContext?.differentiator?.trim() ||
+    profile.marketingContext?.workflow?.trim(),
+  );
+
+  let blueprint: AiCampaignBlueprint;
+  try {
+    blueprint = validateAiCampaignBlueprint(parsed, {
+      intake,
+      trustedEvidenceSources,
+      hasSubstantiveBusinessContext,
+      // Business-profile currency is not provider account currency. Leave it unset
+      // until the user selects a real advertising account.
+      trustedCurrencyCode: null,
+    });
+  } catch (error) {
+    console.error("[AI Campaign Setup] Blueprint validation rejected model output:", {
+      message: error instanceof Error ? error.message : "Validation failed",
+      issues: error && typeof error === "object" && "issues" in error ? (error as { issues: unknown }).issues : undefined,
+    });
+    throw new AiCampaignDraftGenerationError("The AI draft did not pass AdSyntra's evidence and safety checks. Retry generation or continue with the template suggestions.", 502);
+  }
+
+  const capabilityResolution = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  return {
+    blueprint,
+    capabilityResolution,
+    metadata: {
+      schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+      promptVersion: "1.0.0",
+      model: GROQ_TEXT_MODEL,
+      generatedAt: new Date().toISOString(),
+      researchStatus: research.status,
+      researchLimitations: research.limitations,
+    },
+  };
+}

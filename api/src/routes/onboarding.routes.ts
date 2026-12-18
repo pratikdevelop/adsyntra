@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
+import { rateLimit } from "express-rate-limit";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
@@ -21,6 +22,17 @@ import {
 } from "../ai-campaign-setup/blueprint-generation.service.js";
 
 const router = Router();
+
+const aiCampaignDraftLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many AI campaign draft requests. Please wait a moment and try again.",
+  },
+});
 
 function getAuthenticatedUserId(req: Request): string | null {
   const auth = getAuth(req);
@@ -213,7 +225,7 @@ router.get("/runs/current", async (req: Request, res: Response) => {
   }
 });
 
-router.post("/runs/:runId/ai-campaign-draft", async (req: Request, res: Response) => {
+router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
   if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
@@ -251,6 +263,7 @@ router.post("/runs/:runId/ai-campaign-draft", async (req: Request, res: Response
     const generatedAt = new Date(generated.metadata.generatedAt);
     run.businessProfileId = profile._id;
     run.aiCampaignDraft = generated;
+    run.markModified("aiCampaignDraft");
     run.aiCampaignDraftGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
     run.status = "awaiting_connections";
     run.currentStep = "ai_campaign_draft";

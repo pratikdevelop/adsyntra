@@ -226,8 +226,6 @@ export default function OnboardingAiCampaignPage() {
       return;
     }
     mounted.current = true;
-    let cancelled = false;
-
     const load = async () => {
       try {
         const token = await getToken();
@@ -244,8 +242,6 @@ export default function OnboardingAiCampaignPage() {
         if (!runResponse.ok || !runPayload.run) throw new Error(runPayload.message || "Unable to load your onboarding session.");
         if (runPayload.run.mode !== "beginner") throw new Error("This AI draft step is available only in beginner onboarding.");
         if (!profileResponse.ok || !profilePayload.profile) throw new Error(profilePayload.message || "Save your Business Profile before generating a campaign draft.");
-        if (cancelled) return;
-
         const business = profilePayload.profile;
         setProfile(business);
         void loadTemplates(business, runPayload.run.primaryGoal);
@@ -261,17 +257,16 @@ export default function OnboardingAiCampaignPage() {
           });
           const payload = await response.json().catch(() => ({})) as DraftResponse;
           if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
-          if (!cancelled) setDraft(payload.draft);
+          setDraft(payload.draft);
         }
       } catch (error) {
-        if (!cancelled) setDraftError(error instanceof Error ? error.message : "Unable to prepare your AI campaign draft.");
+        setDraftError(error instanceof Error ? error.message : "Unable to prepare your AI campaign draft.");
       } finally {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       }
     };
 
     void load();
-    return () => { cancelled = true; };
   }, [getToken, isLoaded, isSignedIn, loadTemplates, runId]);
 
   const continueToConnections = async () => {

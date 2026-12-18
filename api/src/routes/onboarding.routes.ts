@@ -43,6 +43,13 @@ function buildProfileUpdate(
     }
   }
 
+  if (
+    Object.prototype.hasOwnProperty.call(body, "marketingContext") &&
+    (body.marketingContext === null || !profileInput.marketingContext)
+  ) {
+    unset.marketingContext = 1;
+  }
+
   const update: UpdateQuery<BusinessProfile> = { $set: profileInput };
   if (Object.keys(unset).length) update.$unset = unset;
   return update;

@@ -49,18 +49,18 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.deepEqual(search.resourceHierarchy, [
     "Google Ads Customer", "Campaign", "Ad Group", "Ad / Criteria",
   ]);
-  assert.equal(fieldByPath(search, "campaign.budget.amount").requirement, "ADVERTISER_REQUIRED");
-  assert.equal(fieldByPath(search, "campaign.budget.amount").value, null);
-  assert.equal(fieldByPath(search, "campaign.budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(search, "budget.amount").requirement, "ADVERTISER_REQUIRED");
+  assert.equal(fieldByPath(search, "budget.amount").value, null);
+  assert.equal(fieldByPath(search, "budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
-  assert.equal(fieldByPath(search, "campaign.targeting.geoTargetConstants").requirement, "ACCOUNT_LOOKUP_REQUIRED");
-  assert.ok(fieldByPath(search, "campaign.bidding.strategy").constraints?.acceptedValues?.length);
-  assert.equal(fieldByPath(search, "campaign.bidding.targetCpa").required, false);
-  assert.equal(fieldByPath(search, "adGroups[0].keywordMatchType").blocking, true);
-  assert.equal(fieldByPath(search, "adGroups[0].keywordThemes").requirement, "AI_PROPOSABLE");
-  assert.equal(fieldByPath(search, "adGroups[0].keywords").requirement, "ADVERTISER_REQUIRED");
-  assert.ok(search.fields.some((item) => item.path === "ads[0].responsiveSearch.headlines"));
+  assert.equal(fieldByPath(search, "locations.geoTargetConstants").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.ok(fieldByPath(search, "campaign.biddingStrategy").constraints?.acceptedValues?.length);
+  assert.equal(fieldByPath(search, "campaign.biddingOptions.targetCpa").required, false);
+  assert.equal(fieldByPath(search, "keywords.matchType").blocking, true);
+  assert.equal(fieldByPath(search, "keywords.themes").requirement, "AI_PROPOSABLE");
+  assert.equal(fieldByPath(search, "keywords.positive").requirement, "ADVERTISER_REQUIRED");
+  assert.ok(search.fields.some((item) => item.path === "ad.headlines"));
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
 });
 
@@ -84,7 +84,7 @@ test("marks provider copy invalid when provider character constraints are exceed
 
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const result = buildAiProviderCampaignDrafts(blueprint, resolution);
-  const headlines = fieldByPath(result.providers.googleAds, "ads[0].responsiveSearch.headlines");
+  const headlines = fieldByPath(result.providers.googleAds, "ad.headlines");
 
   assert.equal(headlines.state, "INVALID");
   assert.equal(headlines.blocking, true);
@@ -115,8 +115,8 @@ test("uses the Google Performance Max asset-group hierarchy and leaves missing r
   assert.equal(fieldByPath(pmax, "assetGroups[0].landscapeMarketingImages").state, "MISSING");
   assert.equal(fieldByPath(pmax, "assetGroups[0].squareMarketingImages").state, "MISSING");
   assert.equal(fieldByPath(pmax, "campaign.brandGuidelinesEnabled").blocking, true);
-  assert.equal(fieldByPath(pmax, "campaign.branding.squareLogo").blocking, true);
-  assert.equal(fieldByPath(pmax, "campaign.budget.amount").value, null);
+  assert.equal(fieldByPath(pmax, "campaign.branding.logoAssetResourceNames").blocking, true);
+  assert.equal(fieldByPath(pmax, "budget.amount").value, null);
 });
 
 
@@ -134,22 +134,22 @@ test("switches Performance Max brand assets to the correct campaign-level config
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
 
-  assert.equal(fieldByPath(draft, "assetGroups[0].squareLogo").state, "CONDITIONAL");
-  assert.equal(fieldByPath(draft, "assetGroups[0].squareLogo").blocking, false);
-  assert.equal(fieldByPath(draft, "campaign.branding.squareLogo").state, "CONDITIONAL");
+  assert.equal(fieldByPath(draft, "assetGroups[0].mediaAssets.logoAssetResourceNames").state, "CONDITIONAL");
+  assert.equal(fieldByPath(draft, "assetGroups[0].mediaAssets.logoAssetResourceNames").blocking, false);
+  assert.equal(fieldByPath(draft, "campaign.branding.logoAssetResourceNames").state, "CONDITIONAL");
 
   const enabled = updateProviderDraftField(draft, "campaign.brandGuidelinesEnabled", true);
-  assert.equal(fieldByPath(enabled, "campaign.branding.squareLogo").state, "MISSING");
-  assert.equal(fieldByPath(enabled, "campaign.branding.squareLogo").blocking, true);
+  assert.equal(fieldByPath(enabled, "campaign.branding.logoAssetResourceNames").state, "MISSING");
+  assert.equal(fieldByPath(enabled, "campaign.branding.logoAssetResourceNames").blocking, true);
   assert.equal(fieldByPath(enabled, "campaign.branding.businessName").required, true);
-  assert.equal(fieldByPath(enabled, "assetGroups[0].squareLogo").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(enabled, "assetGroups[0].mediaAssets.logoAssetResourceNames").state, "NOT_APPLICABLE");
   assert.equal(fieldByPath(enabled, "assetGroups[0].businessName").state, "NOT_APPLICABLE");
 
   const disabled = updateProviderDraftField(draft, "campaign.brandGuidelinesEnabled", false);
-  assert.equal(fieldByPath(disabled, "assetGroups[0].squareLogo").state, "MISSING");
-  assert.equal(fieldByPath(disabled, "assetGroups[0].squareLogo").blocking, true);
+  assert.equal(fieldByPath(disabled, "assetGroups[0].mediaAssets.logoAssetResourceNames").state, "MISSING");
+  assert.equal(fieldByPath(disabled, "assetGroups[0].mediaAssets.logoAssetResourceNames").blocking, true);
   assert.equal(fieldByPath(disabled, "assetGroups[0].businessName").required, true);
-  assert.equal(fieldByPath(disabled, "campaign.branding.squareLogo").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(disabled, "campaign.branding.logoAssetResourceNames").state, "NOT_APPLICABLE");
   assert.equal(fieldByPath(disabled, "campaign.branding.businessName").state, "NOT_APPLICABLE");
 });
 
@@ -172,13 +172,14 @@ test("creates only the guarded Meta Single Image candidate and marks account-own
   assert.equal(meta.status, "NEEDS_ACCOUNT");
   assert.equal(meta.liveCreateScope, "GUARDED_META_SINGLE_IMAGE");
   assert.equal(meta.providerMutationAllowed, false);
-  assert.equal(fieldByPath(meta, "campaign.specialAdCategories").state, "MISSING");
+  assert.equal(fieldByPath(meta, "campaign.specialAdCategoryDeclaration").state, "MISSING");
+  assert.equal(fieldByPath(meta, "campaign.specialAdCategories").state, "CONDITIONAL");
   assert.equal(fieldByPath(meta, "ads[0].identity.pageId").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(meta, "adSets[0].budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(meta, "ads[0].creative.format").value, "SINGLE_IMAGE");
   assert.equal(fieldByPath(meta, "ads[0].measurement.pixelOrDatasetId").required, false);
   assert.equal(fieldByPath(meta, "ads[0].destination.url").required, true);
-  assert.equal(fieldByPath(meta, "campaign.specialAdCategories").constraints?.acceptedValues?.includes("NONE"), true);
+  assert.equal(fieldByPath(meta, "campaign.specialAdCategories").constraints?.acceptedValues?.includes("ISSUES_ELECTIONS_POLITICS"), true);
 });
 
 
@@ -274,12 +275,12 @@ test("persists advertiser edits and clears AI confirmation for the edited field"
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
 
-  const edited = updateProviderDraftField(draft, "ads[0].responsiveSearch.headlines", [
+  const edited = updateProviderDraftField(draft, "ad.headlines", [
     "Updated headline one",
     "Updated headline two",
     "Updated headline three",
   ]);
-  const headlines = fieldByPath(edited, "ads[0].responsiveSearch.headlines");
+  const headlines = fieldByPath(edited, "ad.headlines");
 
   assert.deepEqual(headlines.value, [
     "Updated headline one",
@@ -306,20 +307,20 @@ test("blocks invalid advertiser edits and does not allow account IDs or uploaded
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
 
-  const invalid = updateProviderDraftField(draft, "ads[0].responsiveSearch.headlines", [
+  const invalid = updateProviderDraftField(draft, "ad.headlines", [
     "A".repeat(31),
     "Valid headline",
     "Another valid headline",
   ]);
-  assert.equal(fieldByPath(invalid, "ads[0].responsiveSearch.headlines").state, "INVALID");
-  assert.equal(fieldByPath(invalid, "ads[0].responsiveSearch.headlines").blocking, true);
+  assert.equal(fieldByPath(invalid, "ad.headlines").state, "INVALID");
+  assert.equal(fieldByPath(invalid, "ad.headlines").blocking, true);
 
   assert.throws(
-    () => updateProviderDraftField(draft, "campaign.budget.currencyCode", "INR"),
+    () => updateProviderDraftField(draft, "budget.currencyCode", "INR"),
     ProviderDraftFieldUpdateError,
   );
   assert.throws(
-    () => updateProviderDraftField(draft, "ads[0].finalUrl", 123),
+    () => updateProviderDraftField(draft, "ad.finalUrl", 123),
     ProviderDraftFieldUpdateError,
   );
   assert.throws(

@@ -571,7 +571,7 @@ function PreviewCard({ record, businessName }: { record: AdPreviewRecord; busine
 
   return (
     <Paper variant="outlined" sx={{ borderRadius: 3, p: 2, minWidth: 0, width: "100%", overflow: "hidden", bgcolor: "background.paper" }}>
-      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
+      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1} useFlexGap flexWrap="wrap" sx={{ minWidth: 0, "& .MuiChip-root": { maxWidth: "100%", height: "auto" }, "& .MuiChip-label": { whiteSpace: "normal", overflowWrap: "anywhere" } }}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="overline" color="text.secondary" fontWeight={900}>{providerLabel} · {label(record.campaignType)}</Typography>
           <Typography variant="subtitle2" fontWeight={900} sx={{ mt: 0.25 }}>{record.adName}</Typography>
@@ -671,7 +671,7 @@ export function TemplateAdPreviewGallery({
       {records.length === 0 ? (
         <Alert severity="info">This template does not include provider-specific ad definitions to preview.</Alert>
       ) : (
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }, gap: 2, alignItems: "start", minWidth: 0, width: "100%" }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }, gap: 2, alignItems: "start", minWidth: 0, width: "100%", overflow: "hidden" }}>
           {records.map((record) => <PreviewCard key={record.key} record={record} businessName={businessName} />)}
         </Box>
       )}

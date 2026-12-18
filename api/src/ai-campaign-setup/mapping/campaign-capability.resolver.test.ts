@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import exampleBlueprint from "../schemas/ai-campaign-blueprint.v1.example.json" with { type: "json" };
 import { resolveBlueprintCampaignCapabilities } from "./campaign-capability.resolver.js";
-import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../../../../AdSyntra_AI_Campaign_Setup_Phase2/AdSyntra/api/src/ai-campaign-setup/ai-campaign-setup.types.js";
+import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../ai-campaign-setup.types.js";
 
 function fixture(): AiCampaignBlueprint {
   return structuredClone(exampleBlueprint) as AiCampaignBlueprint;

@@ -514,7 +514,7 @@ export default function OnboardingAiCampaignPage() {
                               {providerDraft.fields.map((item) => {
                                 const fieldKey = `${provider}:${item.path}`;
                                 const isArray = Array.isArray(item.value);
-                                const isBoolean = item.path === "campaign.brandGuidelinesEnabled";
+                                const isBoolean = item.path === "campaign.brandGuidelinesEnabled" || item.path.endsWith(".deviceExpansion");
                                 const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor)$/.test(item.path);
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];
@@ -542,7 +542,9 @@ export default function OnboardingAiCampaignPage() {
                                           if (!control) return;
                                           let value: string | number | boolean | string[] | null;
                                           if (isArray) {
-                                            value = control.value.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
+                                            value = control instanceof HTMLSelectElement && control.multiple
+                                              ? Array.from(control.selectedOptions).map((option) => option.value)
+                                              : control.value.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
                                           } else if (isBoolean) {
                                             value = control.value === "true";
                                           } else if (isNumber) {
@@ -553,7 +555,17 @@ export default function OnboardingAiCampaignPage() {
                                           void saveProviderField(provider, item.path, value);
                                         }}
                                       >
-                                        {acceptedValues.length > 0 ? (
+                                        {isArray && acceptedValues.length > 0 ? (
+                                          <select
+                                            name="fieldValue"
+                                            multiple
+                                            size={Math.min(5, acceptedValues.length)}
+                                            defaultValue={Array.isArray(item.value) ? item.value : []}
+                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                                          >
+                                            {acceptedValues.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
+                                          </select>
+                                        ) : acceptedValues.length > 0 ? (
                                           <select
                                             name="fieldValue"
                                             defaultValue={fieldValue}

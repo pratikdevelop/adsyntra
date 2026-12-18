@@ -27,7 +27,6 @@ export interface CampaignTemplateFinderContext {
 }
 
 export interface UserPreferences {
-    demoProviderConnections?: Partial<Record<"googleAds" | "metaAds", { connected: boolean; selectedAccountId?: string | null }>>;
     /** Saved, user-entered Template Finder context; separate from verified onboarding Business Profile data. */
     campaignTemplateFinder?: CampaignTemplateFinderContext;
 
@@ -126,16 +125,6 @@ const userSchema = new Schema<User>(
         },
 
         preferences: {
-            demoProviderConnections: {
-                googleAds: {
-                    connected: { type: Boolean, default: false },
-                    selectedAccountId: { type: String, default: null },
-                },
-                metaAds: {
-                    connected: { type: Boolean, default: false },
-                    selectedAccountId: { type: String, default: null },
-                },
-            },
             campaignTemplateFinder: {
                 businessName: { type: String, trim: true, maxlength: 160 },
                 businessDescription: { type: String, trim: true, maxlength: 2000 },

@@ -118,6 +118,40 @@ test("uses the Google Performance Max asset-group hierarchy and leaves missing r
   assert.equal(fieldByPath(pmax, "campaign.budget.amount").value, null);
 });
 
+
+test("switches Performance Max brand assets to the correct campaign-level configuration", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "PERFORMANCE_MAX",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate subject to its asset requirements.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+
+  assert.equal(fieldByPath(draft, "assetGroups[0].squareLogo").state, "CONDITIONAL");
+  assert.equal(fieldByPath(draft, "assetGroups[0].squareLogo").blocking, false);
+  assert.equal(fieldByPath(draft, "campaign.assets.squareLogo").state, "CONDITIONAL");
+
+  const enabled = updateProviderDraftField(draft, "campaign.brandGuidelinesEnabled", true);
+  assert.equal(fieldByPath(enabled, "campaign.assets.squareLogo").state, "MISSING");
+  assert.equal(fieldByPath(enabled, "campaign.assets.squareLogo").blocking, true);
+  assert.equal(fieldByPath(enabled, "campaign.assets.businessName").required, true);
+  assert.equal(fieldByPath(enabled, "assetGroups[0].squareLogo").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(enabled, "assetGroups[0].businessName").state, "NOT_APPLICABLE");
+
+  const disabled = updateProviderDraftField(draft, "campaign.brandGuidelinesEnabled", false);
+  assert.equal(fieldByPath(disabled, "assetGroups[0].squareLogo").state, "MISSING");
+  assert.equal(fieldByPath(disabled, "assetGroups[0].squareLogo").blocking, true);
+  assert.equal(fieldByPath(disabled, "assetGroups[0].businessName").required, true);
+  assert.equal(fieldByPath(disabled, "campaign.assets.squareLogo").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(disabled, "campaign.assets.businessName").state, "NOT_APPLICABLE");
+});
+
 test("creates only the guarded Meta Single Image candidate and marks account-owned resources as lookups", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

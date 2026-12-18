@@ -140,7 +140,13 @@ async function graphGet<T>(
 export async function getAccessiblePageAccessToken(
   userId: string,
   pageId: string,
+  apiVersion: string = META_GRAPH_API_VERSION,
 ): Promise<string> {
+  const resolvedApiVersion = apiVersion.trim();
+  if (!/^v\d+\.\d+$/.test(resolvedApiVersion)) {
+    throw new MetaInstantFormLookupError("Invalid Meta Graph API version for Page access-token lookup.", 500);
+  }
+
   let userAccessToken: string;
 
   try {
@@ -166,7 +172,7 @@ export async function getAccessiblePageAccessToken(
     pageNumber += 1
   ) {
     const url = new URL(
-      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/accounts`,
+      `https://graph.facebook.com/${resolvedApiVersion}/me/accounts`,
     );
 
     url.searchParams.set(

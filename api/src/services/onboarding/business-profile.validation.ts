@@ -2,6 +2,7 @@ import {
   BUSINESS_MODELS,
   type BusinessAddress,
   type BusinessIndustry,
+  type BusinessMarketingContext,
   type BusinessModelType,
 } from "./business-profile.types.js";
 
@@ -18,6 +19,7 @@ export interface BusinessProfileInput {
   timezone: string;
   currency: string;
   description?: string;
+  marketingContext?: BusinessMarketingContext;
 }
 
 export type ExistingBusinessProfile = Partial<BusinessProfileInput>;
@@ -36,6 +38,7 @@ const ALLOWED_KEYS = [
   "timezone",
   "currency",
   "description",
+  "marketingContext",
 ] as const;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -134,6 +137,35 @@ function normalizeAddress(value: unknown, expectedCountry: string): BusinessAddr
   };
 }
 
+function normalizeMarketingContext(
+  value: unknown,
+  existing?: BusinessMarketingContext,
+): BusinessMarketingContext | undefined {
+  if (value === undefined) return existing;
+  if (value === null) return undefined;
+
+  const context = requireRecord(value, "marketingContext");
+  assertOnlyKeys(
+    context,
+    ["productOrService", "targetCustomer", "differentiator", "workflow"],
+    "marketingContext",
+  );
+
+  const merged: JsonRecord = { ...(existing ?? {}), ...context };
+  const result: BusinessMarketingContext = {};
+  const productOrService = optionalString(merged.productOrService, "marketingContext.productOrService", 500);
+  const targetCustomer = optionalString(merged.targetCustomer, "marketingContext.targetCustomer", 500);
+  const differentiator = optionalString(merged.differentiator, "marketingContext.differentiator", 500);
+  const workflow = optionalString(merged.workflow, "marketingContext.workflow", 500);
+
+  if (productOrService) result.productOrService = productOrService;
+  if (targetCustomer) result.targetCustomer = targetCustomer;
+  if (differentiator) result.differentiator = differentiator;
+  if (workflow) result.workflow = workflow;
+
+  return Object.keys(result).length ? result : undefined;
+}
+
 function normalizeServiceAreas(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error("serviceAreas must be an array of strings.");
@@ -213,6 +245,7 @@ export function parseBusinessProfile(
     throw new Error("phoneE164 must use international E.164 format, for example +919876543210.");
   }
   const description = optionalString(merged.description, "description", 2000);
+  const marketingContext = normalizeMarketingContext(patch.marketingContext, existing?.marketingContext);
 
   const result: BusinessProfileInput = {
     businessName,
@@ -229,5 +262,6 @@ export function parseBusinessProfile(
   if (phoneE164) result.phoneE164 = phoneE164;
   if (description) result.description = description;
   if (address) result.address = address;
+  if (marketingContext) result.marketingContext = marketingContext;
   return result;
 }

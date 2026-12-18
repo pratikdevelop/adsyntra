@@ -515,7 +515,7 @@ export default function OnboardingAiCampaignPage() {
                                 const fieldKey = `${provider}:${item.path}`;
                                 const isArray = Array.isArray(item.value);
                                 const isBoolean = item.path === "campaign.brandGuidelinesEnabled";
-                                const isNumber = /(?:budget\\.amount|targetCpa|targetRoas|maxCpc|defaultCpc|bidAmount)$/.test(item.path);
+                                const isNumber = /(?:budget\.amount|targetCpa|targetRoas|maxCpc|defaultCpc|bidAmount)$/.test(item.path);
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];
                                 const fieldValue = item.value === null
@@ -542,7 +542,7 @@ export default function OnboardingAiCampaignPage() {
                                           if (!control) return;
                                           let value: string | number | boolean | string[] | null;
                                           if (isArray) {
-                                            value = control.value.split(/\\r?\\n/).map((entry) => entry.trim()).filter(Boolean);
+                                            value = control.value.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
                                           } else if (isBoolean) {
                                             value = control.value === "true";
                                           } else if (isNumber) {

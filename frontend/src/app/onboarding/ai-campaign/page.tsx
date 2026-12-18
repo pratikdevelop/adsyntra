@@ -1,0 +1,488 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
+import type {
+  CampaignStarterTemplate,
+  CampaignTemplateRecommendation,
+} from "@/features/campaign-template-picker/campaign-template-picker.types";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+
+interface BusinessProfile {
+  businessName: string;
+  industry?: { code?: string; label?: string };
+  businessModel?: string;
+  websiteUrl?: string;
+  description?: string;
+  marketingContext?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+  };
+}
+
+interface Blueprint {
+  schemaVersion: string;
+  status: "READY_FOR_REVIEW" | "NEEDS_USER_INPUT" | "INSUFFICIENT_EVIDENCE";
+  businessProfile: {
+    industry?: { name?: string; confidence?: number };
+    offerings?: Array<{ name: string; type?: string; summary?: string; priceText?: string | null }>;
+    valueProposition?: string;
+    differentiators?: string[];
+    customerProblems?: string[];
+  };
+  research: {
+    status: "COMPLETE" | "PARTIAL" | "UNAVAILABLE";
+    limitations?: string[];
+  };
+  strategy: {
+    primaryGoal: string;
+    funnelStage?: string;
+    summary: string;
+    recommendedChannels?: Array<{ provider: string; priority: number; rationale: string }>;
+    audiences?: Array<{ name: string; description: string; confidence?: number }>;
+    keywordThemes?: string[];
+    confidence?: number;
+  };
+  targeting: {
+    geoStatus: string;
+    includedLocations?: Array<{ name: string }>;
+    notes?: string[];
+  };
+  messaging: {
+    tone?: string;
+    angles?: string[];
+    headlines?: string[];
+    primaryTexts?: string[];
+    descriptions?: string[];
+    callToActionSuggestions?: string[];
+  };
+  campaignDefaults: {
+    campaignName: string;
+    dailyBudgetMinor: number | null;
+    currencyCode: string | null;
+    budgetStatus: string;
+    startDate: string | null;
+    endDate: string | null;
+  };
+  providerRecommendations: {
+    googleAds?: { recommended: boolean; campaignType?: string; rationale?: string; optimizationIntent?: string };
+    metaAds?: { recommended: boolean; objective?: string; rationale?: string; optimizationIntent?: string };
+  };
+  review: {
+    readiness: string;
+    blockingQuestions?: Array<{ fieldPath: string; question: string; reason: string; blocking: boolean }>;
+    warnings?: string[];
+    requiredConfirmations?: string[];
+  };
+}
+
+interface DraftEnvelope {
+  blueprint: Blueprint;
+  capabilityResolution?: {
+    registryVersion?: string;
+    providers?: Record<string, { status?: string; label?: string | null; reasons?: string[] }>;
+  };
+  metadata?: {
+    model?: string;
+    generatedAt?: string;
+    researchStatus?: string;
+    researchLimitations?: string[];
+  };
+}
+
+interface BusinessProfileResponse {
+  success?: boolean;
+  profile?: BusinessProfile | null;
+  message?: string;
+}
+interface OnboardingRunResponse {
+  success?: boolean;
+  run?: { mode?: string; primaryGoal?: string; selectedProviders?: string[]; aiCampaignDraft?: DraftEnvelope | null } | null;
+  message?: string;
+}
+interface DraftResponse {
+  success?: boolean;
+  draft?: DraftEnvelope;
+  message?: string;
+}
+
+function labelProvider(provider: string): string {
+  return provider === "googleAds" ? "Google Ads" : provider === "metaAds" ? "Meta Ads" : provider;
+}
+function statusLabel(status?: string): string {
+  return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
+}
+function profileDescription(profile: BusinessProfile): string {
+  const marketing = profile.marketingContext;
+  const value = [
+    profile.description,
+    marketing?.productOrService ? `Products or services: ${marketing.productOrService}` : "",
+    marketing?.targetCustomer ? `Target customer: ${marketing.targetCustomer}` : "",
+    marketing?.differentiator ? `Differentiator: ${marketing.differentiator}` : "",
+    marketing?.workflow ? `Main use case: ${marketing.workflow}` : "",
+    profile.industry?.label ? `Industry: ${profile.industry.label}` : "",
+    profile.businessModel ? `Business model: ${profile.businessModel.toLowerCase().replaceAll("_", " ")}` : "",
+  ].filter(Boolean).join(". ");
+  return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
+}
+
+export default function OnboardingAiCampaignPage() {
+  const router = useRouter();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const [runId, setRunId] = useState("");
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const [draft, setDraft] = useState<DraftEnvelope | null>(null);
+  const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
+  const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [continuing, setContinuing] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [templateError, setTemplateError] = useState("");
+  const [pageError, setPageError] = useState("");
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("onboardingRunId") ?? "";
+    if (!id) {
+      setPageError("Your onboarding session is missing. Return to Business Details and start again.");
+      setLoading(false);
+      return;
+    }
+    setRunId(id);
+  }, []);
+
+  const loadTemplates = useCallback(async (business: BusinessProfile, primaryGoal?: string) => {
+    setLoadingTemplates(true);
+    setTemplateError("");
+    try {
+      const objectiveMap: Record<string, "SALES" | "LEADS" | "WEBSITE_TRAFFIC" | "AWARENESS" | "ENGAGEMENT" | "APP_PROMOTION"> = {
+        SALES: "SALES",
+        LEADS: "LEADS",
+        WEBSITE_TRAFFIC: "WEBSITE_TRAFFIC",
+        AWARENESS: "AWARENESS",
+        ENGAGEMENT: "ENGAGEMENT",
+        APP_INSTALLS: "APP_PROMOTION",
+      };
+      const result = await fetchCampaignTemplates({
+        businessName: business.businessName,
+        businessDescription: profileDescription(business),
+        productOrService: business.marketingContext?.productOrService,
+        targetCustomer: business.marketingContext?.targetCustomer,
+        differentiator: business.marketingContext?.differentiator,
+        workflow: business.marketingContext?.workflow,
+        industry: business.industry?.code || business.industry?.label,
+        businessModel: business.businessModel,
+        objective: primaryGoal ? objectiveMap[primaryGoal] : undefined,
+      });
+      setTemplates(result.templates.slice(0, 6));
+      setRecommendations(result.recommendations);
+    } catch (error) {
+      setTemplateError(error instanceof Error ? error.message : "Could not load the existing campaign template suggestions.");
+    } finally {
+      setLoadingTemplates(false);
+    }
+  }, []);
+
+  const requestDraft = useCallback(async (regenerate = false) => {
+    if (!runId) return;
+    try {
+      setGenerating(true);
+      setDraftError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to generate your campaign draft.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(regenerate ? { regenerate: true } : {}),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
+      setDraft(payload.draft);
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : "AI campaign generation is temporarily unavailable.");
+    } finally {
+      setGenerating(false);
+    }
+  }, [getToken, runId]);
+
+  useEffect(() => {
+    if (!isLoaded || !runId || mounted.current) return;
+    if (!isSignedIn) {
+      setPageError("Please sign in to continue onboarding.");
+      setLoading(false);
+      return;
+    }
+    mounted.current = true;
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to retrieve your authentication token.");
+        const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+        const [runResponse, profileResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}`, { headers, cache: "no-store" }),
+          fetch(`${API_BASE_URL}/api/onboarding/business-profile`, { headers, cache: "no-store" }),
+        ]);
+        const [runPayload, profilePayload] = await Promise.all([
+          runResponse.json().catch(() => ({})) as Promise<OnboardingRunResponse>,
+          profileResponse.json().catch(() => ({})) as Promise<BusinessProfileResponse>,
+        ]);
+        if (!runResponse.ok || !runPayload.run) throw new Error(runPayload.message || "Unable to load your onboarding session.");
+        if (runPayload.run.mode !== "beginner") throw new Error("This AI draft step is available only in beginner onboarding.");
+        if (!profileResponse.ok || !profilePayload.profile) throw new Error(profilePayload.message || "Save your Business Profile before generating a campaign draft.");
+        if (cancelled) return;
+
+        const business = profilePayload.profile;
+        setProfile(business);
+        void loadTemplates(business, runPayload.run.primaryGoal);
+
+        if (runPayload.run.aiCampaignDraft) {
+          setDraft(runPayload.run.aiCampaignDraft);
+        } else {
+          const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+            cache: "no-store",
+          });
+          const payload = await response.json().catch(() => ({})) as DraftResponse;
+          if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
+          if (!cancelled) setDraft(payload.draft);
+        }
+      } catch (error) {
+        if (!cancelled) setDraftError(error instanceof Error ? error.message : "Unable to prepare your AI campaign draft.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void load();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn, loadTemplates, runId]);
+
+  const continueToConnections = async () => {
+    try {
+      setContinuing(true);
+      setPageError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to continue.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/advance-to-connections`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(payload.message || "Unable to continue to account connections.");
+      router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : "Unable to continue.");
+    } finally {
+      setContinuing(false);
+    }
+  };
+
+  const blueprint = draft?.blueprint;
+  const goal = blueprint?.strategy.primaryGoal === "UNKNOWN" ? "Choose during review" : statusLabel(blueprint?.strategy.primaryGoal);
+
+  if (!isLoaded || loading) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center px-6">
+        <div className="text-center">
+          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
+          <p className="text-sm font-semibold text-slate-800">Preparing your AI campaign draft…</p>
+          <p className="mt-1 text-xs text-slate-500">Using your saved Business Profile and permitted website evidence.</p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:py-12">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+          <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="text-sm font-medium text-slate-500 hover:text-slate-900">
+            ← Back to Business Details
+          </Link>
+          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">Step 2 of 3 · AI campaign draft</span>
+        </div>
+
+        <header className="mb-8">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">AI-assisted campaign planning</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">Your first campaign draft</h1>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
+            {profile ? `We used the saved Business Profile for ${profile.businessName} to prepare a planning draft.` : "We use your saved Business Profile to prepare a planning draft."}
+            {" "}No advertising account is connected or changed in this step.
+          </p>
+        </header>
+
+        {pageError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{pageError}</div>}
+
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-violet-700">Option A · AI-generated campaign blueprint</p>
+              <h2 className="mt-1 text-xl font-bold text-slate-950">New AI campaign idea</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-500">Generated from your Business Profile and any accessible public website evidence.</p>
+            </div>
+            <button type="button" onClick={() => void requestDraft(true)} disabled={generating} className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50">
+              {generating ? "Generating…" : "Regenerate AI draft"}
+            </button>
+          </div>
+
+          {generating && (
+            <div className="mt-5 rounded-xl bg-violet-50 p-4 text-sm text-violet-900">
+              AI is researching the supplied business information and validating the draft against AdSyntra&apos;s campaign rules…
+            </div>
+          )}
+          {draftError && !generating && (
+            <div role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+              {draftError}
+              <p className="mt-2 text-xs">You can retry generation or continue with the existing campaign-template suggestions below.</p>
+              <button type="button" onClick={() => void requestDraft(false)} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100">Retry AI generation</button>
+            </div>
+          )}
+
+          {blueprint && (
+            <div className="mt-5 space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-violet-800">AI draft · Not published</span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700">{statusLabel(blueprint.status)}</span>
+                <span className="text-xs text-slate-500">Goal: {goal}</span>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Campaign strategy</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-700">{blueprint.strategy.summary}</p>
+                  {blueprint.strategy.funnelStage && <p className="mt-2 text-xs text-slate-500">Funnel stage: {statusLabel(blueprint.strategy.funnelStage)}</p>}
+                  <p className="mt-1 text-xs text-slate-500">Research: {statusLabel(blueprint.research.status)} · Targeting: {statusLabel(blueprint.targeting.geoStatus)}</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Business understanding</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-700">{blueprint.businessProfile.valueProposition || "Value proposition needs more business evidence."}</p>
+                  {blueprint.businessProfile.offerings?.length ? (
+                    <ul className="mt-3 space-y-2">
+                      {blueprint.businessProfile.offerings.slice(0, 4).map((item, index) => <li key={index} className="text-xs leading-5 text-slate-600"><strong>{item.name}</strong>{item.summary ? ` — ${item.summary}` : ""}</li>)}
+                    </ul>
+                  ) : <p className="mt-2 text-xs text-slate-500">No specific offering was asserted without sufficient evidence.</p>}
+                </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Channel recommendations</h3>
+                  <div className="mt-3 space-y-3">
+                    {(["googleAds", "metaAds"] as const).map((provider) => {
+                      const recommendation = blueprint.providerRecommendations[provider];
+                      const capability = draft.capabilityResolution?.providers?.[provider];
+                      return (
+                        <div key={provider} className="rounded-lg bg-slate-50 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900">{labelProvider(provider)}</p>
+                            <span className="rounded-full bg-white px-2 py-1 text-[10px] font-semibold text-slate-600">{capability?.status ? statusLabel(capability.status) : recommendation?.recommended ? "Recommended for review" : "Not recommended yet"}</span>
+                          </div>
+                          <p className="mt-1 text-xs leading-5 text-slate-600">{recommendation?.rationale || "Not enough evidence to recommend this channel yet."}</p>
+                          {capability?.label && <p className="mt-1 text-[11px] text-slate-500">Registry match: {capability.label}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-[11px] leading-5 text-slate-500">These are planning recommendations only. Provider accounts must be connected before any live provider setup or campaign action.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Audience and targeting ideas</h3>
+                  {blueprint.strategy.audiences?.length ? (
+                    <ul className="mt-3 space-y-2">
+                      {blueprint.strategy.audiences.slice(0, 4).map((audience, index) => <li key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-900">{audience.name}</p><p className="mt-1 text-xs leading-5 text-slate-600">{audience.description}</p></li>)}
+                    </ul>
+                  ) : <p className="mt-2 text-xs text-slate-500">Audience details need further confirmation.</p>}
+                  <p className="mt-3 text-xs leading-5 text-slate-600">{blueprint.targeting.notes?.join(" ") || "No target locations are assumed from your registered business address."}</p>
+                </div>
+              </div>
+
+              {(blueprint.messaging.headlines.length > 0 || blueprint.messaging.primaryTexts.length > 0) && (
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    {blueprint.messaging.headlines.slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                    {blueprint.messaging.primaryTexts.slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <h3 className="text-sm font-bold text-amber-950">Needs your review</h3>
+                {blueprint.review.blockingQuestions?.length ? (
+                  <ul className="mt-2 space-y-2">{blueprint.review.blockingQuestions.slice(0, 6).map((item, index) => <li key={index} className="text-xs leading-5 text-amber-900"><strong>{item.blocking ? "Required: " : ""}</strong>{item.question}</li>)}</ul>
+                ) : <p className="mt-2 text-xs leading-5 text-amber-900">Review all suggested objectives, audience, geography and creative claims before using this draft.</p>}
+                {blueprint.review.warnings?.length ? <p className="mt-2 text-xs leading-5 text-amber-900">{blueprint.review.warnings.slice(0, 4).join(" ")}</p> : null}
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
+                Budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Currency: {blueprint.campaignDefaults.currencyCode || "Waiting for real account currency"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="mb-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-blue-700">Option B · Existing catalog</p>
+              <h2 className="mt-1 text-xl font-bold text-slate-950">Campaign templates for your business</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-500">These are existing AdSyntra templates, ranked for your Business Profile. They are suggestions, not newly AI-authored campaigns.</p>
+            </div>
+            {loadingTemplates && <span className="text-xs text-slate-500">Finding relevant templates…</span>}
+          </div>
+          {templateError && <p role="alert" className="mt-4 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{templateError}</p>}
+          {!loadingTemplates && templates.length === 0 && !templateError && <p className="mt-4 text-sm text-slate-500">No matching catalog templates were returned. The AI draft above is separate and remains available.</p>}
+          {templates.length > 0 && (
+            <div className="mt-5 grid gap-3 md:grid-cols-2">
+              {templates.map((template) => {
+                const recommendation = recommendations.find((item) => item.templateId === template.id);
+                return (
+                  <article key={template.id} className="rounded-xl border border-slate-200 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-900">{template.name}</span>
+                      <span className="rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800">Template suggestion</span>
+                    </div>
+                    <p className="mt-2 text-xs leading-5 text-slate-600">{template.description}</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{statusLabel(template.objective)}</span>
+                      {template.providers.map((provider) => <span key={provider} className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{labelProvider(provider)}</span>)}
+                    </div>
+                    {recommendation?.fitReason && <p className="mt-3 text-xs leading-5 text-slate-700"><strong>Why it may fit:</strong> {recommendation.fitReason}</p>}
+                    {recommendation?.requiredInputs?.length ? <p className="mt-2 text-[11px] leading-5 text-slate-500">Before launch: {recommendation.requiredInputs.slice(0, 4).join(", ")}</p> : null}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Back to Business Details
+          </Link>
+          <button type="button" onClick={() => void continueToConnections()} disabled={continuing} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+            {continuing ? "Opening account setup…" : "Continue to account connections"}
+          </button>
+        </div>
+        <p className="mt-4 text-center text-xs leading-5 text-slate-500">Both sections are saved as planning context for this onboarding run. No ad campaign is created or published.</p>
+      </div>
+    </main>
+  );
+}

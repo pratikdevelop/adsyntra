@@ -1654,7 +1654,7 @@ export default function CampaignTemplatePickerPage() {
                 Tell us about your business
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
-                We&apos;ll save these details and suggest campaign templates you can customize.
+                We&apos;ll use your saved Business Profile to generate campaign ideas. You can do this before connecting an ad account; connect later when you are ready for live provider setup or publishing.
               </Typography>
             </Box>
 

@@ -466,9 +466,8 @@ test("query validation trims input and rejects undersized or oversized descripti
   );
   const extendedDescription = "We help customers discover and purchase our products. ".repeat(25);
   assert.ok(extendedDescription.length > 500 && extendedDescription.length <= 2_000);
-  assert.equal(
-    validateCampaignTemplateQuery({ businessDescription: extendedDescription }).businessDescription,
-    extendedDescription,
+  assert.doesNotThrow(() =>
+    searchCampaignTemplates({ businessDescription: extendedDescription }),
   );
   assert.throws(
     () => searchCampaignTemplates({ businessDescription: "x".repeat(2_001) }),

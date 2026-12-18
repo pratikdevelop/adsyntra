@@ -57,7 +57,7 @@ export interface ProviderDraftField {
   };
   note?: string;
   validationMessages?: string[];
-  appliesWhen?: { fieldPath: string; equals: ProviderDraftFieldValue };
+  appliesWhen?: { fieldPath: string; equals: ProviderDraftFieldValue; required?: boolean };
 }
 
 export interface ProviderCampaignDraft {
@@ -244,9 +244,9 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
     const errors = getConstraintErrors(item.value, item.constraints);
     return {
       ...item,
-      required: true,
+      required: item.appliesWhen.required ?? true,
       state: missingValue ? "MISSING" : errors.length ? "INVALID" : "PROPOSED",
-      blocking: missingValue || errors.length > 0,
+      blocking: (item.appliesWhen.required ?? true) && missingValue || errors.length > 0,
       editable: item.resource !== "ASSET" && item.requirement !== "SYSTEM_DERIVED" &&
         item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" && item.requirement !== "UNSUPPORTED",
       ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
@@ -682,10 +682,46 @@ function metaFields(
       required: true,
       note: "Upload/select a user-owned image. The provider image hash/resource is created or resolved by backend asset services.",
     }),
-    field("adSets[0].placements", "Placements", "AD_SET", "ADVERTISER_REQUIRED", null, {
+    field("adSets[0].placements.mode", "Placement mode", "AD_SET", "ADVERTISER_REQUIRED", null, {
       required: true,
-      editable: false,
-      note: "Structured placement selection is required. This field stays blocked until the supported automatic/manual placement selector is wired; do not enter a JSON blob or free-text placement string.",
+      constraints: { acceptedValues: ["AUTOMATIC", "MANUAL"] },
+      note: "Automatic placements are the default only after the advertiser explicitly chooses AUTOMATIC. Manual mode requires at least one publisher platform.",
+    }),
+    field("adSets[0].placements.publisherPlatforms", "Manual publisher platforms", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      required: true,
+      constraints: { minItems: 1, acceptedValues: ["facebook", "instagram", "audience_network", "messenger", "threads", "whatsapp"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL" },
+    }),
+    field("adSets[0].placements.facebookPositions", "Facebook placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["feed", "right_hand_column", "marketplace", "video_feeds", "story", "search", "instream_video", "facebook_reels", "facebook_reels_overlay", "profile_feed", "notification"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.instagramPositions", "Instagram placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["stream", "story", "explore", "explore_home", "reels", "profile_feed", "ig_search", "profile_reels"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.audienceNetworkPositions", "Audience Network placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["classic", "rewarded_video"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.messengerPositions", "Messenger placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["messenger_home", "sponsored_messages", "story"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.threadsPositions", "Threads placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["threads_stream"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.whatsappPositions", "WhatsApp placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["status"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.devicePlatforms", "Placement device platforms", "AD_SET", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["mobile", "desktop"] },
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
+    }),
+    field("adSets[0].placements.deviceExpansion", "Allow device expansion", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     ...(!guardedCandidate ? [
       field("provider.liveCreateGate", "Live-create compatibility", "CAMPAIGN", "UNSUPPORTED", null, {
@@ -770,7 +806,7 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
   if (typeof field.value === "boolean") return "boolean";
   if (typeof field.value === "string") return "string";
 
-  if (field.path === "campaign.brandGuidelinesEnabled") return "boolean";
+  if (field.path === "campaign.brandGuidelinesEnabled" || field.path.endsWith(".deviceExpansion")) return "boolean";
   if (
     /(?:budget\.amount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmount)$/.test(field.path)
   ) return "number";

@@ -23,6 +23,7 @@ import {
   buildBlueprintGenerationUserPrompt,
 } from "./prompts/blueprint-generation.v1.js";
 import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capability.resolver.js";
+import { buildAiProviderCampaignDrafts, type AiProviderCampaignDrafts } from "./mapping/provider-draft.builder.js";
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
@@ -51,6 +52,7 @@ export interface GenerateOnboardingAiCampaignDraftInput {
 export interface GeneratedOnboardingAiCampaignDraft {
   blueprint: AiCampaignBlueprint;
   capabilityResolution: AiCampaignCapabilityResolution;
+  providerDrafts: AiProviderCampaignDrafts;
   metadata: {
     schemaVersion: string;
     promptVersion: string;
@@ -326,14 +328,17 @@ export async function generateOnboardingAiCampaignDraft(
   }
 
   const capabilityResolution = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  const generatedAt = new Date().toISOString();
+  const providerDrafts = buildAiProviderCampaignDrafts(blueprint, capabilityResolution, generatedAt);
   return {
     blueprint,
     capabilityResolution,
+    providerDrafts,
     metadata: {
       schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
       promptVersion: AI_CAMPAIGN_SETUP_PROMPT_VERSION,
       model: GROQ_TEXT_MODEL,
-      generatedAt: new Date().toISOString(),
+      generatedAt,
       researchStatus: research.status,
       researchLimitations: research.limitations,
     },

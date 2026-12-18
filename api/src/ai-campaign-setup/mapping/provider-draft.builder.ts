@@ -119,7 +119,7 @@ function baseFields(
   return [
     field("campaign.name", "Campaign name", "CAMPAIGN", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName?.trim() || null, {
       required: true,
-      maxLength: 128,
+      constraints: { maxLength: 128 },
       note: "Suggested from the business context. Review and edit before account creation.",
     }),
     field("adSyntra.businessObjective", "Business objective", "CAMPAIGN", "AI_PROPOSABLE", blueprint.strategy.primaryGoal === "UNKNOWN" ? null : blueprint.strategy.primaryGoal, {
@@ -215,7 +215,7 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
       }),
-      field("ads[0].responsiveDisplay.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines[0] ?? null, {
+      field("ads[0].responsiveDisplay.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", null, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { maxLength: 90 },
@@ -226,7 +226,7 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
       }),
-      field("ads[0].responsiveDisplay.businessName", "Advertiser business name", "AD", "USER_INPUT", blueprint.businessProfile.businessName, { required: true, maxLength: 25 }),
+      field("ads[0].responsiveDisplay.businessName", "Advertiser business name", "AD", "USER_INPUT", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
       field("assets.landscapeImage", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
       field("assets.squareImage", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
       field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true }),

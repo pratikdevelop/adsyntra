@@ -234,6 +234,74 @@ function normalizedUrl(value: string | null): string | null {
   }
 }
 
+function addUniqueString(values: string[], value: string): void {
+  if (!values.includes(value)) values.push(value);
+}
+
+/**
+ * Geography confirmation is a server-owned safety invariant, not an LLM decision.
+ * Unknown geography becomes a blocking review question; suggested or populated
+ * locations always require explicit advertiser confirmation before campaign creation.
+ */
+function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): void {
+  const { targeting, review } = blueprint;
+  const hasProposedLocations =
+    targeting.includedLocations.length > 0 || targeting.excludedLocations.length > 0;
+
+  if (targeting.geoStatus === "UNKNOWN" && hasProposedLocations) {
+    targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+    addUniqueString(
+      targeting.notes,
+      "Location suggestions are unconfirmed. Review and explicitly approve or edit them before campaign creation.",
+    );
+    addUniqueString(
+      review.warnings,
+      "Geographic locations were returned without confirmed targeting status; they remain suggestions only.",
+    );
+  }
+
+  const confirmationRequired =
+    targeting.geoStatus !== "CONFIRMED_FROM_EVIDENCE" || hasProposedLocations;
+
+  if (confirmationRequired) {
+    targeting.requiresUserConfirmation = true;
+    addUniqueString(review.requiredConfirmations, "GEO_TARGETING");
+  }
+
+  if (targeting.geoStatus === "UNKNOWN") {
+    const questionField = "targeting.includedLocations";
+    if (!review.blockingQuestions.some((question) => question.fieldPath === questionField)) {
+      review.blockingQuestions.push({
+        fieldPath: questionField,
+        question: "Which countries, regions or cities should this campaign target?",
+        reason: "AdSyntra has no confirmed campaign target locations. Business address and service areas are not automatically campaign targeting.",
+        blocking: true,
+      });
+    }
+    addUniqueString(
+      targeting.notes,
+      "No campaign target locations are confirmed. Supply and confirm the intended geographic targeting.",
+    );
+    addUniqueString(
+      review.warnings,
+      "Geographic targeting is unknown and must be supplied by the advertiser.",
+    );
+    if (review.readiness === "READY_FOR_REVIEW") {
+      review.readiness = "NEEDS_USER_INPUT";
+    }
+  }
+
+  if (review.blockingQuestions.some((question) => question.blocking) &&
+      review.readiness === "READY_FOR_REVIEW") {
+    review.readiness = "NEEDS_USER_INPUT";
+  }
+
+  // These are duplicate status fields. Keep the public status synchronized
+  // with the normalized review readiness instead of rejecting an otherwise
+  // safe draft because the model returned inconsistent copies.
+  blueprint.status = review.readiness;
+}
+
 export function validateAiCampaignBlueprint(
   value: unknown,
   context: AiCampaignBlueprintValidationContext,
@@ -248,6 +316,7 @@ export function validateAiCampaignBlueprint(
   }
 
   const blueprint = structuredClone(value) as unknown as AiCampaignBlueprint;
+  normalizeGeographicReviewRequirements(blueprint);
   const businessIssues: AiCampaignSetupValidationIssue[] = [];
 
   if (blueprint.businessProfile.businessName.trim() !== context.intake.businessName) {
@@ -350,12 +419,8 @@ export function validateAiCampaignBlueprint(
   if (blueprint.targeting.geoStatus === "UNKNOWN" && (blueprint.targeting.includedLocations.length > 0 || blueprint.targeting.excludedLocations.length > 0)) {
     businessIssues.push({ path: "$.targeting.includedLocations", message: "Included and excluded locations must be empty while geoStatus is UNKNOWN." });
   }
-  if (blueprint.targeting.geoStatus === "UNKNOWN" && !blueprint.targeting.requiresUserConfirmation) {
-    businessIssues.push({ path: "$.targeting.requiresUserConfirmation", message: "Unknown geographic targeting must require user confirmation." });
-  }
-  if (blueprint.targeting.includedLocations.length > 0 && !blueprint.targeting.requiresUserConfirmation) {
-    businessIssues.push({ path: "$.targeting.requiresUserConfirmation", message: "AI-proposed geographic targeting must require user confirmation before create." });
-  }
+  // Geographic confirmation and readiness were normalized by the server above.
+  // Unknown geo with concrete locations was downgraded to a proposal requiring review.
 
   if (context.intake.selectedProviders) {
     const selected = new Set(context.intake.selectedProviders);

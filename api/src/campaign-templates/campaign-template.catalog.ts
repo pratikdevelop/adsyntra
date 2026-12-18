@@ -224,7 +224,7 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
       copyRequirements,
     },
   ];
-  return formats.filter((format) => format.format === "SINGLE_IMAGE");
+  return formats;
 }
 
 
@@ -464,6 +464,8 @@ function buildCampaignTemplateHierarchy(
           }],
           creativeFormats: buildMetaCreativeFormats(
             `${item.id}-meta-${setKey}-${variant}`,
+          ).filter((format) =>
+            item.marketingPlaybook?.providerPlans.metaAds?.supportedCreativeFormats?.includes(format.format) === true,
           ),
         });
         return {
@@ -946,12 +948,26 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
         limitation: `The Meta ${sourceMetaPlan.objective.replace(/_/g, " ")} plan does not match this template's shared ${item.objective.replace(/_/g, " ")} campaign objective. It is preview-only until the provider-specific objective can be handed off independently.`,
       }
     : sourceMetaPlan;
+  const metaFormatDetails = sourceMetaPlan
+    ? buildMetaCreativeFormats(`${item.id}-meta-format-spec`)
+    : [];
+  const metaPlanWithFormatDetails = metaPlan
+    ? {
+        ...metaPlan,
+        supportedCreativeFormatDetails: metaFormatDetails.filter((format) =>
+          metaPlan.supportedCreativeFormats?.includes(format.format) === true,
+        ),
+        previewOnlyCreativeFormatDetails: metaFormatDetails.filter((format) =>
+          metaPlan.previewOnlyCreativeFormats?.includes(format.format) === true,
+        ),
+      }
+    : undefined;
   const marketingPlaybook = item.marketingPlaybook
     ? {
       ...item.marketingPlaybook,
       providerPlans: {
         ...item.marketingPlaybook.providerPlans,
-        ...(metaPlan ? { metaAds: metaPlan } : {}),
+        ...(metaPlanWithFormatDetails ? { metaAds: metaPlanWithFormatDetails } : {}),
       },
       schemaVersion: 2 as const,
       version: item.marketingPlaybook.version ?? "1.1.0",

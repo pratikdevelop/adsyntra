@@ -1,4 +1,5 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 export interface MetaAdsCreationContext {
@@ -3883,25 +3884,30 @@ export async function createMetaAdsCampaignForUser(
   const creativeFormat = String(input.creative.format ?? "").trim().toUpperCase();
   const isCatalogDynamicProductAd = creativeFormat === "CATALOG_TEMPLATE";
 
-  // The service layer is a second safety boundary. During this test phase,
-  // live Meta mutations are restricted to the explicitly enabled Catalog DPA
-  // workflow. Validation-only requests remain available without this flag.
+  // The service layer is a second safety boundary. General live creation is
+  // restricted to the explicitly supported Single Image Website/Instant Form
+  // combinations. Video, Carousel and other Meta objective/destination paths
+  // remain validation-only until their end-to-end pipelines are completed.
   if (!validateOnly) {
-    if (!isCatalogDynamicProductAd) {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.",
-        403,
-      );
-    }
-    if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
-        403,
-      );
+    if (isCatalogDynamicProductAd) {
+      if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
+        throw new MetaAdsCampaignCreationError(
+          "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
+          403,
+        );
+      }
+    } else {
+      const support = evaluateMetaLiveCreationSupport(input);
+      if (!support.allowed) {
+        throw new MetaAdsCampaignCreationError(
+          support.reason ?? "This Meta Campaign configuration is not enabled for live creation.",
+          403,
+        );
+      }
     }
     if (confirm !== true) {
       throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation requires confirm:true.",
+        "Live Meta Ads creation requires confirm:true.",
         400,
       );
     }

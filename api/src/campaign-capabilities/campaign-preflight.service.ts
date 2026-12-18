@@ -58,6 +58,13 @@ export function evaluateCampaignCapabilityPreflight(
     input.provider,
     input.providerCampaignType,
     true,
+    input.configuration,
+  );
+  const liveGate = evaluateCampaignCreateGate(
+    input.provider,
+    input.providerCampaignType,
+    false,
+    input.configuration,
   );
   const capability = gate.capability;
 
@@ -258,7 +265,7 @@ export function evaluateCampaignCapabilityPreflight(
     accountName: input.accountName ?? null,
     accountCanAdvertise: input.accountCanAdvertise ?? null,
     canRunProviderValidation: !hasBlocked && !hasUnverified,
-    liveCreationAllowedByRegistry: capability?.operations.create.status === "IMPLEMENTED_IN_SOURCE" && !hasBlocked && !hasUnverified,
+    liveCreationAllowedByRegistry: liveGate.allowed && !hasBlocked && !hasUnverified,
     checks,
   };
 }

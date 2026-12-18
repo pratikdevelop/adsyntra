@@ -243,14 +243,11 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
     if (run.mode === "beginner") {
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
       if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
-      if (!input.primaryGoal || !input.selectedProviders?.length) {
-        return sendError(res, 400, "Choose your advertising goal and at least one platform before continuing.");
-      }
       run.businessProfileId = profile._id;
-      run.primaryGoal = input.primaryGoal;
-      run.selectedProviders = input.selectedProviders;
-      run.status = "awaiting_connections";
-      run.currentStep = "provider_connection";
+      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
+      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
+      run.status = "completed";
+      run.currentStep = "workspace";
     } else {
       if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
       if (input.selectedProviders) run.selectedProviders = input.selectedProviders;

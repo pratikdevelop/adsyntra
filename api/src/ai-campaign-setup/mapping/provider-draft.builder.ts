@@ -262,16 +262,16 @@ function googleFields(
   const recommendation = blueprint.providerRecommendations.googleAds;
   const fields: ProviderDraftField[] = [
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
-    field("campaign.budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
+    field("budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { minValue: 0.01 },
       note: "Advertiser must enter a budget. The model must not set spend.",
     }),
-    field("campaign.budget.currencyCode", "Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
+    field("budget.currencyCode", "Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
       note: "Read from the selected Google Ads customer; do not use business-profile currency.",
     }),
-    field("campaign.bidding.strategy", "Bidding strategy", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+    field("campaign.biddingStrategy", "Bidding strategy", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { acceptedValues: capability.allowedBiddingStrategies.map((item) => item.value) },
       note: "Choose a provider-supported strategy. AdSyntra will validate any target requirements before the create request.",
@@ -306,47 +306,47 @@ function googleFields(
       requiresConfirmation: true,
       note: "Location proposals require advertiser confirmation and must be resolved to Google geo-target resources.",
     }),
-    field("campaign.targeting.geoTargetConstants", "Resolved Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+    field("locations.geoTargetConstants", "Resolved Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
       note: "Resolve advertiser-confirmed location/exclusion names to current Google Ads GeoTargetConstant resources before creating location criteria.",
     }),
-    field("campaign.targeting.proximity", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
+    field("proximities", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
       note: "Optional address/radius targeting. Require a complete address, country and distance unit; never infer a radius automatically.",
     }),
   ];
 
   if (campaignType === "SEARCH") {
     fields.push(
-      field("adGroups[0].name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
-      field("adGroups[0].keywordThemes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
+      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
+      field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "Research ideas only. Convert relevant themes into explicit keyword text before provider creation.",
       }),
-      field("adGroups[0].keywords", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
+      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 100 },
         note: "Enter concrete keyword text. The selected match type is applied to each keyword in the current Search create contract.",
       }),
-      field("adGroups[0].negativeKeywordThemes", "Negative keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.negativeKeywordThemes),
-      field("adGroups[0].negativeKeywords", "Executable negative keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
+      field("keywords.negativeThemes", "Negative keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.negativeKeywordThemes),
+      field("keywords.negative", "Executable negative keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
         constraints: { maxItems: 100 },
         note: "Optional negative keyword text. The selected match type is applied by the current Search create contract.",
       }),
-      field("adGroups[0].keywordMatchType", "Keyword match type", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+      field("keywords.matchType", "Keyword match type", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
         required: true,
         constraints: { acceptedValues: ["EXACT", "PHRASE", "BROAD"] },
         note: "Advertiser chooses the match type for concrete positive and negative keyword text.",
       }),
-      field("ads[0].responsiveSearch.headlines", "Responsive Search Ad headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+      field("ad.headlines", "Responsive Search Ad headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 3, maxItems: 15, maxLength: 30 },
       }),
-      field("ads[0].responsiveSearch.descriptions", "Responsive Search Ad descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+      field("ad.descriptions", "Responsive Search Ad descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 2, maxItems: 4, maxLength: 90 },
       }),
-      field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, {
+      field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, {
         required: true,
         requiresConfirmation: true,
         note: "Advertiser must confirm the exact landing page for this campaign.",
@@ -359,34 +359,34 @@ function googleFields(
       field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
         note: "Complete when applicable to campaigns delivered in the EU; do not infer from website content.",
       }),
-      field("adGroups[0].defaultCpcBidAmount", "Default CPC bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+      field("adGroup.defaultCpcBidAmount", "Default CPC bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
         constraints: { minValue: 0.01 },
         note: "Used only with supported Manual CPC bidding.",
       }),
-      field("adGroups[0].defaultCpmBidAmount", "Default CPM bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+      field("adGroup.defaultCpmBidAmount", "Default CPM bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
         constraints: { minValue: 0.01 },
         note: "Used only with supported Manual CPM bidding.",
       }),
-      field("adGroups[0].name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Display", { required: true }),
-      field("ads[0].responsiveDisplay.headlines", "Responsive Display headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Display", { required: true }),
+      field("adCreativeDraft.headlines", "Responsive Display headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
       }),
-      field("ads[0].responsiveDisplay.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", null, {
+      field("adCreativeDraft.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", null, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { maxLength: 90 },
         note: "Requires a dedicated long headline; do not assume a short headline satisfies this field.",
       }),
-      field("ads[0].responsiveDisplay.descriptions", "Responsive Display descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+      field("adCreativeDraft.descriptions", "Responsive Display descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
       }),
-      field("ads[0].responsiveDisplay.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
-      field("assets.landscapeImage", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
-      field("assets.squareImage", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
+      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("adCreativeDraft.imageAssets.landscapeImageUrl", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
+      field("adCreativeDraft.imageAssets.squareImageUrl", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
       field("adGroups[0].audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
         evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
         note: "Review as audience ideas; resolve to eligible account audiences or supported targeting criteria.",
@@ -397,7 +397,7 @@ function googleFields(
       field("campaign.targeting.languages", "Display language targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
         note: "Display-only optional selection. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
       }),
-      field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
+      field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
@@ -448,35 +448,39 @@ function googleFields(
         required: true,
         note: "Choose enabled or disabled. It changes whether business name and logo assets are linked at Campaign or Asset Group level.",
       }),
-      field("assetGroups[0].businessName", "Business name asset", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
+      field("assetGroups[0].mediaAssets.businessName", "Asset Group business name text asset", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
         constraints: { maxLength: 25 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
-        note: "Required at Asset Group level when brand guidelines are disabled.",
+        note: "Required as a BUSINESS_NAME media asset when brand guidelines are disabled.",
       }),
-      field("assetGroups[0].squareLogo", "Square logo asset", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("assetGroups[0].mediaAssets.logoAssetResourceNames", "Asset Group logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
         required: true,
+        constraints: { minItems: 1, maxItems: 5 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
-        note: "Required as an Asset Group asset when brand guidelines are disabled.",
+        note: "Upload/select at least one LOGO asset and attach it as a mediaAssets item. The backend must verify ownership and eligible asset type.",
       }),
-      field("assetGroups[0].landscapeLogo", "Landscape logo asset", "ASSET", "ADVERTISER_REQUIRED", null, {
-        appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
-        note: "Optional Asset Group logo when brand guidelines are disabled.",
+      field("assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", "Asset Group landscape logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
+        constraints: { maxItems: 4 },
+        appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false, required: false },
+        note: "Optional LANDSCAPE_LOGO media assets when brand guidelines are disabled.",
       }),
-      field("campaign.branding.businessName", "Campaign business name asset", "ASSET", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
+      field("campaign.branding.businessName", "Campaign business name", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
         constraints: { maxLength: 25 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
-        note: "Required as a CampaignAsset when brand guidelines are enabled.",
+        note: "Required exactly once in CampaignAsset when brand guidelines are enabled.",
       }),
-      field("campaign.branding.squareLogo", "Campaign square logo", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("campaign.branding.logoAssetResourceNames", "Campaign logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
         required: true,
+        constraints: { minItems: 1, maxItems: 5 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
-        note: "Required as a CampaignAsset when brand guidelines are enabled.",
+        note: "At least one LOGO asset must be linked at Campaign level; the complete brand asset set is included in one atomic campaign request.",
       }),
-      field("campaign.branding.landscapeLogo", "Campaign landscape logo", "ASSET", "ADVERTISER_REQUIRED", null, {
-        appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
-        note: "Optional CampaignAsset when brand guidelines are enabled.",
+      field("campaign.branding.landscapeLogoAssetResourceNames", "Campaign landscape logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
+        constraints: { maxItems: 4 },
+        appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true, required: false },
+        note: "Optional LANDSCAPE_LOGO assets linked to the Campaign.",
       }),
       field("assetGroups[0].landscapeMarketingImages", "Landscape marketing images", "ASSET", "ADVERTISER_REQUIRED", null, {
         required: true,
@@ -490,6 +494,15 @@ function googleFields(
       }),
       field("assetGroups[0].videos", "YouTube video assets", "ASSET", "ADVERTISER_REQUIRED", [], {
         note: "Optional in some configurations; verify final requirements for the selected campaign and account.",
+      }),
+      field("languages", "Language criteria", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Resolve selected languages to Google languageConstant resource names. This is not a free-text language field.",
+      }),
+      field("negativeKeywords", "Negative keyword criteria", "TARGETING", "ADVERTISER_REQUIRED", [], {
+        note: "Optional explicit negative keywords. Each entry must include real text and an eligible match type.",
+      }),
+      field("urlExclusions", "Final URL expansion exclusions", "TARGETING", "ADVERTISER_REQUIRED", [], {
+        note: "Optional URL exclusions map to WEBPAGE criteria (EXACT or CONTAINS). Each entry needs both a URL/string and a match type.",
       }),
       field("assetGroups[0].searchThemes", "Search themes", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "Signals for Google's automation, not strict keyword targeting.",
@@ -540,13 +553,21 @@ function metaFields(
       required: true,
       constraints: { acceptedValues: resolution.allowedObjectives.map((item) => item.value) },
     }),
-    field("campaign.specialAdCategories", "Special Ad Category declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+    field("campaign.specialAdCategoryDeclaration", "Special Ad Category declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
-      constraints: { acceptedValues: ["NONE", "HOUSING", "EMPLOYMENT", "CREDIT", "SOCIAL_ISSUES_ELECTIONS_POLITICS", "FINANCIAL_PRODUCTS_SERVICES", "ONLINE_GAMBLING_AND_GAMING"] },
-      note: "Advertiser must explicitly declare applicable categories or confirm NONE. Apply category-specific targeting rules.",
+      constraints: { acceptedValues: ["NONE", "CATEGORIES_APPLY"] },
+      note: "Meta requires every new or edited campaign to declare whether a Special Ad Category applies. NONE maps to an empty special_ad_categories array.",
+    }),
+    field("campaign.specialAdCategories", "Applicable Special Ad Categories", "CAMPAIGN", "ADVERTISER_REQUIRED", [], {
+      required: true,
+      constraints: { minItems: 1, acceptedValues: ["HOUSING", "EMPLOYMENT", "CREDIT", "ISSUES_ELECTIONS_POLITICS"] },
+      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "CATEGORIES_APPLY" },
+      note: "Choose only the categories that actually apply to the advertised offer. Category-specific targeting restrictions must be enforced.",
     }),
     field("campaign.specialAdCategoryCountries", "Special Ad Category countries", "CAMPAIGN", "ADVERTISER_REQUIRED", [], {
-      note: "Required only when the selected category and provider rules require country declarations.",
+      required: true,
+      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "CATEGORIES_APPLY" },
+      note: "Enter ISO 3166-1 alpha-2 country codes required by Meta for the declared category. The server validates the final country list.",
     }),
     field("campaign.buyingType", "Buying type", "CAMPAIGN", "SYSTEM_DERIVED", "AUCTION", {
       required: true,
@@ -586,9 +607,9 @@ function metaFields(
       required: true,
       constraints: { acceptedValues: resolution.allowedOptimizationOptions.map((item) => item.value) },
     }),
-    field("adSets[0].billingEvent", "Billing event", "AD_SET", "ADVERTISER_REQUIRED", null, {
+    field("adSets[0].billingEvent", "Billing event", "AD_SET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
-      note: "Must be compatible with objective, optimization goal and bid strategy.",
+      note: "Load allowed events from the server-side Meta billing capability matrix for the selected, owner-verified Ad Account, API version, objective and optimization goal. Never accept a guessed billing event.",
     }),
     field("adSets[0].bidStrategy", "Bid strategy", "AD_SET", "ADVERTISER_REQUIRED", null, {
       constraints: { acceptedValues: resolution.allowedBiddingStrategies.map((item) => item.value) },
@@ -697,7 +718,7 @@ function metaFields(
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.instagramPositions", "Instagram placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["stream", "story", "explore", "explore_home", "reels", "profile_feed", "ig_search", "profile_reels"] },
+      constraints: { acceptedValues: ["stream", "story", "explore_home", "reels", "profile_feed", "ig_search", "profile_reels"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.audienceNetworkPositions", "Audience Network placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
@@ -808,7 +829,7 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
 
   if (field.path === "campaign.brandGuidelinesEnabled" || field.path.endsWith(".deviceExpansion")) return "boolean";
   if (
-    /(?:budget\.amount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmount)$/.test(field.path)
+    /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor)$/.test(field.path)
   ) return "number";
   if (
     /(?:headlines|longHeadlines|descriptions|keywords|negativeKeywordThemes|keywordThemes|audienceThemes|audienceSignals|locations|geoLocations|finalUrls|videos|languages)$/.test(field.path)

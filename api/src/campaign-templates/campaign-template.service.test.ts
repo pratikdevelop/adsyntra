@@ -63,8 +63,12 @@ test("apparel playbooks distinguish strategy, audience, requirements and provide
     assert.ok(playbook.measurement.primaryOutcome);
     assert.ok(template.providers.includes("googleAds"));
     assert.equal(playbook.providerPlans.googleAds?.availability, "SUPPORTED");
-    assert.equal(playbook.providerPlans.metaAds?.availability, "PREVIEW_ONLY");
-    assert.equal(template.providers.includes("metaAds"), false);
+    assert.equal(playbook.providerPlans.metaAds?.availability, "SUPPORTED");
+    assert.equal(template.providers.includes("metaAds"), true);
+    assert.deepEqual(playbook.providerPlans.metaAds?.supportedCreativeFormats, ["SINGLE_IMAGE"]);
+    assert.deepEqual(playbook.providerPlans.metaAds?.previewOnlyCreativeFormats, ["SINGLE_VIDEO", "CAROUSEL"]);
+    assert.equal(template.hierarchy.campaign.metaAds?.adSets.length, 1);
+    assert.equal(template.hierarchy.campaign.metaAds?.adSets[0]?.ads.length, 1);
     const google = template.hierarchy.campaign.googleAds;
     const targeting = google?.campaignType === "PERFORMANCE_MAX"
       ? google.assetGroups?.[0]?.targetingSuggestions
@@ -271,8 +275,8 @@ test("remaining service, education, real estate and SaaS playbooks are distinct 
     const selected = result.templates.find(template => template.id === item.templateId);
     assert.ok(selected, `Missing ${item.templateId}`);
     assert.equal(selected.marketingPlaybook?.useCaseId, item.useCase);
-    assert.equal(selected.marketingPlaybook?.providerPlans.metaAds?.availability, "PREVIEW_ONLY");
-    assert.deepEqual(selected.providers, ["googleAds"]);
+    assert.equal(selected.marketingPlaybook?.providerPlans.metaAds?.availability, "SUPPORTED");
+    assert.deepEqual(selected.providers, ["googleAds", "metaAds"]);
     assert.equal(selected.marketingPlaybook?.providerPlans.googleAds?.adGroups?.length, 1);
   }
 });
@@ -536,9 +540,9 @@ test("templates expose a full provider-specific campaign hierarchy", () => {
     if (template.providers.includes("metaAds")) {
       assert.ok(campaign.metaAds);
       assert.equal(campaign.metaAds.optimizationGoal, template.metaOptimizationGoal);
-      assert.ok(campaign.metaAds.adSets.length >= 2);
+      assert.equal(campaign.metaAds.adSets.length, 1);
       for (const adSet of campaign.metaAds.adSets) {
-        assert.ok(adSet.ads.length >= 2);
+        assert.equal(adSet.ads.length, 1);
         for (const ad of adSet.ads) {
           assert.equal(ad.format, "SINGLE_IMAGE");
           assert.equal(ad.callToAction, template.creative.metaCallToAction);
@@ -650,33 +654,25 @@ test("creative format catalog is provider- and placement-aware", () => {
       }
     }
     if (campaign.metaAds) {
+      const plan = template.marketingPlaybook?.providerPlans.metaAds;
+      assert.deepEqual(plan?.supportedCreativeFormats, ["SINGLE_IMAGE"]);
+      assert.deepEqual(plan?.previewOnlyCreativeFormats, ["SINGLE_VIDEO", "CAROUSEL"]);
       for (const adSet of campaign.metaAds.adSets) {
         for (const ad of adSet.ads) {
-          assert.deepEqual(ad.creativeFormats.map((format) => format.format), ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"]);
-          const carousel = ad.creativeFormats.find((format) => format.format === "CAROUSEL");
-          assert.ok(carousel && carousel.format === "CAROUSEL");
-          assert.ok(carousel.media.cards.length >= carousel.media.minCards);
-          if (carousel.id.includes("-meta-")) {
-            assert.equal(carousel.media.maxCards, 5);
-            assert.equal(carousel.media.maxCardsWithMultiShareOptimization, 10);
-          }
-          assert.deepEqual(carousel.media.cards.map((card) => card.position), [1, 2, 3]);
-          assert.ok(carousel.media.cards.every((card) => card.media.aspectRatios.length > 0));
-          const video = ad.creativeFormats.find((format) => format.format === "SINGLE_VIDEO");
-          assert.ok(video && video.format === "SINGLE_VIDEO");
-          assert.equal(video.media.recommendedDurationSeconds, undefined);
-          const image = ad.creativeFormats.find((format) => format.format === "SINGLE_IMAGE");
+          assert.deepEqual(ad.creativeFormats.map((format) => format.format), ["SINGLE_IMAGE"]);
+          const image = ad.creativeFormats[0];
           assert.ok(image && image.format === "SINGLE_IMAGE");
-          assert.deepEqual(image.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["1:1", "4:5"], minAssets: 1 }, { placement: "META_MARKETPLACE", aspectRatios: ["1:1"], minAssets: 1 }]);
-          assert.deepEqual(video.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["4:5"], minAssets: 1 }, { placement: "META_STORIES", aspectRatios: ["9:16"], minAssets: 1 }, { placement: "META_REELS", aspectRatios: ["9:16"], minAssets: 1 }]);
-          assert.deepEqual(carousel.placementRequirements, [{ placement: "META_FEED", aspectRatios: ["1:1"], minAssets: 2 }]);
+          assert.deepEqual(image.placementRequirements, [
+            { placement: "META_FEED", aspectRatios: ["1:1", "4:5"], minAssets: 1 },
+            { placement: "META_MARKETPLACE", aspectRatios: ["1:1"], minAssets: 1 },
+          ]);
         }
       }
     }
   }
 });
 
-test("creative format validation rejects provider-placement mismatches and unordered carousel cards", () => {
+test("creative format validation rejects provider-placement mismatches and preview-only formats in the launch hierarchy", () => {
   const template = CAMPAIGN_STARTER_TEMPLATES.find((item) => item.providers.includes("metaAds"));
   assert.ok(template?.hierarchy.campaign.metaAds);
   const invalid = {
@@ -693,19 +689,10 @@ test("creative format validation rejects provider-placement mismatches and unord
                 ads: adSet.ads.map((ad, adIndex) => adIndex === 0
                   ? {
                       ...ad,
-                      creativeFormats: ad.creativeFormats.map((format) => format.format === "CAROUSEL"
-                        ? {
-                            ...format,
-                            placements: ["META_REELS"],
-                            media: {
-                              ...format.media,
-                              cards: format.media.cards.map((card, cardIndex) => ({
-                                ...card,
-                                position: cardIndex + 2,
-                              })),
-                            },
-                          }
-                        : format),
+                      creativeFormats: ad.creativeFormats.map((format) => ({
+                        ...format,
+                        placements: ["META_REELS"],
+                      })),
                     }
                   : ad),
               }
@@ -716,7 +703,8 @@ test("creative format validation rejects provider-placement mismatches and unord
   } as typeof template;
   const issues = validateCampaignTemplateHierarchy(invalid);
   assert.ok(issues.some((issue) => issue.includes("unsupported metaAds placement")));
-  assert.ok(issues.some((issue) => issue.includes("carousel cards must be ordered")));
+  assert.ok(!template.hierarchy.campaign.metaAds.adSets[0]?.ads[0]?.creativeFormats.some((format) =>
+    format.format === "SINGLE_VIDEO" || format.format === "CAROUSEL"));
 });
 test("industry keyword matching avoids substring collisions while preserving valid terms", () => {
   assert.equal(detectBusinessIndustry("We run a hotel with happy guests and a restaurant."), "HOSPITALITY");

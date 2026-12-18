@@ -1,4 +1,5 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
 import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
@@ -861,19 +862,14 @@ function normalizeAdAccountId(value: string): string {
 }
 
 function getMetaApiVersion(): string {
-  const version =
-    process.env.META_GRAPH_API_VERSION?.trim() ||
-    process.env.META_ADS_API_VERSION?.trim() ||
-    "v26.0";
-
-  if (!/^v\d+\.\d+$/.test(version)) {
+  try {
+    return getMetaGraphApiVersion();
+  } catch {
     throw new MetaAdsCampaignCreationError(
-      "Invalid META_GRAPH_API_VERSION (or legacy META_ADS_API_VERSION). Expected a version such as v26.0.",
+      "Invalid Meta Graph API version configuration.",
       500,
     );
   }
-
-  return version;
 }
 
 export interface MetaAdsBillingCapabilities {

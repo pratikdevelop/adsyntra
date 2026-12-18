@@ -56,6 +56,33 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
 });
 
+
+test("marks provider copy invalid when provider character constraints are exceeded", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is a candidate.",
+  };
+  blueprint.messaging.headlines = [
+    "A".repeat(31),
+    "A valid second headline",
+    "A valid third headline",
+  ];
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+  const headlines = fieldByPath(result.providers.googleAds, "ads[0].responsiveSearch.headlines");
+
+  assert.equal(headlines.state, "INVALID");
+  assert.equal(headlines.blocking, true);
+  assert.ok(headlines.validationMessages?.some((message) => message.includes("30 characters")));
+});
+
 test("uses the Google Performance Max asset-group hierarchy and leaves missing required assets unresolved", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

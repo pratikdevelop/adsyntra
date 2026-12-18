@@ -54,6 +54,7 @@ import {
   type CampaignStarterTemplate,
   type CampaignTemplateIndustry,
   type CampaignTemplateObjective,
+  type CampaignTemplateProvider,
   type CampaignTemplatePersonalizationData,
   type CampaignTemplateMarketingPlaybook,
   type CampaignTemplateRecommendation,
@@ -1071,6 +1072,7 @@ export default function CampaignTemplatePickerPage() {
   const [industry, setIndustry] = useState<CampaignTemplateIndustry | null>(null);
   const [industryLabel, setIndustryLabel] = useState("");
   const [objectiveFilter, setObjectiveFilter] = useState<CampaignTemplateObjective | "ALL">("ALL");
+  const [providerFilter, setProviderFilter] = useState<CampaignTemplateProvider | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
   const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
@@ -1398,6 +1400,7 @@ export default function CampaignTemplatePickerPage() {
       industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
       businessModel: savedBusinessProfile?.businessModel || "",
       objective: "ALL",
+      provider: "ALL",
       search: "",
     });
 
@@ -1428,6 +1431,7 @@ export default function CampaignTemplatePickerPage() {
         offer: savedContext.personalization.offer,
         industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
         businessModel: savedBusinessProfile?.businessModel,
+        provider: providerFilter === "ALL" ? undefined : providerFilter,
       });
       lastLoadedQueryKey.current = initialKey;
       setIndustry(result.matching.industry);
@@ -1457,6 +1461,7 @@ export default function CampaignTemplatePickerPage() {
       industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label || "",
       businessModel: savedBusinessProfile?.businessModel || "",
       objective: objectiveFilter,
+      provider: providerFilter,
       search: query.trim(),
     });
     if (lastLoadedQueryKey.current === requestKey) return;
@@ -1477,6 +1482,7 @@ export default function CampaignTemplatePickerPage() {
             industry: savedBusinessProfile?.industry?.code || savedBusinessProfile?.industry?.label,
             businessModel: savedBusinessProfile?.businessModel,
             objective: objectiveFilter,
+            provider: providerFilter === "ALL" ? undefined : providerFilter,
             query,
           },
           controller.signal,
@@ -2138,9 +2144,35 @@ export default function CampaignTemplatePickerPage() {
                 </Stack>
               </Box>
 
+              <Box sx={{ display: "flex", alignItems: { xs: "flex-start", sm: "center" }, flexWrap: "wrap", gap: 1 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
+                  PLATFORM
+                </Typography>
+                {([
+                  { value: "ALL", label: "All platforms" },
+                  { value: "googleAds", label: "Google Ads" },
+                  { value: "metaAds", label: "Meta Ads" },
+                ] as const).map((option) => {
+                  const active = providerFilter === option.value;
+                  return (
+                    <Chip
+                      key={option.value}
+                      size="small"
+                      clickable
+                      aria-pressed={active}
+                      label={option.label}
+                      color={active ? "primary" : "default"}
+                      variant={active ? "filled" : "outlined"}
+                      onClick={() => setProviderFilter(option.value)}
+                      sx={{ fontWeight: active ? 750 : 500 }}
+                    />
+                  );
+                })}
+              </Box>
+
               <TextField
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => setQuery(e.target.value)
                 size="small"
                 fullWidth
                 placeholder="Search templates by goal or use case…"

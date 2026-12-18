@@ -86,6 +86,7 @@ This allowlist is a source-code guard, not a claim that every connected Meta acc
 3. Each provider field carries its path, resource, requirement classification, state, source, evidence references, validation constraints, confirmation requirement and blocking state.
 4. No provider identifiers, account currency, budget, schedule, Page/Pixel/Form identifiers or resource names are invented by the model.
 5. The provider draft is planning/review data. It does not authorise provider mutations. Account connection and lookup, advertiser input, field-level validation, provider preflight and explicit confirmation are separate stages.
+6. Existing onboarding runs with a saved pre-provider-draft blueprint are backfilled deterministically from their stored blueprint/capability snapshot on the next canonical draft request; this does not consume another LLM generation.
 6. The existing global create routes and provider-specific creation services remain the only path to provider resource creation. New campaigns stay paused and require the existing confirmation gates.
 
 ## Verification still required before production

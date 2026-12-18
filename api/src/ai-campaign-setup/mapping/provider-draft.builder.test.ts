@@ -251,6 +251,65 @@ test("supports explicit Meta Special Ad Category NONE and conditional country re
   assert.equal(fieldByPath(countries, "campaign.specialAdCategoryCountries").blocking, false);
 });
 
+
+test("requires Meta bid constraints only for the selected compatible bid strategy", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_SALES",
+    destination: "WEBSITE",
+    optimizationIntent: "OFFSITE_CONVERSIONS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website sales is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const strategyField = fieldByPath(draft, "adSets[0].bidStrategy");
+  const allowed = strategyField.constraints?.acceptedValues ?? [];
+  const bidCap = allowed.includes("LOWEST_COST_WITH_BID_CAP") ? "LOWEST_COST_WITH_BID_CAP" :
+    allowed.includes("COST_CAP") ? "COST_CAP" : null;
+
+  if (bidCap) {
+    const selected = updateProviderDraftField(draft, "adSets[0].bidStrategy", bidCap);
+    assert.equal(fieldByPath(selected, "adSets[0].bidAmountInput").required, true);
+    assert.equal(fieldByPath(selected, "adSets[0].bidAmountInput").blocking, true);
+    const withBid = updateProviderDraftField(selected, "adSets[0].bidAmountInput", 10);
+    assert.equal(fieldByPath(withBid, "adSets[0].bidAmountInput").blocking, false);
+    assert.equal(fieldByPath(withBid, "adSets[0].bidConstraints.roasAverageFloor").state, "NOT_APPLICABLE");
+  }
+
+  if (allowed.includes("LOWEST_COST_WITH_MIN_ROAS")) {
+    const selected = updateProviderDraftField(draft, "adSets[0].bidStrategy", "LOWEST_COST_WITH_MIN_ROAS");
+    assert.equal(fieldByPath(selected, "adSets[0].bidConstraints.roasAverageFloor").required, true);
+    assert.equal(fieldByPath(selected, "adSets[0].bidConstraints.roasAverageFloor").blocking, true);
+    const withFloor = updateProviderDraftField(selected, "adSets[0].bidConstraints.roasAverageFloor", 1.5);
+    assert.equal(fieldByPath(withFloor, "adSets[0].bidConstraints.roasAverageFloor").blocking, false);
+    assert.equal(fieldByPath(withFloor, "adSets[0].bidAmountInput").state, "NOT_APPLICABLE");
+  }
+});
+
+test("blocks incompatible Performance Max URL expansion and text customization settings", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "PERFORMANCE_MAX",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate subject to its asset requirements.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const withExpansion = updateProviderDraftField(draft, "campaign.assetAutomation.finalUrlExpansionEnabled", true);
+  const disabledCustomization = updateProviderDraftField(withExpansion, "campaign.assetAutomation.textAssetCustomizationEnabled", false);
+
+  assert.equal(fieldByPath(disabledCustomization, "campaign.assetAutomation.textAssetCustomizationEnabled").state, "INVALID");
+  assert.equal(fieldByPath(disabledCustomization, "campaign.assetAutomation.textAssetCustomizationEnabled").blocking, true);
+  assert.ok(fieldByPath(disabledCustomization, "campaign.assetAutomation.textAssetCustomizationEnabled").validationMessages?.length);
+});
+
 test("validates Meta manual placements and excludes manual fields for automatic placement mode", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

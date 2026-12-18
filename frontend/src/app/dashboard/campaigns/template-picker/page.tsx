@@ -615,7 +615,14 @@ function PreviewDialog({
               <Chip size="small" color="primary" label={OBJECTIVE_LABELS[template.objective] ?? template.objective} />
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
-              {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
+              {template.providers?.includes("metaAds") && (
+                <Chip
+                  size="small"
+                  icon={<FacebookRoundedIcon />}
+                  label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "SUPPORTED" ? "Meta Ads · Single Image" : "Meta Ads"}
+                  variant="outlined"
+                />
+              )}
               {!template.providers?.includes("metaAds") && template.marketingPlaybook?.providerPlans.metaAds && (
                 <Chip
                   size="small"
@@ -1552,7 +1559,7 @@ export default function CampaignTemplatePickerPage() {
             : "linear-gradient(135deg, #FBF8F1 0%, #FFFDF9 54%, #F2EBDD 100%)",
         }}
       >
-        <Container maxWidth="md" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
+        <Container maxWidth="lg" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
             onClick={() => router.push("/dashboard/campaigns")}
             color="inherit"
@@ -1984,7 +1991,7 @@ export default function CampaignTemplatePickerPage() {
               bgcolor: "background.paper",
               boxShadow: theme.palette.mode === "dark"
                 ? "0 12px 30px rgba(2,6,23,.16)"
-                : "0 12px 30px rgba(30,45,90,.045)",
+                : "0 12px 30px rgba(143,105,48,.045)",
             }}
           >
             <Box sx={{ minWidth: 0 }}>

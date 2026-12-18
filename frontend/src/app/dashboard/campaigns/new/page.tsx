@@ -9038,7 +9038,7 @@ function CampaignBuilder({
       const metaPreflight = preflightProviders.find((item: any) => item.provider === "metaAds");
       if (
         !metaPreflight ||
-        metaPreflight.status !== "ready" ||
+        ["blocked", "unverified"].includes(metaPreflight.status) ||
         metaPreflight.liveCreationAllowedByRegistry !== true
       ) {
         setCampaignApiError(

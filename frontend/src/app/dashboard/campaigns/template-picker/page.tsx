@@ -593,6 +593,11 @@ function PreviewDialog({
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const [tab, setTab] = useState(0);
   const creativeFormats = template ? getTemplateCreativeFormats(template) : [];
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) contentRef.current?.scrollTo({ top: 0, left: 0 });
+  }, [open, tab, template?.id]);
 
   return (
     <Dialog
@@ -648,7 +653,7 @@ function PreviewDialog({
               {template.marketingPlaybook && <Tab label="Strategy" />}
             </Tabs>
           </Box>
-          <DialogContent dividers sx={{ minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
+          <DialogContent ref={contentRef} dividers sx={{ minWidth: 0, overflowX: "hidden", minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
             {tab === 0 && (
               <Stack spacing={2.5}>
                 <Box>

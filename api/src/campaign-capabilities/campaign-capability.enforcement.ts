@@ -129,7 +129,8 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
     return result(false, "A verified HTTPS Website destination is required for this Meta template.");
   }
   if (destinationType === "INSTANT_FORM") {
-    const formId = readString(destination, "instantFormId", "instant_form_id");
+    const formId = readString(destination, "instantFormId", "instant_form_id") ??
+      readString(creative, "instantFormId", "instant_form_id");
     if (!formId || !/^\d+$/.test(formId)) {
       return result(false, "A Page-owned Meta Instant Form must be selected before live lead creation.");
     }

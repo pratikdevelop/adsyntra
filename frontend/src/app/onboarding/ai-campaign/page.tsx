@@ -85,11 +85,14 @@ interface Blueprint {
 interface ProviderDraftFieldView {
   path: string;
   label: string;
+  resource: string;
   requirement: string;
   state: string;
   value: string | number | boolean | string[] | null;
   required: boolean;
   blocking: boolean;
+  editable: boolean;
+  constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; acceptedValues?: string[]; note?: string };
   requiresConfirmation?: boolean;
   validationMessages?: string[];
   note?: string;
@@ -172,6 +175,8 @@ export default function OnboardingAiCampaignPage() {
   const [generating, setGenerating] = useState(false);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [continuing, setContinuing] = useState(false);
+  const [savingField, setSavingField] = useState("");
+  const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
   const [templateError, setTemplateError] = useState("");
   const [pageError, setPageError] = useState("");
@@ -295,6 +300,38 @@ export default function OnboardingAiCampaignPage() {
 
     void load();
   }, [getToken, isLoaded, isSignedIn, loadTemplates, runId]);
+
+  const saveProviderField = async (
+    provider: string,
+    fieldPath: string,
+    value: string | number | boolean | string[] | null,
+  ) => {
+    const key = `${provider}:${fieldPath}`;
+    try {
+      setSavingField(key);
+      setProviderDraftSaveError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to save this campaign setting.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ provider, fieldPath, value }),
+      });
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || `Could not save this campaign setting (HTTP ${response.status}).`);
+      }
+      setDraft(payload.draft);
+    } catch (error) {
+      setProviderDraftSaveError(error instanceof Error ? error.message : "Unable to save this campaign setting.");
+    } finally {
+      setSavingField("");
+    }
+  };
 
   const continueToConnections = async () => {
     try {
@@ -472,27 +509,108 @@ export default function OnboardingAiCampaignPage() {
                             </ul>
                           )}
                           <details className="mt-3">
-                            <summary className="cursor-pointer text-xs font-semibold text-blue-700">Review all {providerDraft.fields.length} provider fields</summary>
+                            <summary className="cursor-pointer text-xs font-semibold text-blue-700">Review and edit all {providerDraft.fields.length} provider fields</summary>
                             <div className="mt-2 space-y-2">
-                              {providerDraft.fields.map((item) => (
-                                <div key={item.path} className="rounded-md bg-slate-50 p-2">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <p className="text-[11px] font-semibold text-slate-800">{item.label}</p>
-                                    <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{item.requiresConfirmation ? " · Confirm" : ""}</span>
+                              {providerDraft.fields.map((item) => {
+                                const fieldKey = `${provider}:${item.path}`;
+                                const isArray = Array.isArray(item.value);
+                                const isBoolean = item.path === "campaign.brandGuidelinesEnabled";
+                                const isNumber = /(?:budget\\.amount|targetCpa|targetRoas|maxCpc|defaultCpc|bidAmount)$/.test(item.path);
+                                const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
+                                const acceptedValues = item.constraints?.acceptedValues ?? [];
+                                const fieldValue = item.value === null
+                                  ? ""
+                                  : Array.isArray(item.value)
+                                    ? item.value.join("\n")
+                                    : String(item.value);
+                                return (
+                                  <div key={item.path} className="rounded-md bg-slate-50 p-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <p className="text-[11px] font-semibold text-slate-800">{item.label}{item.required ? " *" : ""}</p>
+                                      <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{item.requiresConfirmation ? " · Confirm" : ""}</span>
+                                    </div>
+                                    <p className="mt-1 break-words text-[10px] text-slate-600">
+                                      {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}
+                                    </p>
+                                    {item.editable && item.resource !== "ASSET" && (
+                                      <form
+                                        className="mt-2 flex flex-wrap items-start gap-2"
+                                        onSubmit={(event) => {
+                                          event.preventDefault();
+                                          const form = event.currentTarget;
+                                          const control = form.elements.namedItem("fieldValue") as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+                                          if (!control) return;
+                                          let value: string | number | boolean | string[] | null;
+                                          if (isArray) {
+                                            value = control.value.split(/\\r?\\n/).map((entry) => entry.trim()).filter(Boolean);
+                                          } else if (isBoolean) {
+                                            value = control.value === "true";
+                                          } else if (isNumber) {
+                                            value = control.value.trim() === "" ? null : Number(control.value);
+                                          } else {
+                                            value = control.value;
+                                          }
+                                          void saveProviderField(provider, item.path, value);
+                                        }}
+                                      >
+                                        {acceptedValues.length > 0 ? (
+                                          <select
+                                            name="fieldValue"
+                                            defaultValue={fieldValue}
+                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                                          >
+                                            <option value="">Choose an option</option>
+                                            {acceptedValues.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
+                                          </select>
+                                        ) : isBoolean ? (
+                                          <select
+                                            name="fieldValue"
+                                            defaultValue={fieldValue}
+                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                                          >
+                                            <option value="">Choose enabled or disabled</option>
+                                            <option value="true">Enabled</option>
+                                            <option value="false">Disabled</option>
+                                          </select>
+                                        ) : isArray ? (
+                                          <textarea
+                                            name="fieldValue"
+                                            defaultValue={fieldValue}
+                                            rows={3}
+                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                                            placeholder="Enter one item per line"
+                                          />
+                                        ) : (
+                                          <input
+                                            name="fieldValue"
+                                            type={isNumber ? "number" : isDate ? "date" : "text"}
+                                            min={isNumber ? "0" : undefined}
+                                            step={isNumber ? "any" : undefined}
+                                            defaultValue={fieldValue}
+                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                                          />
+                                        )}
+                                        <button
+                                          type="submit"
+                                          disabled={savingField === fieldKey}
+                                          className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                                        >
+                                          {savingField === fieldKey ? "Saving…" : "Save"}
+                                        </button>
+                                      </form>
+                                    )}
+                                    {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
+                                    {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
                                   </div>
-                                  <p className="mt-1 break-words text-[10px] text-slate-600">
-                                    {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}
-                                  </p>
-                                  {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
-                                  {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           </details>
                         </article>
                       );
                     })}
                   </div>
+                  {providerDraftSaveError && <p role="alert" className="mt-3 text-xs font-medium text-rose-700">{providerDraftSaveError}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
                     AI-proposed values still need advertiser review. Account IDs, currency, Pages, Pixels, conversion events, forms and other owned resources are fetched only after account connection. The backend remains the authority for validation and final preflight.
                   </p>

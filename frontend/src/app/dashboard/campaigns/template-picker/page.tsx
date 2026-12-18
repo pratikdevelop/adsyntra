@@ -41,7 +41,6 @@ import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
@@ -345,34 +344,6 @@ function TemplateCreativeArtwork({
     </div>
   );
 }
-
-function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
-  const grouped = new Map<string, { formats: Set<string>; placements: Set<string> }>();
-  for (const provider of template.providers ?? []) {
-    grouped.set(provider, { formats: new Set<string>(), placements: new Set<string>() });
-  }
-  for (const format of getTemplateCreativeFormats(template)) {
-    const current = grouped.get(format.provider) ?? { formats: new Set<string>(), placements: new Set<string>() };
-    current.formats.add(format.format.replace(/_/g, " ").replace("SINGLE ", ""));
-    for (const placement of format.placements) current.placements.add(placement.replace(/_/g, " "));
-    grouped.set(format.provider, current);
-  }
-  return [...grouped.entries()].map(([provider, values]) => ({
-    provider,
-    formats: values.formats.size > 0
-      ? [...values.formats]
-      : provider === "googleAds" && template.googleCampaignType === "SEARCH"
-        ? ["Text-only search"]
-        : provider === "googleAds" && template.googleCampaignType === "PERFORMANCE_MAX"
-          ? ["Performance Max Asset Group"]
-          : ["Campaign setup"],
-    placements: [...values.placements],
-  }));
-}
-
-// ---------------------------------------------------------------------------
-// Skeleton
-// ---------------------------------------------------------------------------
 
 function TemplateCardSkeleton() {
   return (
@@ -786,7 +757,7 @@ export default function CampaignTemplatePickerPage() {
   const [query, setQuery] = useState("");
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
   const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
-  const [matchingExplanation, setMatchingExplanation] = useState("");
+  const [, setMatchingExplanation] = useState("");
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [preview, setPreview] = useState<CampaignStarterTemplate | null>(null);
@@ -1805,7 +1776,7 @@ export default function CampaignTemplatePickerPage() {
                 }}
               >
                 <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
-                  OBJECTIVE
+                  GOAL
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "nowrap" }}>
                   {OBJECTIVE_OPTIONS.map((option) => {
@@ -1878,7 +1849,6 @@ export default function CampaignTemplatePickerPage() {
               <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>
                 Templates
               </Typography>
-              <Typogra
             </div>
             {(objectiveFilter !== "ALL" || query) && (
               <Button

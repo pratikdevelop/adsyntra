@@ -158,6 +158,34 @@ function isTemplateMarketingPlaybook(value: unknown): value is CampaignTemplateM
         !isTemplateStringArray(meta.previewOnlyCreativeFormats) ||
         !meta.previewOnlyCreativeFormats.every(format => ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(format))
       )) ||
+      (meta.supportedCreativeFormatDetails !== undefined && (
+        !Array.isArray(meta.supportedCreativeFormatDetails) ||
+        !meta.supportedCreativeFormatDetails.every((detail) =>
+          isTemplateRecord(detail) &&
+          detail.provider === "metaAds" &&
+          ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(detail.format as string) &&
+          isTemplateRecord(detail.media) &&
+          isTemplateStringArray(detail.media.aspectRatios) &&
+          Array.isArray(detail.placements) && detail.placements.length > 0 &&
+          isTemplateStringArray(detail.placements) &&
+          Array.isArray(detail.placementRequirements) && detail.placementRequirements.length > 0 &&
+          isTemplateRecord(detail.copyRequirements)
+        )
+      )) ||
+      (meta.previewOnlyCreativeFormatDetails !== undefined && (
+        !Array.isArray(meta.previewOnlyCreativeFormatDetails) ||
+        !meta.previewOnlyCreativeFormatDetails.every((detail) =>
+          isTemplateRecord(detail) &&
+          detail.provider === "metaAds" &&
+          ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].includes(detail.format as string) &&
+          isTemplateRecord(detail.media) &&
+          isTemplateStringArray(detail.media.aspectRatios) &&
+          Array.isArray(detail.placements) && detail.placements.length > 0 &&
+          isTemplateStringArray(detail.placements) &&
+          Array.isArray(detail.placementRequirements) && detail.placementRequirements.length > 0 &&
+          isTemplateRecord(detail.copyRequirements)
+        )
+      )) ||
       (meta.availability === "SUPPORTED" && (
         !isTemplateStringArray(meta.supportedCreativeFormats) ||
         !meta.supportedCreativeFormats.includes("SINGLE_IMAGE") ||

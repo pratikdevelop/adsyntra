@@ -348,7 +348,7 @@ function CreativeMediaSlot({
               alignItems: "center",
               justifyContent: "center",
               bgcolor: "action.hover",
-              background: "linear-gradient(145deg, rgba(99,102,241,.14), rgba(148,163,184,.18))",
+              background: "linear-gradient(145deg, rgba(185,138,61,.18), rgba(232,211,164,.28))",
             }}>
               <Typography variant="caption" fontWeight={800} color="text.secondary">CARD {card.position}</Typography>
             </Box>
@@ -381,7 +381,7 @@ function CreativeMediaSlot({
       border: 1,
       borderColor: "divider",
       bgcolor: "action.hover",
-      background: "linear-gradient(145deg, rgba(99,102,241,.14), rgba(148,163,184,.18))",
+      background: "linear-gradient(145deg, rgba(185,138,61,.18), rgba(232,211,164,.28))",
       color: "text.secondary",
       overflow: "hidden",
       px: 2,

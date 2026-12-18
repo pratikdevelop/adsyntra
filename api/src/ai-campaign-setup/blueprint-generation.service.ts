@@ -232,7 +232,9 @@ export async function generateOnboardingAiCampaignDraft(
           { role: "user", content: userPrompt },
         ],
         temperature: 0.15,
-        max_completion_tokens: 10_000,
+        // Keep prompt + reserved completion budget below the 8K TPM on-demand tier.
+        // The observed prompt used ~1.9K tokens, so 4K leaves safe headroom.
+        max_completion_tokens: 4_000,
         ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
           ? { reasoning_format: "hidden", reasoning_effort: "low" }
           : {}),
@@ -278,6 +280,9 @@ export async function generateOnboardingAiCampaignDraft(
     }
     if (providerStatus === 429) {
       throw new AiCampaignDraftGenerationError("Groq rate limit or usage quota reached. Wait briefly, check your Groq limits, and retry.", 429);
+    }
+    if (providerStatus === 413) {
+      throw new AiCampaignDraftGenerationError("The AI request exceeded Groq's token-per-minute limit. The output budget has been reduced; retry the draft. If this continues, reduce the website evidence included in your Business Profile.", 413);
     }
     if (providerStatus === 400) {
       throw new AiCampaignDraftGenerationError("Groq rejected the AI request. Check GROQ_TEXT_MODEL and the API log for the provider validation message.", 502);

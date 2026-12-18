@@ -142,6 +142,68 @@ test("rejects fabricated offerings and provider recommendations from minimal int
   }), /business-rule validation/);
 });
 
+test("server enforces confirmation when geographic targeting is UNKNOWN", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.geoStatus = "UNKNOWN";
+  blueprint.targeting.includedLocations = [];
+  blueprint.targeting.excludedLocations = [];
+  blueprint.targeting.requiresUserConfirmation = false;
+  blueprint.status = "READY_FOR_REVIEW";
+  blueprint.review.readiness = "READY_FOR_REVIEW";
+  blueprint.review.blockingQuestions = [];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.equal(validated.review.readiness, "NEEDS_USER_INPUT");
+  assert.equal(validated.status, "NEEDS_USER_INPUT");
+  assert.equal(
+    validated.review.blockingQuestions.some((question) =>
+      question.fieldPath === "targeting.includedLocations" && question.blocking,
+    ),
+    true,
+  );
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+});
+
+test("server upgrades UNKNOWN geography with suggested locations to a confirmation-required proposal", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.geoStatus = "UNKNOWN";
+  blueprint.targeting.includedLocations = [{
+    name: "Indore",
+    countryCode: "IN",
+    evidenceIds: ["user-1"],
+  }];
+  blueprint.targeting.requiresUserConfirmation = false;
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.targeting.geoStatus, "SUGGESTED_REQUIRES_CONFIRMATION");
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+  assert.ok(validated.review.warnings.some((warning) => warning.includes("unconfirmed")));
+});
+
+test("server enforces confirmation for AI-suggested geographic targeting", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+  blueprint.targeting.requiresUserConfirmation = false;
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+});
+
 test("allows account-free intake without a primary goal and preserves UNKNOWN", () => {
   const noGoalIntake = validateAiCampaignSetupIntake({
     businessName: "Acme Demo Store",

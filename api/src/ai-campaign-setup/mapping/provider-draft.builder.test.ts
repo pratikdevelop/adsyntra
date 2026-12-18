@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import exampleBlueprint from "../schemas/ai-campaign-blueprint.v1.example.json" with { type: "json" };
+import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../ai-campaign-setup.types.js";
+import { resolveBlueprintCampaignCapabilities } from "./campaign-capability.resolver.js";
+import { buildAiProviderCampaignDrafts } from "./provider-draft.builder.js";
+
+function fixture(): AiCampaignBlueprint {
+  return structuredClone(exampleBlueprint) as AiCampaignBlueprint;
+}
+
+const bothProviders: AiCampaignSetupIntake = {
+  businessName: "Acme Demo Store",
+  websiteUrl: "https://example.com",
+  industry: "Retail",
+  primaryGoal: "SALES",
+  selectedProviders: ["googleAds", "metaAds"],
+};
+
+function fieldByPath(
+  draft: ReturnType<typeof buildAiProviderCampaignDrafts>["providers"]["googleAds"],
+  path: string,
+) {
+  const field = draft.fields.find((item) => item.path === path);
+  assert.ok(field, `Expected field ${path}`);
+  return field;
+}
+
+test("builds a provider-specific Search draft without inventing budget or account currency", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is suitable for users with explicit intent.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution, "2026-12-18T12:00:00.000Z");
+  const search = result.providers.googleAds;
+
+  assert.equal(search.status, "NEEDS_ACCOUNT");
+  assert.equal(search.providerMutationAllowed, false);
+  assert.deepEqual(search.resourceHierarchy, [
+    "Google Ads Customer", "Campaign", "Ad Group", "Ad / Criteria",
+  ]);
+  assert.equal(fieldByPath(search, "campaign.budget.amount").requirement, "ADVERTISER_REQUIRED");
+  assert.equal(fieldByPath(search, "campaign.budget.amount").value, null);
+  assert.equal(fieldByPath(search, "campaign.budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
+  assert.equal(fieldByPath(search, "campaign.status").editable, false);
+  assert.ok(search.fields.some((item) => item.path === "adGroups[0].keywords"));
+  assert.ok(search.fields.some((item) => item.path === "ads[0].responsiveSearch.headlines"));
+  assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
+});
+
+test("uses the Google Performance Max asset-group hierarchy and leaves missing required assets unresolved", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "PERFORMANCE_MAX",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate subject to its asset requirements.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+  const pmax = result.providers.googleAds;
+
+  assert.equal(pmax.status, "NEEDS_ACCOUNT");
+  assert.ok(pmax.resourceHierarchy.includes("Asset Group"));
+  assert.equal(pmax.fields.some((item) => item.path.startsWith("adGroups[")), false);
+  assert.deepEqual(fieldByPath(pmax, "assetGroups[0].longHeadlines").value, []);
+  assert.equal(fieldByPath(pmax, "assetGroups[0].longHeadlines").blocking, true);
+  assert.equal(fieldByPath(pmax, "assetGroups[0].logoSquare").state, "MISSING");
+  assert.equal(fieldByPath(pmax, "campaign.budget.amount").value, null);
+});
+
+test("creates only the guarded Meta Single Image candidate and marks account-owned resources as lookups", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+  const meta = result.providers.metaAds;
+
+  assert.equal(meta.status, "NEEDS_ACCOUNT");
+  assert.equal(meta.liveCreateScope, "GUARDED_META_SINGLE_IMAGE");
+  assert.equal(meta.providerMutationAllowed, false);
+  assert.equal(fieldByPath(meta as never, "campaign.specialAdCategories").state, "MISSING");
+  assert.equal(fieldByPath(meta as never, "ads[0].identity.pageId").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(meta as never, "adSets[0].budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(meta as never, "ads[0].creative.format").value, "SINGLE_IMAGE");
+});
+
+test("keeps Meta combinations outside the guarded live-creation allowlist preview-only", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_AWARENESS",
+    destination: "WEBSITE",
+    optimizationIntent: "REACH",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Awareness is a planning suggestion only.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+  const meta = result.providers.metaAds;
+
+  assert.equal(meta.status, "PREVIEW_ONLY");
+  assert.equal(meta.liveCreateScope, "NOT_ENABLED");
+  assert.equal(fieldByPath(meta as never, "provider.liveCreateGate").requirement, "UNSUPPORTED");
+});
+
+test("does not create provider draft fields for a provider the user did not select", () => {
+  const blueprint = fixture();
+  const intake: AiCampaignSetupIntake = { ...bothProviders, selectedProviders: ["googleAds"] };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+
+  assert.equal(result.providers.metaAds.status, "NOT_SELECTED");
+  assert.equal(result.providers.metaAds.fields.length, 4);
+  assert.equal(result.providers.googleAds.status, "NOT_RECOMMENDED");
+});

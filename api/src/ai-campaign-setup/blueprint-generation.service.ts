@@ -232,7 +232,10 @@ export async function generateOnboardingAiCampaignDraft(
           { role: "user", content: userPrompt },
         ],
         temperature: 0.15,
-        max_tokens: 10_000,
+        max_completion_tokens: 10_000,
+        ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
+          ? { reasoning_format: "hidden", reasoning_effort: "low" }
+          : {}),
         response_format: { type: "json_object" },
       },
       {
@@ -253,11 +256,33 @@ export async function generateOnboardingAiCampaignDraft(
     if (axios.isAxiosError(error) && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
       throw new AiCampaignDraftGenerationError("AI campaign generation timed out. You can retry or continue without the draft.", 504);
     }
+    const providerStatus = axios.isAxiosError(error) ? error.response?.status : undefined;
+    const providerData = axios.isAxiosError(error) ? error.response?.data as {
+      error?: { message?: unknown };
+      message?: unknown;
+    } | undefined : undefined;
+    const providerMessage = typeof providerData?.error?.message === "string"
+      ? providerData.error.message
+      : typeof providerData?.message === "string"
+        ? providerData.message
+        : error instanceof Error ? error.message : "Unknown AI provider error";
+
     console.error("[AI Campaign Setup] Blueprint generation request failed:", {
-      message: error instanceof Error ? error.message : "Unknown AI provider error",
-      status: axios.isAxiosError(error) ? error.response?.status : undefined,
+      message: providerMessage.slice(0, 500),
+      status: providerStatus,
+      model: GROQ_TEXT_MODEL,
     });
-    throw new AiCampaignDraftGenerationError("AI campaign generation is temporarily unavailable. You can retry or continue without the draft.", 502);
+
+    if (providerStatus === 401 || providerStatus === 403) {
+      throw new AiCampaignDraftGenerationError("Groq authentication failed. Check that GROQ_API_KEY is valid and enabled for this project.", 502);
+    }
+    if (providerStatus === 429) {
+      throw new AiCampaignDraftGenerationError("Groq rate limit or usage quota reached. Wait briefly, check your Groq limits, and retry.", 429);
+    }
+    if (providerStatus === 400) {
+      throw new AiCampaignDraftGenerationError("Groq rejected the AI request. Check GROQ_TEXT_MODEL and the API log for the provider validation message.", 502);
+    }
+    throw new AiCampaignDraftGenerationError("AI campaign generation is temporarily unavailable. Check the API log for the Groq provider error and retry.", 502);
   }
 
   const parsed = parseModelJson(raw);

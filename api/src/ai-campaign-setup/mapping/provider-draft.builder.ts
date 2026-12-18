@@ -327,8 +327,7 @@ function googleFields(
       }),
       field("campaign.brandGuidelinesEnabled", "Google brand guidelines", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
         required: true,
-        constraints: { acceptedValues: ["true", "false"] },
-        note: "Choose the campaign brand-guidelines mode. It changes whether business name and logo assets are linked at Campaign or Asset Group level.",
+        note: "Choose enabled or disabled. It changes whether business name and logo assets are linked at Campaign or Asset Group level.",
       }),
       field("campaign.assets.businessName", "Business name asset", "ASSET", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,

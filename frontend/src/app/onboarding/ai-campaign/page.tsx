@@ -515,7 +515,7 @@ export default function OnboardingAiCampaignPage() {
                                 const fieldKey = `${provider}:${item.path}`;
                                 const isArray = Array.isArray(item.value);
                                 const isBoolean = item.path === "campaign.brandGuidelinesEnabled";
-                                const isNumber = /(?:budget\.amount|targetCpa|targetRoas|maxCpc|defaultCpc|bidAmount)$/.test(item.path);
+                                const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor)$/.test(item.path);
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];
                                 const fieldValue = item.value === null

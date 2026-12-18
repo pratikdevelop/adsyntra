@@ -230,7 +230,7 @@ function TemplateCreativeArtwork({
 
   const brand = businessName?.trim() || "[Brand Name]";
   const bg = c.backgroundColor || "#f5f6f8";
-  const accent = c.accentColor || "#4f46e5";
+  const accent = c.accentColor || "#B8873B";
   const text = c.textColor || "#111827";
   const ratioCss = (c.aspectRatio || "4:5").replace(":", " / ");
   const conceptLabel = c.layout === "PRODUCT_HERO"
@@ -2049,7 +2049,7 @@ export default function CampaignTemplatePickerPage() {
                         <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
                           Preview
                         </Button>
-                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
+                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, boxShadow: "0 8px 18px -9px rgba(143,105,48,.48)" }}>
                           {navigating ? "Opening…" : "Use template"}
                         </Button>
                       </div>

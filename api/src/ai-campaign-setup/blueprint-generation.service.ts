@@ -2,12 +2,14 @@ import axios from "axios";
 import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
 import {
-  AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
   createUserInputEvidenceSource,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
 } from "./ai-campaign-setup.validation.js";
-import { AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA } from "./ai-campaign-setup.schema.js";
+import {
+  AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+  AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
+} from "./ai-campaign-setup.schema.js";
 import {
   type AiCampaignBlueprint,
   type AiCampaignCapabilityResolution,

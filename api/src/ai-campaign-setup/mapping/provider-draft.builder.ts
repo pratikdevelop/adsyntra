@@ -43,7 +43,7 @@ export interface ProviderDraftField {
   blocking: boolean;
   requiresConfirmation: boolean;
   editable: boolean;
-  source: "AI_BLUEPRINT" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
+  source: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
   evidenceIds?: string[];
   constraints?: {
     minItems?: number;
@@ -60,6 +60,24 @@ export interface ProviderDraftField {
   appliesWhen?: { fieldPath: string; equals: ProviderDraftFieldValue; required?: boolean };
 }
 
+export type ProviderDraftReadinessState =
+  | "NOT_SELECTED"
+  | "NOT_RECOMMENDED"
+  | "PREVIEW_ONLY"
+  | "BLOCKED"
+  | "WAITING_FOR_ACCOUNT"
+  | "NEEDS_REVIEW"
+  | "READY_FOR_PROVIDER_PREFLIGHT";
+
+export interface ProviderDraftReadiness {
+  state: ProviderDraftReadinessState;
+  canRunProviderValidation: boolean;
+  canCreateCampaign: false;
+  blockingFieldPaths: string[];
+  lookupPendingFieldPaths: string[];
+  confirmationFieldPaths: string[];
+}
+
 export interface ProviderCampaignDraft {
   provider: AiCampaignSetupProvider;
   status: ProviderDraftStatus;
@@ -70,6 +88,7 @@ export interface ProviderCampaignDraft {
   registryVersion: string;
   resourceHierarchy: string[];
   fields: ProviderDraftField[];
+  readiness: ProviderDraftReadiness;
   reasons: string[];
   liveCreateScope: "REGISTRY_IMPLEMENTED" | "GUARDED_META_SINGLE_IMAGE" | "NOT_ENABLED";
   accountConnectionRequired: boolean;
@@ -138,7 +157,7 @@ function field(
   resource: ProviderDraftField["resource"],
   requirement: ProviderDraftRequirement,
   value: ProviderDraftFieldValue,
-  options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen">> = {},
+  options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen" | "source">> = {},
 ): ProviderDraftField {
   const validationMessages = getConstraintErrors(value, options.constraints);
   const missingValue = value === null || (Array.isArray(value) && value.length === 0);
@@ -163,11 +182,11 @@ function field(
     blocking,
     requiresConfirmation: options.requiresConfirmation ?? requirement === "AI_PROPOSABLE",
     editable: options.editable ?? (resource !== "ASSET" && requirement !== "SYSTEM_DERIVED" && requirement !== "ACCOUNT_LOOKUP_REQUIRED" && requirement !== "UNSUPPORTED"),
-    source:
-      requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
+    source: options.source ??
+      (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
       requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
       requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-      value === null ? "NONE" : "USER_INPUT",
+      value === null ? "NONE" : "USER_INPUT"),
     ...(options.evidenceIds?.length ? { evidenceIds: options.evidenceIds } : {}),
     ...(options.constraints ? { constraints: options.constraints } : {}),
     ...(options.note ? { note: options.note } : {}),
@@ -385,7 +404,7 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
       }),
-      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 }, source: "BUSINESS_PROFILE" }),
       field("adCreativeDraft.imageAssets.landscapeImageUrl", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
       field("adCreativeDraft.imageAssets.squareImageUrl", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
       field("adGroup.audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
@@ -398,7 +417,7 @@ function googleFields(
       field("languages", "Display language targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Resolve selected languages to Google languageConstant resource names. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
       }),
-      field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
+      field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true, source: "BUSINESS_PROFILE" }),
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
@@ -428,6 +447,8 @@ function googleFields(
       field("assetGroups[0].name", "Asset group name", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Assets", { required: true }),
       field("assetGroups[0].finalUrls", "Asset group final URLs", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl ? [blueprint.businessProfile.websiteUrl] : [], {
         required: true,
+        source: "BUSINESS_PROFILE",
+        requiresConfirmation: true,
         note: "At least one relevant final URL is required for a standard non-retail asset group.",
       }),
       field("assetGroups[0].headlines", "Asset group headlines", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.messaging.headlines, {
@@ -451,6 +472,7 @@ function googleFields(
       }),
       field("assetGroups[0].businessName", "Asset Group business name text asset", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
+        source: "BUSINESS_PROFILE",
         constraints: { maxLength: 25 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
         note: "Required as a BUSINESS_NAME media asset when brand guidelines are disabled.",
@@ -468,6 +490,7 @@ function googleFields(
       }),
       field("campaign.branding.businessName", "Campaign business name", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
+        source: "BUSINESS_PROFILE",
         constraints: { maxLength: 25 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
         note: "Required exactly once in CampaignAsset when brand guidelines are enabled.",
@@ -675,6 +698,7 @@ function metaFields(
     field("ads[0].destination.url", "Website destination URL", "AD", "ADVERTISER_REQUIRED", destination === "WEBSITE" ? blueprint.businessProfile.websiteUrl : null, {
       required: destination === "WEBSITE",
       requiresConfirmation: destination === "WEBSITE",
+      source: destination === "WEBSITE" ? "BUSINESS_PROFILE" : undefined,
       note: "Advertiser confirms the exact HTTPS destination. Validate destination compatibility again immediately before create.",
     }),
     field("ads[0].destination.instantFormId", "Page-owned Instant Form", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
@@ -754,6 +778,43 @@ function metaFields(
   ];
 }
 
+
+function hasDraftValue(value: ProviderDraftFieldValue): boolean {
+  return value !== null && !(Array.isArray(value) && value.length === 0) &&
+    !(typeof value === "string" && value.trim().length === 0);
+}
+
+function buildProviderDraftReadiness(
+  status: ProviderDraftStatus,
+  fields: ProviderDraftField[],
+): ProviderDraftReadiness {
+  const blockingFieldPaths = fields.filter((item) => item.blocking).map((item) => item.path);
+  const lookupPendingFieldPaths = fields
+    .filter((item) => item.required && item.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !hasDraftValue(item.value))
+    .map((item) => item.path);
+  const confirmationFieldPaths = fields
+    .filter((item) => item.requiresConfirmation && hasDraftValue(item.value))
+    .map((item) => item.path);
+
+  let state: ProviderDraftReadinessState;
+  if (status === "NOT_SELECTED") state = "NOT_SELECTED";
+  else if (status === "NOT_RECOMMENDED") state = "NOT_RECOMMENDED";
+  else if (status === "PREVIEW_ONLY") state = "PREVIEW_ONLY";
+  else if (status === "BLOCKED") state = "BLOCKED";
+  else if (lookupPendingFieldPaths.length > 0) state = "WAITING_FOR_ACCOUNT";
+  else if (blockingFieldPaths.length > 0 || confirmationFieldPaths.length > 0) state = "NEEDS_REVIEW";
+  else state = "READY_FOR_PROVIDER_PREFLIGHT";
+
+  return {
+    state,
+    canRunProviderValidation: state === "READY_FOR_PROVIDER_PREFLIGHT",
+    canCreateCampaign: false,
+    blockingFieldPaths,
+    lookupPendingFieldPaths,
+    confirmationFieldPaths,
+  };
+}
+
 function buildProviderDraft(
   blueprint: AiCampaignBlueprint,
   capabilityResolution: AiCampaignCapabilityResolution,
@@ -806,6 +867,7 @@ function buildProviderDraft(
         : ["Google Ads Customer", "Campaign", "Ad Group", "Ad / Criteria"]
       : ["Meta Ad Account", "Campaign", "Ad Set", "Ad Creative", "Ad"],
     fields: allFields,
+    readiness: buildProviderDraftReadiness(status, allFields),
     reasons,
     liveCreateScope: provider === "googleAds"
       ? status === "NEEDS_ACCOUNT" ? "REGISTRY_IMPLEMENTED" : "NOT_ENABLED"
@@ -917,6 +979,12 @@ export function updateProviderDraftField(
     fields: resolveConditionalDraftFields(providerDraft.fields.map((item) =>
       item.path === fieldPath ? updatedField : item,
     )),
+    readiness: buildProviderDraftReadiness(
+      providerDraft.status,
+      resolveConditionalDraftFields(providerDraft.fields.map((item) =>
+        item.path === fieldPath ? updatedField : item,
+      )),
+    ),
     providerMutationAllowed: false,
   };
 }

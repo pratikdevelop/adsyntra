@@ -1,4 +1,5 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
 import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
@@ -4019,10 +4020,43 @@ export async function createMetaAdsCampaignForUser(
   }
 
   // Resolve credentials only after local configuration and live-mode guards pass.
-  const context = await getMetaAdsCreationContext(
+  // Meta's Lead Ads creation flow requires a Page Access Token for the
+  // Ad Set, Ad Creative and Ad operations. Resolve it from the authenticated
+  // identity and use it only in this in-memory bundle execution context.
+  let context = await getMetaAdsCreationContext(
     userId,
     selectedAccountId,
   );
+  if (input.creative.destinationType === "INSTANT_FORM") {
+    const pageId = input.creative.pageId?.trim() ?? "";
+    if (!/^\d+$/.test(pageId)) {
+      throw new MetaAdsCampaignCreationError(
+        "A numeric Facebook Page ID is required for a Meta Instant Form Lead Ad.",
+        400,
+      );
+    }
+    try {
+      const pageAccessToken = await getAccessiblePageAccessToken(
+        userId,
+        pageId,
+        context.apiVersion,
+      );
+      context = { ...context, accessToken: pageAccessToken };
+    } catch (error) {
+      const record = error && typeof error === "object"
+        ? error as Record<string, unknown>
+        : null;
+      const statusCode = typeof record?.statusCode === "number"
+        ? record.statusCode
+        : 502;
+      throw new MetaAdsCampaignCreationError(
+        error instanceof Error
+          ? error.message
+          : "Unable to resolve a Page Access Token for the selected Meta Lead Ad.",
+        statusCode,
+      );
+    }
+  }
 
   const adSetInput = {
     ...input.adSet,

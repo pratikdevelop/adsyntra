@@ -177,7 +177,7 @@ function googleFields(
       required: ["CONVERSIONS", "CONVERSION_VALUE"].includes(recommendation.optimizationIntent),
       note: "Resolve eligible conversion goals/actions from the selected Google Ads customer. Do not assume website tracking is configured.",
     }),
-    field("campaign.targeting.locations", "Included and excluded locations", "TARGETING", "ADVERTISER_REQUIRED", [
+    field("campaign.targeting.locations", "Included and excluded locations", "TARGETING", "AI_PROPOSABLE", [
       ...blueprint.targeting.includedLocations.map((item) => item.name),
       ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
     ], {
@@ -186,6 +186,7 @@ function googleFields(
         ...blueprint.targeting.includedLocations.flatMap((item) => item.evidenceIds),
         ...blueprint.targeting.excludedLocations.flatMap((item) => item.evidenceIds),
       ])],
+      requiresConfirmation: true,
       note: "Location proposals require advertiser confirmation and must be resolved to Google geo-target resources.",
     }),
   ];
@@ -240,7 +241,7 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
       }),
-      field("ads[0].responsiveDisplay.businessName", "Advertiser business name", "AD", "USER_INPUT", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("ads[0].responsiveDisplay.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
       field("assets.landscapeImage", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
       field("assets.squareImage", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
       field("adGroups[0].audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
@@ -277,7 +278,7 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 2, maxItems: 5, maxLength: 90 },
       }),
-      field("assetGroups[0].businessName", "Business name", "ASSET_GROUP", "USER_INPUT", blueprint.businessProfile.businessName, { required: true }),
+      field("assetGroups[0].businessName", "Business name", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true }),
       field("assetGroups[0].logoLandscape", "Landscape logo asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true }),
       field("assetGroups[0].logoSquare", "Square logo asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true }),
       field("assetGroups[0].marketingImages", "Required marketing image assets", "ASSET", "ADVERTISER_REQUIRED", null, {
@@ -385,7 +386,7 @@ function metaFields(
       required: true,
       note: "Candidate only. Confirm Website versus Page-owned Instant Form before proceeding.",
     }),
-    field("adSets[0].targeting.geoLocations", "Geographic targeting", "TARGETING", "ADVERTISER_REQUIRED", [
+    field("adSets[0].targeting.geoLocations", "Geographic targeting", "TARGETING", "AI_PROPOSABLE", [
       ...blueprint.targeting.includedLocations.map((item) => item.name),
       ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
     ], {

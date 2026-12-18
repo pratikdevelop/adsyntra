@@ -676,11 +676,16 @@ function PreviewDialog({
                   <Typography variant="body2" color="text.secondary">Explore the visual direction and sample layout for this campaign.</Typography>
                 </Box>
                 <TemplateAdPreviewGallery template={template} businessName={businessName} />
-                {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
-                  <Box sx={{ p: { xs: 1.75, sm: 2.25 }, border: 1, borderColor: "warning.main", borderRadius: 3, bgcolor: "background.paper" }}>
+                {template.marketingPlaybook?.providerPlans.metaAds && template.marketingPlaybook.providerPlans.metaAds.availability !== "UNSUPPORTED" && (
+                  <Box sx={{ p: { xs: 1.75, sm: 2.25 }, border: 1, borderColor: template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success.main" : "warning.main", borderRadius: 3, bgcolor: "background.paper" }}>
                     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.8} sx={{ mb: 1.5 }}>
                       <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" />
-                      <Chip size="small" color="warning" variant="outlined" label="Preview only" />
+                      <Chip
+                        size="small"
+                        color={template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success" : "warning"}
+                        variant="outlined"
+                        label={template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "Single Image · launch supported" : "Preview only"}
+                      />
                       <Typography variant="caption" color="text.secondary">Social creative concept</Typography>
                     </Stack>
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(220px, .8fr) minmax(0, 1.2fr)" }, gap: 2, alignItems: "start" }}>
@@ -739,13 +744,20 @@ function PreviewDialog({
                         <Typography variant="caption" color="text.secondary">
                           {template.creative?.formatLabel ?? "Single image"} · {template.creative?.aspectRatio ?? "4:5"} · {template.creative?.style ?? "Creative concept"}
                         </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Destination · {template.marketingPlaybook.providerPlans.metaAds.destinationType?.replace(/_/g, " ") ?? "Planning concept"}
+                        </Typography>
                       </Stack>
                     </Box>
-                    {template.marketingPlaybook.providerPlans.metaAds.limitation && (
+                    {template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? (
+                      <Alert severity="success" variant="outlined" sx={{ mt: 1.5, borderRadius: 2 }}>
+                        This template can create a new Meta Single Image ad after you select a Page, destination, required Pixel/Form resources and confirm live creation in Campaign Builder. The new campaign is created PAUSED.
+                      </Alert>
+                    ) : template.marketingPlaybook.providerPlans.metaAds.limitation ? (
                       <Alert severity="warning" variant="outlined" sx={{ mt: 1.5, borderRadius: 2 }}>
                         {template.marketingPlaybook.providerPlans.metaAds.limitation}
                       </Alert>
-                    )}
+                    ) : null}
                   </Box>
                 )}
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", pt: 0.5 }}>
@@ -855,7 +867,7 @@ function PreviewDialog({
                     )}
 
                     {template.marketingPlaybook?.providerPlans.metaAds && (
-                      <Box sx={{ minWidth: 0, p: 1.75, border: 1, borderColor: "warning.main", borderRadius: 2.5, bgcolor: (theme) => alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.07 : 0.035) }}>
+                      <Box sx={{ minWidth: 0, p: 1.75, border: 1, borderColor: template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success.main" : "warning.main", borderRadius: 2.5, bgcolor: (theme) => alpha(template.marketingPlaybook!.providerPlans.metaAds!.availability === "SUPPORTED" ? theme.palette.success.main : theme.palette.warning.main, theme.palette.mode === "dark" ? 0.055 : 0.025) }}>
                         <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75}>
                           <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" />
                           <Chip
@@ -871,6 +883,21 @@ function PreviewDialog({
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.55, lineHeight: 1.6 }}>
                           {template.creative?.aspectRatio ?? "Advertiser-selected ratio"} aspect ratio · {template.creative?.style ?? "Creative style"}
                         </Typography>
+                        <Typography variant="body2" sx={{ mt: 0.75 }}>
+                          Launch-supported formats: {template.marketingPlaybook.providerPlans.metaAds.supportedCreativeFormats?.length
+                            ? template.marketingPlaybook.providerPlans.metaAds.supportedCreativeFormats.map((format) => format.replace(/_/g, " ")).join(", ")
+                            : "None"}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4 }}>
+                          Preview-only formats: {template.marketingPlaybook.providerPlans.metaAds.previewOnlyCreativeFormats?.length
+                            ? template.marketingPlaybook.providerPlans.metaAds.previewOnlyCreativeFormats.map((format) => format.replace(/_/g, " ")).join(", ")
+                            : "None"}
+                        </Typography>
+                        {template.marketingPlaybook.providerPlans.metaAds.destinationType && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.65 }}>
+                            Destination · {template.marketingPlaybook.providerPlans.metaAds.destinationType.replace(/_/g, " ")}
+                          </Typography>
+                        )}
                         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
                           Objective · {template.marketingPlaybook.providerPlans.metaAds.objective.replace(/_/g, " ")}
                           {" · "}
@@ -879,6 +906,16 @@ function PreviewDialog({
                         <Typography variant="body2" sx={{ mt: 0.9, lineHeight: 1.6 }}>
                           {template.marketingPlaybook.providerPlans.metaAds.rationale}
                         </Typography>
+                        {template.marketingPlaybook.providerPlans.metaAds.prerequisites.length > 0 && (
+                          <Box sx={{ mt: 1 }}>
+                            <Typography variant="caption" fontWeight={850} color="text.secondary">BEFORE LAUNCH</Typography>
+                            <Stack spacing={0.45} sx={{ mt: 0.45 }}>
+                              {template.marketingPlaybook.providerPlans.metaAds.prerequisites.slice(0, 4).map((item) => (
+                                <Typography key={item} variant="caption" color="text.secondary">• {item}</Typography>
+                              ))}
+                            </Stack>
+                          </Box>
+                        )}
                         {template.marketingPlaybook.providerPlans.metaAds.limitation && (
                           <Alert severity="warning" variant="outlined" sx={{ mt: 1.25, borderRadius: 2 }}>
                             {template.marketingPlaybook.providerPlans.metaAds.limitation}
@@ -907,7 +944,7 @@ function PreviewDialog({
                 ) : null}
 
                 <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  Exact account, asset and placement eligibility is rechecked in Campaign Builder. Meta concepts marked Preview Only cannot be launched from this template route.
+                  Account, Page, destination, Pixel/Form, asset and placement eligibility is checked again in Campaign Builder. Meta Video and Carousel remain preview-only; only formats explicitly marked launch-supported can be submitted for live creation.
                 </Alert>
               </Stack>
             )}
@@ -2182,9 +2219,9 @@ export default function CampaignTemplatePickerPage() {
                           <Chip size="small" icon={<GoogleIcon />} variant="outlined" label="Google Ads" />
                         )}
                         {item.providers?.includes("metaAds") && (
-                          <Chip size="small" icon={<FacebookRoundedIcon />} variant="outlined" label="Meta Ads" />
+                          <Chip size="small" icon={<FacebookRoundedIcon />} variant="outlined" label="Meta Ads · Single Image" />
                         )}
-                        {item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
+                        {!item.providers?.includes("metaAds") && item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
                           <Chip size="small" color="warning" variant="outlined" label="Meta preview only" />}
                       </Stack>
                       <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>

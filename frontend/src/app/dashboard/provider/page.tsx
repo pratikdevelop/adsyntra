@@ -888,7 +888,6 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-semibold text-slate-800">Available accounts</h4>
-            {connection.isDemo && <span className="rounded-full bg-violet-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-violet-800">Demo · simulated only</span>}
             <span className="text-xs text-slate-500">{connection.accounts.length} account(s)</span>
           </div>
           {provider === "googleAds" && (
@@ -1086,7 +1085,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                 </div>
                 <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${google.connected ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${google.connected ? "bg-green-500" : "bg-slate-400"}`} />
-                  {google.isDemo ? "Demo connected" : google.connected ? "Connected" : "Not connected"}
+                  {google.connected ? "Connected" : "Not connected"}
                 </span>
               </div>
 
@@ -1142,7 +1141,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                 </div>
                 <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${meta.connected ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${meta.connected ? "bg-green-500" : "bg-slate-400"}`} />
-                  {meta.isDemo ? "Demo connected" : meta.connected ? "Connected" : "Not connected"}
+                  {meta.connected ? "Connected" : "Not connected"}
                 </span>
               </div>
 

@@ -50,6 +50,8 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
   assert.equal(fieldByPath(search, "campaign.conversionActions").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.ok(fieldByPath(search, "campaign.bidding.strategy").constraints?.acceptedValues?.length);
+  assert.equal(fieldByPath(search, "campaign.bidding.targetCpa").required, false);
   assert.equal(fieldByPath(search, "adGroups[0].keywordMatchType").blocking, true);
   assert.ok(search.fields.some((item) => item.path === "adGroups[0].keywords"));
   assert.ok(search.fields.some((item) => item.path === "ads[0].responsiveSearch.headlines"));

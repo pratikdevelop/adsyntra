@@ -312,6 +312,15 @@ export function evaluateCampaignCapabilityPreflight(
     }
   }
 
+  if (input.provider === "metaAds" && !liveGate.allowed) {
+    checks.push({
+      id: "meta-live-creation-configuration",
+      label: "Meta live-creation configuration",
+      status: "warning",
+      message: liveGate.reason ?? "This Meta objective, destination and creative combination is not enabled for live creation.",
+    });
+  }
+
   for (const warning of input.warnings ?? []) {
     if (!warning.trim()) continue;
     checks.push({

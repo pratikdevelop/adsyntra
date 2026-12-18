@@ -309,7 +309,8 @@ Passes 4.1A (Meta location exclusions), 4.1B (Google location exclusions) and 4.
 2. Supplied image URL validation checks the actual value and rejects a missing image hash/URL on live Single Image creation.
 3. The current live-enabled slice is limited to Single Image Website Sales/Traffic and Page-owned Instant Form Leads, with explicit confirmation and PAUSED resources.
 4. Video, Carousel, Messaging, App and other objective/destination combinations remain preview-only or separately gated. Catalog DPA retains the separate environment flag and Catalog/Product Set checks.
-5. Source gates are in place, but production certification still requires Meta Login for Business scopes/App Review, version alignment, authorized provider validation/live checks and resource persistence/retry QA. Do not describe this slice as provider-verified until those steps are recorded.
+5. Instant Form live bundles now re-resolve the selected Page Access Token from the authenticated Meta identity and use it in-memory for the Campaign/Ad Set/Creative/Ad calls; the token is not persisted or exposed to the frontend.
+6. Source gates are in place, but production certification still requires Meta Login for Business scopes/App Review, version alignment, authorized provider validation/live checks and resource persistence/retry QA. Do not describe this slice as provider-verified until those steps are recorded.
 
 ### Phase 2 — Campaign Capability Registry, account prerequisites and API version policy
 **Priority: P0/P1 — Phase 1 user-confirmed; Phase 2A and 2B1 prepared; continue development without per-pass QA gates**

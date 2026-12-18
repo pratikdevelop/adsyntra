@@ -45,6 +45,12 @@ interface BusinessProfileResponse {
     timezone?: string;
     currency?: string;
     description?: string;
+    marketingContext?: {
+      productOrService?: string;
+      targetCustomer?: string;
+      differentiator?: string;
+      workflow?: string;
+    };
   } | null;
 }
 
@@ -105,6 +111,11 @@ export default function BeginnerOnboardingPage() {
   const [timezone, setTimezone] = useState("");
   const [currency, setCurrency] = useState("");
   const [description, setDescription] = useState("");
+  const [showMarketingContext, setShowMarketingContext] = useState(false);
+  const [productOrService, setProductOrService] = useState("");
+  const [targetCustomer, setTargetCustomer] = useState("");
+  const [differentiator, setDifferentiator] = useState("");
+  const [workflow, setWorkflow] = useState("");
   const [primaryGoal, setPrimaryGoal] = useState<OnboardingGoal | "">("");
   const [selectedProviders, setSelectedProviders] = useState<OnboardingProvider[]>([]);
   const [providersManuallySelected, setProvidersManuallySelected] = useState(false);
@@ -187,6 +198,13 @@ setProvidersManuallySelected(savedProviders.length > 0);
         setTimezone(profile.timezone ?? "");
         setCurrency(profile.currency ?? "");
         setDescription(profile.description ?? "");
+        setProductOrService(profile.marketingContext?.productOrService ?? "");
+        setTargetCustomer(profile.marketingContext?.targetCustomer ?? "");
+        setDifferentiator(profile.marketingContext?.differentiator ?? "");
+        setWorkflow(profile.marketingContext?.workflow ?? "");
+        setShowMarketingContext(
+          Object.values(profile.marketingContext ?? {}).some((value) => Boolean(value?.trim())),
+        );
       } catch (cause) {
         if (!cancelled) {
           setError(
@@ -262,6 +280,12 @@ setProvidersManuallySelected(savedProviders.length > 0);
       serviceAreas,
       timezone: timezone.trim(),
       currency: currency.trim().toUpperCase(),
+      marketingContext: {
+        productOrService: productOrService.trim(),
+        targetCustomer: targetCustomer.trim(),
+        differentiator: differentiator.trim(),
+        workflow: workflow.trim(),
+      },
     };
 
     if (websiteUrl.trim()) profilePayload.websiteUrl = websiteUrl.trim();
@@ -418,6 +442,72 @@ setProvidersManuallySelected(savedProviders.length > 0);
               <Field label="What does your business do?" hint="Optional. A short description helps future recommendations.">
                 <textarea rows={3} maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} placeholder="Describe your products, services and customers…" />
               </Field>
+            </div>
+
+            <div className="mt-6 border-t border-slate-100 pt-6">
+              <button
+                type="button"
+                aria-expanded={showMarketingContext}
+                onClick={() => setShowMarketingContext((current) => !current)}
+                className="flex w-full items-center justify-between gap-3 text-left"
+              >
+                <span>
+                  <span className="block text-sm font-bold text-slate-900">
+                    Help AdSyntra understand your business
+                  </span>
+                  <span className="mt-1 block text-xs font-normal text-slate-500">
+                    Optional marketing context. You can skip this and add it later.
+                  </span>
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-blue-700">
+                  {showMarketingContext ? "Hide details" : "Add details"}
+                </span>
+              </button>
+
+              {showMarketingContext && (
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <Field label="What product or service do you want to promote?" hint="Keep it factual. Up to 500 characters.">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={productOrService}
+                      onChange={(event) => setProductOrService(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Custom-made furniture and interior solutions"
+                    />
+                  </Field>
+                  <Field label="Who is your ideal customer?" hint="Describe the customer group you want to reach.">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={targetCustomer}
+                      onChange={(event) => setTargetCustomer(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Homeowners renovating their living spaces"
+                    />
+                  </Field>
+                  <Field label="What makes your business different?" hint="Avoid claims you cannot substantiate.">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={differentiator}
+                      onChange={(event) => setDifferentiator(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Made-to-measure designs with local installation"
+                    />
+                  </Field>
+                  <Field label="What is the main customer use case or workflow?" hint="What does a customer typically do with your product or service?">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={workflow}
+                      onChange={(event) => setWorkflow(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Browse designs, request a consultation, then place an order"
+                    />
+                  </Field>
+                </div>
+              )}
             </div>
           </section>
 

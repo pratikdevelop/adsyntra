@@ -323,7 +323,7 @@ export default function OnboardingAiCampaignPage() {
             {" "}No advertising account is connected or changed in this step.
           </p>
           <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
-            This is a strategy and creative-planning blueprint, not a complete provider campaign configuration. After you connect an account and choose a supported campaign type, AdSyntra will collect and validate the applicable budget, bidding, schedule, targeting, measurement, identity, destination and creative fields for that provider.
+            This is a strategy and creative-planning blueprint, not a complete provider campaign configuration. After you connect an account and choose a campaign type, AdSyntra will show the provider-specific fields supported for that type. Account resources are loaded from provider lookups, and unsupported or unavailable options are flagged for review.
           </p>
         </header>
 

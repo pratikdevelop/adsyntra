@@ -276,15 +276,15 @@ function googleFields(
       constraints: { acceptedValues: capability.allowedBiddingStrategies.map((item) => item.value) },
       note: "Choose a provider-supported strategy. AdSyntra will validate any target requirements before the create request.",
     }),
-    field("campaign.bidding.targetCpa", "Target CPA", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+    field("campaign.biddingOptions.targetCpa", "Target CPA", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 0.01 },
       note: "Required only when the selected strategy uses a target CPA. Enter an amount in the selected account currency.",
     }),
-    field("campaign.bidding.targetRoas", "Target ROAS", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+    field("campaign.biddingOptions.targetRoas", "Target ROAS", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 0.01 },
       note: "Required only when the selected strategy uses a target ROAS. Enter a ratio, not a currency amount.",
     }),
-    field("campaign.bidding.maxCpc", "Maximum CPC bid", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+    field("campaign.biddingOptions.cpcBidCeiling", "Maximum CPC bid", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 0.01 },
       note: "Required only for supported Manual CPC configurations. Enter an amount in the selected account currency.",
     }),
@@ -293,16 +293,6 @@ function googleFields(
       constraints: { acceptedValues: capability.allowedOptimizationOptions.map((item) => item.value) },
       note: "Candidate selected from the current capability registry; advertiser must confirm the goal.",
       requiresConfirmation: true,
-    }),
-    field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, {
-      note: "Optional unless required by the selected campaign/budget mode.",
-    }),
-    field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, {
-      note: "Optional unless required by the selected campaign/budget mode.",
-    }),
-    field("campaign.conversionActions", "Conversion goals and actions", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: ["CONVERSIONS", "CONVERSION_VALUE"].includes(recommendation.optimizationIntent),
-      note: "Resolve eligible conversion goals/actions from the selected Google Ads customer. Do not assume website tracking is configured.",
     }),
     field("campaign.targeting.locations", "Included and excluded locations", "TARGETING", "AI_PROPOSABLE", [
       ...blueprint.targeting.includedLocations.map((item) => item.name),
@@ -316,23 +306,35 @@ function googleFields(
       requiresConfirmation: true,
       note: "Location proposals require advertiser confirmation and must be resolved to Google geo-target resources.",
     }),
+    field("campaign.targeting.geoTargetConstants", "Resolved Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: true,
+      note: "Resolve advertiser-confirmed location/exclusion names to current Google Ads GeoTargetConstant resources before creating location criteria.",
+    }),
+    field("campaign.targeting.proximity", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
+      note: "Optional address/radius targeting. Require a complete address, country and distance unit; never infer a radius automatically.",
+    }),
   ];
 
   if (campaignType === "SEARCH") {
     fields.push(
       field("adGroups[0].name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
-      field("adGroups[0].keywords", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
+      field("adGroups[0].keywordThemes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
+        note: "Research ideas only. Convert relevant themes into explicit keyword text before provider creation.",
+      }),
+      field("adGroups[0].keywords", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
         required: true,
-        note: "Themes are not executable keywords. Review and expand into exact keyword text and match types.",
+        constraints: { minItems: 1, maxItems: 100 },
+        note: "Enter concrete keyword text. The selected match type is applied to each keyword in the current Search create contract.",
       }),
       field("adGroups[0].negativeKeywordThemes", "Negative keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.negativeKeywordThemes),
+      field("adGroups[0].negativeKeywords", "Executable negative keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
+        constraints: { maxItems: 100 },
+        note: "Optional negative keyword text. The selected match type is applied by the current Search create contract.",
+      }),
       field("adGroups[0].keywordMatchType", "Keyword match type", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
         required: true,
         constraints: { acceptedValues: ["EXACT", "PHRASE", "BROAD"] },
-        note: "Advertiser chooses match type; AI keyword themes are not executable criteria.",
-      }),
-      field("adGroups[0].defaultCpc", "Default maximum CPC", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
-        note: "Required only for a compatible Manual CPC setup; do not set for automated bidding.",
+        note: "Advertiser chooses the match type for concrete positive and negative keyword text.",
       }),
       field("ads[0].responsiveSearch.headlines", "Responsive Search Ad headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
@@ -425,18 +427,18 @@ function googleFields(
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
         note: "Optional Asset Group logo when brand guidelines are disabled.",
       }),
-      field("campaign.assets.businessName", "Campaign business name asset", "ASSET", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
+      field("campaign.branding.businessName", "Campaign business name asset", "ASSET", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
         constraints: { maxLength: 25 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
         note: "Required as a CampaignAsset when brand guidelines are enabled.",
       }),
-      field("campaign.assets.squareLogo", "Campaign square logo", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("campaign.branding.squareLogo", "Campaign square logo", "ASSET", "ADVERTISER_REQUIRED", null, {
         required: true,
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
         note: "Required as a CampaignAsset when brand guidelines are enabled.",
       }),
-      field("campaign.assets.landscapeLogo", "Campaign landscape logo", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("campaign.branding.landscapeLogo", "Campaign landscape logo", "ASSET", "ADVERTISER_REQUIRED", null, {
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
         note: "Optional CampaignAsset when brand guidelines are enabled.",
       }),
@@ -459,10 +461,6 @@ function googleFields(
       field("assetGroups[0].audienceSignals", "Audience signals", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
         evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
         note: "Signals for Google's automation, not strict audience restrictions.",
-      }),
-      field("campaign.conversionGoals", "Conversion goals", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-        required: ["CONVERSIONS", "CONVERSION_VALUE"].includes(recommendation.optimizationIntent),
-        note: "Resolve account conversion goals and eligible actions; account tracking configuration is not inferred from website research.",
       }),
     );
   } else {
@@ -721,7 +719,7 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
 
   if (field.path === "campaign.brandGuidelinesEnabled") return "boolean";
   if (
-    /(?:budget\.amount|targetCpa|targetRoas|maxCpc|defaultCpc|bidAmount)$/.test(field.path)
+    /(?:budget\.amount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmount)$/.test(field.path)
   ) return "number";
   if (
     /(?:headlines|longHeadlines|descriptions|keywords|negativeKeywordThemes|keywordThemes|audienceThemes|audienceSignals|locations|geoLocations|finalUrls|videos|languages)$/.test(field.path)

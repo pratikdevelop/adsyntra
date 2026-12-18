@@ -3,7 +3,12 @@ import test from "node:test";
 import exampleBlueprint from "../schemas/ai-campaign-blueprint.v1.example.json" with { type: "json" };
 import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../ai-campaign-setup.types.js";
 import { resolveBlueprintCampaignCapabilities } from "./campaign-capability.resolver.js";
-import { buildAiProviderCampaignDrafts, type ProviderCampaignDraft } from "./provider-draft.builder.js";
+import {
+  buildAiProviderCampaignDrafts,
+  ProviderDraftFieldUpdateError,
+  updateProviderDraftField,
+  type ProviderCampaignDraft,
+} from "./provider-draft.builder.js";
 
 function fixture(): AiCampaignBlueprint {
   return structuredClone(exampleBlueprint) as AiCampaignBlueprint;
@@ -183,6 +188,75 @@ test("keeps Meta combinations outside the guarded live-creation allowlist previe
   assert.equal(meta.status, "PREVIEW_ONLY");
   assert.equal(meta.liveCreateScope, "NOT_ENABLED");
   assert.equal(fieldByPath(meta, "provider.liveCreateGate").requirement, "UNSUPPORTED");
+});
+
+
+test("persists advertiser edits and clears AI confirmation for the edited field", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+
+  const edited = updateProviderDraftField(draft, "ads[0].responsiveSearch.headlines", [
+    "Updated headline one",
+    "Updated headline two",
+    "Updated headline three",
+  ]);
+  const headlines = fieldByPath(edited, "ads[0].responsiveSearch.headlines");
+
+  assert.deepEqual(headlines.value, [
+    "Updated headline one",
+    "Updated headline two",
+    "Updated headline three",
+  ]);
+  assert.equal(headlines.source, "USER_INPUT");
+  assert.equal(headlines.requiresConfirmation, false);
+  assert.equal(headlines.state, "PROPOSED");
+  assert.equal(edited.providerMutationAllowed, false);
+});
+
+test("blocks invalid advertiser edits and does not allow account IDs or uploaded assets as free text", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+
+  const invalid = updateProviderDraftField(draft, "ads[0].responsiveSearch.headlines", [
+    "A".repeat(31),
+    "Valid headline",
+    "Another valid headline",
+  ]);
+  assert.equal(fieldByPath(invalid, "ads[0].responsiveSearch.headlines").state, "INVALID");
+  assert.equal(fieldByPath(invalid, "ads[0].responsiveSearch.headlines").blocking, true);
+
+  assert.throws(
+    () => updateProviderDraftField(draft, "campaign.budget.currencyCode", "INR"),
+    ProviderDraftFieldUpdateError,
+  );
+  assert.throws(
+    () => updateProviderDraftField(draft, "ads[0].finalUrl", 123),
+    ProviderDraftFieldUpdateError,
+  );
+  assert.throws(
+    () => updateProviderDraftField(draft, "unknown.providerField", "unexpected"),
+    ProviderDraftFieldUpdateError,
+  );
 });
 
 test("does not create provider draft fields for a provider the user did not select", () => {

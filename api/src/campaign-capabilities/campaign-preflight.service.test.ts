@@ -104,6 +104,41 @@ test("Meta requires a confirmed account role and ads_management permission", () 
   assert.equal(noPermission.canRunProviderValidation, false);
 });
 
+test("Meta Instant Form live readiness requires the additional Page permissions", () => {
+  const base = {
+    provider: "metaAds" as const,
+    providerCampaignType: "CAMPAIGN",
+    providerObjective: "OUTCOME_LEADS",
+    configuration: {
+      campaign: { objective: "OUTCOME_LEADS", buyingType: "AUCTION" },
+      adSet: { optimization_goal: "LEAD_GENERATION" },
+      creative: {
+        format: "SINGLE_IMAGE",
+        pageId: "123456789",
+        destination: { type: "INSTANT_FORM", instantFormId: "987654321" },
+      },
+    },
+    accountRecordStatus: "active" as const,
+    providerReadiness: "ready" as const,
+    accountCanAdvertise: true,
+    adsManagementPermission: "granted" as const,
+    pagesShowListPermission: "granted" as const,
+  };
+  const missingLeadScopes = evaluateCampaignCapabilityPreflight(base);
+  assert.equal(missingLeadScopes.status, "unverified");
+  assert.equal(missingLeadScopes.liveCreationAllowedByRegistry, false);
+  assert.ok(missingLeadScopes.checks.some((check) => check.id === "pages-manage-ads" && check.status === "unverified"));
+  assert.ok(missingLeadScopes.checks.some((check) => check.id === "pages-read-engagement" && check.status === "unverified"));
+
+  const ready = evaluateCampaignCapabilityPreflight({
+    ...base,
+    pagesManageAdsPermission: "granted",
+    pagesReadEngagementPermission: "granted",
+  });
+  assert.equal(ready.liveCreationAllowedByRegistry, true);
+  assert.equal(ready.canRunProviderValidation, true);
+});
+
 test("Meta targeting and resource prerequisite failures block the preflight", () => {
   const result = evaluateCampaignCapabilityPreflight({
     provider: "metaAds",

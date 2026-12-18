@@ -476,7 +476,7 @@ export default function OnboardingAiCampaignPage() {
             {continuing ? "Opening account setup…" : "Continue to account connections"}
           </button>
         </div>
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">Both sections are saved as planning context for this onboarding run. No ad campaign is created or published.</p>
+        <p className="mt-4 text-center text-xs leading-5 text-slate-500">The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published.</p>
       </div>
     </main>
   );

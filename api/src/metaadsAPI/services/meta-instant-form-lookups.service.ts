@@ -200,9 +200,11 @@ export async function getAccessiblePageAccessToken(
         ? page.tasks.map((task) => task.toUpperCase())
         : [];
 
-      if (tasks.length > 0 && !tasks.includes("ADVERTISE")) {
+      if (!tasks.includes("ADVERTISE")) {
         throw new MetaInstantFormLookupError(
-          "Your Meta identity does not have the ADVERTISE task for this Facebook Page.",
+          tasks.length > 0
+            ? "Your Meta identity does not have the ADVERTISE task for this Facebook Page."
+            : "Meta did not return the selected Page task list, so AdSyntra could not confirm ADVERTISE access. Reconnect with the required Page permissions and verify that your Meta identity has Page advertiser access.",
           403,
         );
       }

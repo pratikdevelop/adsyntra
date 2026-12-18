@@ -4775,12 +4775,14 @@ function CampaignBuilder({
   ];
   const liveExecutionReadyProviders = selectedLiveProviderStates
     .filter(({ provider, capability }) =>
+      (provider === "Meta Ads" && templateMetaLaunchEnabled) ||
       (provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) ||
       capability?.operations.create?.status === "IMPLEMENTED_IN_SOURCE",
     )
     .map(({ provider }) => provider);
   const liveExecutionBlockedProviderReasons = selectedLiveProviderStates
     .filter(({ provider, capability }) =>
+      !(provider === "Meta Ads" && templateMetaLaunchEnabled) &&
       !(provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) &&
       capability?.operations.create?.status !== "IMPLEMENTED_IN_SOURCE",
     )
@@ -9025,6 +9027,25 @@ function CampaignBuilder({
         "Please sign in before submitting the campaign request.",
       );
       return;
+    }
+
+    // Live Meta template execution requires a current, read-only preflight.
+    // The API still repeats all account/Page/resource checks immediately before mutation.
+    if (executionMode === "LIVE" && selectedPlatforms.includes("metaAds") && templateMetaLaunchEnabled) {
+      const preflightProviders = Array.isArray(campaignPreflightResponse?.providers)
+        ? campaignPreflightResponse.providers
+        : [];
+      const metaPreflight = preflightProviders.find((item: any) => item.provider === "metaAds");
+      if (
+        !metaPreflight ||
+        metaPreflight.status !== "ready" ||
+        metaPreflight.liveCreationAllowedByRegistry !== true
+      ) {
+        setCampaignApiError(
+          "Run the read-only Meta preflight and resolve every blocked or unverified account, Page, permission, destination and Pixel/Form check before creating this campaign.",
+        );
+        return;
+      }
     }
 
     // Explicit confirmation is required before any live provider mutation.

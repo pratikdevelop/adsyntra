@@ -3180,16 +3180,26 @@ function CampaignBuilder({
         campaignPersonalization?.locationOverride ? "Campaign location: " + campaignPersonalization.locationOverride : "",
       ].filter(Boolean).join("\n").slice(0, 2_000);
       const campaignContext = [
+        campaignName.trim() ? "Campaign name: " + campaignName.trim() : "",
+        objective ? "Campaign objective: " + objective : "",
+        googleCampaignType ? "Google campaign type: " + googleCampaignType : "",
         campaignTemplateName ? "Selected template: " + campaignTemplateName : "",
         templateMarketingPlaybook?.useCaseLabel ? "Use case: " + templateMarketingPlaybook.useCaseLabel : "",
         templateMarketingPlaybook?.strategy.businessProblem || "",
         templateMarketingPlaybook?.strategy.whyThisFits || "",
         templateKeywordRequirements.map((requirement) => requirement.rationale).join(" "),
       ].filter(Boolean).join("\n").slice(0, 2_000);
+      const seenExistingKeywords = new Set<string>();
       const existingKeywords = googleKeywordLines
         .split(/\r?\n/)
         .map((value) => value.trim())
         .filter(Boolean)
+        .filter((value) => {
+          const identity = value.toLocaleLowerCase();
+          if (seenExistingKeywords.has(identity)) return false;
+          seenExistingKeywords.add(identity);
+          return true;
+        })
         .slice(0, 100);
       const response = await fetch("/api/campaign-templates/keywords", {
         method: "POST",

@@ -25,8 +25,8 @@ import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capabil
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
-const MAX_MODEL_EVIDENCE_SOURCES = 12;
-const WEBSITE_RESEARCH_MAX_PAGES = 4;
+const MAX_MODEL_EVIDENCE_SOURCES = 5;
+const WEBSITE_RESEARCH_MAX_PAGES = 3;
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
 const GROQ_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -99,30 +99,24 @@ function buildProfileEvidenceSummary(profile: BusinessProfile): string {
   return fields.filter(Boolean).join("\n").slice(0, 8_000);
 }
 
-function buildWebsiteEvidenceSummaries(research: WebsiteResearchResult): Array<{ sourceId: string; content: string }> {
-  const pageById = new Map(research.pages.map((page) => [page.evidenceId, page]));
-  return research.evidenceSources.slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1).map((source) => {
-    const page = pageById.get(source.id);
-    if (!page) {
-      return { sourceId: source.id, content: source.summary.slice(0, 4_000) };
-    }
-    const structured = page.structuredItems.slice(0, 8).map((item) => [
-      item.name,
-      item.description,
-      item.category,
-      item.price ? `Price text: ${item.price} ${item.currency ?? ""}` : "",
-    ].filter(Boolean).join(" — ")).filter(Boolean);
-    return {
-      sourceId: source.id,
-      content: [
-        page.title ? `Title: ${page.title}` : "",
-        page.description ? `Description: ${page.description}` : "",
-        page.headings.length ? `Headings: ${page.headings.slice(0, 12).join(" | ")}` : "",
-        page.textExcerpt,
-        structured.length ? `Structured data: ${structured.join(" | ")}` : "",
-      ].filter(Boolean).join("\n").slice(0, 5_000),
-    };
-  });
+
+function compactJsonSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(compactJsonSchema);
+  if (!value || typeof value !== "object") return value;
+
+  const source = value as Record<string, unknown>;
+  const result: Record<string, unknown> = {};
+  for (const key of ["type", "enum", "required", "minimum", "maximum"] as const) {
+    if (source[key] !== undefined) result[key] = source[key];
+  }
+  if (source.properties && typeof source.properties === "object" && !Array.isArray(source.properties)) {
+    result.properties = Object.fromEntries(
+      Object.entries(source.properties as Record<string, unknown>)
+        .map(([key, child]) => [key, compactJsonSchema(child)]),
+    );
+  }
+  if (source.items !== undefined) result.items = compactJsonSchema(source.items);
+  return result;
 }
 
 function parseModelJson(raw: string): unknown {
@@ -191,25 +185,35 @@ export async function generateOnboardingAiCampaignDraft(
     };
   }
 
-  const websiteSources = research.evidenceSources.slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1);
+  const websiteSources = research.evidenceSources
+    .filter((source) =>
+      source.kind === "WEBSITE_HOME" ||
+      source.kind === "WEBSITE_ABOUT" ||
+      source.kind === "WEBSITE_PRODUCT" ||
+      source.kind === "WEBSITE_SERVICE" ||
+      source.kind === "WEBSITE_PRICING" ||
+      source.kind === "WEBSITE_FAQ" ||
+      source.kind === "WEBSITE_CONTACT" ||
+      source.kind === "OTHER",
+    )
+    .slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1)
+    .map((source) => ({
+      ...source,
+      title: source.title?.slice(0, 160) ?? null,
+      summary: source.summary.slice(0, 1_000),
+    }));
+  userInputSource.summary = profileSummary.slice(0, 2_800);
   const trustedEvidenceSources: AiCampaignSetupEvidenceSource[] = [
     userInputSource,
     ...websiteSources,
-  ];
-  const websiteSummaries = buildWebsiteEvidenceSummaries({
-    ...research,
-    evidenceSources: websiteSources,
-  });
-  const evidenceSummaries = [
-    { sourceId: userInputSource.id, content: profileSummary },
-    ...websiteSummaries,
   ];
 
   const userPrompt = buildBlueprintGenerationUserPrompt({
     intake,
     evidenceSources: trustedEvidenceSources,
-    evidenceSummaries,
     schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+    researchStatus: research.status,
+    researchLimitations: research.limitations.slice(0, 4).map((item) => item.slice(0, 180)),
   });
   const systemPrompt = [
     AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
@@ -217,8 +221,8 @@ export async function generateOnboardingAiCampaignDraft(
     "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
     "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
     "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
-    "Return a complete object that satisfies this exact JSON Schema:",
-    JSON.stringify(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA),
+    "Return a complete object matching the compact JSON contract below. The server independently validates all fields and enum values:",
+    JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
   ].join("\n\n");
 
   let raw: string;

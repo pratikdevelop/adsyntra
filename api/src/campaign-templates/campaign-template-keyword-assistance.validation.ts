@@ -147,9 +147,10 @@ export function validateModelCampaignTemplateKeywordSuggestions(
     );
   }
 
-  const existing = new Set(
-    request.existingKeywords.map((keyword) => keyword.toLocaleLowerCase()),
-  );
+  const existing = new Set([
+    ...request.existingKeywords,
+    ...(request.mode === "SUGGEST_MORE_KEYWORDS" ? request.sourceKeywords : []),
+  ].map((keyword) => keyword.toLocaleLowerCase()));
   const sourceSet = new Set(request.sourceKeywords);
   const usedSources = new Set<string>();
   const suggestions: CampaignTemplateKeywordSuggestion[] = [];

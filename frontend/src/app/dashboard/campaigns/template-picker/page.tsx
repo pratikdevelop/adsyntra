@@ -2172,7 +2172,7 @@ export default function CampaignTemplatePickerPage() {
 
               <TextField
                 value={query}
-                onChange={(e) => setQuery(e.target.value)
+                onChange={(e) => setQuery(e.target.value)}
                 size="small"
                 fullWidth
                 placeholder="Search templates by goal or use case…"

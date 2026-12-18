@@ -2455,6 +2455,9 @@ function CampaignBuilder({
   refresh: () => void;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const templateMetaFormatLocked =
+    start.kind === "restored" &&
+    prefill.metaSupportedCreativeFormats.length > 0;
   // Refresh availability without silently adding a new platform to a draft.
   const [defaults] = useState(() => selectTemplatePlatforms(start, connections).selected);
   const selection = useMemo(() => selectTemplatePlatforms(start, connections, explicit ?? defaults),
@@ -7629,6 +7632,13 @@ function CampaignBuilder({
       }
       if (!metaPrimaryText.trim() || !metaAdHeadline.trim()) {
         setError("Enter the Meta ad primary text and headline.");
+        return false;
+      }
+      if (
+        templateMetaFormatLocked &&
+        !prefill.metaSupportedCreativeFormats.includes(metaCreativeFormat)
+      ) {
+        setError("This template can only launch the Meta creative formats explicitly marked as supported. Choose another template to use a different format.");
         return false;
       }
       if (
@@ -19764,6 +19774,14 @@ function CampaignBuilder({
                       <div className={`${inputClass} flex items-center bg-blue-50 font-semibold text-blue-800`}>
                         Dynamic Product Catalog Template
                       </div>
+                    ) : templateMetaFormatLocked ? (
+                      <select value={metaCreativeFormat} disabled className={inputClass}>
+                        {prefill.metaSupportedCreativeFormats.map((format) => (
+                          <option key={format} value={format}>
+                            {format === "SINGLE_IMAGE" ? "Single image" : format.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
                     ) : (
                       <select
                         value={metaCreativeFormat}
@@ -19781,6 +19799,11 @@ function CampaignBuilder({
                           Carousel (2–5 ordered cards)
                         </option>
                       </select>
+                    )}
+                    {templateMetaFormatLocked && prefill.metaPreviewOnlyCreativeFormats.length > 0 && (
+                      <p className="mt-1 text-xs leading-5 text-amber-700">
+                        This template is launch-enabled for Single Image only. {prefill.metaPreviewOnlyCreativeFormats.map((format) => format.replace(/_/g, " ")).join(" and ")} remain preview-only.
+                      </p>
                     )}
                   </div>
                   <div>

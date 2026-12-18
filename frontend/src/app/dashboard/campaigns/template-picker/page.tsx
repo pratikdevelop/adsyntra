@@ -619,7 +619,30 @@ function PreviewDialog({
             </IconButton>
           </DialogTitle>
           <Box sx={{ px: { xs: 1, sm: 3 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 56, "& .MuiTabs-indicator": { height: 3, borderRadius: "3px 3px 0 0" }, "& .MuiTab-root": { minHeight: 56, px: 2.25, textTransform: "none", fontWeight: 750, fontSize: 13, borderRadius: "10px 10px 0 0", transition: "background .18s ease", "&.Mui-selected": { color: "primary.main", bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.12 : 0.055) } } }>
+            <Tabs
+              value={tab}
+              onChange={(_, v) => setTab(v)}
+              variant="scrollable"
+              scrollButtons="auto"
+              sx={{
+                minHeight: 56,
+                "& .MuiTabs-indicator": { height: 3, borderRadius: "3px 3px 0 0" },
+                "& .MuiTab-root": {
+                  minHeight: 56,
+                  px: 2.25,
+                  textTransform: "none",
+                  fontWeight: 750,
+                  fontSize: 13,
+                  borderRadius: "10px 10px 0 0",
+                  transition: "background .18s ease",
+                  "&.Mui-selected": {
+                    color: "primary.main",
+                    bgcolor: (theme) =>
+                      alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.12 : 0.055),
+                  },
+                },
+              }}
+            >
               <Tab label="Preview" /><Tab label="Ad copy" /><Tab label="Formats" />
               {template.marketingPlaybook && <Tab label="Strategy" />}
             </Tabs>

@@ -29,6 +29,7 @@ const MAX_MODEL_EVIDENCE_SOURCES = 5;
 const WEBSITE_RESEARCH_MAX_PAGES = 3;
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
 const GROQ_REQUEST_TIMEOUT_MS = 30_000;
+const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 2_500;
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
@@ -221,7 +222,8 @@ export async function generateOnboardingAiCampaignDraft(
     "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
     "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
     "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
-    "Return a complete object matching the compact JSON contract below. The server independently validates all fields and enum values:",
+    "Return a complete object matching the compact JSON contract below. The server independently validates all fields and enum values.",
+    "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
     JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
   ].join("\n\n");
 
@@ -236,9 +238,9 @@ export async function generateOnboardingAiCampaignDraft(
           { role: "user", content: userPrompt },
         ],
         temperature: 0.15,
-        // Keep prompt + reserved completion budget below the 8K TPM on-demand tier.
-        // The observed prompt used ~1.9K tokens, so 4K leaves safe headroom.
-        max_completion_tokens: 4_000,
+        // Groq's on-demand TPM preflight accounts for the request context and
+        // reserved completion together. Keep the output reservation bounded.
+        max_completion_tokens: GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS,
         ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
           ? { reasoning_format: "hidden", reasoning_effort: "low" }
           : {}),
@@ -277,6 +279,9 @@ export async function generateOnboardingAiCampaignDraft(
       message: providerMessage.slice(0, 500),
       status: providerStatus,
       model: GROQ_TEXT_MODEL,
+      systemPromptChars: systemPrompt.length,
+      userPromptChars: userPrompt.length,
+      maxCompletionTokens: GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS,
     });
 
     if (providerStatus === 401 || providerStatus === 403) {
@@ -286,7 +291,7 @@ export async function generateOnboardingAiCampaignDraft(
       throw new AiCampaignDraftGenerationError("Groq rate limit or usage quota reached. Wait briefly, check your Groq limits, and retry.", 429);
     }
     if (providerStatus === 413) {
-      throw new AiCampaignDraftGenerationError("The AI request exceeded Groq's token-per-minute limit. The output budget has been reduced; retry the draft. If this continues, reduce the website evidence included in your Business Profile.", 413);
+      throw new AiCampaignDraftGenerationError("The AI request still exceeds Groq's 8K tokens-per-minute limit. AdSyntra now sends a smaller schema and deduplicated website evidence; retry once with the latest API code. If it persists, check the logged prompt sizes and lower the configured model's request budget further.", 413);
     }
     if (providerStatus === 400) {
       throw new AiCampaignDraftGenerationError("Groq rejected the AI request. Check GROQ_TEXT_MODEL and the API log for the provider validation message.", 502);

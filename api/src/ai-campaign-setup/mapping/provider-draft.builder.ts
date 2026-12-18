@@ -49,6 +49,8 @@ export interface ProviderDraftField {
     minLength?: number;
     maxLength?: number;
     acceptedValues?: string[];
+    minValue?: number;
+    maxValue?: number;
     note?: string;
   };
   note?: string;
@@ -101,6 +103,15 @@ function getConstraintErrors(
       if (oversized.length) errors.push(`Each text item must be ${constraints.maxLength} characters or fewer.`);
     }
     return errors;
+  }
+
+  if (typeof value === "number") {
+    if (constraints.minValue !== undefined && value < constraints.minValue) {
+      errors.push(`Enter a value of at least ${constraints.minValue}.`);
+    }
+    if (constraints.maxValue !== undefined && value > constraints.maxValue) {
+      errors.push(`Enter a value no greater than ${constraints.maxValue}.`);
+    }
   }
 
   if (typeof value === "string") {
@@ -201,6 +212,7 @@ function googleFields(
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
     field("campaign.budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
+      constraints: { minValue: 0.01 },
       note: "Advertiser must enter a budget. The model must not set spend.",
     }),
     field("campaign.budget.currencyCode", "Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
@@ -213,12 +225,15 @@ function googleFields(
       note: "Choose a provider-supported strategy. AdSyntra will validate any target requirements before the create request.",
     }),
     field("campaign.bidding.targetCpa", "Target CPA", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only when the selected strategy uses a target CPA. Enter an amount in the selected account currency.",
     }),
     field("campaign.bidding.targetRoas", "Target ROAS", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only when the selected strategy uses a target ROAS. Enter a ratio, not a currency amount.",
     }),
     field("campaign.bidding.maxCpc", "Maximum CPC bid", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only for supported Manual CPC configurations. Enter an amount in the selected account currency.",
     }),
     field("campaign.optimizationIntent", "Optimization intent", "CAMPAIGN", "AI_PROPOSABLE", capability.selectedOptimizationIntent, {
@@ -440,9 +455,11 @@ function metaFields(
       note: "Choose campaign-level or Ad Set-level budgeting; do not configure both.",
     }),
     field("campaign.budget.amount", "Campaign budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only when campaign-level budget is selected.",
     }),
     field("adSets[0].budget.amount", "Ad Set budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only when Ad Set-level budget is selected.",
     }),
     field("adSets[0].budget.currencyCode", "Ad Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
@@ -462,9 +479,11 @@ function metaFields(
       note: "Choose only a bidding strategy currently returned by the capability registry for this objective and optimization goal.",
     }),
     field("adSets[0].bidAmount", "Bid amount / cost cap", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only for bid strategies that require an advertiser-set bid or cost cap. Units must be normalized using the Ad Account currency.",
     }),
     field("adSets[0].targetRoas", "Target ROAS", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 0.01 },
       note: "Required only when the chosen Meta bid strategy and optimization goal support a minimum ROAS target.",
     }),
     field("adSets[0].schedule.startTime", "Start time", "AD_SET", "ADVERTISER_REQUIRED", null, {
@@ -650,8 +669,8 @@ function validateEditableValue(
   if (kind === "string" && typeof value !== "string") {
     throw new ProviderDraftFieldUpdateError(`${field.label} must be text.`);
   }
-  if (kind === "number" && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
-    throw new ProviderDraftFieldUpdateError(`${field.label} must be a valid non-negative number.`);
+  if (kind === "number" && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+    throw new ProviderDraftFieldUpdateError(`${field.label} must be a valid positive number.`);
   }
   if (kind === "boolean" && typeof value !== "boolean") {
     throw new ProviderDraftFieldUpdateError(`${field.label} must be enabled or disabled.`);

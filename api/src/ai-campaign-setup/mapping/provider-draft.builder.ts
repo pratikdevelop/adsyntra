@@ -401,7 +401,7 @@ function googleFields(
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
-      field("campaign.budget.period", "Budget period", "BUDGET", "ADVERTISER_REQUIRED", "DAILY", {
+      field("campaign.budget.period", "Budget period", "BUDGET", "ADVERTISER_REQUIRED", null, {
         required: true,
         constraints: { acceptedValues: ["DAILY", "CUSTOM_PERIOD"] },
         requiresConfirmation: true,
@@ -594,11 +594,11 @@ function metaFields(
       constraints: { acceptedValues: resolution.allowedBiddingStrategies.map((item) => item.value) },
       note: "Choose only a bidding strategy currently returned by the capability registry for this objective and optimization goal.",
     }),
-    field("adSets[0].bidAmount", "Bid amount / cost cap", "AD_SET", "ADVERTISER_REQUIRED", null, {
+    field("adSets[0].bidAmountInput", "Bid amount / cost cap", "AD_SET", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 0.01 },
       note: "Required only for bid strategies that require an advertiser-set bid or cost cap. Units must be normalized using the Ad Account currency.",
     }),
-    field("adSets[0].targetRoas", "Target ROAS", "AD_SET", "ADVERTISER_REQUIRED", null, {
+    field("adSets[0].bidConstraints.roasAverageFloor", "Minimum ROAS constraint", "AD_SET", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 0.01 },
       note: "Required only when the chosen Meta bid strategy and optimization goal support a minimum ROAS target.",
     }),

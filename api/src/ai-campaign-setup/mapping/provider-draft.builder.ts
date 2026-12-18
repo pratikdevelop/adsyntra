@@ -38,6 +38,7 @@ export interface ProviderDraftField {
   value: ProviderDraftFieldValue;
   required: boolean;
   blocking: boolean;
+  requiresConfirmation: boolean;
   editable: boolean;
   source: "AI_BLUEPRINT" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
   evidenceIds?: string[];
@@ -81,7 +82,7 @@ function field(
   resource: ProviderDraftField["resource"],
   requirement: ProviderDraftRequirement,
   value: ProviderDraftFieldValue,
-  options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable">> = {},
+  options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation">> = {},
 ): ProviderDraftField {
   const state: ProviderDraftFieldState =
     requirement === "UNSUPPORTED" ? "BLOCKED" :
@@ -100,6 +101,7 @@ function field(
     value,
     required: options.required ?? false,
     blocking,
+    requiresConfirmation: options.requiresConfirmation ?? requirement === "AI_PROPOSABLE",
     editable: options.editable ?? (requirement !== "SYSTEM_DERIVED" && requirement !== "ACCOUNT_LOOKUP_REQUIRED" && requirement !== "UNSUPPORTED"),
     source:
       requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
@@ -171,6 +173,10 @@ function googleFields(
     field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, {
       note: "Optional unless required by the selected campaign/budget mode.",
     }),
+    field("campaign.conversionActions", "Conversion goals and actions", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: ["CONVERSIONS", "CONVERSION_VALUE"].includes(recommendation.optimizationIntent),
+      note: "Resolve eligible conversion goals/actions from the selected Google Ads customer. Do not assume website tracking is configured.",
+    }),
     field("campaign.targeting.locations", "Included and excluded locations", "TARGETING", "ADVERTISER_REQUIRED", [
       ...blueprint.targeting.includedLocations.map((item) => item.name),
       ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
@@ -192,6 +198,14 @@ function googleFields(
         note: "Themes are not executable keywords. Review and expand into exact keyword text and match types.",
       }),
       field("adGroups[0].negativeKeywordThemes", "Negative keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.negativeKeywordThemes),
+      field("adGroups[0].keywordMatchType", "Keyword match type", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: { acceptedValues: ["EXACT", "PHRASE", "BROAD"] },
+        note: "Advertiser chooses match type; AI keyword themes are not executable criteria.",
+      }),
+      field("adGroups[0].defaultCpc", "Default maximum CPC", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
+        note: "Required only for a compatible Manual CPC setup; do not set for automated bidding.",
+      }),
       field("ads[0].responsiveSearch.headlines", "Responsive Search Ad headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
@@ -229,6 +243,16 @@ function googleFields(
       field("ads[0].responsiveDisplay.businessName", "Advertiser business name", "AD", "USER_INPUT", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
       field("assets.landscapeImage", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
       field("assets.squareImage", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
+      field("adGroups[0].audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
+        evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
+        note: "Review as audience ideas; resolve to eligible account audiences or supported targeting criteria.",
+      }),
+      field("adGroups[0].audienceResources", "Eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Optional account-owned audience resources must be selected from authenticated Google Ads lookups.",
+      }),
+      field("campaign.targeting.languages", "Display language targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
+        note: "Display-only optional selection. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
+      }),
       field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true }),
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
@@ -269,6 +293,10 @@ function googleFields(
       field("assetGroups[0].audienceSignals", "Audience signals", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
         evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
         note: "Signals for Google's automation, not strict audience restrictions.",
+      }),
+      field("campaign.conversionGoals", "Conversion goals", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        required: ["CONVERSIONS", "CONVERSION_VALUE"].includes(recommendation.optimizationIntent),
+        note: "Resolve account conversion goals and eligible actions; account tracking configuration is not inferred from website research.",
       }),
     );
   } else {
@@ -312,7 +340,11 @@ function metaFields(
     }),
     field("campaign.specialAdCategories", "Special Ad Category declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
-      note: "Advertiser must explicitly declare applicable categories or confirm that the campaign has none. Apply category-specific targeting rules.",
+      constraints: { acceptedValues: ["NONE", "HOUSING", "EMPLOYMENT", "CREDIT", "SOCIAL_ISSUES_ELECTIONS_POLITICS"] },
+      note: "Advertiser must explicitly declare applicable categories or confirm NONE. Apply category-specific targeting rules.",
+    }),
+    field("campaign.specialAdCategoryCountries", "Special Ad Category countries", "CAMPAIGN", "ADVERTISER_REQUIRED", [], {
+      note: "Required only when the selected category and provider rules require country declarations.",
     }),
     field("campaign.buyingType", "Buying type", "CAMPAIGN", "SYSTEM_DERIVED", "AUCTION", {
       required: true,
@@ -362,10 +394,15 @@ function metaFields(
         ...blueprint.targeting.includedLocations.flatMap((item) => item.evidenceIds),
         ...blueprint.targeting.excludedLocations.flatMap((item) => item.evidenceIds),
       ])],
+      requiresConfirmation: true,
       note: "Must be advertiser-confirmed and resolved into Meta's targeting schema. Respect Special Ad Category restrictions.",
     }),
-    field("adSets[0].targeting.audiences", "Audience selections", "TARGETING", "ADVERTISER_REQUIRED", [], {
-      note: "Audience themes are ideas only; select eligible account-owned audiences or supported detailed targeting.",
+    field("adSets[0].targeting.audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
+      evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
+      note: "Suggestions for review only; do not translate themes directly into sensitive or protected-trait targeting.",
+    }),
+    field("adSets[0].targeting.audiences", "Eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Select only eligible custom/saved audiences returned for the chosen Ad Account.",
     }),
     field("ads[0].identity.pageId", "Facebook Page identity", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
@@ -375,12 +412,16 @@ function metaFields(
       note: "Resolve an eligible linked identity when required by the selected placement.",
     }),
     field("ads[0].measurement.pixelOrDatasetId", "Pixel / Dataset", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: destination === "WEBSITE" && recommendation.objective === "OUTCOME_SALES",
+      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
       note: "Resolve an eligible account-owned Pixel/Dataset for website conversion use cases. Existence does not prove event health.",
     }),
     field("ads[0].measurement.conversionEvent", "Conversion event", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: destination === "WEBSITE" && recommendation.objective === "OUTCOME_SALES",
+      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
       note: "Resolve an event or Custom Conversion supported by the selected account and objective.",
+    }),
+    field("ads[0].destination.url", "Website destination URL", "AD", "ADVERTISER_REQUIRED", destination === "WEBSITE" ? blueprint.businessProfile.websiteUrl : null, {
+      required: destination === "WEBSITE",
+      note: "Advertiser confirms the exact HTTPS destination. Validate destination compatibility again immediately before create.",
     }),
     field("ads[0].destination.instantFormId", "Page-owned Instant Form", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: destination === "INSTANT_FORM",
@@ -404,7 +445,8 @@ function metaFields(
     }),
     field("ads[0].creative.callToAction", "Call to action", "CREATIVE", "ADVERTISER_REQUIRED", null, {
       required: true,
-      note: "Choose from the allowed CTA values for the selected destination and objective.",
+      constraints: { acceptedValues: ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_QUOTE", "DOWNLOAD", "INSTALL_MOBILE_APP", "APPLY_NOW", "SUBSCRIBE", "MESSAGE_PAGE", "INSTAGRAM_MESSAGE", "WHATSAPP_MESSAGE"] },
+      note: "Choose a CTA compatible with the selected destination and objective.",
     }),
     field("ads[0].creative.image", "Image asset", "ASSET", "ADVERTISER_REQUIRED", null, {
       required: true,

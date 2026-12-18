@@ -3,19 +3,23 @@ import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
 import {
   AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
-  AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
-  AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
-  buildBlueprintGenerationUserPrompt,
-  createUserInputEvidenceSource,
-  resolveBlueprintCampaignCapabilities,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
+} from "./ai-campaign-setup.validation.js";
+import { AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA } from "./ai-campaign-setup.schema.js";
+import {
   type AiCampaignBlueprint,
   type AiCampaignCapabilityResolution,
   type AiCampaignSetupEvidenceSource,
   type AiCampaignSetupGoal,
   type AiCampaignSetupProvider,
-} from "./index.js";
+} from "./ai-campaign-setup.types.js";
+import {
+  AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
+  buildBlueprintGenerationUserPrompt,
+} from "./prompts/blueprint-generation.v1.js";
+import { createUserInputEvidenceSource } from "./ai-campaign-setup.validation.js";
+import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capability.resolver.js";
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
@@ -117,12 +121,6 @@ function buildWebsiteEvidenceSummaries(research: WebsiteResearchResult): Array<{
       ].filter(Boolean).join("\n").slice(0, 5_000),
     };
   });
-}
-
-function toResearchStatus(status: WebsiteResearchResult["status"]): "COMPLETE" | "PARTIAL" | "UNAVAILABLE" {
-  if (status === "COMPLETE") return "COMPLETE";
-  if (status === "PARTIAL") return "PARTIAL";
-  return "UNAVAILABLE";
 }
 
 function parseModelJson(raw: string): unknown {

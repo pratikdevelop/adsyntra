@@ -16871,11 +16871,10 @@ function CampaignBuilder({
                             ))}
                           </Alert>
                         )}
-                        {templateKeywordRequirements.length > 0 && (
-                          <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
+                        <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="text-xs font-semibold text-violet-950">
-                                Keyword ideas from your selected template
+                                AI keyword suggestions
                               </p>
                               <div className="flex flex-wrap gap-2">
                                 <button
@@ -16894,18 +16893,20 @@ function CampaignBuilder({
                                 >
                                   {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={addTemplateKeywordSuggestions}
-                                  disabled={keywordAiLoading}
-                                  className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
-                                >
-                                  Add valid template themes
-                                </button>
+                                {templatePositiveKeywordThemes.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={addTemplateKeywordSuggestions}
+                                    disabled={keywordAiLoading}
+                                    className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
+                                  >
+                                    Add valid template themes
+                                  </button>
+                                )}
                               </div>
                             </div>
                             <p className="mt-1 text-xs text-violet-900">
-                              AI can make the template themes more specific to your business or suggest additional search phrases. Nothing is added automatically; review each suggestion before adding it.
+                              Refine selected template themes or request additional ideas based on your business and the keywords already entered. AI suggestions are never added automatically.
                             </p>
                             {templatePositiveKeywordThemes.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1">
@@ -16968,8 +16969,7 @@ function CampaignBuilder({
                                 })}
                               </div>
                             )}
-                          </div>
-                        )}
+                        </div>
                       </div>
                       <div className="sm:col-span-2">
                         <label className={labelClass}>

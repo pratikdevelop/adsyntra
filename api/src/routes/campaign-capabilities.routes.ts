@@ -194,7 +194,7 @@ router.post("/preflight", async (req: Request, res: Response) => {
       checkedAt: new Date().toISOString(),
       overallStatus,
       providers,
-      notice: "This preflight does not create or modify provider resources. Google still requires its provider validate-only request; Meta checks the selected account, permissions and configured campaign prerequisites. Final live eligibility remains subject to provider validation and the campaign creation gate.",
+      notice: "This preflight does not create or modify provider resources. Google still requires its provider validate-only request. Meta checks the selected account, ads_management and pages_show_list permissions, Page identity and campaign resources; Instant Form Lead Ads additionally require pages_manage_ads and pages_read_engagement. Final live eligibility remains subject to the configured Meta Login for Business scopes, provider validation and the campaign creation gate.",
     });
   } catch (error) {
     if (error instanceof CampaignRequestValidationError) {

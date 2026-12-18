@@ -123,10 +123,23 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
     return result(false, "This Meta objective, optimization goal and destination combination is not enabled for live template launch. Use a supported Website traffic/sales setup or a Page-owned Instant Form lead setup.");
   }
 
+  const pageId = readString(creative, "pageId", "page_id");
+  if (!pageId || !/^\d+$/.test(pageId)) {
+    return result(false, "Select a Facebook Page with advertising access before creating a Meta ad.");
+  }
+
   const destinationUrl = readString(destination, "url", "destinationUrl", "destination_url") ??
     readString(creative, "destinationUrl", "destination_url");
-  if (destinationType === "WEBSITE" && !destinationUrl) {
-    return result(false, "A verified HTTPS Website destination is required for this Meta template.");
+  if (destinationType === "WEBSITE") {
+    let isHttps = false;
+    try {
+      isHttps = new URL(destinationUrl).protocol === "https:";
+    } catch {
+      isHttps = false;
+    }
+    if (!isHttps) {
+      return result(false, "A valid HTTPS Website destination is required for this Meta template.");
+    }
   }
   if (destinationType === "INSTANT_FORM") {
     const formId = readString(destination, "instantFormId", "instant_form_id") ??
@@ -185,6 +198,24 @@ export function evaluateCampaignCreateGate(
     }
 
     if (provider === "metaAds") {
+      const configuration = asRecord(configurationValue);
+      const ad = asRecord(configuration?.ad);
+      const creative = asRecord(configuration?.creative) ??
+        asRecord(ad?.creativeDraft) ??
+        asRecord(ad?.creative_draft);
+      const creativeFormat = readString(creative, "format", "creativeFormat").toUpperCase();
+      if (
+        creativeFormat === "CATALOG_TEMPLATE" &&
+        process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() === "true"
+      ) {
+        return {
+          allowed: true,
+          capability,
+          reason: null,
+          warning: "Meta Catalog Dynamic Product Ads use the separate Catalog/Product Set live-creation gate and retain their own account/resource checks.",
+        };
+      }
+
       const support = evaluateMetaLiveCreationSupport(configurationValue);
       if (support.allowed) {
         return {

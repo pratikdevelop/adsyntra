@@ -137,6 +137,9 @@ export interface CampaignTemplateMarketingPlaybook {
       supportedCreativeFormats?: CampaignCreativeFormat[];
       /** Formats that may be planned or previewed but are not enabled for live launch from this template. */
       previewOnlyCreativeFormats?: CampaignCreativeFormat[];
+      /** Full provider-native format requirements, split by launch support for accurate preview. */
+      supportedCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      previewOnlyCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
       rationale: string;
       destinationIntent: string;
       prerequisites: string[];

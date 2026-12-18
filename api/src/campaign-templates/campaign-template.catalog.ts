@@ -4,6 +4,7 @@ import type {
   CampaignCreativeStyle,
   CampaignStarterTemplate,
   CampaignTemplateCreativeRequirement,
+  CampaignCreativeFormat,
   CampaignCreativeFormatTemplate,
   CampaignTemplateHierarchy,
   GoogleCampaignAdTemplate,
@@ -222,8 +223,8 @@ function buildMetaCreativeFormats(adId: string): CampaignCreativeFormatTemplate[
       placementRequirements: [{ placement: "META_FEED", aspectRatios: ["1:1"], minAssets: 2 }],
       copyRequirements,
     },
-  ]; 
-    return formats.filter((format) => format.format === "SINGLE_IMAGE");
+  ];
+  return formats;
 }
 
 
@@ -463,6 +464,8 @@ function buildCampaignTemplateHierarchy(
           }],
           creativeFormats: buildMetaCreativeFormats(
             `${item.id}-meta-${setKey}-${variant}`,
+          ).filter((format) =>
+            item.marketingPlaybook?.providerPlans.metaAds?.supportedCreativeFormats?.includes(format.format) === true,
           ),
         });
         return {
@@ -936,21 +939,35 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
     (hasPlaybook || item.id === "general-website-traffic" ? "ACTIVE" as const : "DEPRECATED" as const);
   const sourceMetaPlan = item.marketingPlaybook?.providerPlans.metaAds;
   const metaPlanMatchesSharedObjective = !sourceMetaPlan || sourceMetaPlan.objective === item.objective;
-  const metaPlan_1 = sourceMetaPlan && !metaPlanMatchesSharedObjective
+  const metaPlan = sourceMetaPlan && !metaPlanMatchesSharedObjective
     ? {
         ...sourceMetaPlan,
         availability: "PREVIEW_ONLY" as const,
         supportedCreativeFormats: [],
-        previewOnlyCreativeFormats: ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"] as const,
+        previewOnlyCreativeFormats: ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"] as CampaignCreativeFormat[],
         limitation: `The Meta ${sourceMetaPlan.objective.replace(/_/g, " ")} plan does not match this template's shared ${item.objective.replace(/_/g, " ")} campaign objective. It is preview-only until the provider-specific objective can be handed off independently.`,
       }
     : sourceMetaPlan;
+  const metaFormatDetails = sourceMetaPlan
+    ? buildMetaCreativeFormats(`${item.id}-meta-format-spec`)
+    : [];
+  const metaPlanWithFormatDetails = metaPlan
+    ? {
+        ...metaPlan,
+        supportedCreativeFormatDetails: metaFormatDetails.filter((format) =>
+          metaPlan.supportedCreativeFormats?.includes(format.format) === true,
+        ),
+        previewOnlyCreativeFormatDetails: metaFormatDetails.filter((format) =>
+          metaPlan.previewOnlyCreativeFormats?.includes(format.format) === true,
+        ),
+      }
+    : undefined;
   const marketingPlaybook = item.marketingPlaybook
     ? {
       ...item.marketingPlaybook,
       providerPlans: {
         ...item.marketingPlaybook.providerPlans,
-        ...(metaPlan_1 ? { metaAds: metaPlan_1 } : {}),
+        ...(metaPlanWithFormatDetails ? { metaAds: metaPlanWithFormatDetails } : {}),
       },
       schemaVersion: 2 as const,
       version: item.marketingPlaybook.version ?? "1.1.0",
@@ -959,9 +976,9 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
       supportedObjectives: [item.objective],
     }
     : undefined;
-  const metaPlan = marketingPlaybook?.providerPlans.metaAds;
-  const canLaunchMetaFromTemplate = metaPlan?.availability === "SUPPORTED" &&
-    metaPlan.supportedCreativeFormats?.includes("SINGLE_IMAGE") === true;
+  const normalizedMetaPlan = marketingPlaybook?.providerPlans.metaAds;
+  const canLaunchMetaFromTemplate = normalizedMetaPlan?.availability === "SUPPORTED" &&
+    normalizedMetaPlan.supportedCreativeFormats?.includes("SINGLE_IMAGE") === true;
   const providers = canLaunchMetaFromTemplate
     ? [...new Set([...item.providers, "metaAds" as CampaignTemplateProvider])]
     : item.providers;

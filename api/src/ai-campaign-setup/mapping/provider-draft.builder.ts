@@ -193,8 +193,9 @@ function baseFields(
 
 function googleFields(
   blueprint: AiCampaignBlueprint,
-  campaignType: string,
+  capability: AiCampaignCapabilityResolution["providers"]["googleAds"],
 ): ProviderDraftField[] {
+  const campaignType = capability.builderCampaignType ?? "";
   const recommendation = blueprint.providerRecommendations.googleAds;
   const fields: ProviderDraftField[] = [
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
@@ -208,11 +209,23 @@ function googleFields(
     }),
     field("campaign.bidding.strategy", "Bidding strategy", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
-      note: "Choose a provider-supported strategy and supply any required target. An optimization goal is not itself a bidding strategy.",
+      constraints: { acceptedValues: capability.allowedBiddingStrategies.map((item) => item.value) },
+      note: "Choose a provider-supported strategy. AdSyntra will validate any target requirements before the create request.",
     }),
-    field("campaign.optimizationIntent", "Optimization intent", "CAMPAIGN", "AI_PROPOSABLE", recommendation.optimizationIntent === "UNKNOWN" ? null : recommendation.optimizationIntent, {
+    field("campaign.bidding.targetCpa", "Target CPA", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      note: "Required only when the selected strategy uses a target CPA. Enter an amount in the selected account currency.",
+    }),
+    field("campaign.bidding.targetRoas", "Target ROAS", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      note: "Required only when the selected strategy uses a target ROAS. Enter a ratio, not a currency amount.",
+    }),
+    field("campaign.bidding.maxCpc", "Maximum CPC bid", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      note: "Required only for supported Manual CPC configurations. Enter an amount in the selected account currency.",
+    }),
+    field("campaign.optimizationIntent", "Optimization intent", "CAMPAIGN", "AI_PROPOSABLE", capability.selectedOptimizationIntent, {
       required: true,
-      note: "Candidate only; validate against the selected campaign type and account.",
+      constraints: { acceptedValues: capability.allowedOptimizationOptions.map((item) => item.value) },
+      note: "Candidate selected from the current capability registry; advertiser must confirm the goal.",
+      requiresConfirmation: true,
     }),
     field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, {
       note: "Optional unless required by the selected campaign/budget mode.",
@@ -266,6 +279,7 @@ function googleFields(
       }),
       field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, {
         required: true,
+        requiresConfirmation: true,
         note: "Advertiser must confirm the exact landing page for this campaign.",
       }),
     );
@@ -301,7 +315,7 @@ function googleFields(
       field("campaign.targeting.languages", "Display language targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
         note: "Display-only optional selection. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
       }),
-      field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true }),
+      field("ads[0].finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
@@ -445,6 +459,13 @@ function metaFields(
     }),
     field("adSets[0].bidStrategy", "Bid strategy", "AD_SET", "ADVERTISER_REQUIRED", null, {
       constraints: { acceptedValues: resolution.allowedBiddingStrategies.map((item) => item.value) },
+      note: "Choose only a bidding strategy currently returned by the capability registry for this objective and optimization goal.",
+    }),
+    field("adSets[0].bidAmount", "Bid amount / cost cap", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      note: "Required only for bid strategies that require an advertiser-set bid or cost cap. Units must be normalized using the Ad Account currency.",
+    }),
+    field("adSets[0].targetRoas", "Target ROAS", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      note: "Required only when the chosen Meta bid strategy and optimization goal support a minimum ROAS target.",
     }),
     field("adSets[0].schedule.startTime", "Start time", "AD_SET", "ADVERTISER_REQUIRED", null, {
       note: "Optional unless chosen budget/delivery setup requires a schedule.",
@@ -490,6 +511,7 @@ function metaFields(
     }),
     field("ads[0].destination.url", "Website destination URL", "AD", "ADVERTISER_REQUIRED", destination === "WEBSITE" ? blueprint.businessProfile.websiteUrl : null, {
       required: destination === "WEBSITE",
+      requiresConfirmation: destination === "WEBSITE",
       note: "Advertiser confirms the exact HTTPS destination. Validate destination compatibility again immediately before create.",
     }),
     field("ads[0].destination.instantFormId", "Page-owned Instant Form", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
@@ -556,7 +578,7 @@ function buildProviderDraft(
 
   const campaignType = capability.builderCampaignType;
   const fields = provider === "googleAds"
-    ? (campaignType ? googleFields(blueprint, campaignType) : [])
+    ? (campaignType ? googleFields(blueprint, capability) : [])
     : campaignType ? metaFields(blueprint, capability) : [];
   if (provider === "googleAds" && !["SEARCH", "DISPLAY", "PERFORMANCE_MAX"].includes(campaignType ?? "")) {
     if (status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED") status = "PREVIEW_ONLY";

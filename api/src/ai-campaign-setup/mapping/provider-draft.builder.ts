@@ -25,6 +25,7 @@ export type ProviderDraftFieldState =
   | "MISSING"
   | "LOOKUP_PENDING"
   | "SYSTEM_DERIVED"
+  | "INVALID"
   | "BLOCKED";
 
 export type ProviderDraftFieldValue = string | number | boolean | string[] | null;
@@ -51,6 +52,7 @@ export interface ProviderDraftField {
     note?: string;
   };
   note?: string;
+  validationMessages?: string[];
 }
 
 export interface ProviderCampaignDraft {
@@ -76,6 +78,46 @@ export interface AiProviderCampaignDrafts {
   providers: Record<AiCampaignSetupProvider, ProviderCampaignDraft>;
 }
 
+function getConstraintErrors(
+  value: ProviderDraftFieldValue,
+  constraints: ProviderDraftField["constraints"] | undefined,
+): string[] {
+  if (value === null || !constraints) return [];
+  const errors: string[] = [];
+
+  if (Array.isArray(value)) {
+    if (constraints.minItems !== undefined && value.length < constraints.minItems) {
+      errors.push(`Provide at least ${constraints.minItems} items.`);
+    }
+    if (constraints.maxItems !== undefined && value.length > constraints.maxItems) {
+      errors.push(`Use no more than ${constraints.maxItems} items.`);
+    }
+    if (constraints.acceptedValues?.length) {
+      const unsupported = value.filter((item) => !constraints.acceptedValues?.includes(item));
+      if (unsupported.length) errors.push(`Unsupported values: ${unsupported.join(", ")}.`);
+    }
+    if (constraints.maxLength !== undefined) {
+      const oversized = value.filter((item) => item.length > constraints.maxLength!);
+      if (oversized.length) errors.push(`Each text item must be ${constraints.maxLength} characters or fewer.`);
+    }
+    return errors;
+  }
+
+  if (typeof value === "string") {
+    if (constraints.minLength !== undefined && value.length < constraints.minLength) {
+      errors.push(`Enter at least ${constraints.minLength} characters.`);
+    }
+    if (constraints.maxLength !== undefined && value.length > constraints.maxLength) {
+      errors.push(`Use no more than ${constraints.maxLength} characters.`);
+    }
+    if (constraints.acceptedValues?.length && !constraints.acceptedValues.includes(value)) {
+      errors.push(`Choose one of: ${constraints.acceptedValues.join(", ")}.`);
+    }
+  }
+
+  return errors;
+}
+
 function field(
   path: string,
   label: string,
@@ -84,12 +126,16 @@ function field(
   value: ProviderDraftFieldValue,
   options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation">> = {},
 ): ProviderDraftField {
+  const validationMessages = getConstraintErrors(value, options.constraints);
+  const missingValue = value === null || (Array.isArray(value) && value.length === 0);
   const state: ProviderDraftFieldState =
     requirement === "UNSUPPORTED" ? "BLOCKED" :
     requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "LOOKUP_PENDING" :
     requirement === "SYSTEM_DERIVED" ? "SYSTEM_DERIVED" :
-    value === null || (Array.isArray(value) && value.length === 0) ? "MISSING" : "PROPOSED";
+    missingValue ? "MISSING" :
+    validationMessages.length ? "INVALID" : "PROPOSED";
   const blocking = requirement === "UNSUPPORTED" ||
+    validationMessages.length > 0 ||
     ((options.required ?? false) && (state === "MISSING" || state === "LOOKUP_PENDING" || state === "BLOCKED"));
 
   return {
@@ -111,6 +157,7 @@ function field(
     ...(options.evidenceIds?.length ? { evidenceIds: options.evidenceIds } : {}),
     ...(options.constraints ? { constraints: options.constraints } : {}),
     ...(options.note ? { note: options.note } : {}),
+    ...(validationMessages.length ? { validationMessages } : {}),
   };
 }
 

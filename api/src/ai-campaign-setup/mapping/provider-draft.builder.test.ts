@@ -104,7 +104,10 @@ test("uses the Google Performance Max asset-group hierarchy and leaves missing r
   assert.equal(pmax.fields.some((item) => item.path.startsWith("adGroups[")), false);
   assert.deepEqual(fieldByPath(pmax, "assetGroups[0].longHeadlines").value, []);
   assert.equal(fieldByPath(pmax, "assetGroups[0].longHeadlines").blocking, true);
-  assert.equal(fieldByPath(pmax, "assetGroups[0].logoSquare").state, "MISSING");
+  assert.equal(fieldByPath(pmax, "assetGroups[0].landscapeMarketingImages").state, "MISSING");
+  assert.equal(fieldByPath(pmax, "assetGroups[0].squareMarketingImages").state, "MISSING");
+  assert.equal(fieldByPath(pmax, "campaign.brandGuidelinesEnabled").blocking, true);
+  assert.equal(fieldByPath(pmax, "campaign.assets.squareLogo").blocking, true);
   assert.equal(fieldByPath(pmax, "campaign.budget.amount").value, null);
 });
 

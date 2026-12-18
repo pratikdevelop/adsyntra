@@ -69,6 +69,34 @@ test("validates the v1 blueprint and replaces model evidence with trusted server
   assert.equal(validated.status, "NEEDS_USER_INPUT");
 });
 
+test("allows the model to omit an unused trusted website source and restores the full trusted source list", () => {
+  const websiteSource = {
+    id: "website-page-002",
+    kind: "WEBSITE_ABOUT" as const,
+    url: "https://example.com/about",
+    title: "About the business",
+    retrievedAt: "2026-12-18T10:00:00.000Z",
+    summary: "Verified server-side extraction summary for the about page.",
+    trustLevel: "MEDIUM" as const,
+  };
+  const blueprint = blueprintFixture();
+
+  // The model used the user-provided source but did not need to cite this
+  // additional website page. This is valid; unknown or altered sources still fail.
+  blueprint.research.sources = [structuredClone(trustedEvidence[0]!)];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: [...trustedEvidence, websiteSource],
+  });
+
+  assert.deepEqual(
+    validated.research.sources.map((source) => source.id),
+    [trustedEvidence[0]!.id, websiteSource.id],
+  );
+  assert.equal(validated.research.sources[1]?.summary, websiteSource.summary);
+});
+
 test("rejects model-invented budgets and unknown evidence IDs", () => {
   const withBudget = blueprintFixture();
   withBudget.campaignDefaults.dailyBudgetMinor = 50000;

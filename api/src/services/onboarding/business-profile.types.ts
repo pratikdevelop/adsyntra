@@ -21,6 +21,13 @@ export interface BusinessAddress {
   countryCode: string;
 }
 
+export interface BusinessMarketingContext {
+  productOrService?: string;
+  targetCustomer?: string;
+  differentiator?: string;
+  workflow?: string;
+}
+
 export interface BusinessProfileFields {
   businessName: string;
   industry: BusinessIndustry;
@@ -34,4 +41,5 @@ export interface BusinessProfileFields {
   timezone: string;
   currency: string;
   description?: string;
+  marketingContext?: BusinessMarketingContext;
 }

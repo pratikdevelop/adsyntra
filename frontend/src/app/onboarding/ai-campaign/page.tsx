@@ -82,11 +82,37 @@ interface Blueprint {
   };
 }
 
+interface ProviderDraftFieldView {
+  path: string;
+  label: string;
+  requirement: string;
+  state: string;
+  value: string | number | boolean | string[] | null;
+  required: boolean;
+  blocking: boolean;
+  note?: string;
+}
+interface ProviderDraftView {
+  status: string;
+  label?: string | null;
+  campaignType?: string | null;
+  apiVersion: string;
+  resourceHierarchy: string[];
+  fields: ProviderDraftFieldView[];
+  reasons: string[];
+  liveCreateScope: string;
+  providerMutationAllowed: false;
+}
 interface DraftEnvelope {
   blueprint: Blueprint;
   capabilityResolution?: {
     registryVersion?: string;
     providers?: Record<string, { status?: string; label?: string | null; reasons?: string[] }>;
+  };
+  providerDrafts?: {
+    contractVersion: string;
+    registryVersion: string;
+    providers: Record<string, ProviderDraftView>;
   };
   metadata?: {
     model?: string;
@@ -323,7 +349,7 @@ export default function OnboardingAiCampaignPage() {
             {" "}No advertising account is connected or changed in this step.
           </p>
           <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
-            This is a strategy and creative-planning blueprint, not a complete provider campaign configuration. After you connect an account and choose a campaign type, AdSyntra will show the provider-specific fields supported for that type. Account resources are loaded from provider lookups, and unsupported or unavailable options are flagged for review.
+            This draft now includes a provider-specific field plan for the campaign types currently mapped by AdSyntra. It is not a launch-ready provider payload: connect an account to resolve account-owned resources, complete required advertiser inputs, review suggestions, and pass provider preflight before any campaign can be created. Unsupported campaign types remain preview-only.
           </p>
         </header>
 
@@ -412,7 +438,66 @@ export default function OnboardingAiCampaignPage() {
                 </div>
               </div>
 
-              {(blueprint.messaging.headlines.length > 0 || blueprint.messaging.primaryTexts.length > 0) && (
+              {draft.providerDrafts?.providers && (
+                <section className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Provider-specific draft configuration</h3>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                        Contract {draft.providerDrafts.contractVersion} · Capability registry {draft.providerDrafts.registryVersion}. These fields are a reviewed draft plan, not a provider create request.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800">No provider changes</span>
+                  </div>
+                  <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                    {Object.entries(draft.providerDrafts.providers).map(([provider, providerDraft]) => {
+                      const blockingCount = providerDraft.fields.filter((item) => item.blocking).length;
+                      const missingCount = providerDraft.fields.filter((item) => item.state === "MISSING" || item.state === "LOOKUP_PENDING").length;
+                      return (
+                        <article key={provider} className="rounded-lg border border-slate-200 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-xs font-bold text-slate-900">{labelProvider(provider)} · {providerDraft.label || providerDraft.campaignType || "No campaign type"}</h4>
+                            <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">{statusLabel(providerDraft.status)}</span>
+                          </div>
+                          <p className="mt-2 text-[11px] text-slate-500">
+                            API {providerDraft.apiVersion} · {providerDraft.resourceHierarchy.join(" → ")}
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-600">
+                            {blockingCount} blocking fields · {missingCount} fields waiting for input or account lookup · Live create: {statusLabel(providerDraft.liveCreateScope)}
+                          </p>
+                          {providerDraft.reasons.length > 0 && (
+                            <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-5 text-amber-800">
+                              {providerDraft.reasons.map((reason, index) => <li key={index}>{reason}</li>)}
+                            </ul>
+                          )}
+                          <details className="mt-3">
+                            <summary className="cursor-pointer text-xs font-semibold text-blue-700">Review all {providerDraft.fields.length} provider fields</summary>
+                            <div className="mt-2 space-y-2">
+                              {providerDraft.fields.map((item) => (
+                                <div key={item.path} className="rounded-md bg-slate-50 p-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-[11px] font-semibold text-slate-800">{item.label}</p>
+                                    <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}</span>
+                                  </div>
+                                  <p className="mt-1 break-words text-[10px] text-slate-600">
+                                    {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}
+                                  </p>
+                                  {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                    AI-proposed values still need advertiser review. Account IDs, currency, Pages, Pixels, conversion events, forms and other owned resources are fetched only after account connection. The backend remains the authority for validation and final preflight.
+                  </p>
+                </section>
+              )}
+
+                            {(blueprint.messaging.headlines.length > 0 || blueprint.messaging.primaryTexts.length > 0) && (
                 <div className="rounded-xl border border-slate-200 p-4">
                   <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
                   <div className="mt-3 grid gap-3 md:grid-cols-2">

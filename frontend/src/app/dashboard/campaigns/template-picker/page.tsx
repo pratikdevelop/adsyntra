@@ -1331,23 +1331,11 @@ export default function CampaignTemplatePickerPage() {
                 fontWeight={900}
                 sx={{ letterSpacing: "-.04em", lineHeight: 1.1, fontSize: { xs: "1.7rem", sm: "2.1rem" } }}
               >
-                Find the perfect starting point
-                <Box component="span" sx={{ display: "block", background: "linear-gradient(90deg,#2563eb,#7c3aed)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-                  for your next campaign
-                </Box>
+                Tell us about your business
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
-                Describe your business — we&apos;ll match it to campaign and creative templates with real ad previews you can customize.
+                We&apos;ll save these details and suggest campaign templates you can customize.
               </Typography>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {[
-                  { icon: <BoltRoundedIcon fontSize="small" />, label: "Instant match" },
-                  { icon: <CheckCircleRoundedIcon fontSize="small" />, label: "Real ad previews" },
-                  { icon: <AutoAwesomeRoundedIcon fontSize="small" />, label: "Editable copy" },
-                ].map((b) => (
-                  <Chip key={b.label} size="small" icon={b.icon} label={b.label} variant="outlined" sx={{ bgcolor: "background.paper" }} />
-                ))}
-              </div>
             </Box>
 
             <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
@@ -1359,10 +1347,7 @@ export default function CampaignTemplatePickerPage() {
                     </Alert>
                   )}
                   {displayedBusinessProfileStatus === "LOADING" && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>Loading your saved business details…</Alert>
-                  )}
-                  {displayedBusinessProfileStatus === "MISSING" && !savedTemplateFinderContext && !loadingSavedContext && (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>No saved business details found yet. Enter your details once; they will be saved for next time.</Alert>
+                    <Typography variant="caption" color="text.secondary">Loading saved business details…</Typography>
                   )}
                   {templateFinderContextError && (
                     <Alert severity="warning" sx={{ borderRadius: 2 }}>
@@ -1398,8 +1383,8 @@ export default function CampaignTemplatePickerPage() {
                     required
                     autoFocus
                     multiline
-                    minRows={4}
-                    maxRows={8}
+                    minRows={3}
+                    maxRows={5}
                     label="Briefly describe your business"
                     disabled={loadingTemplates || displayedBusinessProfileStatus === "LOADING"}
                     value={businessDescription}
@@ -1407,7 +1392,7 @@ export default function CampaignTemplatePickerPage() {
                     inputProps={{ maxLength: 500, "aria-label": "Business description" }}
                     placeholder="We provide home cleaning and deep-cleaning services for homes and small offices. Customers can request a quote online."
                     error={Boolean(descriptionError)}
-                    helperText={descriptionError || `${businessDescription.length}/500 · Tell us what you offer and who your customers are.`}
+                    helperText={descriptionError || "What do you offer, and who do you serve?"}
                   />
 
                   <TextField
@@ -1418,7 +1403,7 @@ export default function CampaignTemplatePickerPage() {
                     onChange={(e) => { manuallyEditedFields.current.websiteUrl = true; setWebsiteUrl(e.target.value); setUrlError(""); setProfileAlertDismissed(false); }}
                     placeholder="https://yourbusiness.com"
                     error={Boolean(urlError)}
-                    helperText={urlError || "Used as a suggested destination in the campaign builder."}
+                    helperText={urlError || "Optional. AI can use it to understand your business and suggest a destination."}
                     inputProps={{ "aria-label": "Website URL" }}
                     InputProps={{
                       startAdornment: (

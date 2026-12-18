@@ -108,8 +108,12 @@ export function validateAiCampaignSetupIntake(value: unknown): AiCampaignSetupIn
     throw new AiCampaignSetupValidationError("industry must contain between 2 and 80 characters. Use 'Not sure' when unknown.");
   }
 
-  if (typeof value.primaryGoal !== "string" || !AI_CAMPAIGN_SETUP_GOALS.includes(value.primaryGoal as (typeof AI_CAMPAIGN_SETUP_GOALS)[number])) {
-    throw new AiCampaignSetupValidationError(`primaryGoal must be one of: ${AI_CAMPAIGN_SETUP_GOALS.join(", ")}.`);
+  let primaryGoal: AiCampaignSetupIntake["primaryGoal"];
+  if (value.primaryGoal !== undefined) {
+    if (typeof value.primaryGoal !== "string" || !AI_CAMPAIGN_SETUP_GOALS.includes(value.primaryGoal as (typeof AI_CAMPAIGN_SETUP_GOALS)[number])) {
+      throw new AiCampaignSetupValidationError(`primaryGoal must be one of: ${AI_CAMPAIGN_SETUP_GOALS.join(", ")}.`);
+    }
+    primaryGoal = value.primaryGoal as AiCampaignSetupIntake["primaryGoal"];
   }
 
   const websiteUrl = normalizeWebsiteUrl(value.websiteUrl);
@@ -131,7 +135,7 @@ export function validateAiCampaignSetupIntake(value: unknown): AiCampaignSetupIn
     businessName,
     websiteUrl,
     industry,
-    primaryGoal: value.primaryGoal as AiCampaignSetupIntake["primaryGoal"],
+    ...(primaryGoal ? { primaryGoal } : {}),
     ...(selectedProviders ? { selectedProviders } : {}),
   };
 }
@@ -252,8 +256,9 @@ export function validateAiCampaignBlueprint(
   if (normalizedUrl(blueprint.businessProfile.websiteUrl) !== normalizedUrl(context.intake.websiteUrl)) {
     businessIssues.push({ path: "$.businessProfile.websiteUrl", message: "The AI output must preserve the website URL supplied by the user, or null when no website was supplied." });
   }
-  if (blueprint.strategy.primaryGoal !== context.intake.primaryGoal) {
-    businessIssues.push({ path: "$.strategy.primaryGoal", message: "The AI output must preserve the primary campaign goal selected by the user." });
+  const expectedPrimaryGoal = context.intake.primaryGoal ?? "UNKNOWN";
+  if (blueprint.strategy.primaryGoal !== expectedPrimaryGoal) {
+    businessIssues.push({ path: "$.strategy.primaryGoal", message: "The AI output must preserve the user's selected campaign goal, or use UNKNOWN when no goal was selected." });
   }
   if (blueprint.status !== blueprint.review.readiness) {
     businessIssues.push({ path: "$.review.readiness", message: "Blueprint status and review readiness must agree." });
@@ -305,7 +310,8 @@ export function validateAiCampaignBlueprint(
   }
 
   const onlyMinimalIntakeEvidence = context.trustedEvidenceSources.length === 1 &&
-    context.trustedEvidenceSources[0]?.kind === "USER_INPUT";
+    context.trustedEvidenceSources[0]?.kind === "USER_INPUT" &&
+    context.hasSubstantiveBusinessContext !== true;
   if (onlyMinimalIntakeEvidence) {
     if (blueprint.businessProfile.offerings.length > 0 || blueprint.businessProfile.differentiators.length > 0 || blueprint.businessProfile.customerProblems.length > 0) {
       businessIssues.push({ path: "$.businessProfile.offerings", message: "Do not invent products, services, differentiators or customer problems from business name, industry and goal alone." });
@@ -393,7 +399,7 @@ export function createUserInputEvidenceSource(
     url: null,
     title: "Business intake",
     retrievedAt: retrievedAt.toISOString(),
-    summary: `User-entered business name, industry (${intake.industry}) and primary goal (${intake.primaryGoal}).${websiteText}`,
+    summary: `User-entered business name and industry (${intake.industry}). ${intake.primaryGoal ? `Primary campaign goal: ${intake.primaryGoal}.` : "No primary campaign goal was selected."}${websiteText}`,
     trustLevel: "HIGH",
   };
 }

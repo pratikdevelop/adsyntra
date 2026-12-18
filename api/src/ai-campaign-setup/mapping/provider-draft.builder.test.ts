@@ -3,7 +3,7 @@ import test from "node:test";
 import exampleBlueprint from "../schemas/ai-campaign-blueprint.v1.example.json" with { type: "json" };
 import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../ai-campaign-setup.types.js";
 import { resolveBlueprintCampaignCapabilities } from "./campaign-capability.resolver.js";
-import { buildAiProviderCampaignDrafts } from "./provider-draft.builder.js";
+import { buildAiProviderCampaignDrafts, type ProviderCampaignDraft } from "./provider-draft.builder.js";
 
 function fixture(): AiCampaignBlueprint {
   return structuredClone(exampleBlueprint) as AiCampaignBlueprint;
@@ -17,10 +17,7 @@ const bothProviders: AiCampaignSetupIntake = {
   selectedProviders: ["googleAds", "metaAds"],
 };
 
-function fieldByPath(
-  draft: ReturnType<typeof buildAiProviderCampaignDrafts>["providers"]["googleAds"],
-  path: string,
-) {
+function fieldByPath(draft: ProviderCampaignDraft, path: string) {
   const field = draft.fields.find((item) => item.path === path);
   assert.ok(field, `Expected field ${path}`);
   return field;
@@ -52,6 +49,8 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "campaign.budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
+  assert.equal(fieldByPath(search, "campaign.conversionActions").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(search, "adGroups[0].keywordMatchType").blocking, true);
   assert.ok(search.fields.some((item) => item.path === "adGroups[0].keywords"));
   assert.ok(search.fields.some((item) => item.path === "ads[0].responsiveSearch.headlines"));
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
@@ -101,10 +100,13 @@ test("creates only the guarded Meta Single Image candidate and marks account-own
   assert.equal(meta.status, "NEEDS_ACCOUNT");
   assert.equal(meta.liveCreateScope, "GUARDED_META_SINGLE_IMAGE");
   assert.equal(meta.providerMutationAllowed, false);
-  assert.equal(fieldByPath(meta as never, "campaign.specialAdCategories").state, "MISSING");
-  assert.equal(fieldByPath(meta as never, "ads[0].identity.pageId").requirement, "ACCOUNT_LOOKUP_REQUIRED");
-  assert.equal(fieldByPath(meta as never, "adSets[0].budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
-  assert.equal(fieldByPath(meta as never, "ads[0].creative.format").value, "SINGLE_IMAGE");
+  assert.equal(fieldByPath(meta, "campaign.specialAdCategories").state, "MISSING");
+  assert.equal(fieldByPath(meta, "ads[0].identity.pageId").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(meta, "adSets[0].budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(meta, "ads[0].creative.format").value, "SINGLE_IMAGE");
+  assert.equal(fieldByPath(meta, "ads[0].measurement.pixelOrDatasetId").required, false);
+  assert.equal(fieldByPath(meta, "ads[0].destination.url").required, true);
+  assert.equal(fieldByPath(meta, "campaign.specialAdCategories").constraints?.acceptedValues?.includes("NONE"), true);
 });
 
 test("keeps Meta combinations outside the guarded live-creation allowlist preview-only", () => {
@@ -125,7 +127,7 @@ test("keeps Meta combinations outside the guarded live-creation allowlist previe
 
   assert.equal(meta.status, "PREVIEW_ONLY");
   assert.equal(meta.liveCreateScope, "NOT_ENABLED");
-  assert.equal(fieldByPath(meta as never, "provider.liveCreateGate").requirement, "UNSUPPORTED");
+  assert.equal(fieldByPath(meta, "provider.liveCreateGate").requirement, "UNSUPPORTED");
 });
 
 test("does not create provider draft fields for a provider the user did not select", () => {

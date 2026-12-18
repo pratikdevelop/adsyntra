@@ -104,6 +104,14 @@ interface ProviderDraftView {
   apiVersion: string;
   resourceHierarchy: string[];
   fields: ProviderDraftFieldView[];
+  readiness?: {
+    state: string;
+    canRunProviderValidation: boolean;
+    canCreateCampaign: false;
+    blockingFieldPaths: string[];
+    lookupPendingFieldPaths: string[];
+    confirmationFieldPaths: string[];
+  };
   reasons: string[];
   liveCreateScope: string;
   providerMutationAllowed: false;
@@ -501,8 +509,13 @@ export default function OnboardingAiCampaignPage() {
                             API {providerDraft.apiVersion} · {providerDraft.resourceHierarchy.join(" → ")}
                           </p>
                           <p className="mt-1 text-[11px] text-slate-600">
-                            {blockingCount} blocking fields · {missingCount} fields waiting for input or account lookup · Live create: {statusLabel(providerDraft.liveCreateScope)}
+                            {blockingCount} blocking fields · {missingCount} required inputs/lookups pending · Live create: {statusLabel(providerDraft.liveCreateScope)}
                           </p>
+                          {providerDraft.readiness && (
+                            <p className="mt-1 text-[11px] font-medium text-slate-700">
+                              Readiness: {statusLabel(providerDraft.readiness.state)} · {providerDraft.readiness.confirmationFieldPaths.length} AI/profile suggestions need confirmation · {providerDraft.readiness.lookupPendingFieldPaths.length} account lookups pending
+                            </p>
+                          )}
                           {providerDraft.reasons.length > 0 && (
                             <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-5 text-amber-800">
                               {providerDraft.reasons.map((reason, index) => <li key={index}>{reason}</li>)}

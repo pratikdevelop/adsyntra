@@ -453,7 +453,7 @@ export default function OnboardingAiCampaignPage() {
                   <div className="mt-4 grid gap-3 lg:grid-cols-2">
                     {Object.entries(draft.providerDrafts.providers).map(([provider, providerDraft]) => {
                       const blockingCount = providerDraft.fields.filter((item) => item.blocking).length;
-                      const missingCount = providerDraft.fields.filter((item) => item.state === "MISSING" || item.state === "LOOKUP_PENDING").length;
+                      const missingCount = providerDraft.fields.filter((item) => item.required && (item.state === "MISSING" || item.state === "LOOKUP_PENDING")).length;
                       return (
                         <article key={provider} className="rounded-lg border border-slate-200 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">

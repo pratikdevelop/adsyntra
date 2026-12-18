@@ -15,6 +15,10 @@ import {
 import onboardingProviderRoutes from "./onboarding-provider.routes.js";
 import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibility.routes.js";
 import onboardingProvisioningRoutes from "./onboarding-provisioning.routes.js";
+import {
+  AiCampaignDraftGenerationError,
+  generateOnboardingAiCampaignDraft,
+} from "../ai-campaign-setup/blueprint-generation.service.js";
 
 const router = Router();
 
@@ -209,6 +213,117 @@ router.get("/runs/current", async (req: Request, res: Response) => {
   }
 });
 
+router.post("/runs/:runId/ai-campaign-draft", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const unexpected = Object.keys(body).find((key) => key !== "regenerate");
+  if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
+  if (body.regenerate !== undefined && typeof body.regenerate !== "boolean") {
+    return sendError(res, 400, "regenerate must be a boolean.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") {
+      return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
+    }
+    if (run.aiCampaignDraft && body.regenerate !== true) {
+      return res.status(200).json({ success: true, draft: run.aiCampaignDraft, reused: true });
+    }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!profile) return sendError(res, 409, "Save your business profile before generating an AI campaign draft.");
+
+    const generated = await generateOnboardingAiCampaignDraft({
+      profile,
+      primaryGoal: run.primaryGoal,
+      selectedProviders: run.selectedProviders,
+    });
+    const generatedAt = new Date(generated.metadata.generatedAt);
+    run.businessProfileId = profile._id;
+    run.aiCampaignDraft = generated;
+    run.aiCampaignDraftGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
+    run.status = "awaiting_connections";
+    run.currentStep = "ai_campaign_draft";
+    await run.save();
+
+    return res.status(200).json({ success: true, draft: generated, reused: false });
+  } catch (error) {
+    if (error instanceof AiCampaignDraftGenerationError) {
+      return sendError(res, error.statusCode, error.message);
+    }
+    console.error("Failed to generate onboarding AI campaign draft:", error);
+    return sendError(res, 500, "Unable to generate your AI campaign draft right now.");
+  }
+});
+
+router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+
+  let input;
+  try {
+    input = parseUpdateOnboardingRun(req.body ?? {});
+  } catch (error) {
+    // An empty body is valid when the user is continuing with the saved platform choices.
+    if (req.body && Object.keys(req.body).length > 0) {
+      return sendError(res, 400, error instanceof Error ? error.message : "Invalid provider selection.");
+    }
+    input = {};
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") return sendError(res, 409, "This step is available only in beginner onboarding.");
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
+    if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
+    if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
+    run.businessProfileId = profile._id;
+    run.status = "awaiting_connections";
+    run.currentStep = "provider_connection";
+    await run.save();
+    return res.status(200).json({ success: true, run });
+  } catch (error) {
+    console.error("Failed to advance onboarding to provider connections:", error);
+    return sendError(res, 500, "Unable to continue to provider connections right now.");
+  }
+});
+
+router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (req.body && Object.keys(req.body).length > 0) return sendError(res, 400, "This completion endpoint does not accept a request body.");
+
+  try {
+    const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") return sendError(res, 409, "Only beginner onboarding can be completed without provider connections.");
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save your business profile before completing onboarding.");
+    run.businessProfileId = profile._id;
+    run.status = "completed";
+    run.currentStep = "workspace";
+    await run.save();
+    return res.status(200).json({ success: true, run, connectionsDeferred: true });
+  } catch (error) {
+    console.error("Failed to complete beginner onboarding:", error);
+    return sendError(res, 500, "Unable to complete onboarding right now.");
+  }
+});
+
 router.get("/runs/:runId", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
@@ -246,8 +361,8 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
       run.businessProfileId = profile._id;
       if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
       if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
-      run.status = "completed";
-      run.currentStep = "workspace";
+      run.status = "awaiting_connections";
+      run.currentStep = "ai_campaign_draft";
     } else {
       if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
       if (input.selectedProviders) run.selectedProviders = input.selectedProviders;

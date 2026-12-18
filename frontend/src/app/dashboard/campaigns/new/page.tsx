@@ -13603,18 +13603,25 @@ function CampaignBuilder({
               each provider's own campaign model.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {templateMetaLaunchEnabled && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800 sm:col-span-2 lg:col-span-3">
+                  The objective is fixed by this template so the Google and Meta provider configurations remain compatible. Choose a different template to start with another objective.
+                </p>
+              )}
               {objectives.map((item) => (
                 <button
                   key={item.value}
                   type="button"
+                  disabled={templateMetaLaunchEnabled}
                   onClick={() => {
+                    if (templateMetaLaunchEnabled) return;
                     setObjective(item.value);
                     setGoogleMarketingObjective(
                       googleObjectiveFromShared[item.value],
                     );
                     clearPreview();
                   }}
-                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"}`}
+                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${templateMetaLaunchEnabled ? "cursor-not-allowed opacity-70" : ""}`}
                 >
                   <span className="block text-sm font-bold">{item.label}</span>
                   <span className="mt-2 block text-xs leading-5 text-slate-500">
@@ -15619,6 +15626,7 @@ function CampaignBuilder({
                     <label className={labelClass}>Buying Type *</label>
                     <select
                       value={effectiveMetaBuyingType}
+                      disabled={templateMetaLaunchEnabled}
                       onChange={(e) => {
                         setMetaBuyingType(e.target.value as MetaBuyingType);
                         clearPreview();

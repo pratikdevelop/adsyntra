@@ -138,15 +138,19 @@ export function validateModelCampaignTemplateKeywordSuggestions(
     throw new CampaignTemplateKeywordAssistanceValidationError("AI response must be a JSON object.");
   }
   assertOnlyKeys(value, ["suggestions"], "AI response");
-  if (!Array.isArray(value.suggestions) || value.suggestions.length === 0 || value.suggestions.length > 12) {
+  const maximumSuggestions = request.mode === "REFINE_TEMPLATE_KEYWORDS"
+    ? request.sourceKeywords.length
+    : 12;
+  if (!Array.isArray(value.suggestions) || value.suggestions.length === 0 || value.suggestions.length > maximumSuggestions) {
     throw new CampaignTemplateKeywordAssistanceValidationError(
-      "AI must return between 1 and 12 keyword suggestions.",
+      "AI returned an unexpected number of keyword suggestions.",
     );
   }
 
-  const existing = new Set(
-    request.existingKeywords.map((keyword) => keyword.toLocaleLowerCase()),
-  );
+  const existing = new Set([
+    ...request.existingKeywords,
+    ...request.sourceKeywords,
+  ].map((keyword) => keyword.toLocaleLowerCase()));
   const sourceSet = new Set(request.sourceKeywords);
   const usedSources = new Set<string>();
   const suggestions: CampaignTemplateKeywordSuggestion[] = [];

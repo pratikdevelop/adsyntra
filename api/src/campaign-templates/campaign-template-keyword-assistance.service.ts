@@ -74,7 +74,7 @@ export async function assistCampaignTemplateKeywords(
         { role: "user", content: JSON.stringify(buildUserPayload(request)) },
       ],
       temperature: 0.2,
-      max_tokens: 1_400,
+      max_tokens: 2_600,
       response_format: { type: "json_object" },
     },
     {

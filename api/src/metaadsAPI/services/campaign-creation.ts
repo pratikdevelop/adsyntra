@@ -3910,10 +3910,14 @@ export async function createMetaAdsCampaignForUser(
     }
   }
 
-  console.info("[META ADS CAMPAIGN BUNDLE INPUT]", {
-    userId,
-    selectedAccountId,
-    input,
+  // Keep logs operational and low-sensitivity. Never log advertiser copy,
+  // destination URLs, targeting, Page IDs or raw provider request payloads.
+  console.info("[META ADS CAMPAIGN BUNDLE REQUEST]", {
+    provider: "metaAds",
+    mode: validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective: input.campaign.objective,
+    creativeFormat,
+    destinationType: input.creative.destinationType ?? null,
   });
 
   const budgetLevel = input.campaign.budgetLevel ?? "CAMPAIGN";

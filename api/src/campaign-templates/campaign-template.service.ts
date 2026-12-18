@@ -1040,7 +1040,10 @@ export function searchCampaignTemplates(
     })
     .filter(item => !query.objective ||
       (item.marketingPlaybook?.supportedObjectives?.includes(query.objective) ?? item.objective === query.objective))
-    .filter(item => !query.provider || item.providers.includes(query.provider))
+    .filter(item => !query.provider ||
+      (query.provider === "metaAds"
+        ? Boolean(item.marketingPlaybook?.providerPlans.metaAds)
+        : item.providers.includes(query.provider)))
     .filter(item => {
       if (!businessModel) return true;
       const supportedModels = item.marketingPlaybook?.businessFit.businessModels ?? [];

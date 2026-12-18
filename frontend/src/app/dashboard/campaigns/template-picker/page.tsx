@@ -620,7 +620,13 @@ function PreviewDialog({
                 <Chip
                   size="small"
                   icon={<FacebookRoundedIcon />}
-                  label={template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY" ? "Meta · preview only" : "Meta · unavailable"}
+                  label={
+                    template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY"
+                      ? "Meta · preview only"
+                      : template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED"
+                        ? "Meta · supported"
+                        : "Meta · unavailable"
+                  }
                   color={template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY" ? "warning" : "default"}
                   variant="outlined"
                 />
@@ -670,6 +676,78 @@ function PreviewDialog({
                   <Typography variant="body2" color="text.secondary">Explore the visual direction and sample layout for this campaign.</Typography>
                 </Box>
                 <TemplateAdPreviewGallery template={template} businessName={businessName} />
+                {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+                  <Box sx={{ p: { xs: 1.75, sm: 2.25 }, border: 1, borderColor: "warning.main", borderRadius: 3, bgcolor: "background.paper" }}>
+                    <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.8} sx={{ mb: 1.5 }}>
+                      <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" />
+                      <Chip size="small" color="warning" variant="outlined" label="Preview only" />
+                      <Typography variant="caption" color="text.secondary">Social creative concept</Typography>
+                    </Stack>
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(220px, .8fr) minmax(0, 1.2fr)" }, gap: 2, alignItems: "start" }}>
+                      <Box
+                        sx={{
+                          width: "100%",
+                          maxWidth: 360,
+                          mx: "auto",
+                          aspectRatio: (template.creative?.aspectRatio ?? "4:5").replace(":", " / "),
+                          minHeight: 210,
+                          borderRadius: 2.5,
+                          overflow: "hidden",
+                          p: 2,
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                          color: template.creative?.textColor ?? "#30251f",
+                          background: `radial-gradient(circle at 82% 22%, ${alpha(template.creative?.accentColor ?? "#A97932", 0.24)}, transparent 36%), ${template.creative?.backgroundColor ?? "#F3EEE7"}`,
+                          border: 1,
+                          borderColor: "divider",
+                        }}
+                      >
+                        <Typography variant="overline" fontWeight={900} sx={{ color: template.creative?.accentColor ?? "primary.main", letterSpacing: ".12em" }}>
+                          META CREATIVE CONCEPT
+                        </Typography>
+                        <Box>
+                          <Typography variant="h5" fontWeight={900} sx={{ lineHeight: 1.1, letterSpacing: "-.035em" }}>
+                            {personalizeTemplateCopy(template.creative?.overlayHeadline ?? template.metaHeadline, businessName)}
+                          </Typography>
+                          <Typography variant="body2" sx={{ mt: 0.8, opacity: 0.78, lineHeight: 1.5 }}>
+                            {personalizeTemplateCopy(template.creative?.overlaySupport ?? template.metaDescription, businessName)}
+                          </Typography>
+                        </Box>
+                        <Chip
+                          size="small"
+                          label={template.creative?.cta ?? "Learn more"}
+                          sx={{ alignSelf: "flex-start", color: "#fff", bgcolor: template.creative?.accentColor ?? "primary.main", fontWeight: 800 }}
+                        />
+                      </Box>
+                      <Stack spacing={1.25} sx={{ minWidth: 0 }}>
+                        <Box>
+                          <Typography variant="caption" color="text.secondary" fontWeight={850}>PRIMARY TEXT</Typography>
+                          <Typography variant="body2" sx={{ mt: 0.35, lineHeight: 1.65 }}>{template.metaPrimaryText}</Typography>
+                        </Box>
+                        <Divider />
+                        <Box>
+                          <Typography variant="caption" color="text.secondary" fontWeight={850}>HEADLINE</Typography>
+                          <Typography variant="body2" fontWeight={800} sx={{ mt: 0.35 }}>{template.metaHeadline}</Typography>
+                        </Box>
+                        {template.metaDescription?.trim() && (
+                          <Box>
+                            <Typography variant="caption" color="text.secondary" fontWeight={850}>DESCRIPTION</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.35 }}>{template.metaDescription}</Typography>
+                          </Box>
+                        )}
+                        <Typography variant="caption" color="text.secondary">
+                          {template.creative?.formatLabel ?? "Single image"} · {template.creative?.aspectRatio ?? "4:5"} · {template.creative?.style ?? "Creative concept"}
+                        </Typography>
+                      </Stack>
+                    </Box>
+                    {template.marketingPlaybook.providerPlans.metaAds.limitation && (
+                      <Alert severity="warning" variant="outlined" sx={{ mt: 1.5, borderRadius: 2 }}>
+                        {template.marketingPlaybook.providerPlans.metaAds.limitation}
+                      </Alert>
+                    )}
+                  </Box>
+                )}
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", pt: 0.5 }}>
                   Concept mock-up. Final appearance can vary by account, placement and selected assets.
                 </Typography>
@@ -677,11 +755,16 @@ function PreviewDialog({
             )}
             {tab === 1 && (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {template.providers?.includes("metaAds") && (
+                {(template.providers?.includes("metaAds") || template.marketingPlaybook?.providerPlans.metaAds) && (
                   <>
-                    {template.metaPrimaryText?.trim() && <CopyBlock label="Meta primary text" value={template.metaPrimaryText} />}
-                    {template.metaHeadline?.trim() && <CopyBlock label="Meta headline" value={template.metaHeadline} />}
-                    {template.metaDescription?.trim() && <CopyBlock label="Meta description" value={template.metaDescription} />}
+                    {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+                      <Alert severity="warning" variant="outlined" sx={{ gridColumn: "1 / -1", borderRadius: 2 }}>
+                        Meta ad copy is available to review, but this template is not enabled for Meta campaign launch.
+                      </Alert>
+                    )}
+                    {template.metaPrimaryText?.trim() && <CopyBlock label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" ? "Meta primary text · preview only" : "Meta primary text"} value={template.metaPrimaryText} multiline />}
+                    {template.metaHeadline?.trim() && <CopyBlock label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" ? "Meta headline · preview only" : "Meta headline"} value={template.metaHeadline} />}
+                    {template.metaDescription?.trim() && <CopyBlock label={template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" ? "Meta description · preview only" : "Meta description"} value={template.metaDescription} />}
                   </>
                 )}
                 {template.providers?.includes("googleAds") && (
@@ -787,6 +870,11 @@ function PreviewDialog({
                         </Typography>
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.55, lineHeight: 1.6 }}>
                           {template.creative?.aspectRatio ?? "Advertiser-selected ratio"} aspect ratio · {template.creative?.style ?? "Creative style"}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+                          Objective · {template.marketingPlaybook.providerPlans.metaAds.objective.replace(/_/g, " ")}
+                          {" · "}
+                          Optimization · {template.marketingPlaybook.providerPlans.metaAds.optimizationGoal.replace(/_/g, " ")}
                         </Typography>
                         <Typography variant="body2" sx={{ mt: 0.9, lineHeight: 1.6 }}>
                           {template.marketingPlaybook.providerPlans.metaAds.rationale}

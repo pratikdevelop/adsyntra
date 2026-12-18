@@ -1322,20 +1322,20 @@ export default function CampaignTemplatePickerPage() {
           }
 
           const savedFields = context.personalization;
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? profile?.marketingContext?.productOrService ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? profile?.marketingContext?.targetCustomer ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? profile?.marketingContext?.differentiator ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? profile?.marketingContext?.workflow ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService((savedFields?.productOrService ?? profile?.marketingContext?.productOrService ?? "").slice(0, 180));
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer((savedFields?.targetCustomer ?? profile?.marketingContext?.targetCustomer ?? "").slice(0, 180));
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator((savedFields?.differentiator ?? profile?.marketingContext?.differentiator ?? "").slice(0, 180));
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow((savedFields?.workflow ?? profile?.marketingContext?.workflow ?? "").slice(0, 180));
           if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
           if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
         } else if (profile && shouldHydrateSavedContext) {
           if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
           if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
           if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
-          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(profile.marketingContext?.productOrService ?? "");
-          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(profile.marketingContext?.targetCustomer ?? "");
-          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(profile.marketingContext?.differentiator ?? "");
-          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow(profile.marketingContext?.workflow ?? "");
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService((profile.marketingContext?.productOrService ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer((profile.marketingContext?.targetCustomer ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator((profile.marketingContext?.differentiator ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow((profile.marketingContext?.workflow ?? "").slice(0, 180));
         }
       } else {
         setTemplateFinderContextError(
@@ -1352,10 +1352,10 @@ export default function CampaignTemplatePickerPage() {
           if (!manuallyEditedFields.current.businessDescription) {
             setBusinessDescription(buildBusinessProfileContext(profile));
           }
-          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(profile.marketingContext?.productOrService ?? "");
-          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(profile.marketingContext?.targetCustomer ?? "");
-          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(profile.marketingContext?.differentiator ?? "");
-          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow(profile.marketingContext?.workflow ?? "");
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService((profile.marketingContext?.productOrService ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer((profile.marketingContext?.targetCustomer ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator((profile.marketingContext?.differentiator ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow((profile.marketingContext?.workflow ?? "").slice(0, 180));
         }
       }
 

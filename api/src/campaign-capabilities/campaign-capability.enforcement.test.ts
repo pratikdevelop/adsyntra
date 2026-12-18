@@ -38,6 +38,7 @@ test("PARTIAL Meta capability allows only the guarded Single Image Website/Insta
     adSet: { optimization_goal: "OFFSITE_CONVERSIONS" },
     creative: {
       format: "SINGLE_IMAGE",
+      pageId: "123456789",
       destinationType: "WEBSITE",
       destinationUrl: "https://example.com/products",
     },
@@ -57,11 +58,23 @@ test("PARTIAL Meta capability allows only the guarded Single Image Website/Insta
   const missingForm = {
     campaign: { objective: "OUTCOME_LEADS", buyingType: "AUCTION" },
     adSet: { optimization_goal: "LEAD_GENERATION" },
-    creative: { format: "SINGLE_IMAGE", destinationType: "INSTANT_FORM" },
+    creative: {
+      format: "SINGLE_IMAGE",
+      pageId: "123456789",
+      destinationType: "INSTANT_FORM",
+      instantFormId: "987654321",
+    },
   };
   const formSupport = evaluateMetaLiveCreationSupport(missingForm);
-  assert.equal(formSupport.allowed, false);
-  assert.match(formSupport.reason ?? "", /Instant Form/i);
+  assert.equal(formSupport.allowed, true);
+  assert.equal(formSupport.destinationType, "INSTANT_FORM");
+  const missingFormId = {
+    ...missingForm,
+    creative: { ...missingForm.creative, instantFormId: undefined },
+  };
+  const blockedForm = evaluateMetaLiveCreationSupport(missingFormId);
+  assert.equal(blockedForm.allowed, false);
+  assert.match(blockedForm.reason ?? "", /Instant Form/i);
 });
 
 test("unknown provider campaign types fail closed", () => {

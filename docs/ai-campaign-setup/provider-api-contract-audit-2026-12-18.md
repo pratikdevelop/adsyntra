@@ -16,8 +16,8 @@ Official references:
 - [Search campaign getting started](https://developers.google.com/google-ads/api/docs/campaigns/search-campaigns/getting-started)
 - [Google Ads API structure and mutate operations](https://developers.google.com/google-ads/api/docs/concepts/api-structure)
 - [Bulk mutate operations](https://developers.google.com/google-ads/api/docs/mutating/bulk-mutate)
-- [Performance Max asset groups](https://developers.google.com/google-ads/api/docs/performance-max/asset-groups)
-- [Performance Max asset requirements](https://developers.google.com/google-ads/api/docs/performance-max/asset-requirements)
+- [Performance Max asset groups](https://developers.google.com/google-ads/api/performance-max/asset-groups)
+- [Performance Max asset requirements](https://developers.google.com/google-ads/api/performance-max/asset-requirements)
 - [Demand Gen campaigns](https://developers.google.com/google-ads/api/docs/demand-gen/overview)
 
 ### Resource and validation rules
@@ -25,10 +25,11 @@ Official references:
 - Search uses a Campaign Budget, Campaign, Ad Group, Ad Group Ad and keyword/ad-group criteria. The builder must preserve the Google resource hierarchy and validate the complete resource graph.
 - Search manual language targeting must not be offered as a normal campaign criterion in the current v26 implementation.
 - Performance Max is not an Ad Group campaign. It uses Campaign → Asset Group → Asset Group Assets / Signals, with campaign criteria where applicable.
-- A non-retail Performance Max asset group requires the relevant final URL and eligible asset types. Text asset counts/lengths and media aspect ratios must be checked against the v26 field requirements before mutation. Do not copy a short headline into a long-headline field to satisfy minimum counts.
+- A non-retail Performance Max asset group requires at least one final URL, 3–15 headlines (max 30 characters), 1–5 long headlines (max 90), 2–5 descriptions (max 90), at least one landscape marketing image (1.91:1) and one square marketing image (1:1). When brand guidelines are disabled, business name and square logo assets are also required at Asset Group level. When enabled, business name, landscape logo and square logo must be linked at Campaign level. Do not copy a short headline into a long-headline field or duplicate an image into a different asset role to satisfy minimums.
 - Demand Gen has its own Ad Group and asset/creative requirements and controls. It is not a renamed Search, standard Display or Performance Max campaign.
 - Google Ads mutate requests support `validate_only`. Use it as a no-write validation stage before the actual create request. Bulk mutate is atomic by default; do not introduce partial failure unless the workflow deliberately reconciles partial provider resource creation.
 - Account currency, customer resource names, conversion goals/actions, geo target constants and other account-owned resources must be resolved through authenticated lookups. The LLM must never author these IDs.
+- For non-retail Performance Max, create the AssetGroup and link all minimum required AssetGroupAsset records in the same atomic bulk mutate request. AssetGroupAsset linking does not support partial failure; the application must not spread the minimum asset set over separate requests.
 
 ### Current AdSyntra scope
 

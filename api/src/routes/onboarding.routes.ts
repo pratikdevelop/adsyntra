@@ -20,6 +20,11 @@ import {
   AiCampaignDraftGenerationError,
   generateOnboardingAiCampaignDraft,
 } from "../ai-campaign-setup/blueprint-generation.service.js";
+import { buildAiProviderCampaignDrafts } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
+import type {
+  AiCampaignBlueprint,
+  AiCampaignCapabilityResolution,
+} from "../ai-campaign-setup/ai-campaign-setup.types.js";
 
 const router = Router();
 
@@ -249,6 +254,38 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
     }
     if (run.aiCampaignDraft && body.regenerate !== true) {
+      const savedDraft = run.aiCampaignDraft as {
+        blueprint?: AiCampaignBlueprint;
+        capabilityResolution?: AiCampaignCapabilityResolution;
+        providerDrafts?: unknown;
+        metadata?: { generatedAt?: string };
+      };
+
+      // Backfill older saved onboarding blueprints without another Groq request.
+      // Provider drafts are deterministic and use the same capability snapshot
+      // already persisted with that blueprint.
+      if (!savedDraft.providerDrafts && savedDraft.blueprint && savedDraft.capabilityResolution) {
+        const generatedAt = typeof savedDraft.metadata?.generatedAt === "string"
+          ? savedDraft.metadata.generatedAt
+          : new Date().toISOString();
+        const migratedDraft = {
+          ...savedDraft,
+          providerDrafts: buildAiProviderCampaignDrafts(
+            savedDraft.blueprint,
+            savedDraft.capabilityResolution,
+            generatedAt,
+          ),
+          metadata: {
+            ...savedDraft.metadata,
+            generatedAt,
+          },
+        };
+        run.aiCampaignDraft = migratedDraft;
+        run.markModified("aiCampaignDraft");
+        await run.save();
+        return res.status(200).json({ success: true, draft: migratedDraft, reused: true, migrated: true });
+      }
+
       return res.status(200).json({ success: true, draft: run.aiCampaignDraft, reused: true });
     }
 

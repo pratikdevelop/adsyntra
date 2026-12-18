@@ -616,6 +616,15 @@ function PreviewDialog({
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
               {template.providers?.includes("metaAds") && <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" variant="outlined" />}
+              {!template.providers?.includes("metaAds") && template.marketingPlaybook?.providerPlans.metaAds && (
+                <Chip
+                  size="small"
+                  icon={<FacebookRoundedIcon />}
+                  label={template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY" ? "Meta · preview only" : "Meta · unavailable"}
+                  color={template.marketingPlaybook.providerPlans.metaAds.availability === "PREVIEW_ONLY" ? "warning" : "default"}
+                  variant="outlined"
+                />
+              )}
 
             </div>
             <Typography component="div" variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
@@ -684,59 +693,133 @@ function PreviewDialog({
               </div>
             )}
             {tab === 2 && (
-              <Stack spacing={2.5}>
-                <Box sx={{ p: 2.25, borderRadius: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-                  <Typography variant="subtitle1" fontWeight={900}>Creative direction</Typography>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Chip size="small" label={template.creative?.formatLabel ?? "Creative format"} />
-                    <Chip size="small" label={(template.creative?.aspectRatio ?? "—") + " aspect ratio"} />
+              <Stack spacing={2.25}>
+                <Box sx={{ p: { xs: 1.75, sm: 2.25 }, borderRadius: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+                  <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={1}>
+                    <Box>
+                      <Typography variant="subtitle1" fontWeight={900}>Creative concept</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        The visual direction for this template, separate from each ad platform&apos;s launch format.
+                      </Typography>
+                    </Box>
+                    <Chip size="small" color="secondary" variant="outlined" label={template.creative?.formatLabel ?? template.creative?.format ?? "Creative direction"} />
+                  </Stack>
+                  <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1.5 }}>
+                    {template.creative?.aspectRatio && <Chip size="small" label={`${template.creative.aspectRatio} aspect ratio`} />}
                     {template.creative?.style && <Chip size="small" label={template.creative.style} />}
-                  </div>
+                    {template.creative?.layout && <Chip size="small" label={template.creative.layout.replace(/_/g, " ").toLowerCase()} />}
+                  </Stack>
                   {template.creative?.visualDirection && (
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.7 }}>
                       {template.creative.visualDirection}
                     </Typography>
                   )}
                 </Box>
+
                 <Box>
-                  <Typography variant="subtitle1" fontWeight={900}>Available creative formats</Typography>
+                  <Typography variant="subtitle1" fontWeight={900}>Provider format availability</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    These are the creative options this template can start with.
+                    Launch formats and planning-only concepts are listed separately so a preview is not mistaken for launch support.
                   </Typography>
-                  {creativeFormats.length === 0 ? (
-                    <Alert severity="info" sx={{ mt: 1.5 }}>No visual format is defined for this template.</Alert>
-                  ) : (
-                    <Stack spacing={1.25} sx={{ mt: 1.5 }}>
-                      {creativeFormats.map((format) => (
-                        <Box key={format.id} sx={{ p: 1.75, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.paper" }}>
-                          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-                            <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
-                            <Typography variant="body2" fontWeight={800}>{format.format.replace(/_/g, " ").replace("SINGLE ", "")}</Typography>
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }, gap: 1.5, mt: 1.25 }}>
+                    {template.providers?.includes("googleAds") && (
+                      <Box sx={{ minWidth: 0, p: 1.75, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.paper" }}>
+                        <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75}>
+                          <Chip size="small" icon={<GoogleIcon />} label="Google Ads" />
+                          <Chip size="small" color="success" variant="outlined" label="Supported" />
+                        </Stack>
+                        <Typography variant="subtitle2" fontWeight={850} sx={{ mt: 1.25 }}>
+                          {template.hierarchy?.campaign.googleAds?.campaignType === "SEARCH"
+                            ? "Responsive Search Ad"
+                            : (template.hierarchy?.campaign.googleAds?.campaignType ?? template.googleCampaignType).replace(/_/g, " ")}
+                        </Typography>
+                        {template.hierarchy?.campaign.googleAds?.campaignType === "SEARCH" ? (
+                          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6, lineHeight: 1.6 }}>
+                            Text-only format: headlines and descriptions. Google Search does not use image, video or carousel assets in this template.
+                          </Typography>
+                        ) : (
+                          <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                            {creativeFormats.filter((format) => format.provider === "googleAds").map((format) => (
+                              <Box key={format.id} sx={{ p: 1.1, borderRadius: 2, bgcolor: "background.default", border: 1, borderColor: "divider" }}>
+                                <Typography variant="body2" fontWeight={800}>{format.format.replace(/_/g, " ")}</Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {format.media.kind === "IMAGE"
+                                    ? `${format.media.minAssets} image minimum · ${format.media.aspectRatios.join(", ")}`
+                                    : format.media.kind === "VIDEO"
+                                      ? `Video · ${format.media.aspectRatios.join(", ")}`
+                                      : `Carousel · ${format.media.minCards}–${format.media.maxCards} cards`}
+                                </Typography>
+                              </Box>
+                            ))}
                           </Stack>
-                          {format.format === "SINGLE_IMAGE" && (
-                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                              {format.media.minAssets} image{format.media.minAssets === 1 ? "" : "s"} · {format.media.aspectRatios.join(", ")}
-                            </Typography>
-                          )}
-                          {format.format === "SINGLE_VIDEO" && (
-                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                              {format.media.minAssets === 0 ? "Optional video" : "Video creative"}
-                              {format.media.recommendedDurationSeconds ? " · " + format.media.recommendedDurationSeconds.min + "–" + format.media.recommendedDurationSeconds.max + " seconds recommended" : ""}
-                            </Typography>
-                          )}
-                          {format.format === "CAROUSEL" && (
-                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                              {format.media.minCards}–{format.media.maxCards} ordered cards
-                              {format.media.maxCardsWithMultiShareOptimization ? " · Up to " + format.media.maxCardsWithMultiShareOptimization + " with multi-share optimization" : ""}
-                            </Typography>
-                          )}
+                        )}
+                        {template.hierarchy?.campaign.googleAds?.assetGroups?.[0]?.mediaRequirements?.length ? (
+                          <Box sx={{ mt: 1.1 }}>
+                            <Typography variant="caption" fontWeight={850} color="text.secondary">ASSET GROUP MEDIA</Typography>
+                            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.6} sx={{ mt: 0.6 }}>
+                              {template.hierarchy.campaign.googleAds.assetGroups[0].mediaRequirements.map((requirement) => (
+                                <Chip
+                                  key={requirement.kind}
+                                  size="small"
+                                  variant="outlined"
+                                  label={`${requirement.kind.replace(/_/g, " ")} · ${requirement.aspectRatio} · min ${requirement.minAssets}`}
+                                />
+                              ))}
+                            </Stack>
+                          </Box>
+                        ) : null}
+                      </Box>
+                    )}
+
+                    {template.marketingPlaybook?.providerPlans.metaAds && (
+                      <Box sx={{ minWidth: 0, p: 1.75, border: 1, borderColor: "warning.main", borderRadius: 2.5, bgcolor: (theme) => alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.07 : 0.035) }}>
+                        <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75}>
+                          <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" />
+                          <Chip
+                            size="small"
+                            color={template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success" : "warning"}
+                            variant="outlined"
+                            label={template.marketingPlaybook.providerPlans.metaAds.availability.replace(/_/g, " ")}
+                          />
+                        </Stack>
+                        <Typography variant="subtitle2" fontWeight={850} sx={{ mt: 1.25 }}>
+                          {template.creative?.formatLabel ?? "Social creative concept"}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.55, lineHeight: 1.6 }}>
+                          {template.creative?.aspectRatio ?? "Advertiser-selected ratio"} aspect ratio · {template.creative?.style ?? "Creative style"}
+                        </Typography>
+                        <Typography variant="body2" sx={{ mt: 0.9, lineHeight: 1.6 }}>
+                          {template.marketingPlaybook.providerPlans.metaAds.rationale}
+                        </Typography>
+                        {template.marketingPlaybook.providerPlans.metaAds.limitation && (
+                          <Alert severity="warning" variant="outlined" sx={{ mt: 1.25, borderRadius: 2 }}>
+                            {template.marketingPlaybook.providerPlans.metaAds.limitation}
+                          </Alert>
+                        )}
+                      </Box>
+                    )}
+                  </Box>
+                </Box>
+
+                {template.marketingPlaybook?.creativePlan.formatRecommendations?.length ? (
+                  <Box>
+                    <Typography variant="subtitle1" fontWeight={900}>Creative format recommendations</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      These are template suggestions; provider compatibility is shown above.
+                    </Typography>
+                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1, mt: 1.1 }}>
+                      {template.marketingPlaybook.creativePlan.formatRecommendations.map((recommendation, index) => (
+                        <Box key={`${index}-${recommendation}`} sx={{ display: "flex", gap: 1, alignItems: "flex-start", p: 1.4, borderRadius: 2.25, bgcolor: "background.paper", border: 1, borderColor: "divider" }}>
+                          <CheckCircleRoundedIcon color="secondary" fontSize="small" sx={{ mt: 0.2 }} />
+                          <Typography variant="body2" sx={{ lineHeight: 1.55 }}>{recommendation}</Typography>
                         </Box>
                       ))}
-                    </Stack>
-                  )}
-                </Box>
+                    </Box>
+                  </Box>
+                ) : null}
+
                 <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  Exact asset, account and placement requirements are checked when you customize the template in Campaign Builder.
+                  Exact account, asset and placement eligibility is rechecked in Campaign Builder. Meta concepts marked Preview Only cannot be launched from this template route.
                 </Alert>
               </Stack>
             )}

@@ -3204,10 +3204,11 @@ function validateGoogleAdsKeywords(
 
     return keywords.map((keyword) => {
         const text = keyword?.text?.trim();
+        if (!text) {
+            throw new GoogleAdsCreationError("Keyword cannot be empty.", 400);
+        }
 
-        const keywordTextError = text
-            ? getGoogleAdsKeywordTextError(text, { negative })
-            : "Keyword cannot be empty.";
+        const keywordTextError = getGoogleAdsKeywordTextError(text, { negative });
         if (keywordTextError) {
             throw new GoogleAdsCreationError(keywordTextError, 400);
         }

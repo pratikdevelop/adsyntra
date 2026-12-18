@@ -68,7 +68,7 @@ import { TemplateAdPreviewGallery } from "@/features/campaign-template-picker/te
 // ---------------------------------------------------------------------------
 
 const GOAL_OPTIONS: Array<{ value: CampaignTemplateObjective | "ALL"; label: string }> = [
-  { value: "ALL", label: "All objectives" },
+  { value: "ALL", label: "All goals" },
   { value: "LEADS", label: "Leads" },
   { value: "SALES", label: "Sales" },
   { value: "WEBSITE_TRAFFIC", label: "Website traffic" },
@@ -604,11 +604,19 @@ function PreviewDialog({
             )}
             {tab === 1 && (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <CopyBlock label="Meta primary text" value={template.metaPrimaryText} />
-                <CopyBlock label="Meta headline" value={template.metaHeadline} />
-                <CopyBlock label="Meta description" value={template.metaDescription} />
-                <CopyBlock label="Google headlines" value={safeArray(template.googleHeadlines).join("\n")} multiline />
-                <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />
+                {template.providers?.includes("metaAds") && (
+                  <>
+                    {template.metaPrimaryText?.trim() && <CopyBlock label="Meta primary text" value={template.metaPrimaryText} />}
+                    {template.metaHeadline?.trim() && <CopyBlock label="Meta headline" value={template.metaHeadline} />}
+                    {template.metaDescription?.trim() && <CopyBlock label="Meta description" value={template.metaDescription} />}
+                  </>
+                )}
+                {template.providers?.includes("googleAds") && (
+                  <>
+                    {safeArray(template.googleHeadlines).length > 0 && <CopyBlock label="Google headlines" value={safeArray(template.googleHeadlines).join("\n")} multiline />}
+                    {safeArray(template.googleDescriptions).length > 0 && <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />}
+                  </>
+                )}
               </div>
             )}
             {tab === 2 && (
@@ -1763,7 +1771,7 @@ export default function CampaignTemplatePickerPage() {
                   GOAL
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "nowrap" }}>
-                  {OBJECTIVE_OPTIONS.map((option) => {
+                  {GOAL_OPTIONS.map((option) => {
                     const active = objectiveFilter === option.value;
                     return (
                       <Chip
@@ -1959,10 +1967,10 @@ export default function CampaignTemplatePickerPage() {
               <CardContent sx={{ py: { xs: 6, md: 8 }, textAlign: "center" }}>
                 <Typography variant="h6" fontWeight={800}>No matching templates</Typography>
                 <Typography color="text.secondary" sx={{ mt: 0.75, mb: 2 }}>
-                  {query ? `No results for "${query}". Try one of these:` : "No templates for this objective. Try one of these:"}
+                  {query ? `No results for "${query}". Try one of these:` : "No templates for this goal. Try one of these:"}
                 </Typography>
                 <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap">
-                  {OBJECTIVE_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
+                  {GOAL_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
                     <Chip key={o.value} label={o.label} clickable onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
                   ))}
                   <Chip label="Show all" color="primary" clickable onClick={() => { setObjectiveFilter("ALL"); setQuery(""); }} />

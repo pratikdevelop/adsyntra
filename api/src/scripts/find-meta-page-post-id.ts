@@ -224,10 +224,9 @@ async function main(): Promise<void> {
 
   const userId = process.env.META_DIAGNOSTIC_USER_ID?.trim();
   const accountId =
-    process.env.META_AD_ACCOUNT_ID?.trim() || "act_1820194389321017";
+    process.env.META_AD_ACCOUNT_ID?.trim();
   const targetUrl =
-    process.env.META_TEST_POST_URL?.trim() ||
-    "https://www.facebook.com/permalink.php?story_fbid=pfbid0guNnmagmMrk4Qv42FbbCMKBYyTArC1iBYi4MZ8FooWLra7g9pqm5CakZFMZ5vLFil&id=1383140784881581";
+    process.env.META_TEST_POST_URL?.trim() 
 
   const urlIds = getPostUrlIdentifiers(targetUrl);
   const expectedPageId =

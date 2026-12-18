@@ -101,3 +101,24 @@ test("rejects fabricated offerings and provider recommendations from minimal int
     trustedEvidenceSources: trustedEvidence,
   }), /business-rule validation/);
 });
+
+test("allows account-free intake without a primary goal and preserves UNKNOWN", () => {
+  const noGoalIntake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: null,
+    industry: "Online retail",
+  });
+  assert.equal(noGoalIntake.primaryGoal, undefined);
+  assert.deepEqual(noGoalIntake.selectedProviders, undefined);
+
+  const source = createUserInputEvidenceSource(noGoalIntake, new Date("2026-11-30T00:00:00.000Z"));
+  assert.match(source.summary, /No primary campaign goal was selected/);
+
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "UNKNOWN";
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake: noGoalIntake,
+    trustedEvidenceSources: [source],
+  });
+  assert.equal(validated.strategy.primaryGoal, "UNKNOWN");
+});

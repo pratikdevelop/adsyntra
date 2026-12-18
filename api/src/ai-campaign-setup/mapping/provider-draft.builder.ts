@@ -159,7 +159,7 @@ function field(
     required: options.required ?? false,
     blocking,
     requiresConfirmation: options.requiresConfirmation ?? requirement === "AI_PROPOSABLE",
-    editable: options.editable ?? (requirement !== "SYSTEM_DERIVED" && requirement !== "ACCOUNT_LOOKUP_REQUIRED" && requirement !== "UNSUPPORTED"),
+    editable: options.editable ?? (resource !== "ASSET" && requirement !== "SYSTEM_DERIVED" && requirement !== "ACCOUNT_LOOKUP_REQUIRED" && requirement !== "UNSUPPORTED"),
     source:
       requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
       requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :

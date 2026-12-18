@@ -102,6 +102,7 @@ router.get("/me", async (req: Request, res: Response) => {
     if (!connection && !providers.googleAds?.connected && !providers.metaAds?.connected) {
       return res.status(200).json({
         userId,
+        demoModeAvailable: demoModeEnabled(),
         providers: {
           googleAds: {
             connected: false,
@@ -119,6 +120,7 @@ router.get("/me", async (req: Request, res: Response) => {
 
     return res.status(200).json({
       userId,
+      demoModeAvailable: demoModeEnabled(),
       providers: {
         googleAds: {
           connected: providers.googleAds?.connected ?? false,

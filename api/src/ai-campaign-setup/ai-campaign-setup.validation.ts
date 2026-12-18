@@ -268,6 +268,17 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
     addUniqueString(review.requiredConfirmations, "GEO_TARGETING");
   }
 
+  if (targeting.geoStatus === "SUGGESTED_REQUIRES_CONFIRMATION") {
+    addUniqueString(
+      targeting.notes,
+      "Suggested geographic targeting must be reviewed and explicitly approved before campaign creation.",
+    );
+    addUniqueString(
+      review.warnings,
+      "AI-suggested geographic targeting is not applied to the provider account until the advertiser confirms it.",
+    );
+  }
+
   if (targeting.geoStatus === "UNKNOWN") {
     const questionField = "targeting.includedLocations";
     if (!review.blockingQuestions.some((question) => question.fieldPath === questionField)) {
@@ -288,6 +299,23 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
     );
     if (review.readiness === "READY_FOR_REVIEW") {
       review.readiness = "NEEDS_USER_INPUT";
+    }
+  }
+
+  if (blueprint.research.status === "UNAVAILABLE" &&
+      review.readiness === "READY_FOR_REVIEW") {
+    review.readiness = "NEEDS_USER_INPUT";
+    addUniqueString(
+      review.warnings,
+      "Public website research was unavailable; review the advertiser-supplied business details before proceeding.",
+    );
+    if (!review.blockingQuestions.some((question) => question.fieldPath === "research.status")) {
+      review.blockingQuestions.push({
+        fieldPath: "research.status",
+        question: "Please review and confirm the business offerings and campaign destination.",
+        reason: "Website research was unavailable, so the relevant business and destination details need advertiser confirmation.",
+        blocking: true,
+      });
     }
   }
 

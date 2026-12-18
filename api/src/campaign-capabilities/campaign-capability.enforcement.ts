@@ -42,6 +42,102 @@ function optionContains(
   ));
 }
 
+export interface MetaLiveCreationSupportResult {
+  allowed: boolean;
+  reason: string | null;
+  objective: string | null;
+  optimizationGoal: string | null;
+  destinationType: string | null;
+  creativeFormat: string | null;
+}
+
+/**
+ * Live Meta template launch is deliberately narrower than Meta's full API
+ * surface. Only the source-connected, account-validated Single Image flows
+ * below are eligible. Other formats/objectives remain validation-only.
+ *
+ * Accepts both the route's persisted provider configuration and the direct
+ * Campaign -> Ad Set -> Creative -> Ad service bundle shape.
+ */
+export function evaluateMetaLiveCreationSupport(configurationValue: unknown): MetaLiveCreationSupportResult {
+  const configuration = asRecord(configurationValue);
+  const campaign = asRecord(configuration?.campaign);
+  const adSet = asRecord(configuration?.adSet) ?? asRecord(configuration?.ad_set);
+  const ad = asRecord(configuration?.ad);
+  const creative = asRecord(configuration?.creative) ??
+    asRecord(ad?.creativeDraft) ??
+    asRecord(ad?.creative_draft);
+  const destination = asRecord(creative?.destination);
+
+  const objective = readString(campaign, "objective") ??
+    readString(configuration, "providerObjective", "objective");
+  const optimizationGoal = readString(adSet, "optimization_goal", "optimizationGoal");
+  const destinationType = readString(destination, "type") ??
+    readString(creative, "destinationType", "destination_type");
+  const creativeFormat = readString(creative, "format", "creativeFormat");
+  const buyingType = readString(campaign, "buyingType", "buying_type") ?? "AUCTION";
+  const existingPostId = readString(creative, "existingPostId", "existing_post_id");
+  const catalogId = readString(
+    asRecord(campaign?.promotedObject) ?? asRecord(campaign?.promoted_object),
+    "product_catalog_id",
+    "productCatalogId",
+  );
+
+  const result = (
+    allowed: boolean,
+    reason: string | null,
+  ): MetaLiveCreationSupportResult => ({
+    allowed,
+    reason,
+    objective: objective ?? null,
+    optimizationGoal: optimizationGoal ?? null,
+    destinationType: destinationType ?? null,
+    creativeFormat: creativeFormat?.toUpperCase() ?? null,
+  });
+
+  if (!configuration || !campaign || !adSet || !creative) {
+    return result(false, "A complete Meta Campaign, Ad Set and Creative configuration is required for live creation.");
+  }
+  if (creativeFormat?.toUpperCase() !== "SINGLE_IMAGE") {
+    return result(false, "Live Meta template creation currently supports Single Image creatives only. Video, Carousel and Catalog formats remain validation/preview-only.");
+  }
+  if (existingPostId) {
+    return result(false, "Template launch must create a new Single Image Ad Creative. Existing Page-post mode is not supported by this launch path.");
+  }
+  if (buyingType !== "AUCTION") {
+    return result(false, "The current live Meta template path supports Auction buying only.");
+  }
+  if (catalogId) {
+    return result(false, "Catalog campaigns must use the separately gated Meta Catalog Dynamic Product Ads workflow.");
+  }
+
+  const supportedCombinations = new Set([
+    "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
+    "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
+    "OUTCOME_TRAFFIC|LINK_CLICKS|WEBSITE",
+    "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
+    "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
+  ]);
+  const combination = `${objective ?? ""}|${optimizationGoal ?? ""}|${destinationType ?? ""}`;
+  if (!supportedCombinations.has(combination)) {
+    return result(false, "This Meta objective, optimization goal and destination combination is not enabled for live template launch. Use a supported Website traffic/sales setup or a Page-owned Instant Form lead setup.");
+  }
+
+  const destinationUrl = readString(destination, "url", "destinationUrl", "destination_url") ??
+    readString(creative, "destinationUrl", "destination_url");
+  if (destinationType === "WEBSITE" && !destinationUrl) {
+    return result(false, "A verified HTTPS Website destination is required for this Meta template.");
+  }
+  if (destinationType === "INSTANT_FORM") {
+    const formId = readString(destination, "instantFormId", "instant_form_id");
+    if (!formId || !/^\\d+$/.test(formId)) {
+      return result(false, "A Page-owned Meta Instant Form must be selected before live lead creation.");
+    }
+  }
+
+  return result(true, null);
+}
+
 /**
  * Enforce the registry's create-operation status at the API boundary.
  * PARTIAL workflows remain available for validate-only requests, but cannot
@@ -51,6 +147,7 @@ export function evaluateCampaignCreateGate(
   provider: CampaignProvider,
   providerCampaignType: string,
   validateOnly: boolean,
+  configurationValue?: unknown,
 ): CampaignCreateGateResult {
   const capability = findCampaignCapabilityByProviderType(
     provider,
@@ -82,7 +179,25 @@ export function evaluateCampaignCreateGate(
         allowed: true,
         capability,
         reason: null,
-        warning: `${capability.label} is only partially implemented. This request is validation-only; live creation remains blocked.${limitationText}`,
+        warning: `${capability.label} is partially implemented. This request is validation-only; only the explicit Single Image Website/Instant Form subset is currently eligible for live template creation.${limitationText}`,
+      };
+    }
+
+    if (provider === "metaAds") {
+      const support = evaluateMetaLiveCreationSupport(configurationValue);
+      if (support.allowed) {
+        return {
+          allowed: true,
+          capability,
+          reason: null,
+          warning: "Limited Meta live creation is enabled for a new Single Image creative with a supported Website or Page-owned Instant Form destination. Provider account resources are revalidated before each mutation; the created campaign remains PAUSED.",
+        };
+      }
+      return {
+        allowed: false,
+        capability,
+        reason: support.reason ?? `Live creation is not enabled for this Meta configuration.${limitationText}`,
+        warning: null,
       };
     }
 

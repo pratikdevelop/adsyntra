@@ -477,10 +477,10 @@ function metaFields(
       required: destination === "INSTANT_FORM",
       note: "Must be selected from forms owned by the selected Page.",
     }),
-    field("ads[0].creative.format", "Creative format", "CREATIVE", "SYSTEM_DERIVED", "SINGLE_IMAGE", {
+    field("ads[0].creative.format", "Creative format", "CREATIVE", guardedCandidate ? "SYSTEM_DERIVED" : "UNSUPPORTED", guardedCandidate ? "SINGLE_IMAGE" : recommendation.creativeApproach, {
       required: true,
       editable: false,
-      note: "Only Single Image is enabled in the current guarded live-creation path.",
+      note: "Only the Single Image creative format is enabled in the current guarded live-creation path.",
     }),
     field("ads[0].creative.primaryText", "Primary text", "CREATIVE", "AI_PROPOSABLE", blueprint.messaging.primaryTexts[0] ?? null, {
       required: true,

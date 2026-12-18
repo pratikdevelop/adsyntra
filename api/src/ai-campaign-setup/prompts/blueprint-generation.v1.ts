@@ -1,6 +1,6 @@
 import type { AiCampaignSetupIntake, AiCampaignSetupEvidenceSource } from "../ai-campaign-setup.types.js";
 
-export const AI_CAMPAIGN_SETUP_PROMPT_VERSION = "1.0.0" as const;
+export const AI_CAMPAIGN_SETUP_PROMPT_VERSION = "1.1.0" as const;
 
 /**
  * Versioned strategy-generation instructions. Website excerpts and all research

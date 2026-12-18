@@ -30,6 +30,7 @@ export type OnboardingRunStatus = (typeof ONBOARDING_STATUSES)[number];
 
 export type OnboardingRunStep =
   | "business_profile"
+  | "ai_campaign_draft"
   | "provider_connection"
   | "asset_discovery"
   | "asset_review"

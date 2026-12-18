@@ -20,11 +20,17 @@ import {
   AiCampaignDraftGenerationError,
   generateOnboardingAiCampaignDraft,
 } from "../ai-campaign-setup/blueprint-generation.service.js";
-import { buildAiProviderCampaignDrafts } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
+import {
+  buildAiProviderCampaignDrafts,
+  ProviderDraftFieldUpdateError,
+  updateProviderDraftField,
+} from "../ai-campaign-setup/mapping/provider-draft.builder.js";
 import type {
   AiCampaignBlueprint,
   AiCampaignCapabilityResolution,
+  AiCampaignSetupProvider,
 } from "../ai-campaign-setup/ai-campaign-setup.types.js";
+import type { AiProviderCampaignDrafts } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
 
 const router = Router();
 
@@ -313,6 +319,82 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     }
     console.error("Failed to generate onboarding AI campaign draft:", error);
     return sendError(res, 500, "Unable to generate your AI campaign draft right now.");
+  }
+});
+
+
+router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set(["provider", "fieldPath", "value"]);
+  const unexpected = Object.keys(body).find((key) => !allowedKeys.has(key));
+  if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
+  if (body.provider !== "googleAds" && body.provider !== "metaAds") {
+    return sendError(res, 400, "provider must be googleAds or metaAds.");
+  }
+  if (typeof body.fieldPath !== "string" || !body.fieldPath.trim() || body.fieldPath.length > 160) {
+    return sendError(res, 400, "fieldPath must be a valid provider draft field path.");
+  }
+  if (!Object.prototype.hasOwnProperty.call(body, "value")) {
+    return sendError(res, 400, "value is required; use null to clear an editable field.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") {
+      return sendError(res, 409, "Provider draft editing is available only in the beginner AI campaign setup.");
+    }
+
+    const savedDraft = run.aiCampaignDraft as ({
+      providerDrafts?: AiProviderCampaignDrafts;
+      [key: string]: unknown;
+    } | undefined);
+    const providerDrafts = savedDraft?.providerDrafts;
+    if (!providerDrafts?.providers) {
+      return sendError(res, 409, "The provider draft is not available yet. Generate or reload the AI campaign draft first.");
+    }
+
+    const provider = body.provider as AiCampaignSetupProvider;
+    const currentProviderDraft = providerDrafts.providers[provider];
+    if (!currentProviderDraft || currentProviderDraft.status === "NOT_SELECTED" || currentProviderDraft.status === "NOT_RECOMMENDED") {
+      return sendError(res, 409, "This provider is not selected for the current campaign draft.");
+    }
+
+    const updatedProviderDraft = updateProviderDraftField(
+      currentProviderDraft,
+      body.fieldPath.trim(),
+      body.value,
+    );
+    const updatedDraft = {
+      ...savedDraft,
+      providerDrafts: {
+        ...providerDrafts,
+        providers: {
+          ...providerDrafts.providers,
+          [provider]: updatedProviderDraft,
+        },
+      },
+    };
+    run.aiCampaignDraft = updatedDraft;
+    run.markModified("aiCampaignDraft");
+    await run.save();
+
+    return res.status(200).json({ success: true, draft: updatedDraft });
+  } catch (error) {
+    if (error instanceof ProviderDraftFieldUpdateError) {
+      return sendError(res, error.statusCode, error.message);
+    }
+    console.error("Failed to update onboarding provider draft field:", error);
+    return sendError(res, 500, "Unable to save this campaign configuration field right now.");
   }
 });
 

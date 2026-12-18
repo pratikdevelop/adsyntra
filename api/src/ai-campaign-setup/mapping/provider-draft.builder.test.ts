@@ -182,6 +182,40 @@ test("creates only the guarded Meta Single Image candidate and marks account-own
 });
 
 
+
+test("validates Meta manual placements and excludes manual fields for automatic placement mode", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  assert.equal(fieldByPath(draft, "adSets[0].placements.mode").blocking, true);
+  assert.equal(fieldByPath(draft, "adSets[0].placements.publisherPlatforms").state, "CONDITIONAL");
+
+  const automatic = updateProviderDraftField(draft, "adSets[0].placements.mode", "AUTOMATIC");
+  assert.equal(fieldByPath(automatic, "adSets[0].placements.publisherPlatforms").state, "NOT_APPLICABLE");
+
+  const manual = updateProviderDraftField(draft, "adSets[0].placements.mode", "MANUAL");
+  assert.equal(fieldByPath(manual, "adSets[0].placements.publisherPlatforms").state, "MISSING");
+  assert.equal(fieldByPath(manual, "adSets[0].placements.publisherPlatforms").blocking, true);
+
+  const selected = updateProviderDraftField(manual, "adSets[0].placements.publisherPlatforms", ["facebook", "instagram"]);
+  assert.deepEqual(fieldByPath(selected, "adSets[0].placements.publisherPlatforms").value, ["facebook", "instagram"]);
+  assert.equal(fieldByPath(selected, "adSets[0].placements.publisherPlatforms").blocking, false);
+  assert.throws(
+    () => updateProviderDraftField(manual, "adSets[0].placements.publisherPlatforms", ["unsupported"]),
+    ProviderDraftFieldUpdateError,
+  );
+});
+
 test("keeps Meta Carousel recommendations preview-only instead of silently coercing them to Single Image", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

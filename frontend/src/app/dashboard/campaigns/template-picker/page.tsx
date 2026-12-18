@@ -102,6 +102,12 @@ interface SavedBusinessProfile {
   address?: { locality?: string; administrativeArea?: string; countryCode?: string };
   serviceAreas?: string[];
   description?: string;
+  marketingContext?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+  };
 }
 
 interface BusinessProfileApiResponse {
@@ -164,7 +170,11 @@ function buildBusinessProfileContext(p: SavedBusinessProfile): string {
   const serviceAreas = safeArray(p.serviceAreas).filter(Boolean).slice(0, 8);
   return truncateSafe(
     [
-      p.description?.trim() ? truncateSafe(p.description.trim(), 280) : "",
+      p.description?.trim() ? truncateSafe(p.description.trim(), 220) : "",
+      p.marketingContext?.productOrService?.trim() ? `Products or services: ${p.marketingContext.productOrService.trim()}.` : "",
+      p.marketingContext?.targetCustomer?.trim() ? `Target customers: ${p.marketingContext.targetCustomer.trim()}.` : "",
+      p.marketingContext?.differentiator?.trim() ? `Differentiator: ${p.marketingContext.differentiator.trim()}.` : "",
+      p.marketingContext?.workflow?.trim() ? `Customer workflow: ${p.marketingContext.workflow.trim()}.` : "",
       p.industry?.label ? `Industry: ${p.industry.label.trim()}.` : "",
       model ? `Business model: ${model}.` : "",
       location ? `Business location: ${location}.` : "",
@@ -1312,16 +1322,20 @@ export default function CampaignTemplatePickerPage() {
           }
 
           const savedFields = context.personalization;
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? profile?.marketingContext?.productOrService ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? profile?.marketingContext?.targetCustomer ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? profile?.marketingContext?.differentiator ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? profile?.marketingContext?.workflow ?? "");
           if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
           if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
         } else if (profile && shouldHydrateSavedContext) {
           if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
           if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
           if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(profile.marketingContext?.productOrService ?? "");
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(profile.marketingContext?.targetCustomer ?? "");
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(profile.marketingContext?.differentiator ?? "");
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow(profile.marketingContext?.workflow ?? "");
         }
       } else {
         setTemplateFinderContextError(
@@ -1338,6 +1352,10 @@ export default function CampaignTemplatePickerPage() {
           if (!manuallyEditedFields.current.businessDescription) {
             setBusinessDescription(buildBusinessProfileContext(profile));
           }
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(profile.marketingContext?.productOrService ?? "");
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(profile.marketingContext?.targetCustomer ?? "");
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(profile.marketingContext?.differentiator ?? "");
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow(profile.marketingContext?.workflow ?? "");
         }
       }
 

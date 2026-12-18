@@ -540,6 +540,9 @@ setProvidersManuallySelected(savedProviders.length > 0);
               })}
             </div> */}
 
+            {!channelRecommendation && (
+              <p className="mt-4 text-sm text-slate-500">Choose an advertising goal above to see channel suggestions, or skip it and let the AI help you decide later.</p>
+            )}
             {channelRecommendation && (
   <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-7">
     <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">

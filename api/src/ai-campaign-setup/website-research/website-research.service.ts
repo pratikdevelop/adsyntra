@@ -1,4 +1,4 @@
-import type { AiCampaignSetupEvidenceSource } from "../../../../AdSyntra_AI_Campaign_Setup_Phase2/AdSyntra/api/src/ai-campaign-setup/ai-campaign-setup.types.js";
+import type { AiCampaignSetupEvidenceSource } from "../ai-campaign-setup.types.js";
 import { SafeWebsiteHttpFetcher } from "./safe-http-client.js";
 import { extractHtmlPage } from "./html-extractor.js";
 import { isPathAllowedByRobots, parseRobotsTxt, type RobotsPolicy } from "./robots-parser.js";

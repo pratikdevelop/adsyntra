@@ -136,6 +136,29 @@ test("creates only the guarded Meta Single Image candidate and marks account-own
   assert.equal(fieldByPath(meta, "campaign.specialAdCategories").constraints?.acceptedValues?.includes("NONE"), true);
 });
 
+
+test("keeps Meta Carousel recommendations preview-only instead of silently coercing them to Single Image", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "CAROUSEL",
+    rationale: "Carousel was suggested but is not in this live-create slice.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+  const meta = result.providers.metaAds;
+
+  assert.equal(meta.status, "PREVIEW_ONLY");
+  assert.equal(fieldByPath(meta, "ads[0].creative.format").value, "CAROUSEL");
+  assert.equal(fieldByPath(meta, "ads[0].creative.format").state, "BLOCKED");
+  assert.equal(fieldByPath(meta, "ads[0].creative.format").requirement, "UNSUPPORTED");
+});
+
 test("keeps Meta combinations outside the guarded live-creation allowlist preview-only", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

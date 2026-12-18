@@ -46,6 +46,9 @@ test("builds a provider-specific Search draft without inventing budget or accoun
 
   assert.equal(search.status, "NEEDS_ACCOUNT");
   assert.equal(search.providerMutationAllowed, false);
+  assert.equal(search.readiness.canCreateCampaign, false);
+  assert.equal(search.readiness.canRunProviderValidation, false);
+  assert.equal(search.readiness.state, "WAITING_FOR_ACCOUNT");
   assert.deepEqual(search.resourceHierarchy, [
     "Google Ads Customer", "Campaign", "Ad Group", "Ad / Criteria",
   ]);
@@ -172,6 +175,9 @@ test("creates only the guarded Meta Single Image candidate and marks account-own
   assert.equal(meta.status, "NEEDS_ACCOUNT");
   assert.equal(meta.liveCreateScope, "GUARDED_META_SINGLE_IMAGE");
   assert.equal(meta.providerMutationAllowed, false);
+  assert.equal(meta.readiness.canCreateCampaign, false);
+  assert.equal(meta.readiness.canRunProviderValidation, false);
+  assert.equal(meta.readiness.state, "WAITING_FOR_ACCOUNT");
   assert.equal(fieldByPath(meta, "campaign.specialAdCategoryDeclaration").state, "MISSING");
   assert.equal(fieldByPath(meta, "campaign.specialAdCategories").state, "CONDITIONAL");
   assert.equal(fieldByPath(meta, "ads[0].identity.pageId").requirement, "ACCOUNT_LOOKUP_REQUIRED");
@@ -183,6 +189,67 @@ test("creates only the guarded Meta Single Image candidate and marks account-own
 });
 
 
+
+
+test("validates numeric Meta budget edits and keeps zero-spend campaigns blocked", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const budgetMode = updateProviderDraftField(draft, "campaign.budgetMode", "CAMPAIGN_DAILY");
+  const zeroBudget = updateProviderDraftField(budgetMode, "campaign.dailyBudgetAmount", 0);
+
+  assert.equal(fieldByPath(zeroBudget, "campaign.dailyBudgetAmount").state, "INVALID");
+  assert.equal(fieldByPath(zeroBudget, "campaign.dailyBudgetAmount").blocking, true);
+  assert.throws(
+    () => updateProviderDraftField(budgetMode, "campaign.dailyBudgetAmount", "100"),
+    ProviderDraftFieldUpdateError,
+  );
+
+  const validBudget = updateProviderDraftField(budgetMode, "campaign.dailyBudgetAmount", 100);
+  assert.equal(fieldByPath(validBudget, "campaign.dailyBudgetAmount").state, "PROPOSED");
+  assert.equal(fieldByPath(validBudget, "campaign.dailyBudgetAmount").blocking, false);
+  assert.equal(validBudget.providerMutationAllowed, false);
+});
+
+test("supports explicit Meta Special Ad Category NONE and conditional country requirements", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_LEADS",
+    destination: "INSTANT_FORM",
+    optimizationIntent: "LEAD_GENERATION",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Instant Form lead generation is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  const none = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "NONE");
+  assert.equal(fieldByPath(none, "campaign.specialAdCategories").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(none, "campaign.specialAdCategoryCountries").state, "NOT_APPLICABLE");
+
+  const categories = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "CATEGORIES_APPLY");
+  assert.equal(fieldByPath(categories, "campaign.specialAdCategories").required, true);
+  assert.equal(fieldByPath(categories, "campaign.specialAdCategories").blocking, true);
+  assert.equal(fieldByPath(categories, "campaign.specialAdCategoryCountries").blocking, true);
+
+  const selected = updateProviderDraftField(categories, "campaign.specialAdCategories", ["HOUSING"]);
+  assert.equal(fieldByPath(selected, "campaign.specialAdCategories").blocking, false);
+  assert.equal(fieldByPath(selected, "campaign.specialAdCategoryCountries").blocking, true);
+
+  const countries = updateProviderDraftField(selected, "campaign.specialAdCategoryCountries", ["US"]);
+  assert.equal(fieldByPath(countries, "campaign.specialAdCategoryCountries").blocking, false);
+});
 
 test("validates Meta manual placements and excludes manual fields for automatic placement mode", () => {
   const blueprint = fixture();

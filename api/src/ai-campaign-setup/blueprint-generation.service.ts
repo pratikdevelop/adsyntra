@@ -3,6 +3,7 @@ import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
 import {
   AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+  createUserInputEvidenceSource,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
 } from "./ai-campaign-setup.validation.js";
@@ -18,7 +19,6 @@ import {
   AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
   buildBlueprintGenerationUserPrompt,
 } from "./prompts/blueprint-generation.v1.js";
-import { createUserInputEvidenceSource } from "./ai-campaign-setup.validation.js";
 import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capability.resolver.js";
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";

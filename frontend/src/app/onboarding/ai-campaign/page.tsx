@@ -322,6 +322,9 @@ export default function OnboardingAiCampaignPage() {
             {profile ? `We used the saved Business Profile for ${profile.businessName} to prepare a planning draft.` : "We use your saved Business Profile to prepare a planning draft."}
             {" "}No advertising account is connected or changed in this step.
           </p>
+          <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
+            This is a strategy and creative-planning blueprint, not a complete provider campaign configuration. After you connect an account and choose a supported campaign type, AdSyntra will collect and validate the applicable budget, bidding, schedule, targeting, measurement, identity, destination and creative fields for that provider.
+          </p>
         </header>
 
         {pageError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{pageError}</div>}

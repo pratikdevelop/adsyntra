@@ -499,12 +499,12 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
-                            {(blueprint.messaging.headlines.length > 0 || blueprint.messaging.primaryTexts.length > 0) && (
+                            {((blueprint.messaging.headlines ?? []).length > 0 || (blueprint.messaging.primaryTexts ?? []).length > 0) && (
                 <div className="rounded-xl border border-slate-200 p-4">
                   <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
                   <div className="mt-3 grid gap-3 md:grid-cols-2">
-                    {blueprint.messaging.headlines.slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                    {blueprint.messaging.primaryTexts.slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                    {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                    {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
                   </div>
                 </div>
               )}

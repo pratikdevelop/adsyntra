@@ -1430,225 +1430,229 @@ export default function CampaignTemplatePickerPage() {
                   />
 
                   <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "divider", boxShadow: "none" }}>
-                  <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
-                  <Stack spacing={1.75}>
-                  <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1.5}>
-                  <Box>
-                  <Typography variant="subtitle1" fontWeight={900}>Personalize the campaign <Chip size="small" color="primary" variant="outlined" label="Optional" sx={{ ml: 0.75 }} /></Typography>
-                  <Typography variant="caption" color="text.secondary">
-                  Add campaign-specific details, or ask AI to suggest them from your business details, saved profile and website when available.
-                  </Typography>
-                  </Box>
-                  <Button
-                  type="button"
-                  variant="outlined"
-                  size="medium"
-                  startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
-                  onClick={analyzeBusinessForPersonalization}
-                  disabled={analyzingPersonalization || savingBusinessDetails || loadingTemplates || loadingSavedContext || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
-                  sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
-                  >
-                  {analyzingPersonalization ? "Analyzing business…" : personalizationSuggestions ? "Analyze again" : "Analyze business & suggest details"}
-                  </Button>
-                  </Stack>
-                  {(savedBusinessProfile || savedTemplateFinderContext) && (
-                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={900}>SAVED BUSINESS DETAILS</Typography>
-                  <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 1 }}>
-                  {businessName.trim() && <Chip size="small" label={`Brand · ${businessName.trim()}`} />}
-                  {savedBusinessProfile?.industry?.label && <Chip size="small" label={`Industry · ${savedBusinessProfile?.industry?.label}`} />}
-                  {savedBusinessProfile?.businessModel && <Chip size="small" label={`Model · ${formatBusinessModel(savedBusinessProfile?.businessModel)}`} />}
-                  {savedProfileLocation && <Chip size="small" label={`Location · ${savedProfileLocation}`} />}
-                  {getSavedProfileServiceAreas(savedBusinessProfile).length > 0 && (
-                  <Chip size="small" label={`Service areas · ${getSavedProfileServiceAreas(savedBusinessProfile).join(", ")}`} />
-                  )}
-                  {websiteUrl.trim() && <Chip size="small" label={`Website · ${websiteUrl.trim()}`} />}
-                  </Stack>
-                  {savedBusinessProfile?.description?.trim() && (
-                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1, lineHeight: 1.5 }}>
-                  Saved business description is also included in the creative brief.
-                  </Typography>
-                  )}
-                  </Box>
-                  )}
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
-                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Product or service" value={productOrService} onChange={(e) => { markPersonalizationFieldEdited("productOrService"); setProductOrService(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Product or Service], [Product Name] and [Service]." />
-                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Ideal customer" value={targetCustomer} onChange={(e) => { markPersonalizationFieldEdited("targetCustomer"); setTargetCustomer(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for audience-related placeholders." />
-                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Key differentiator" value={differentiator} onChange={(e) => { markPersonalizationFieldEdited("differentiator"); setDifferentiator(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Only include a real, supportable benefit." />
-                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Workflow or use case" value={workflow} onChange={(e) => { markPersonalizationFieldEdited("workflow"); setWorkflow(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Used for [Workflow] or [Use Case]." />
-                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Offer or promotion" value={offer} onChange={(e) => { markPersonalizationFieldEdited("offer"); setOffer(e.target.value); }} inputProps={{ maxLength: 160 }} helperText="Leave blank unless the offer is confirmed." />
-                  <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Location / service area override" value={locationOverride} onChange={(e) => { markPersonalizationFieldEdited("locationOverride"); setLocationOverride(e.target.value); }} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
-                  ? `Overrides saved location/service areas: ${[savedProfileLocation, ...getSavedProfileServiceAreas(savedBusinessProfile)].filter(Boolean).join(", ")}`
-                  : "Enter a location only when it is relevant to this campaign."} />
-                  </Box>
-                  {personalizationAnalysisError && (
-                  <Alert severity="error" variant="outlined" onClose={() => setPersonalizationAnalysisError("")}>
-                  {personalizationAnalysisError}
-                  </Alert>
-                  )}
-                  {personalizationSuggestions && (
-                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2.5, p: { xs: 1.5, sm: 2 }, bgcolor: "background.default" }}>
-                  <Stack spacing={1.5}>
-                  <Box>
-                  <Typography variant="subtitle2" fontWeight={900}>AI business suggestions</Typography>
-                  <Typography variant="caption" color="text.secondary">
-                  Review each suggestion and its source. Nothing is added to your fields until you apply it.
-                  </Typography>
-                  </Box>
-                  {personalizationSuggestions.limitations.length > 0 && (
-                  <Alert severity="info" variant="outlined">
-                  {personalizationSuggestions.limitations.join(" ")}
-                  </Alert>
-                  )}
-                  {personalizationSuggestions.suggestions.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">
-                  No suggestions could be prepared from the available business information. Add more details and analyze again.
-                  </Typography>
-                  ) : personalizationSuggestions.suggestions.filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">
-                  All suggestions are dismissed. Select Analyze again to review a fresh set.
-                  </Typography>
-                  ) : personalizationSuggestions.suggestions
-                  .filter((suggestion) => !dismissedSuggestionFields.has(suggestion.field))
-                  .map((suggestion) => {
-                  const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());
-                  const applied = appliedSuggestionFields.has(suggestion.field);
-                  const statusLabel: Record<CampaignTemplatePersonalizationSuggestion["status"], string> = {
-                  PROFILE_INFORMATION: "Business information",
-                  WEBSITE_EVIDENCE: "Website evidence",
-                  AI_HYPOTHESIS: "AI hypothesis",
-                  CONFIRMATION_REQUIRED: "Confirmation required",
-                  NOT_FOUND: "Not found",
-                  };
-                  return (
-                  <Box key={suggestion.field} sx={{ p: 1.5, borderRadius: 2, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-                  <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "flex-start" }} justifyContent="space-between" spacing={1}>
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={0.75}>
-                  <Typography variant="body2" fontWeight={850}>
-                  {({
-                  productOrService: "Product or service",
-                  targetCustomer: "Ideal customer",
-                  differentiator: "Key differentiator",
-                  workflow: "Workflow or use case",
-                  offer: "Offer or promotion",
-                  locationOverride: "Location / service area",
-                  } as Record<CampaignTemplatePersonalizationField, string>)[suggestion.field]}
-                  </Typography>
-                  <Chip size="small" variant="outlined" label={statusLabel[suggestion.status]} />
-                  {applied && <Chip size="small" color="success" icon={<CheckCircleRoundedIcon />} label="Applied" />}
-                  </Stack>
-                  {suggestion.suggestedValue ? (
-                  <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 750, overflowWrap: "anywhere" }}>
-                  {suggestion.suggestedValue}
-                  </Typography>
-                  ) : (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                  No reliable suggestion found.
-                  </Typography>
-                  )}
-                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, lineHeight: 1.55 }}>
-                  {suggestion.explanation}
-                  </Typography>
-                  {editingSuggestionFields.has(suggestion.field) && (
-                  <TextField
-                  size="small"
-                  fullWidth
-                  label="Edit suggested value"
-                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
-                  value={editedSuggestionValues[suggestion.field] ?? ""}
-                  onChange={(event) => setEditedSuggestionValues((current) => ({
-                  ...current,
-                  [suggestion.field]: event.target.value,
-                  }))}
-                  inputProps={{ maxLength: suggestion.field === "offer" || suggestion.field === "locationOverride" ? 160 : 180 }}
-                  sx={{ mt: 1 }}
-                  />
-                  )}
-                  {suggestion.requiresConfirmation && suggestion.suggestedValue && (
-                  <Alert severity="warning" variant="outlined" sx={{ mt: 1, py: 0 }}>
-                  Confirm this detail before using it in campaign personalization.
-                  </Alert>
-                  )}
-                  {suggestion.sources.map((source, index) => (
-                  <Box key={`${suggestion.field}-source-${index}`} sx={{ mt: 1, pl: 1.25, borderLeft: 2, borderColor: "divider" }}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={800}>
-                  {source.type === "WEBSITE" ? "Website source" : source.type === "USER_INPUT" ? "Your description" : "Saved Business Profile"}
-                  {source.title ? ` · ${source.title}` : ""}
-                  </Typography>
-                  <Typography variant="caption" sx={{ display: "block", mt: 0.25, lineHeight: 1.5 }}>
-                  “{source.excerpt}”
-                  </Typography>
-                  {source.url && (
-                  <Typography component="a" href={source.url} target="_blank" rel="noreferrer" variant="caption" sx={{ display: "inline-block", mt: 0.25 }}>
-                  View source page
-                  </Typography>
-                  )}
-                  </Box>
-                  ))}
-                  </Box>
-                  <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ flexShrink: 0 }}>
-                  {suggestion.suggestedValue && (
-                  editingSuggestionFields.has(suggestion.field) ? (
-                  <>
-                  <Button
-                  type="button"
-                  size="small"
-                  variant="contained"
-                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext || !editedSuggestionValues[suggestion.field]?.trim()}
-                  onClick={() => applyEditedPersonalizationSuggestion(suggestion)}
-                  sx={{ textTransform: "none", fontWeight: 800 }}
-                  >
-                  {suggestion.requiresConfirmation
-                  ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
-                  : hasCurrentValue ? "Replace value" : "Apply edited value"}
-                  </Button>
-                  <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
-                  onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
-                  Cancel
-                  </Button>
-                  </>
-                  ) : (
-                  <>
-                  <Button
-                  type="button"
-                  size="small"
-                  variant="contained"
-                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
-                  onClick={() => applyPersonalizationSuggestion(suggestion)}
-                  sx={{ textTransform: "none", fontWeight: 800 }}
-                  >
-                  {suggestion.requiresConfirmation
-                  ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
-                  : hasCurrentValue ? "Replace value" : "Apply"}
-                  </Button>
-                  <Button
-                  type="button"
-                  size="small"
-                  variant="outlined"
-                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
-                  onClick={() => startEditingPersonalizationSuggestion(suggestion)}
-                  sx={{ textTransform: "none", fontWeight: 750 }}
-                  >
-                  Edit
-                  </Button>
-                  </>
-                  )
-                  )}
-                  <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
-                  onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
-                  Dismiss
-                  </Button>
-                  </Stack>
-                  </Stack>
-                  </Box>
-                  );
-                  })}
-                  </Stack>
-                  </Box>
-                  )}
-                  </Stack>
-                  </CardContent>
+                    <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+                      <details className="group">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-500">
+                          <div className="min-w-0">
+                            <Typography variant="subtitle1" fontWeight={850}>
+                              Optional campaign details
+                              <Chip size="small" variant="outlined" label="6 fields" sx={{ ml: 1, verticalAlign: "middle" }} />
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Add extra context or let AI suggest it. You can skip this and continue.
+                            </Typography>
+                          </div>
+                          <span className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 group-open:hidden">
+                            Add details
+                          </span>
+                          <span className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 group-open:inline-flex">
+                            Hide details
+                          </span>
+                        </summary>
+
+                        <Stack spacing={2} sx={{ mt: 2.25 }}>
+                          {(savedBusinessProfile || savedTemplateFinderContext) && (
+                            <Typography variant="caption" color="text.secondary">
+                              Saved business information is already included. Only add details that are specific to this campaign.
+                            </Typography>
+                          )}
+
+                          <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between", gap: 1.5 }}>
+                            <Box>
+                              <Typography variant="body2" fontWeight={800}>Need help filling these in?</Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                AI reviews your business description and website when available.
+                              </Typography>
+                            </Box>
+                            <Button
+                              type="button"
+                              variant="outlined"
+                              size="medium"
+                              startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
+                              onClick={analyzeBusinessForPersonalization}
+                              disabled={analyzingPersonalization || savingBusinessDetails || loadingTemplates || loadingSavedContext || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
+                              sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
+                            >
+                              {analyzingPersonalization ? "Analyzing…" : personalizationSuggestions ? "Analyze again" : "Suggest details with AI"}
+                            </Button>
+                          </Box>
+
+                          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1.5 }}>
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Product or service" value={productOrService} onChange={(e) => { markPersonalizationFieldEdited("productOrService"); setProductOrService(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="What are you promoting?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Ideal customer" value={targetCustomer} onChange={(e) => { markPersonalizationFieldEdited("targetCustomer"); setTargetCustomer(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="Who is most likely to buy or enquire?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Key differentiator" value={differentiator} onChange={(e) => { markPersonalizationFieldEdited("differentiator"); setDifferentiator(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="What genuine benefit sets you apart?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Workflow or use case" value={workflow} onChange={(e) => { markPersonalizationFieldEdited("workflow"); setWorkflow(e.target.value); }} inputProps={{ maxLength: 180 }} helperText="What problem or task does it help with?" />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Offer or promotion" value={offer} onChange={(e) => { markPersonalizationFieldEdited("offer"); setOffer(e.target.value); }} inputProps={{ maxLength: 160 }} helperText="Only enter an offer that is currently available." />
+                            <TextField size="small" fullWidth disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext} label="Campaign location (optional)" value={locationOverride} onChange={(e) => { markPersonalizationFieldEdited("locationOverride"); setLocationOverride(e.target.value); }} inputProps={{ maxLength: 160 }} helperText={savedProfileLocation || getSavedProfileServiceAreas(savedBusinessProfile).length
+                              ? "Use only when this campaign targets a different area."
+                              : "Where should this campaign focus, if relevant?"} />
+                          </Box>
+
+                          {personalizationAnalysisError && (
+                            <Alert severity="error" variant="outlined" onClose={() => setPersonalizationAnalysisError("")}>
+                              {personalizationAnalysisError}
+                            </Alert>
+                          )}
+
+                          {personalizationSuggestions && (
+                            <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2.5, p: { xs: 1.5, sm: 2 }, bgcolor: "background.default" }}>
+                              <Stack spacing={1.5}>
+                                <Box>
+                                  <Typography variant="subtitle2" fontWeight={850}>AI suggestions</Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    Review each idea. Nothing changes until you apply it.
+                                  </Typography>
+                                </Box>
+                                {personalizationSuggestions.limitations.length > 0 && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    {personalizationSuggestions.limitations.join(" ")}
+                                  </Typography>
+                                )}
+                                {personalizationSuggestions.suggestions.filter((suggestion) => Boolean(suggestion.suggestedValue) && !dismissedSuggestionFields.has(suggestion.field)).length === 0 ? (
+                                  <Typography variant="body2" color="text.secondary">
+                                    No usable suggestions were found. Add more business details and analyze again.
+                                  </Typography>
+                                ) : personalizationSuggestions.suggestions
+                                  .filter((suggestion) => Boolean(suggestion.suggestedValue) && !dismissedSuggestionFields.has(suggestion.field))
+                                  .map((suggestion) => {
+                                    const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());
+                                    const applied = appliedSuggestionFields.has(suggestion.field);
+                                    const statusLabel: Record<CampaignTemplatePersonalizationSuggestion["status"], string> = {
+                                      PROFILE_INFORMATION: "Profile",
+                                      WEBSITE_EVIDENCE: "Website",
+                                      AI_HYPOTHESIS: "AI hypothesis",
+                                      CONFIRMATION_REQUIRED: "Confirm first",
+                                      NOT_FOUND: "Not found",
+                                    };
+                                    const fieldLabel: Record<CampaignTemplatePersonalizationField, string> = {
+                                      productOrService: "Product or service",
+                                      targetCustomer: "Ideal customer",
+                                      differentiator: "Key differentiator",
+                                      workflow: "Workflow or use case",
+                                      offer: "Offer or promotion",
+                                      locationOverride: "Campaign location",
+                                    };
+                                    return (
+                                      <Box key={suggestion.field} sx={{ p: 1.5, borderRadius: 2, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+                                        <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "flex-start" }} justifyContent="space-between" spacing={1.25}>
+                                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                                            <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={0.75}>
+                                              <Typography variant="body2" fontWeight={850}>{fieldLabel[suggestion.field]}</Typography>
+                                              <Chip size="small" variant="outlined" label={statusLabel[suggestion.status]} />
+                                              {applied && <Chip size="small" color="success" icon={<CheckCircleRoundedIcon />} label="Applied" />}
+                                            </Stack>
+                                            <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 750, overflowWrap: "anywhere" }}>
+                                              {suggestion.suggestedValue}
+                                            </Typography>
+                                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, lineHeight: 1.55 }}>
+                                              {suggestion.explanation}
+                                            </Typography>
+                                            {suggestion.requiresConfirmation && (
+                                              <Alert severity="warning" variant="outlined" sx={{ mt: 1, py: 0 }}>
+                                                Confirm this detail before using it.
+                                              </Alert>
+                                            )}
+                                            {suggestion.sources.length > 0 && (
+                                              <details className="mt-2 rounded-lg border border-slate-200 px-3 py-2">
+                                                <summary className="cursor-pointer select-none text-xs font-semibold text-slate-700">
+                                                  View source{suggestion.sources.length === 1 ? "" : "s"} ({suggestion.sources.length})
+                                                </summary>
+                                                <Stack spacing={1} sx={{ mt: 1 }}>
+                                                  {suggestion.sources.map((source, index) => (
+                                                    <Box key={suggestion.field + "-source-" + index} sx={{ pl: 1.25, borderLeft: 2, borderColor: "divider" }}>
+                                                      <Typography variant="caption" color="text.secondary" fontWeight={800}>
+                                                        {source.type === "WEBSITE" ? "Website" : source.type === "USER_INPUT" ? "Your description" : "Saved profile"}
+                                                      </Typography>
+                                                      <Typography variant="caption" sx={{ display: "block", mt: 0.25, lineHeight: 1.5 }}>
+                                                        “{source.excerpt}”
+                                                      </Typography>
+                                                      {source.url && (
+                                                        <Typography component="a" href={source.url} target="_blank" rel="noreferrer" variant="caption" sx={{ display: "inline-block", mt: 0.25 }}>
+                                                          Open source
+                                                        </Typography>
+                                                      )}
+                                                    </Box>
+                                                  ))}
+                                                </Stack>
+                                              </details>
+                                            )}
+                                            {editingSuggestionFields.has(suggestion.field) && (
+                                              <TextField
+                                                size="small"
+                                                fullWidth
+                                                label="Edit suggested value"
+                                                disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                value={editedSuggestionValues[suggestion.field] ?? ""}
+                                                onChange={(event) => setEditedSuggestionValues((current) => ({
+                                                  ...current,
+                                                  [suggestion.field]: event.target.value,
+                                                }))}
+                                                inputProps={{ maxLength: suggestion.field === "offer" || suggestion.field === "locationOverride" ? 160 : 180 }}
+                                                sx={{ mt: 1 }}
+                                              />
+                                            )}
+                                          </Box>
+                                          <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ flexShrink: 0 }}>
+                                            {editingSuggestionFields.has(suggestion.field) ? (
+                                              <>
+                                                <Button
+                                                  type="button"
+                                                  size="small"
+                                                  variant="contained"
+                                                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext || !editedSuggestionValues[suggestion.field]?.trim()}
+                                                  onClick={() => applyEditedPersonalizationSuggestion(suggestion)}
+                                                  sx={{ textTransform: "none", fontWeight: 800 }}
+                                                >
+                                                  {suggestion.requiresConfirmation
+                                                    ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
+                                                    : hasCurrentValue ? "Replace value" : "Apply edit"}
+                                                </Button>
+                                                <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                  onClick={() => cancelEditingPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                                                  Cancel
+                                                </Button>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Button
+                                                  type="button"
+                                                  size="small"
+                                                  variant="contained"
+                                                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                  onClick={() => applyPersonalizationSuggestion(suggestion)}
+                                                  sx={{ textTransform: "none", fontWeight: 800 }}
+                                                >
+                                                  {suggestion.requiresConfirmation
+                                                    ? hasCurrentValue ? "Confirm & replace" : "Confirm & apply"
+                                                    : hasCurrentValue ? "Replace value" : "Apply"}
+                                                </Button>
+                                                <Button
+                                                  type="button"
+                                                  size="small"
+                                                  variant="outlined"
+                                                  disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                                  onClick={() => startEditingPersonalizationSuggestion(suggestion)}
+                                                  sx={{ textTransform: "none", fontWeight: 750 }}
+                                                >
+                                                  Edit
+                                                </Button>
+                                              </>
+                                            )}
+                                            <Button type="button" size="small" color="inherit" disabled={savingBusinessDetails || loadingTemplates || loadingSavedContext}
+                                              onClick={() => dismissPersonalizationSuggestion(suggestion.field)} sx={{ textTransform: "none" }}>
+                                              Dismiss
+                                            </Button>
+                                          </Stack>
+                                        </Stack>
+                                      </Box>
+                                    );
+                                  })}
+                              </Stack>
+                            </Box>
+                          )}
+                        </Stack>
+                      </details>
+                    </CardContent>
                   </Card>
 
                   {catalogError && (

@@ -910,6 +910,43 @@ function PreviewDialog({
                           {" · "}
                           Optimization · {template.marketingPlaybook.providerPlans.metaAds.optimizationGoal.replace(/_/g, " ")}
                         </Typography>
+                        {[
+                          ...(template.marketingPlaybook.providerPlans.metaAds.supportedCreativeFormatDetails ?? []).map((format) => ({ format, status: "SUPPORTED" as const })),
+                          ...(template.marketingPlaybook.providerPlans.metaAds.previewOnlyCreativeFormatDetails ?? []).map((format) => ({ format, status: "PREVIEW_ONLY" as const })),
+                        ].map(({ format, status }) => (
+                          <Box key={format.id} sx={{ mt: 1.15, p: 1.25, borderRadius: 2, border: 1, borderColor: status === "SUPPORTED" ? "success.main" : "divider", bgcolor: "background.default" }}>
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" spacing={0.75}>
+                              <Typography variant="body2" fontWeight={850}>
+                                {format.format.replace(/_/g, " ").replace("SINGLE ", "")}
+                              </Typography>
+                              <Chip
+                                size="small"
+                                color={status === "SUPPORTED" ? "success" : "warning"}
+                                variant="outlined"
+                                label={status === "SUPPORTED" ? "Launch supported" : "Preview only"}
+                              />
+                            </Stack>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.6, lineHeight: 1.55 }}>
+                              {format.media.kind === "IMAGE"
+                                ? `${format.media.minAssets} image minimum · ${format.media.aspectRatios.join(", ")}`
+                                : format.media.kind === "VIDEO"
+                                  ? `${format.media.minAssets} video minimum · ${format.media.aspectRatios.join(", ")}${format.media.audioRecommended ? " · audio recommended" : ""}`
+                                  : `${format.media.minCards}–${format.media.maxCards} cards · ${format.media.cards.map((card) => card.media.aspectRatios.join("/")).filter((value, index, values) => values.indexOf(value) === index).join(", ")}${format.media.maxCardsWithMultiShareOptimization ? ` · up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization` : ""}`}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                              Placements · {format.placements.map((placement) => placement.replace(/_/g, " ")).join(" · ")}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                              Copy · {[
+                                format.copyRequirements.primaryTextRequired ? "Primary text" : null,
+                                format.copyRequirements.headlineRequired ? "Headline" : null,
+                                format.copyRequirements.descriptionRequired ? "Description" : null,
+                                format.copyRequirements.callToActionRequired ? "CTA" : null,
+                                format.copyRequirements.destinationUrlRequired ? "Destination URL" : null,
+                              ].filter(Boolean).join(" · ")} required
+                            </Typography>
+                          </Box>
+                        ))}
                         <Typography variant="body2" sx={{ mt: 0.9, lineHeight: 1.6 }}>
                           {template.marketingPlaybook.providerPlans.metaAds.rationale}
                         </Typography>

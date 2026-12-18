@@ -2455,8 +2455,12 @@ function CampaignBuilder({
   refresh: () => void;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const templateMetaLaunchPlan = start.kind === "restored"
+    ? start.marketingPlaybook?.providerPlans.metaAds
+    : undefined;
+  const templateMetaLaunchEnabled = templateMetaLaunchPlan?.availability === "SUPPORTED";
   const templateMetaFormatLocked =
-    start.kind === "restored" &&
+    templateMetaLaunchEnabled &&
     prefill.metaSupportedCreativeFormats.length > 0;
   // Refresh availability without silently adding a new platform to a draft.
   const [defaults] = useState(() => selectTemplatePlatforms(start, connections).selected);
@@ -7635,10 +7639,15 @@ function CampaignBuilder({
         return false;
       }
       if (
-        templateMetaFormatLocked &&
-        !prefill.metaSupportedCreativeFormats.includes(metaCreativeFormat)
+        templateMetaLaunchEnabled &&
+        (
+          objective !== templateMetaLaunchPlan?.objective ||
+          effectiveMetaOptimizationGoal !== templateMetaLaunchPlan?.optimizationGoal ||
+          metaDestinationType !== templateMetaLaunchPlan?.destinationType ||
+          !prefill.metaSupportedCreativeFormats.includes(metaCreativeFormat)
+        )
       ) {
-        setError("This template can only launch the Meta creative formats explicitly marked as supported. Choose another template to use a different format.");
+        setError("The selected Meta template requires its declared objective, optimization goal, destination and supported creative format. Choose a different template to change this provider setup.");
         return false;
       }
       if (
@@ -13594,18 +13603,25 @@ function CampaignBuilder({
               each provider's own campaign model.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {templateMetaLaunchEnabled && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800 sm:col-span-2 lg:col-span-3">
+                  The objective is fixed by this template so the Google and Meta provider configurations remain compatible. Choose a different template to start with another objective.
+                </p>
+              )}
               {objectives.map((item) => (
                 <button
                   key={item.value}
                   type="button"
+                  disabled={templateMetaLaunchEnabled}
                   onClick={() => {
+                    if (templateMetaLaunchEnabled) return;
                     setObjective(item.value);
                     setGoogleMarketingObjective(
                       googleObjectiveFromShared[item.value],
                     );
                     clearPreview();
                   }}
-                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"}`}
+                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${templateMetaLaunchEnabled ? "cursor-not-allowed opacity-70" : ""}`}
                 >
                   <span className="block text-sm font-bold">{item.label}</span>
                   <span className="mt-2 block text-xs leading-5 text-slate-500">
@@ -15610,6 +15626,7 @@ function CampaignBuilder({
                     <label className={labelClass}>Buying Type *</label>
                     <select
                       value={effectiveMetaBuyingType}
+                      disabled={templateMetaLaunchEnabled}
                       onChange={(e) => {
                         setMetaBuyingType(e.target.value as MetaBuyingType);
                         clearPreview();
@@ -15813,6 +15830,7 @@ function CampaignBuilder({
                     </label>
                     <select
                       value={effectiveMetaOptimizationGoal}
+                      disabled={templateMetaLaunchEnabled}
                       onChange={(e) => {
                         setMetaOptimizationGoal(e.target.value);
                         clearPreview();
@@ -19810,7 +19828,7 @@ function CampaignBuilder({
                     <label className={labelClass}>Destination Type *</label>
                     <select
                       value={metaCatalogCreativeEnabled ? "WEBSITE" : metaDestinationType}
-                      disabled={metaCatalogCreativeEnabled}
+                      disabled={metaCatalogCreativeEnabled || templateMetaLaunchEnabled}
                       onChange={(e) => {
                         const nextDestination = e.target.value as typeof metaDestinationType;
                         setMetaDestinationType(nextDestination);
@@ -19848,6 +19866,11 @@ function CampaignBuilder({
                         Mobile App (App Install)
                       </option>
                     </select>
+                    {templateMetaLaunchEnabled && (
+                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                        This destination is part of the selected template&apos;s validated Meta launch plan and cannot be changed here.
+                      </p>
+                    )}
                   </div>
                   {metaCreativeFormat === "CAROUSEL" && (
                     <p className="sm:col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-5 text-blue-800">

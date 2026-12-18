@@ -697,10 +697,15 @@ export function validateCampaignTemplateHierarchy(
           issues.push(`Template "${template.id}" Meta ads need an ID and image creative requirement.`);
         }
         issues.push(...validateCreativeFormats(ad.creativeFormats, "metaAds", template.id));
-        if (!["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"].every((requiredFormat) =>
-          ad.creativeFormats.some((format) => format.format === requiredFormat),
-        )) {
-          issues.push(`Template "${template.id}" Meta ads must expose image, video and carousel formats.`);
+        const metaPlan = template.marketingPlaybook?.providerPlans.metaAds;
+        if (metaPlan?.availability === "SUPPORTED") {
+          if (!metaPlan.supportedCreativeFormats?.length ||
+              ad.creativeFormats.some((format) => !metaPlan.supportedCreativeFormats?.includes(format.format))) {
+            issues.push(`Template "${template.id}" Meta hierarchy contains a creative format that is not launch-supported by its provider plan.`);
+          }
+          if (ad.format !== "SINGLE_IMAGE" || !metaPlan.supportedCreativeFormats.includes("SINGLE_IMAGE")) {
+            issues.push(`Template "${template.id}" live-supported Meta plans must use the declared Single Image creative path.`);
+          }
         }
       }
     }

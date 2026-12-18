@@ -934,9 +934,24 @@ function template(item: CampaignStarterTemplateInput): CampaignStarterTemplate {
   const hasPlaybook = Boolean(item.marketingPlaybook);
   const lifecycleStatus = item.marketingPlaybook?.lifecycleStatus ??
     (hasPlaybook || item.id === "general-website-traffic" ? "ACTIVE" as const : "DEPRECATED" as const);
+  const sourceMetaPlan = item.marketingPlaybook?.providerPlans.metaAds;
+  const metaPlanMatchesSharedObjective = !sourceMetaPlan || sourceMetaPlan.objective === item.objective;
+  const metaPlan = sourceMetaPlan && !metaPlanMatchesSharedObjective
+    ? {
+        ...sourceMetaPlan,
+        availability: "PREVIEW_ONLY" as const,
+        supportedCreativeFormats: [],
+        previewOnlyCreativeFormats: ["SINGLE_IMAGE", "SINGLE_VIDEO", "CAROUSEL"] as const,
+        limitation: `The Meta ${sourceMetaPlan.objective.replace(/_/g, " ")} plan does not match this template's shared ${item.objective.replace(/_/g, " ")} campaign objective. It is preview-only until the provider-specific objective can be handed off independently.`,
+      }
+    : sourceMetaPlan;
   const marketingPlaybook = item.marketingPlaybook
     ? {
       ...item.marketingPlaybook,
+      providerPlans: {
+        ...item.marketingPlaybook.providerPlans,
+        ...(metaPlan ? { metaAds: metaPlan } : {}),
+      },
       schemaVersion: 2 as const,
       version: item.marketingPlaybook.version ?? "1.1.0",
       lifecycleStatus,

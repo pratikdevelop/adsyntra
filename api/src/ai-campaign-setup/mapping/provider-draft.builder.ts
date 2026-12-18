@@ -325,12 +325,32 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 2, maxItems: 5, maxLength: 90 },
       }),
-      field("assetGroups[0].businessName", "Business name", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true }),
-      field("assetGroups[0].logoLandscape", "Landscape logo asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true }),
-      field("assetGroups[0].logoSquare", "Square logo asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true }),
-      field("assetGroups[0].marketingImages", "Required marketing image assets", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("campaign.brandGuidelinesEnabled", "Google brand guidelines", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
         required: true,
-        note: "Upload the asset roles/aspect ratios required by the current Google Ads v26 asset-group requirements.",
+        constraints: { acceptedValues: ["true", "false"] },
+        note: "Choose the campaign brand-guidelines mode. It changes whether business name and logo assets are linked at Campaign or Asset Group level.",
+      }),
+      field("campaign.assets.businessName", "Business name asset", "ASSET", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
+        required: true,
+        constraints: { maxLength: 25 },
+        note: "Required for non-retail asset groups when brand guidelines are disabled; link at Campaign level when brand guidelines are enabled.",
+      }),
+      field("campaign.assets.squareLogo", "Square logo asset", "ASSET", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        note: "Required for non-retail campaigns when brand guidelines are disabled; link through CampaignAsset when brand guidelines are enabled.",
+      }),
+      field("campaign.assets.landscapeLogo", "Landscape logo asset", "ASSET", "ADVERTISER_REQUIRED", null, {
+        note: "Optional in the default asset-group mode; link through CampaignAsset when brand guidelines are enabled.",
+      }),
+      field("assetGroups[0].landscapeMarketingImages", "Landscape marketing images", "ASSET", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: { minItems: 1, maxItems: 20 },
+        note: "At least one 1.91:1 landscape MARKETING_IMAGE is required (minimum 600×314; recommended 1200×628; maximum file size 5120 KB).",
+      }),
+      field("assetGroups[0].squareMarketingImages", "Square marketing images", "ASSET", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: { minItems: 1, maxItems: 20 },
+        note: "At least one 1:1 SQUARE_MARKETING_IMAGE is required (minimum 300×300; recommended 1200×1200; maximum file size 5120 KB).",
       }),
       field("assetGroups[0].videos", "YouTube video assets", "ASSET", "ADVERTISER_REQUIRED", [], {
         note: "Optional in some configurations; verify final requirements for the selected campaign and account.",

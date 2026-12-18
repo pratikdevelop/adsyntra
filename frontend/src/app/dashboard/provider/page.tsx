@@ -919,6 +919,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-semibold text-slate-800">Available accounts</h4>
+            {connection.isDemo && <span className="rounded-full bg-violet-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-violet-800">Demo · simulated only</span>}
             <span className="text-xs text-slate-500">{connection.accounts.length} account(s)</span>
           </div>
           {provider === "googleAds" && (

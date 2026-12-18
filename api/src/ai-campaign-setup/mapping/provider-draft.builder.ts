@@ -617,6 +617,112 @@ function buildProviderDraft(
   };
 }
 
+export class ProviderDraftFieldUpdateError extends Error {
+  constructor(message: string, public statusCode = 400) {
+    super(message);
+    this.name = "ProviderDraftFieldUpdateError";
+  }
+}
+
+function expectedEditableValueKind(field: ProviderDraftField): "string" | "number" | "boolean" | "string[]" {
+  if (Array.isArray(field.value)) return "string[]";
+  if (typeof field.value === "number") return "number";
+  if (typeof field.value === "boolean") return "boolean";
+  if (typeof field.value === "string") return "string";
+
+  if (field.path === "campaign.brandGuidelinesEnabled") return "boolean";
+  if (
+    /(?:budget\.amount|targetCpa|targetRoas|maxCpc|defaultCpc|bidAmount)$/.test(field.path)
+  ) return "number";
+  if (
+    /(?:headlines|longHeadlines|descriptions|keywords|negativeKeywordThemes|keywordThemes|audienceThemes|audienceSignals|locations|geoLocations|finalUrls|videos|languages)$/.test(field.path)
+  ) return "string[]";
+  return "string";
+}
+
+function validateEditableValue(
+  field: ProviderDraftField,
+  value: unknown,
+): ProviderDraftFieldValue {
+  if (value === null) return null;
+  const kind = expectedEditableValueKind(field);
+
+  if (kind === "string" && typeof value !== "string") {
+    throw new ProviderDraftFieldUpdateError(`${field.label} must be text.`);
+  }
+  if (kind === "number" && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
+    throw new ProviderDraftFieldUpdateError(`${field.label} must be a valid non-negative number.`);
+  }
+  if (kind === "boolean" && typeof value !== "boolean") {
+    throw new ProviderDraftFieldUpdateError(`${field.label} must be enabled or disabled.`);
+  }
+  if (kind === "string[]" && (
+    !Array.isArray(value) ||
+    value.length > 100 ||
+    value.some((item) => typeof item !== "string" || item.length > 500)
+  )) {
+    throw new ProviderDraftFieldUpdateError(`${field.label} must be a list of up to 100 text items (500 characters each).`);
+  }
+
+  if (typeof value === "string" && value.length > 2_000) {
+    throw new ProviderDraftFieldUpdateError(`${field.label} is too long.`);
+  }
+
+  return value as ProviderDraftFieldValue;
+}
+
+/**
+ * Apply one user-authored field edit to the stored provider draft.
+ * This edits only planning/review data; it can never execute a provider mutation.
+ */
+export function updateProviderDraftField(
+  providerDraft: ProviderCampaignDraft,
+  fieldPath: string,
+  rawValue: unknown,
+): ProviderCampaignDraft {
+  const target = providerDraft.fields.find((item) => item.path === fieldPath);
+  if (!target) {
+    throw new ProviderDraftFieldUpdateError("This field is not part of the current provider draft.", 404);
+  }
+  if (
+    !target.editable ||
+    target.requirement === "ACCOUNT_LOOKUP_REQUIRED" ||
+    target.requirement === "SYSTEM_DERIVED" ||
+    target.requirement === "UNSUPPORTED" ||
+    target.resource === "ASSET"
+  ) {
+    throw new ProviderDraftFieldUpdateError("This field must be resolved through an authenticated account lookup or asset upload; it cannot be edited as free text.", 409);
+  }
+
+  const value = validateEditableValue(target, rawValue);
+  const validationMessages = getConstraintErrors(value, target.constraints);
+  const missingValue = value === null || (Array.isArray(value) && value.length === 0);
+  const state: ProviderDraftFieldState = missingValue
+    ? "MISSING"
+    : validationMessages.length
+      ? "INVALID"
+      : "PROPOSED";
+
+  const updatedField: ProviderDraftField = {
+    ...target,
+    value,
+    state,
+    blocking: validationMessages.length > 0 ||
+      (target.required && missingValue),
+    requiresConfirmation: false,
+    source: "USER_INPUT",
+    ...(validationMessages.length ? { validationMessages } : { validationMessages: undefined }),
+  };
+
+  return {
+    ...providerDraft,
+    fields: providerDraft.fields.map((item) =>
+      item.path === fieldPath ? updatedField : item,
+    ),
+    providerMutationAllowed: false,
+  };
+}
+
 /**
  * Build a deterministic provider-specific draft envelope from the already
  * validated strategy blueprint and the live capability registry. This function

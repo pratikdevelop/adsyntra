@@ -4,6 +4,7 @@ import type {
   CampaignCreativeStyle,
   CampaignStarterTemplate,
   CampaignTemplateCreativeRequirement,
+  CampaignCreativeFormat,
   CampaignCreativeFormatTemplate,
   CampaignTemplateHierarchy,
   GoogleCampaignAdTemplate,

@@ -683,89 +683,79 @@ function PreviewDialog({
                   <Typography variant="body2" color="text.secondary">Explore the visual direction and sample layout for this campaign.</Typography>
                 </Box>
                 <TemplateAdPreviewGallery template={template} businessName={businessName} />
-                {template.marketingPlaybook?.providerPlans.metaAds && template.marketingPlaybook.providerPlans.metaAds.availability !== "UNSUPPORTED" && (
-                  <Box sx={{ p: { xs: 1.75, sm: 2.25 }, border: 1, borderColor: template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success.main" : "warning.main", borderRadius: 3, bgcolor: "background.paper" }}>
-                    <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.8} sx={{ mb: 1.5 }}>
-                      <Chip size="small" icon={<FacebookRoundedIcon />} label="Meta Ads" />
-                      <Chip
-                        size="small"
-                        color={template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "success" : "warning"}
-                        variant="outlined"
-                        label={template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? "Single Image · launch supported" : "Preview only"}
-                      />
-                      <Typography variant="caption" color="text.secondary">Social creative concept</Typography>
-                    </Stack>
-                    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(220px, .8fr) minmax(0, 1.2fr)" }, gap: 2, alignItems: "start" }}>
-                      <Box
-                        sx={{
-                          width: "100%",
-                          maxWidth: 360,
-                          mx: "auto",
-                          aspectRatio: (template.creative?.aspectRatio ?? "4:5").replace(":", " / "),
-                          minHeight: 210,
-                          borderRadius: 2.5,
-                          overflow: "hidden",
-                          p: 2,
-                          display: "flex",
-                          flexDirection: "column",
-                          justifyContent: "space-between",
-                          color: template.creative?.textColor ?? "#30251f",
-                          background: `radial-gradient(circle at 82% 22%, ${alpha(template.creative?.accentColor ?? "#A97932", 0.24)}, transparent 36%), ${template.creative?.backgroundColor ?? "#F3EEE7"}`,
-                          border: 1,
-                          borderColor: "divider",
-                        }}
-                      >
-                        <Typography variant="overline" fontWeight={900} sx={{ color: template.creative?.accentColor ?? "primary.main", letterSpacing: ".12em" }}>
-                          META CREATIVE CONCEPT
-                        </Typography>
-                        <Box>
-                          <Typography variant="h5" fontWeight={900} sx={{ lineHeight: 1.1, letterSpacing: "-.035em" }}>
-                            {personalizeTemplateCopy(template.creative?.overlayHeadline ?? template.metaHeadline, businessName)}
-                          </Typography>
-                          <Typography variant="body2" sx={{ mt: 0.8, opacity: 0.78, lineHeight: 1.5 }}>
-                            {personalizeTemplateCopy(template.creative?.overlaySupport ?? template.metaDescription, businessName)}
-                          </Typography>
+                {template.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+                  <Card variant="outlined" sx={{ maxWidth: 760, mx: "auto", width: "100%", overflow: "hidden", borderRadius: 3, bgcolor: "background.paper" }}>
+                    <Box sx={{ p: { xs: 1.75, sm: 2.25 } }}>
+                      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
+                        <Box sx={{ width: 38, height: 38, borderRadius: "50%", display: "grid", placeItems: "center", color: "primary.contrastText", bgcolor: "primary.main", fontWeight: 900 }}>
+                          {(businessName.trim() || "B").slice(0, 1).toUpperCase()}
                         </Box>
-                        <Chip
-                          size="small"
-                          label={template.creative?.cta ?? "Learn more"}
-                          sx={{ alignSelf: "flex-start", color: "#fff", bgcolor: template.creative?.accentColor ?? "primary.main", fontWeight: 800 }}
-                        />
-                      </Box>
-                      <Stack spacing={1.25} sx={{ minWidth: 0 }}>
-                        <Box>
-                          <Typography variant="caption" color="text.secondary" fontWeight={850}>PRIMARY TEXT</Typography>
-                          <Typography variant="body2" sx={{ mt: 0.35, lineHeight: 1.65 }}>{template.metaPrimaryText}</Typography>
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography variant="body2" fontWeight={850} noWrap>{businessName.trim() || "Your business"}</Typography>
+                          <Typography variant="caption" color="text.secondary">Sponsored · Facebook Feed concept</Typography>
                         </Box>
-                        <Divider />
-                        <Box>
-                          <Typography variant="caption" color="text.secondary" fontWeight={850}>HEADLINE</Typography>
-                          <Typography variant="body2" fontWeight={800} sx={{ mt: 0.35 }}>{template.metaHeadline}</Typography>
-                        </Box>
-                        {template.metaDescription?.trim() && (
-                          <Box>
-                            <Typography variant="caption" color="text.secondary" fontWeight={850}>DESCRIPTION</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.35 }}>{template.metaDescription}</Typography>
-                          </Box>
-                        )}
-                        <Typography variant="caption" color="text.secondary">
-                          {template.creative?.formatLabel ?? "Single image"} · {template.creative?.aspectRatio ?? "4:5"} · {template.creative?.style ?? "Creative concept"}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          Destination · {template.marketingPlaybook.providerPlans.metaAds.destinationType?.replace(/_/g, " ") ?? "Planning concept"}
-                        </Typography>
+                        <Chip size="small" color="warning" variant="outlined" label="Preview only" />
                       </Stack>
+                      <Typography variant="body2" sx={{ lineHeight: 1.65, whiteSpace: "pre-wrap" }}>
+                        {template.metaPrimaryText}
+                      </Typography>
                     </Box>
-                    {template.marketingPlaybook.providerPlans.metaAds.availability === "SUPPORTED" ? (
-                      <Alert severity="success" variant="outlined" sx={{ mt: 1.5, borderRadius: 2 }}>
-                        This template can create a new Meta Single Image ad after you select a Page, destination, required Pixel/Form resources and confirm live creation in Campaign Builder. The new campaign is created PAUSED.
-                      </Alert>
-                    ) : template.marketingPlaybook.providerPlans.metaAds.limitation ? (
-                      <Alert severity="warning" variant="outlined" sx={{ mt: 1.5, borderRadius: 2 }}>
+                    <Box
+                      sx={{
+                        aspectRatio: (template.creative?.aspectRatio ?? "4:5").replace(":", " / "),
+                        maxHeight: 440,
+                        minHeight: 240,
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        p: { xs: 2, sm: 3 },
+                        color: template.creative?.textColor ?? "#30251f",
+                        background: `radial-gradient(circle at 82% 22%, ${alpha(template.creative?.accentColor ?? "#A97932", 0.25)}, transparent 36%), ${template.creative?.backgroundColor ?? "#F3EEE7"}`,
+                        borderTop: 1,
+                        borderBottom: 1,
+                        borderColor: "divider",
+                      }}
+                    >
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Typography variant="overline" fontWeight={900} sx={{ color: template.creative?.accentColor ?? "primary.main", letterSpacing: ".12em" }}>
+                          CREATIVE CONCEPT
+                        </Typography>
+                        <Typography variant="caption" fontWeight={800}> {template.creative?.style ?? "Editorial"} </Typography>
+                      </Stack>
+                      <Box sx={{ maxWidth: 520 }}>
+                        <Typography variant="h4" fontWeight={900} sx={{ lineHeight: 1.08, letterSpacing: "-.04em", fontSize: { xs: "1.65rem", sm: "2.35rem" } }}>
+                          {template.creative?.overlayHeadline ?? template.metaHeadline}
+                        </Typography>
+                        <Typography variant="body1" sx={{ mt: 1, lineHeight: 1.55, opacity: 0.82 }}>
+                          {template.creative?.overlaySupport ?? template.metaDescription}
+                        </Typography>
+                      </Box>
+                      <Chip size="small" label={template.creative?.cta ?? "Learn more"} sx={{ alignSelf: "flex-start", color: "#fff", bgcolor: template.creative?.accentColor ?? "primary.main", fontWeight: 850 }} />
+                    </Box>
+                    <Box sx={{ p: { xs: 1.75, sm: 2.25 } }}>
+                      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" fontWeight={850}>{template.metaHeadline}</Typography>
+                          {template.metaDescription?.trim() && <Typography variant="caption" color="text.secondary">{template.metaDescription}</Typography>}
+                        </Box>
+                        <Chip size="small" color="primary" label={template.creative?.cta ?? "Learn more"} />
+                      </Stack>
+                      <Divider sx={{ my: 1.5 }} />
+                      <Stack direction="row" justifyContent="space-around" spacing={1}>
+                        {["Like", "Comment", "Share"].map((action) => (
+                          <Typography key={action} variant="caption" color="text.secondary" fontWeight={750}>{action}</Typography>
+                        ))}
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
+                        Illustrative Meta feed concept · {template.creative?.formatLabel ?? "Single image"} · {template.creative?.aspectRatio ?? "4:5"}
+                      </Typography>
+                    </Box>
+                    {template.marketingPlaybook.providerPlans.metaAds.limitation && (
+                      <Alert severity="warning" variant="outlined" sx={{ mx: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 2 }}>
                         {template.marketingPlaybook.providerPlans.metaAds.limitation}
                       </Alert>
-                    ) : null}
-                  </Box>
+                    )}
+                  </Card>
                 )}
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", pt: 0.5 }}>
                   Concept mock-up. Final appearance can vary by account, placement and selected assets.

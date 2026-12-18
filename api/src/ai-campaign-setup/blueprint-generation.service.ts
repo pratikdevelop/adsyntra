@@ -19,6 +19,7 @@ import {
 } from "./ai-campaign-setup.types.js";
 import {
   AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
+  AI_CAMPAIGN_SETUP_PROMPT_VERSION,
   buildBlueprintGenerationUserPrompt,
 } from "./prompts/blueprint-generation.v1.js";
 import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capability.resolver.js";
@@ -158,8 +159,6 @@ export async function generateOnboardingAiCampaignDraft(
   const retrievedAt = new Date();
   const profileSummary = buildProfileEvidenceSummary(profile);
   const userInputSource = createUserInputEvidenceSource(intake, retrievedAt);
-  userInputSource.summary = profileSummary;
-
   let research: WebsiteResearchResult;
   try {
     research = await researchBusinessWebsite(profile.websiteUrl ?? null, {
@@ -332,7 +331,7 @@ export async function generateOnboardingAiCampaignDraft(
     capabilityResolution,
     metadata: {
       schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
-      promptVersion: "1.0.0",
+      promptVersion: AI_CAMPAIGN_SETUP_PROMPT_VERSION,
       model: GROQ_TEXT_MODEL,
       generatedAt: new Date().toISOString(),
       researchStatus: research.status,

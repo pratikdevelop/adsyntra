@@ -297,11 +297,9 @@ export function validateAiCampaignBlueprint(
       businessIssues.push({ path: `$.research.sources[${index}]`, message: "Research source metadata must match the source record created by AdSyntra." });
     }
   }
-  for (const trustedSource of context.trustedEvidenceSources) {
-    if (!modelSourceIds.has(trustedSource.id)) {
-      businessIssues.push({ path: "$.research.sources", message: `The AI output omitted trusted source '${trustedSource.id}'.` });
-    }
-  }
+  // A model may legitimately omit a supplied source it did not use.
+  // Unknown or modified sources remain rejected above, and the final output
+  // replaces model source records with the complete server-trusted evidence set.
 
   for (const ref of collectEvidenceReferences(blueprint)) {
     if (!trustedSourceMap.has(ref.id)) {

@@ -54,8 +54,8 @@ Official references:
 - [Marketing API reference](https://developers.facebook.com/docs/marketing-api/)
 - [Graph API changelog v27.0](https://developers.facebook.com/docs/graph-api/changelog/v27.0)
 - [Ad Campaign object](https://developers.facebook.com/docs/marketing-api/reference/adcampaigngroup/)
-- [Ad Set object](https://developers.facebook.com/docs/marketing-api/reference/ad-campaign/ adsets)
-- [Ad object](https://developers.facebook.com/docs/marketing-api/reference/adgroup/)
+- [Ad Set object](https://developers.facebook.com/docs/graph-api/reference/ad-campaign/)
+- [Ad object](https://developers.facebook.com/docs/marketing-api/reference/ad-group/)
 - [Ad Creative object](https://developers.facebook.com/docs/marketing-api/reference/adcreative/)
 
 ### Resource and validation rules

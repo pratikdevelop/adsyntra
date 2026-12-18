@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import {
@@ -27,8 +27,9 @@ import {
   TextField,
   Tooltip,
   Typography,
+  ThemeProvider,
 } from "@mui/material";
-import { alpha, useTheme } from "@mui/material/styles";
+import { alpha, createTheme, useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
@@ -229,7 +230,7 @@ function TemplateCreativeArtwork({
 
   const brand = businessName?.trim() || "[Brand Name]";
   const bg = c.backgroundColor || "#f5f6f8";
-  const accent = c.accentColor || "#4f46e5";
+  const accent = c.accentColor || "#B8873B";
   const text = c.textColor || "#111827";
   const ratioCss = (c.aspectRatio || "4:5").replace(":", " / ");
   const conceptLabel = c.layout === "PRODUCT_HERO"
@@ -592,6 +593,11 @@ function PreviewDialog({
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const [tab, setTab] = useState(0);
   const creativeFormats = template ? getTemplateCreativeFormats(template) : [];
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) contentRef.current?.scrollTo({ top: 0, left: 0 });
+  }, [open, tab, template?.id]);
 
   return (
     <Dialog
@@ -647,7 +653,7 @@ function PreviewDialog({
               {template.marketingPlaybook && <Tab label="Strategy" />}
             </Tabs>
           </Box>
-          <DialogContent dividers sx={{ minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
+          <DialogContent ref={contentRef} dividers sx={{ minWidth: 0, overflowX: "hidden", minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
             {tab === 0 && (
               <Stack spacing={2.5}>
                 <Box>
@@ -740,7 +746,7 @@ function PreviewDialog({
           </DialogContent>
           <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider", boxShadow: (theme) => theme.palette.mode === "dark" ? "0 -8px 24px rgba(0,0,0,.18)" : "0 -8px 24px rgba(15,23,42,.035)" }}>
             <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
-            <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 10px 22px -10px rgba(79,70,229,.62)" }}>
+            <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, boxShadow: "0 10px 22px -10px rgba(143,105,48,.48)" }}>
               Use this template
             </Button>
           </DialogActions>
@@ -758,6 +764,25 @@ export default function CampaignTemplatePickerPage() {
   const router = useRouter();
   const { isLoaded, isSignedIn } = useAuth();
   const theme = useTheme();
+  const templatePickerTheme = useMemo(
+    () => createTheme(theme, {
+      palette: {
+        primary: {
+          main: "#A97932",
+          light: "#D6B875",
+          dark: "#79521F",
+          contrastText: "#FFFFFF",
+        },
+        secondary: {
+          main: "#586653",
+          light: "#84917A",
+          dark: "#394536",
+          contrastText: "#FFFFFF",
+        },
+      },
+    }),
+    [theme],
+  );
 
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
@@ -1310,7 +1335,15 @@ export default function CampaignTemplatePickerPage() {
   // -----------------------------------------------------------------------
   if (!industry) {
     return (
-      <div className={`template-picker-page min-h-screen ${theme.palette.mode === "dark" ? "bg-slate-950" : "bg-gradient-to-br from-slate-50 via-white to-indigo-50/50"}`}>
+      <ThemeProvider theme={templatePickerTheme}>
+      <div
+        className="template-picker-page min-h-screen"
+        style={{
+          background: theme.palette.mode === "dark"
+            ? "linear-gradient(135deg, #17150F 0%, #1E1A12 55%, #211B10 100%)"
+            : "linear-gradient(135deg, #FBF8F1 0%, #FFFDF9 54%, #F2EBDD 100%)",
+        }}
+      >
         <Container maxWidth="md" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
             onClick={() => router.push("/dashboard/campaigns")}
@@ -1326,7 +1359,7 @@ export default function CampaignTemplatePickerPage() {
             sx={{
               borderRadius: 4,
               borderColor: "divider",
-              boxShadow: theme.palette.mode === "dark" ? "0 20px 48px rgba(2,6,23,.32)" : "0 24px 60px -20px rgba(37,99,235,.18)",
+              boxShadow: theme.palette.mode === "dark" ? "0 20px 48px rgba(0,0,0,.34)" : "0 24px 60px -20px rgba(143,105,48,.22)",
               overflow: "hidden",
             }}
           >
@@ -1334,7 +1367,7 @@ export default function CampaignTemplatePickerPage() {
               sx={{
                 px: { xs: 2.5, sm: 3, md: 4 },
                 py: { xs: 3, sm: 4 },
-                background: theme.palette.mode === "dark" ? "linear-gradient(135deg, rgba(30,41,59,.95), rgba(30,41,59,.88) 60%, rgba(49,46,129,.32))" : "linear-gradient(135deg, rgba(37,99,235,.10) 0%, rgba(124,58,237,.10) 60%, rgba(236,72,153,.06) 100%)",
+                background: theme.palette.mode === "dark" ? "linear-gradient(135deg, rgba(77,59,30,.42), rgba(43,37,26,.92) 60%, rgba(121,82,31,.22))" : "linear-gradient(135deg, rgba(185,139,62,.16) 0%, rgba(232,211,164,.24) 60%, rgba(248,241,224,.72) 100%)",
                 borderBottom: "1px solid",
                 borderColor: "divider",
                 position: "relative",
@@ -1438,7 +1471,7 @@ export default function CampaignTemplatePickerPage() {
                   <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "divider", boxShadow: "none" }}>
                     <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
                       <details className="group">
-                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-500">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-600">
                           <div className="min-w-0">
                             <Typography variant="subtitle1" fontWeight={850}>
                               Optional campaign details
@@ -1689,9 +1722,9 @@ export default function CampaignTemplatePickerPage() {
                         px: 3,
                         py: 1.25,
                         borderRadius: 2,
-                        background: "linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)",
-                        boxShadow: "0 10px 24px -10px rgba(37,99,235,.6)",
-                        "&:hover": { background: "linear-gradient(135deg,#1d4ed8 0%,#6d28d9 100%)" },
+                        background: "linear-gradient(135deg,#B98A3D 0%,#886126 100%)",
+                        boxShadow: "0 10px 24px -10px rgba(143,105,48,.52)",
+                        "&:hover": { background: "linear-gradient(135deg,#A97932 0%,#79521F 100%)" },
                       }}
                     >
                       {displayedBusinessProfileStatus === "LOADING" ? "Loading saved details…" : savingBusinessDetails ? "Saving details…" : loadingTemplates ? "Choosing templates…" : "Save details & choose template"}
@@ -1709,6 +1742,7 @@ export default function CampaignTemplatePickerPage() {
           </Snackbar>
         </Container>
       </div>
+    </ThemeProvider>
     );
   }
 
@@ -1716,7 +1750,15 @@ export default function CampaignTemplatePickerPage() {
   // STEP 2: template browse
   // -----------------------------------------------------------------------
   return (
-    <div className="template-picker-page min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/50">
+    <ThemeProvider theme={templatePickerTheme}>
+      <div
+        className="template-picker-page min-h-screen"
+        style={{
+          background: theme.palette.mode === "dark"
+            ? "linear-gradient(135deg, #17150F 0%, #1E1A12 55%, #211B10 100%)"
+            : "linear-gradient(135deg, #FBF8F1 0%, #FFFDF9 54%, #F2EBDD 100%)",
+        }}
+      >
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
         <Stack spacing={{ xs: 2, md: 3 }}>
           <Box
@@ -1929,6 +1971,7 @@ export default function CampaignTemplatePickerPage() {
                     key={item.id}
                     variant="outlined"
                     sx={{
+                      minWidth: 0,
                       borderRadius: 4,
                       height: "100%",
                       display: "flex",
@@ -1941,11 +1984,11 @@ export default function CampaignTemplatePickerPage() {
                       transition: "transform .22s ease, box-shadow .22s ease, border-color .22s ease",
                       "&:hover": {
                         transform: "translateY(-3px)",
-                        boxShadow: theme.palette.mode === "dark" ? "0 18px 40px -22px rgba(99,102,241,.48)" : "0 18px 40px -22px rgba(49,46,129,.28)",
+                        boxShadow: theme.palette.mode === "dark" ? "0 18px 40px -22px rgba(184,138,61,.34)" : "0 18px 40px -22px rgba(143,105,48,.28)",
                         borderColor: "primary.main",
                       },
                       "&:focus-within": {
-                        boxShadow: "0 0 0 3px rgba(37,99,235,.25)",
+                        boxShadow: "0 0 0 3px rgba(185,138,61,.28)",
                       },
                     }}
                   >
@@ -1958,9 +2001,9 @@ export default function CampaignTemplatePickerPage() {
                       />
                     </Box>
 
-                    <CardContent sx={{ p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
-                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} />
+                    <CardContent sx={{ minWidth: 0, p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ minWidth: 0, "& .MuiChip-root": { maxWidth: "100%", height: "auto" }, "& .MuiChip-label": { whiteSpace: "normal", overflowWrap: "anywhere", py: 0.45 } }}>
+                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} sx={{ maxWidth: "100%" }} />
                         {item.marketingPlaybook?.useCaseLabel && (
                           <Chip size="small" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />
                         )}
@@ -2011,7 +2054,7 @@ export default function CampaignTemplatePickerPage() {
                         <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
                           Preview
                         </Button>
-                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 8px 18px -9px rgba(79,70,229,.6)", "&:hover": { background: "linear-gradient(135deg,#4338ca 0%,#6d28d9 100%)" } }}>
+                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, boxShadow: "0 8px 18px -9px rgba(143,105,48,.48)" }}>
                           {navigating ? "Opening…" : "Use template"}
                         </Button>
                       </div>
@@ -2053,6 +2096,7 @@ export default function CampaignTemplatePickerPage() {
           </Alert>
         </Snackbar>
       </Container>
-    </div>
+      </div>
+    </ThemeProvider>
   );
 }

@@ -175,6 +175,16 @@ test("accepts an empty marketing context for older profiles and rejects unknown 
   );
 });
 
+test("allows all marketing context to be cleared", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: { productOrService: "Custom furniture" },
+  });
+
+  const updated = parseBusinessProfile({ marketingContext: null }, existing);
+  assert.equal(updated.marketingContext, undefined);
+});
+
 test("enforces marketing-context field length limits", () => {
   assert.throws(
     () => parseBusinessProfile({

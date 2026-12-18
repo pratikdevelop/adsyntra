@@ -401,7 +401,7 @@ function GoogleSearchPreview({ record, businessName }: { record: AdPreviewRecord
   const exampleDescriptions = descriptionAssets.slice(0, 2);
 
   return (
-    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 2, bgcolor: "background.paper" }}>
+    <Box sx={{ width: "100%", minWidth: 0, overflow: "hidden", border: 1, borderColor: "divider", borderRadius: 2.5, p: { xs: 1.5, sm: 2 }, bgcolor: "background.paper" }}>
       <Typography variant="caption" color="text.secondary" fontWeight={800}>RESPONSIVE SEARCH AD · EXAMPLE COMBINATION</Typography>
       <Typography variant="caption" display="block" sx={{ mt: 1, color: "success.dark", fontWeight: 800 }}>
         Ad · {businessName?.trim() || "[Brand Name]"} · Example result
@@ -414,7 +414,7 @@ function GoogleSearchPreview({ record, businessName }: { record: AdPreviewRecord
       </Typography>
       <Box sx={{ mt: 1.75 }}>
         <Typography variant="caption" color="text.secondary" fontWeight={800}>HEADLINE ASSETS ({headlineAssets.length})</Typography>
-        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75 }}>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75, minWidth: 0, "& .MuiChip-root": { maxWidth: "100%", height: "auto" }, "& .MuiChip-label": { display: "block", whiteSpace: "normal", overflowWrap: "anywhere", py: 0.65, lineHeight: 1.4 } }}>
           {headlineAssets.map((headline, index) => (
             <Chip key={`headline-${index}`} size="small" variant="outlined" label={headline} />
           ))}
@@ -451,7 +451,7 @@ function GooglePerformanceMaxPreview({
       </Alert>
       <Box>
         <Typography variant="caption" color="text.secondary" fontWeight={800}>HEADLINE ASSETS ({assetGroup.headlines.length})</Typography>
-        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75 }}>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.75, minWidth: 0, "& .MuiChip-root": { maxWidth: "100%", height: "auto" }, "& .MuiChip-label": { display: "block", whiteSpace: "normal", overflowWrap: "anywhere", py: 0.65, lineHeight: 1.4 } }}>
           {assetGroup.headlines.map((value, index) => (
             <Chip key={`pmax-headline-${index}`} size="small" variant="outlined" label={personalize(value, businessName)} />
           ))}
@@ -570,7 +570,7 @@ function PreviewCard({ record, businessName }: { record: AdPreviewRecord; busine
     : placements[0];
 
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 3, p: 2, minWidth: 0, bgcolor: "background.paper" }}>
+    <Paper variant="outlined" sx={{ borderRadius: 3, p: 2, minWidth: 0, width: "100%", overflow: "hidden", bgcolor: "background.paper" }}>
       <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="overline" color="text.secondary" fontWeight={900}>{providerLabel} · {label(record.campaignType)}</Typography>
@@ -671,7 +671,7 @@ export function TemplateAdPreviewGallery({
       {records.length === 0 ? (
         <Alert severity="info">This template does not include provider-specific ad definitions to preview.</Alert>
       ) : (
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2, alignItems: "start" }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }, gap: 2, alignItems: "start", minWidth: 0, width: "100%" }}>
           {records.map((record) => <PreviewCard key={record.key} record={record} businessName={businessName} />)}
         </Box>
       )}

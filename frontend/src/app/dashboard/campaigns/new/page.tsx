@@ -21748,6 +21748,11 @@ function CampaignBuilder({
                         {providerResult.accountName && (
                           <p className="mt-1 text-xs text-slate-500">Account: {providerResult.accountName}</p>
                         )}
+                        <p className={`mt-2 rounded-lg px-3 py-2 text-xs font-semibold ${providerResult.liveCreationAllowedByRegistry ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                          {providerResult.liveCreationAllowedByRegistry
+                            ? "Configuration is eligible for the guarded live-create path. Explicit confirmation is still required."
+                            : "Configuration is not eligible for live creation. Review the warnings and blocked checks below."}
+                        </p>
                         <div className="mt-3 space-y-2">
                           {(Array.isArray(providerResult.checks) ? providerResult.checks : []).map((check: any, index: number) => (
                             <div key={check.id || index} className="flex items-start gap-2 text-xs leading-5">

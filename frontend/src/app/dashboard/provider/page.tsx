@@ -20,9 +20,11 @@ interface ProviderConnection {
   connected: boolean;
   accounts: unknown[];
   selectedAccountId: string | null;
+  isDemo?: boolean;
 }
 
 interface ConnectionsResponse {
+  demoModeAvailable?: boolean;
   providers?: {
     googleAds?: Partial<ProviderConnection>;
     metaAds?: Partial<ProviderConnection>;
@@ -95,6 +97,7 @@ function normalizeProvider(
       typeof provider?.selectedAccountId === "string"
         ? provider.selectedAccountId
         : null,
+    isDemo: Boolean(provider?.isDemo),
   };
 }
 
@@ -168,6 +171,8 @@ export default function ProviderPage() {
   const [meta, setMeta] = useState<ProviderConnection>(emptyProvider);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [demoModeAvailable, setDemoModeAvailable] = useState(false);
+  const [demoAction, setDemoAction] = useState<ProviderName | null>(null);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [isConnectingGooglePlatform, setIsConnectingGooglePlatform] = useState(false);
   const [isValidatingGooglePlatform, setIsValidatingGooglePlatform] = useState(false);
@@ -244,6 +249,7 @@ export default function ProviderPage() {
 
     setGoogle(normalizeProvider(data.providers?.googleAds));
     setMeta(normalizeProvider(data.providers?.metaAds));
+    setDemoModeAvailable(Boolean(data.demoModeAvailable));
   }, [getToken]);
 
   const refreshMetaAccounts = useCallback(async () => {
@@ -440,6 +446,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         if (cancelled) return;
         setGoogle(normalizeProvider(data.providers?.googleAds));
         setMeta(normalizeProvider(data.providers?.metaAds));
+        setDemoModeAvailable(Boolean(data.demoModeAvailable));
       } catch (err) {
         if (!cancelled) {
           console.error("Connection loading error:", err);
@@ -567,6 +574,30 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
       setError(validationError instanceof Error ? validationError.message : "Google MCC validation failed.");
     } finally {
       setIsValidatingGooglePlatform(false);
+    }
+  };
+
+  const toggleDemoConnection = async (provider: ProviderName, connect: boolean) => {
+    try {
+      setDemoAction(provider);
+      setError("");
+      setNotice("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in first.");
+      const response = await fetch(
+        `${API_BASE_URL}/api/connections/demo/${provider}${connect ? "/connect" : ""}`,
+        { method: connect ? "POST" : "DELETE", headers: { Authorization: `Bearer ${token}` } },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Unable to update demo connection.");
+      await loadSavedConnections();
+      setNotice(connect
+        ? `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} demo account connected. Provider actions remain simulated only.`
+        : `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} demo account disconnected.`);
+    } catch (demoError) {
+      setError(demoError instanceof Error ? demoError.message : "Demo connection action failed.");
+    } finally {
+      setDemoAction(null);
     }
   };
 
@@ -1058,6 +1089,44 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
           </div>
         </div>
 
+        {demoModeAvailable && (
+          <section className="mt-8 rounded-2xl border border-violet-200 bg-violet-50 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-violet-950">Development demo accounts</p>
+                <p className="mt-1 max-w-3xl text-xs leading-5 text-violet-800">
+                  Connect sample Google Ads and Meta Ads accounts to test account selection and setup UI without OAuth credentials.
+                  Demo accounts are not real provider connections; campaign publishing and provider API operations are not enabled by this control.
+                </p>
+              </div>
+              <span className="rounded-full bg-violet-200 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-violet-900">Development only</span>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {(["googleAds", "metaAds"] as const).map((provider) => {
+                const connection = provider === "googleAds" ? google : meta;
+                return (
+                  <button
+                    key={provider}
+                    type="button"
+                    onClick={() => void toggleDemoConnection(provider, !connection.isDemo)}
+                    disabled={demoAction !== null || (connection.connected && !connection.isDemo)}
+                    className="rounded-lg border border-violet-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {demoAction === provider ? "Saving…" : connection.isDemo
+                      ? `Disconnect ${provider === "googleAds" ? "Google" : "Meta"} demo`
+                      : `Connect ${provider === "googleAds" ? "Google" : "Meta"} demo`}
+                  </button>
+                );
+              })}
+            </div>
+            {(google.isDemo || meta.isDemo) && (
+              <p className="mt-3 text-[11px] font-semibold text-violet-900">
+                Mock connection active. No provider OAuth token is stored or used.
+              </p>
+            )}
+          </section>
+        )}
+
         {/* Provider Cards */}
         <div className="mt-10">
           <div id="account-connections" className="flex items-end justify-between scroll-mt-24">
@@ -1082,7 +1151,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                 </div>
                 <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${google.connected ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${google.connected ? "bg-green-500" : "bg-slate-400"}`} />
-                  {google.connected ? "Connected" : "Not connected"}
+                  {google.isDemo ? "Demo connected" : google.connected ? "Connected" : "Not connected"}
                 </span>
               </div>
 
@@ -1138,7 +1207,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
                 </div>
                 <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${meta.connected ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${meta.connected ? "bg-green-500" : "bg-slate-400"}`} />
-                  {meta.connected ? "Connected" : "Not connected"}
+                  {meta.isDemo ? "Demo connected" : meta.connected ? "Connected" : "Not connected"}
                 </span>
               </div>
 

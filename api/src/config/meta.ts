@@ -60,7 +60,7 @@ export function getMetaGraphApiVersion(
     env.META_ADS_API_VERSION?.trim() ||
     "v26.0";
 
-  if (!/^v\\d+\\.\\d+$/.test(graphApiVersion)) {
+  if (!/^v\d+\.\d+$/.test(graphApiVersion)) {
     throw new Error("META_GRAPH_API_VERSION must look like v26.0.");
   }
 

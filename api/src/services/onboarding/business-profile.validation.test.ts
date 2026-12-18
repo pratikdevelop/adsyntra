@@ -104,6 +104,87 @@ test("supports partial top-level updates by merging the saved profile", () => {
   assert.equal(updated.address?.locality, "Indore");
 });
 
+test("accepts optional marketing context and trims each value", () => {
+  const result = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: {
+      productOrService: "  Custom furniture  ",
+      targetCustomer: "  Homeowners  ",
+      differentiator: "  Made to order  ",
+      workflow: "  Browse, consult, purchase  ",
+    },
+  });
+
+  assert.deepEqual(result.marketingContext, {
+    productOrService: "Custom furniture",
+    targetCustomer: "Homeowners",
+    differentiator: "Made to order",
+    workflow: "Browse, consult, purchase",
+  });
+});
+
+test("supports partial marketing-context updates without dropping saved fields", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: {
+      productOrService: "Custom furniture",
+      targetCustomer: "Homeowners",
+      differentiator: "Made to order",
+    },
+  });
+
+  const updated = parseBusinessProfile({
+    marketingContext: { targetCustomer: "Interior designers" },
+  }, existing);
+
+  assert.deepEqual(updated.marketingContext, {
+    productOrService: "Custom furniture",
+    targetCustomer: "Interior designers",
+    differentiator: "Made to order",
+  });
+});
+
+test("allows an individual marketing-context field to be cleared", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: {
+      productOrService: "Custom furniture",
+      targetCustomer: "Homeowners",
+    },
+  });
+
+  const updated = parseBusinessProfile({
+    marketingContext: { targetCustomer: null },
+  }, existing);
+
+  assert.deepEqual(updated.marketingContext, {
+    productOrService: "Custom furniture",
+  });
+});
+
+test("accepts an empty marketing context for older profiles and rejects unknown context keys", () => {
+  const legacy = parseBusinessProfile(validProfile);
+  assert.equal(legacy.marketingContext, undefined);
+
+  assert.throws(
+    () => parseBusinessProfile({
+      ...validProfile,
+      marketingContext: { guessedOffer: "50% off" },
+    }),
+    /Unsupported marketingContext field/,
+  );
+});
+
+test("enforces marketing-context field length limits", () => {
+  assert.throws(
+    () => parseBusinessProfile({
+      ...validProfile,
+      marketingContext: { productOrService: "x".repeat(501) },
+    }),
+    /marketingContext.productOrService must be 500 characters or fewer/,
+  );
+});
+
 test("allows an online-only update to clear a previously saved physical address", () => {
   const existing = parseBusinessProfile(validProfile);
   const updated = parseBusinessProfile({ businessModel: "ONLINE_ONLY", address: null }, existing);

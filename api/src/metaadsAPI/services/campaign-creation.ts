@@ -1256,11 +1256,8 @@ function validateCreateCampaignInput(
     }
   }
 
-  console.log(
-    "Validated Meta Ads Campaign Input:",
-    input,
-    "Normalized:",
-  );
+  // Do not log raw campaign input: it may contain advertiser copy,
+  // destination URLs, audience configuration and provider resource IDs.
 
   // 10. Campaign schedule
   const campaignSchedule = normalizeMetaSchedule(
@@ -2988,30 +2985,15 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  console.info("[META AD SET REQUEST DIAGNOSTICS]", {
+  console.info("[META AD SET REQUEST]", {
+    provider: "metaAds",
     apiVersion: context.apiVersion,
-    adAccountId: context.adAccountId,
-    campaignId,
-    name,
-
+    mode: input.validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective,
     optimizationGoal,
     billingEvent,
-
-    destinationType:
-      objectiveValidation.destinationType ?? null,
-
+    destinationType: objectiveValidation.destinationType ?? null,
     budgetLevel,
-    bidStrategy: bidStrategy ?? null,
-
-    targeting: normalizedTargeting,
-
-    promotedObject: input.promoted_object ?? null,
-
-    startTime: normalizedSchedule.startTime ?? null,
-    endTime: normalizedSchedule.endTime ?? null,
-
-    dailyBudgetMinorUnits: dailyBudgetMinorUnits ?? null,
-    lifetimeBudgetMinorUnits: lifetimeBudgetMinorUnits ?? null,
   });
   // 11. Call Meta API
   let response: Response;
@@ -3475,9 +3457,10 @@ export async function createMetaAdsAdCreative(
 
     form.set("object_story_id", existingPostId);
 
-    console.info("[META CREATIVE EXISTING POST MODE]", {
-      pageId,
-      existingPostId,
+    console.info("[META CREATIVE REQUEST]", {
+      provider: "metaAds",
+      format: creativeFormat,
+      mode: "EXISTING_PAGE_POST",
     });
   } else {
     // New unpublished Page post creative

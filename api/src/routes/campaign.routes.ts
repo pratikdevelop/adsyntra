@@ -115,6 +115,7 @@ import {
 } from "../metaadsAPI/services/meta-pixel-resource-lookups.service.js";
 import {
     evaluateCampaignCreateGate,
+    evaluateMetaLiveCreationSupport,
     getCapabilityConfigurationError,
 } from "../campaign-capabilities/campaign-capability.enforcement.js";
 import {
@@ -187,12 +188,22 @@ function isMetaCatalogDynamicProductAdsConfiguration(configuration: unknown): bo
 
 function getMetaCatalogLiveCreationBlockReason(configuration: unknown): string | null {
     if (!isMetaCatalogDynamicProductAdsConfiguration(configuration)) {
-        return "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.";
+        return "Meta Catalog Dynamic Product Ads require the Catalog creative and account-verified Catalog/Product Set selection.";
     }
     if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
         return "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.";
     }
     return null;
+}
+
+function getMetaLiveCreationBlockReason(configuration: unknown): string | null {
+    if (isMetaCatalogDynamicProductAdsConfiguration(configuration)) {
+        return getMetaCatalogLiveCreationBlockReason(configuration);
+    }
+    const support = evaluateMetaLiveCreationSupport(configuration);
+    return support.allowed
+        ? null
+        : support.reason ?? "This Meta campaign configuration is not enabled for live creation.";
 }
 
 type MetaCampaignResourceType = "campaign" | "adSet" | "creative" | "ad";
@@ -4074,12 +4085,12 @@ router.post("/", async (req: Request, res: Response) => {
                 const isPreliminaryMetaCatalogCreative = preliminaryCreativeFormat === "CATALOG_TEMPLATE" && preliminaryMetaCatalog.enabled === true;
 
                 if (!execution.validateOnly) {
-                    const liveBlockReason = getMetaCatalogLiveCreationBlockReason(metaRequest.configuration);
+                    const liveBlockReason = getMetaLiveCreationBlockReason(metaRequest.configuration);
                     if (liveBlockReason) {
                         throw new CampaignRequestValidationError(liveBlockReason);
                     }
                     if (execution.confirm !== true) {
-                        throw new CampaignRequestValidationError("Live Meta Catalog creation requires execution.confirm:true.");
+                        throw new CampaignRequestValidationError("Live Meta Ads creation requires execution.confirm:true.");
                     }
                 }
 
@@ -4087,6 +4098,7 @@ router.post("/", async (req: Request, res: Response) => {
                     "metaAds",
                     metaRequest.providerCampaignType,
                     execution.validateOnly,
+                    metaRequest.configuration,
                 );
                 const optedInCatalogLiveCreation =
                     !execution.validateOnly &&

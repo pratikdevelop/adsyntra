@@ -91,6 +91,7 @@ interface ProviderDraftFieldView {
   required: boolean;
   blocking: boolean;
   requiresConfirmation?: boolean;
+  validationMessages?: string[];
   note?: string;
 }
 interface ProviderDraftView {
@@ -483,6 +484,7 @@ export default function OnboardingAiCampaignPage() {
                                   <p className="mt-1 break-words text-[10px] text-slate-600">
                                     {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}
                                   </p>
+                                  {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                   {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
                                 </div>
                               ))}

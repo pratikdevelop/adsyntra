@@ -527,12 +527,21 @@ export function validateCampaignTemplateMarketingPlaybook(
         const expectedMediaKind = value.format === "SINGLE_IMAGE" ? "IMAGE"
           : value.format === "SINGLE_VIDEO" ? "VIDEO"
             : value.format === "CAROUSEL" ? "CAROUSEL" : null;
+        const mediaRatiosValid = expectedMediaKind === "CAROUSEL"
+          ? Boolean(Array.isArray(media?.cards) && media.cards.length > 0 &&
+              media.cards.every((card) => {
+                if (!card || typeof card !== "object" || Array.isArray(card)) return false;
+                const cardMedia = (card as Record<string, unknown>).media;
+                return Boolean(cardMedia && typeof cardMedia === "object" && !Array.isArray(cardMedia) &&
+                  Array.isArray((cardMedia as Record<string, unknown>).aspectRatios) &&
+                  ((cardMedia as Record<string, unknown>).aspectRatios as unknown[]).length > 0);
+              }))
+          : Boolean(Array.isArray(media?.aspectRatios) && media.aspectRatios.length > 0 &&
+              media.aspectRatios.every((ratio) => typeof ratio === "string"));
         const mediaIsValid = Boolean(
           media &&
           media.kind === expectedMediaKind &&
-          Array.isArray(media.aspectRatios) &&
-          media.aspectRatios.length > 0 &&
-          media.aspectRatios.every((ratio) => typeof ratio === "string") &&
+          mediaRatiosValid &&
           (expectedMediaKind === "CAROUSEL"
             ? typeof media.minCards === "number" && typeof media.maxCards === "number" &&
               Array.isArray(media.cards) && media.cards.length >= media.minCards

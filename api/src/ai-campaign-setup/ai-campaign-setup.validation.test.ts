@@ -142,6 +142,27 @@ test("rejects fabricated offerings and provider recommendations from minimal int
   }), /business-rule validation/);
 });
 
+test("server downgrades a ready blueprint when website research is unavailable", () => {
+  const blueprint = blueprintFixture();
+  blueprint.status = "READY_FOR_REVIEW";
+  blueprint.review.readiness = "READY_FOR_REVIEW";
+  blueprint.review.blockingQuestions = [];
+  blueprint.research.status = "UNAVAILABLE";
+  blueprint.targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+  blueprint.targeting.requiresUserConfirmation = false;
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.status, "NEEDS_USER_INPUT");
+  assert.equal(validated.review.readiness, "NEEDS_USER_INPUT");
+  assert.ok(validated.review.blockingQuestions.some((question) =>
+    question.fieldPath === "research.status" && question.blocking,
+  ));
+});
+
 test("server enforces confirmation when geographic targeting is UNKNOWN", () => {
   const blueprint = blueprintFixture();
   blueprint.targeting.geoStatus = "UNKNOWN";

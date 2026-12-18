@@ -41,6 +41,8 @@ export interface OnboardingRun {
   discoveredProviders: OnboardingProvider[];
   status: OnboardingRunStatus;
   currentStep: OnboardingRunStep;
+  aiCampaignDraft?: unknown;
+  aiCampaignDraftGeneratedAt?: Date;
   idempotencyKey: string;
   createdAt: Date;
   updatedAt: Date;
@@ -91,12 +93,21 @@ const onboardingRunSchema = new Schema<OnboardingRun>(
       type: String,
       enum: [
         "business_profile",
+        "ai_campaign_draft",
         "provider_connection",
         "asset_discovery",
         "asset_review",
         "workspace",
       ],
       required: true,
+    },
+    aiCampaignDraft: {
+      type: Schema.Types.Mixed,
+      default: undefined,
+    },
+    aiCampaignDraftGeneratedAt: {
+      type: Date,
+      default: undefined,
     },
     idempotencyKey: {
       type: String,

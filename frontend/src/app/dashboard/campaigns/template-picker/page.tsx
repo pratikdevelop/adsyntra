@@ -521,7 +521,7 @@ function MarketingPlaybookPreview({ playbook }: { playbook: CampaignTemplateMark
             <Typography variant="body2" color="text.secondary">{playbook.measurement.primaryOutcome}</Typography>
           </Box>
           <Alert severity="info" variant="outlined">
-            This is a campaign strategy preview. Budget, schedule, final targeting, tracking and launch checks are handled in the campaign builder. Nothing is launched or applied from this preview.
+            Strategy only. Final settings and launch checks happen in Campaign Builder.
           </Alert>
         </Stack>
       </details>
@@ -574,8 +574,8 @@ function PreviewDialog({
           </DialogTitle>
           <Box sx={{ px: { xs: 1, sm: 3 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
             <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ minHeight: 54, "& .MuiTab-root": { minHeight: 54, textTransform: "none", fontWeight: 800, fontSize: 13 } }}>
-              <Tab label="Ad preview" /><Tab label="Copy & messaging" /><Tab label="Creative requirements" />
-              {template.marketingPlaybook && <Tab label="Strategy & setup" />}
+              <Tab label="Preview" /><Tab label="Ad copy" /><Tab label="Formats" />
+              {template.marketingPlaybook && <Tab label="Strategy" />}
             </Tabs>
           </Box>
           <DialogContent dividers sx={{ minHeight: 420, maxHeight: { sm: "66vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
@@ -598,7 +598,7 @@ function PreviewDialog({
                   </Box>
                 )}
                 <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  These are design previews, not exact live-placement screenshots. Actual media, account eligibility and provider rendering are verified separately in the campaign workflow.
+                  Illustrative preview only. Final appearance depends on your selected account and placements.
                 </Alert>
               </Stack>
             )}
@@ -616,71 +616,55 @@ function PreviewDialog({
                 <Box sx={{ p: 2.25, borderRadius: 3, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
                   <Typography variant="subtitle1" fontWeight={900}>Creative direction</Typography>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Chip size="small" label={template.creative?.formatLabel ?? "—"} />
-                    <Chip size="small" label={`Aspect ratio ${template.creative?.aspectRatio ?? "—"}`} />
-                    <Chip size="small" label={template.creative?.style ?? "—"} />
-                    <Chip size="small" label={(template.creative?.layout ?? "—").replace(/_/g, " ")} />
+                    <Chip size="small" label={template.creative?.formatLabel ?? "Creative format"} />
+                    <Chip size="small" label={(template.creative?.aspectRatio ?? "—") + " aspect ratio"} />
+                    {template.creative?.style && <Chip size="small" label={template.creative.style} />}
                   </div>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.75 }}>{template.creative?.visualDirection || "No visual direction provided."}</Typography>
+                  {template.creative?.visualDirection && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.7 }}>
+                      {template.creative.visualDirection}
+                    </Typography>
+                  )}
                 </Box>
-                <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div>
-                    <Typography variant="subtitle1" fontWeight={900}>Provider & placement requirements</Typography>
-                    <Typography variant="caption" color="text.secondary">Format recommendations carried into the campaign builder.</Typography>
-                  </div>
-                  <Typography variant="caption" color="text.secondary">{creativeFormats.length} creative options</Typography>
-                </div>
-                {creativeFormats.length === 0 ? (
-                  <Alert severity="info">This template has no visual media format for its provider campaign type.</Alert>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                    {creativeFormats.map((format) => (
-                      <Box key={format.id} className="template-format-card" sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper", minWidth: 0 }}>
-                        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
-                          <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
-                          <Chip size="small" variant="outlined" label={format.format.replace(/_/g, " ")} />
-                          {format.deliveryModel === "ASSET_INPUT" && <Chip size="small" variant="outlined" color="info" label="Asset input" />}
-                        </Stack>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.25, lineHeight: 1.6, overflowWrap: "anywhere" }}>
-                          Placements: {format.placements.map((placement) => placement.replace(/_/g, " ")).join(", ")}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75, lineHeight: 1.6 }}>
-                          Copy fields: {[`Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`, `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`, `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`, `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`, `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`].join(" · ")}
-                        </Typography>
-                        {format.format === "SINGLE_IMAGE" && <Box sx={{ mt: 1, display: "grid", gap: 0.75 }}>{format.placementRequirements.map((requirement) => <Typography key={requirement.placement} variant="body2" sx={{ fontSize: 12.5 }}>{requirement.placement.replace(/_/g, " ")} · Minimum {requirement.minAssets ?? format.media.minAssets} image · Recommended {requirement.aspectRatios.join(", ")}</Typography>)}</Box>}
-                        {format.format === "SINGLE_VIDEO" && (
-                          <Typography variant="body2" sx={{ mt: 1, fontSize: 12.5 }}>
-                            {format.media.minAssets === 0 ? "Optional video asset" : `Minimum ${format.media.minAssets} video`}{format.placementRequirements.map((requirement) => ` · ${requirement.placement.replace(/_/g, " ")}: ${requirement.aspectRatios.join(", ")}`).join("")}
-                            {format.media.recommendedDurationSeconds
-                              ? ` · Recommended duration ${format.media.recommendedDurationSeconds.min}–${format.media.recommendedDurationSeconds.max} seconds`
-                              : format.provider === "metaAds"
-                                ? " · Duration depends on selected Meta placement and objective"
-                                : ""}
-                          </Typography>
-                        )}
-                        {format.format === "CAROUSEL" && (
-                          <Box sx={{ mt: 1.25 }}>
-                            <Typography variant="body2" sx={{ fontSize: 12.5 }}>
-                              {format.media.minCards}–{format.media.maxCards} ordered cards
-                              {format.media.maxCardsWithMultiShareOptimization ? ` · Up to ${format.media.maxCardsWithMultiShareOptimization} with multi-share optimization` : ""}
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={900}>Available creative formats</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    These are the creative options this template can start with.
+                  </Typography>
+                  {creativeFormats.length === 0 ? (
+                    <Alert severity="info" sx={{ mt: 1.5 }}>No visual format is defined for this template.</Alert>
+                  ) : (
+                    <Stack spacing={1.25} sx={{ mt: 1.5 }}>
+                      {creativeFormats.map((format) => (
+                        <Box key={format.id} sx={{ p: 1.75, border: 1, borderColor: "divider", borderRadius: 2.5, bgcolor: "background.paper" }}>
+                          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+                            <Chip size="small" color="primary" label={format.provider === "googleAds" ? "Google Ads" : "Meta Ads"} />
+                            <Typography variant="body2" fontWeight={800}>{format.format.replace(/_/g, " ").replace("SINGLE ", "")}</Typography>
+                          </Stack>
+                          {format.format === "SINGLE_IMAGE" && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                              {format.media.minAssets} image{format.media.minAssets === 1 ? "" : "s"} · {format.media.aspectRatios.join(", ")}
                             </Typography>
-                            <div className="mt-3 grid grid-cols-3 gap-2">
-                              {format.media.cards.map((card) => (
-                                <div key={card.position} className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-2">
-                                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-xs font-black text-slate-700 shadow-sm">{card.position}</span>
-                                  <p className="mt-2 break-words text-[10px] font-bold text-slate-700">{card.media.kind} · {card.media.aspectRatios.join(", ")}</p>
-                                  <p className="mt-1 break-words text-[10px] leading-4 text-slate-500">{card.headline ?? "Card headline"}</p>
-                                </div>
-                              ))}
-                            </div>
-                          </Box>
-                        )}
-                      </Box>
-                    ))}
-                  </div>
-                )}
+                          )}
+                          {format.format === "SINGLE_VIDEO" && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                              {format.media.minAssets === 0 ? "Optional video" : "Video creative"}
+                              {format.media.recommendedDurationSeconds ? " · " + format.media.recommendedDurationSeconds.min + "–" + format.media.recommendedDurationSeconds.max + " seconds recommended" : ""}
+                            </Typography>
+                          )}
+                          {format.format === "CAROUSEL" && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                              {format.media.minCards}–{format.media.maxCards} ordered cards
+                              {format.media.maxCardsWithMultiShareOptimization ? " · Up to " + format.media.maxCardsWithMultiShareOptimization + " with multi-share optimization" : ""}
+                            </Typography>
+                          )}
+                        </Box>
+                      ))}
+                    </Stack>
+                  )}
+                </Box>
                 <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-                  These are template recommendations. They do not attach media or bypass provider and connected-account capability checks.
+                  Exact asset, account and placement requirements are checked when you customize the template in Campaign Builder.
                 </Alert>
               </Stack>
             )}
@@ -691,7 +675,7 @@ function PreviewDialog({
           <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
             <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
             <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, background: "linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)", boxShadow: "0 10px 22px -10px rgba(79,70,229,.62)" }}>
-              Customize this template
+              Use this template
             </Button>
           </DialogActions>
         </>

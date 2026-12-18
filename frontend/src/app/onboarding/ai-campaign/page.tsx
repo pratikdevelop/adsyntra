@@ -90,6 +90,7 @@ interface ProviderDraftFieldView {
   value: string | number | boolean | string[] | null;
   required: boolean;
   blocking: boolean;
+  requiresConfirmation?: boolean;
   note?: string;
 }
 interface ProviderDraftView {
@@ -477,7 +478,7 @@ export default function OnboardingAiCampaignPage() {
                                 <div key={item.path} className="rounded-md bg-slate-50 p-2">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <p className="text-[11px] font-semibold text-slate-800">{item.label}</p>
-                                    <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}</span>
+                                    <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{item.requiresConfirmation ? " · Confirm" : ""}</span>
                                   </div>
                                   <p className="mt-1 break-words text-[10px] text-slate-600">
                                     {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}

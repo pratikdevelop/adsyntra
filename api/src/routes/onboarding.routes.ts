@@ -276,7 +276,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
             generatedAt,
           ),
           metadata: {
-            ...savedDraft.metadata,
+            ...(savedDraft.metadata ?? {}),
             generatedAt,
           },
         };

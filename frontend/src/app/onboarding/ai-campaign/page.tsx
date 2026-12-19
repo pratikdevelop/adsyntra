@@ -245,11 +245,48 @@ function ProviderDraftFieldEditor({
   useEffect(() => {
     setValue(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
   }, [field.path, field.value, arrayField]);
+  const firstPrivateAssetId = privateAssetChoices[0]?.id ?? "";
   useEffect(() => {
-    setSelectedPrivateAssetId(privateAssetChoices[0]?.id ?? "");
-  }, [field.path, privateAssetChoices.length]);
+    setSelectedPrivateAssetId(firstPrivateAssetId);
+  }, [field.path, firstPrivateAssetId]);
 
-  if (!field.editable || (field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length)) return null;
+  const canEditDraftField = field.editable &&
+    !(field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length);
+  const privateUploadPanel = allowsPrivateUpload && field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !["CONDITIONAL", "NOT_APPLICABLE"].includes(field.state) ? (
+    <div className="mt-3 rounded-md border border-sky-200 bg-sky-50 p-2">
+      <p className="text-[10px] font-semibold text-slate-800">Upload from your private Asset Library</p>
+      <p className="mt-1 text-[9px] leading-4 text-slate-600">Uploads this image to the connected provider account and attaches the returned resource to this draft. It does not create a campaign.</p>
+      {privateAssetChoices.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <select
+            value={selectedPrivateAssetId}
+            onChange={(event) => setSelectedPrivateAssetId(event.currentTarget.value)}
+            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-2 text-[10px] text-slate-800"
+          >
+            {privateAssetChoices.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {asset.name} · {asset.kind}{asset.width && asset.height ? " · " + asset.width + "×" + asset.height : ""}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => selectedPrivateAssetId && onUploadPrivateAsset(selectedPrivateAssetId)}
+            disabled={!selectedPrivateAssetId || uploadingAsset}
+            className="rounded-md border border-sky-700 bg-white px-3 py-2 text-[10px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+          >
+            {uploadingAsset ? "Uploading…" : "Upload to account"}
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 text-[9px] text-slate-600">No compatible private image assets are available. Add an IMAGE or LOGO asset to the Asset Library first.</p>
+      )}
+    </div>
+  ) : null;
+
+  if (!canEditDraftField) {
+    return privateUploadPanel ? <div className="mt-2">{privateUploadPanel}</div> : null;
+  }
 
   const save = () => {
     if (arrayField) {
@@ -301,37 +338,7 @@ function ProviderDraftFieldEditor({
           {saving ? "Saving…" : field.requiresConfirmation ? "Confirm and save" : "Save field"}
         </button>
       </div>
-      {allowsPrivateUpload && field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && (
-        <div className="mt-3 rounded-md border border-sky-200 bg-sky-50 p-2">
-          <p className="text-[10px] font-semibold text-slate-800">Upload from your private Asset Library</p>
-          <p className="mt-1 text-[9px] leading-4 text-slate-600">Uploads this image to the connected provider account and attaches the returned resource to this draft. It does not create a campaign.</p>
-          {privateAssetChoices.length > 0 ? (
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-              <select
-                value={selectedPrivateAssetId}
-                onChange={(event) => setSelectedPrivateAssetId(event.currentTarget.value)}
-                className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-2 text-[10px] text-slate-800"
-              >
-                {privateAssetChoices.map((asset) => (
-                  <option key={asset.id} value={asset.id}>
-                    {asset.name} · {asset.kind}{asset.width && asset.height ? " · " + asset.width + "×" + asset.height : ""}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => selectedPrivateAssetId && onUploadPrivateAsset(selectedPrivateAssetId)}
-                disabled={!selectedPrivateAssetId || uploadingAsset}
-                className="rounded-md border border-sky-700 bg-white px-3 py-2 text-[10px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
-              >
-                {uploadingAsset ? "Uploading…" : "Upload to account"}
-              </button>
-            </div>
-          ) : (
-            <p className="mt-2 text-[9px] text-slate-600">No compatible private image assets are available. Add an IMAGE or LOGO asset to the Asset Library first.</p>
-          )}
-        </div>
-      )}
+      {privateUploadPanel}
     </div>
   );
 }

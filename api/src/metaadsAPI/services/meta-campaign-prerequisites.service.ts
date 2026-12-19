@@ -366,13 +366,21 @@ function validateMetaSpecialCategoryAndTargeting(
     META_RESTRICTED_AUDIENCE_CATEGORIES.has(category),
   );
   if (restrictedCategories.length && targeting) {
-    const hasAgeOrGender = ["age_min", "age_max", "genders", "ageMin", "ageMax"]
-      .some((key) => hasOwn(targeting, key));
+    const restrictedAgeOrDemographicKeys = [
+      "age_min", "age_max", "age_range", "genders",
+      "ageMin", "ageMax", "ageRange",
+      "education_statuses", "educationStatuses",
+      "relationship_statuses", "relationshipStatuses",
+      "college_years", "collegeYears",
+    ];
+    const hasAgeOrDemographicTargeting = restrictedAgeOrDemographicKeys.some((key) =>
+      hasOwn(targeting, key),
+    );
     const hasDetailedTargeting = readArrayLength(targeting, "flexible_spec", "flexibleSpec") > 0;
 
-    if (hasAgeOrGender || hasDetailedTargeting) {
+    if (hasAgeOrDemographicTargeting || hasDetailedTargeting) {
       throw new MetaCampaignPrerequisiteError(
-        "Meta Housing, Employment, Credit and Financial Products & Services campaigns cannot use the submitted age, gender or detailed-interest targeting fields. Remove those fields and use the restricted-category audience controls.",
+        "Meta Housing, Employment, Credit and Financial Products & Services campaigns cannot use age, gender, Advantage+ age ranges, education, relationship, college-year or detailed-interest targeting. Remove those fields and use the restricted-category audience controls.",
       );
     }
   }

@@ -54,7 +54,6 @@ test("ListAccessibleCustomers sends OAuth Bearer auth and omits the sunset devel
   let requestHeaders: HeadersInit | undefined;
   const result = await listAccessibleGoogleAdsCustomers(
     "Bearer test-access-token",
-    "test-developer-token",
     async (input, init) => {
       requestUrl = String(input);
       requestHeaders = init?.headers;
@@ -76,7 +75,6 @@ test("Google Ads API 401 responses preserve safe status and request ID metadata"
     () => requestGoogleAdsJson({
       url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",
       accessToken: "test-access-token",
-      developerToken: "test-developer-token",
     }, async () => new Response(JSON.stringify({
       error: {
         code: 401,
@@ -105,7 +103,6 @@ test("Google Ads REST helper rejects an empty token before making a request", as
     () => requestGoogleAdsJson({
       url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",
       accessToken: " ",
-      developerToken: "test-developer-token",
     }, async () => {
       called = true;
       return new Response("{}", { status: 200 });
@@ -116,7 +113,7 @@ test("Google Ads REST helper rejects an empty token before making a request", as
 });
 
 
-test("Google Ads REST helper omits the sunset developer-token header even when a legacy value is supplied", async () => {
+test("Google Ads REST helper omits the sunset developer-token header", async () => {
   let capturedHeaders: Headers | null = null;
   const result = await requestGoogleAdsJson<{ resourceNames?: string[] }>({
     url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",

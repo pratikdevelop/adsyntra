@@ -365,6 +365,83 @@ function applyMetaDraftRecommendations(
   return applyProviderDraftRecommendations(draft, defaults);
 }
 
+function applyBlueprintSectionToProviderDraft(
+  provider: "googleAds" | "metaAds",
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  blueprint: AiCampaignBlueprint,
+  section: "targeting" | "messaging",
+) {
+  const defaults: Record<string, string | number | boolean | string[] | null> = {};
+  const hasField = (path: string) => draft.fields.some((item) => item.path === path);
+
+  if (section === "targeting") {
+    if (provider === "googleAds") {
+      const locationProposals = [
+        ...blueprint.targeting.includedLocations.map((item) => item.name),
+        ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
+      ];
+      if (hasField("campaign.targeting.locations")) defaults["campaign.targeting.locations"] = locationProposals;
+      if (hasField("keywords.themes")) defaults["keywords.themes"] = blueprint.strategy.keywordThemes;
+      if (hasField("keywords.negativeThemes")) defaults["keywords.negativeThemes"] = blueprint.strategy.negativeKeywordThemes;
+      if (hasField("adGroup.audienceThemes")) defaults["adGroup.audienceThemes"] = blueprint.strategy.audiences.map((item) => item.name);
+      if (hasField("assetGroups[0].searchThemes")) defaults["assetGroups[0].searchThemes"] = blueprint.strategy.keywordThemes;
+    } else {
+      if (hasField("adSets[0].targeting.includedGeoLocations")) {
+        defaults["adSets[0].targeting.includedGeoLocations"] = blueprint.targeting.includedLocations.map((item) => item.name);
+      }
+      if (hasField("adSets[0].targeting.excludedGeoLocations")) {
+        defaults["adSets[0].targeting.excludedGeoLocations"] = blueprint.targeting.excludedLocations.map((item) => item.name);
+      }
+      if (hasField("adSets[0].targeting.audienceThemes")) {
+        defaults["adSets[0].targeting.audienceThemes"] = blueprint.targeting.audienceThemes.length
+          ? blueprint.targeting.audienceThemes
+          : blueprint.strategy.audiences.map((item) => item.name);
+      }
+    }
+  } else {
+    const firstLongHeadline = (
+      blueprint.businessProfile.valueProposition ||
+      blueprint.messaging.angles[0] ||
+      blueprint.messaging.valuePropositions[0] ||
+      ""
+    ).trim().slice(0, 90);
+    if (provider === "googleAds") {
+      for (const fieldPath of [
+        "ad.headlines",
+        "adCreativeDraft.headlines",
+        "assetGroups[0].headlines",
+      ]) {
+        if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.headlines;
+      }
+      for (const fieldPath of [
+        "ad.descriptions",
+        "adCreativeDraft.descriptions",
+        "assetGroups[0].descriptions",
+      ]) {
+        if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.descriptions;
+      }
+      if (firstLongHeadline && hasField("adCreativeDraft.longHeadline")) {
+        defaults["adCreativeDraft.longHeadline"] = firstLongHeadline;
+      }
+      if (firstLongHeadline && hasField("assetGroups[0].longHeadlines")) {
+        defaults["assetGroups[0].longHeadlines"] = [firstLongHeadline];
+      }
+    } else {
+      if (hasField("ads[0].creative.primaryText")) {
+        defaults["ads[0].creative.primaryText"] = blueprint.messaging.primaryTexts[0] ?? "";
+      }
+      if (hasField("ads[0].creative.headline")) {
+        defaults["ads[0].creative.headline"] = blueprint.messaging.headlines[0] ?? "";
+      }
+      if (hasField("ads[0].creative.description")) {
+        defaults["ads[0].creative.description"] = blueprint.messaging.descriptions[0] ?? "";
+      }
+    }
+  }
+
+  return applyProviderDraftRecommendations(draft, defaults);
+}
+
 async function enrichSelectedAccountDraft(
   userId: string,
   provider: "googleAds" | "metaAds",

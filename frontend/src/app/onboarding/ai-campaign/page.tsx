@@ -581,7 +581,7 @@ export default function OnboardingAiCampaignPage() {
                                   item.path.startsWith("adSets[0].advantageAudience.") ||
                                   item.path === "campaign.networkSettings.targetSearchNetwork" ||
                                   item.path === "campaign.networkSettings.targetContentNetwork";
-                                const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax)$/.test(item.path);
+                                const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(item.path);
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
                                 const isDateTime = item.path.endsWith("startTime") || item.path.endsWith("endTime");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];

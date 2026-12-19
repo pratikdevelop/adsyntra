@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listAssets, type LibraryAsset } from "@/lib/asset-library-api";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import type {
   CampaignStarterTemplate,
@@ -175,6 +174,65 @@ function labelProvider(provider: string): string {
 function statusLabel(status?: string): string {
   return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
 }
+function providerFieldValueLabel(field: ProviderDraftFieldView): string {
+  if (field.value === null) {
+    return field.state === "NOT_APPLICABLE" ? "Not applicable" : "Not provided";
+  }
+  if (typeof field.value === "boolean") return field.value ? "Yes" : "No";
+  const formatValue = (value: string | number) => {
+    const rawValue = String(value);
+    const option = field.options?.find((item) => item.value === rawValue);
+    if (option) return option.label;
+    return typeof value === "string" && /^[A-Z0-9_]+$/.test(value)
+      ? statusLabel(value)
+      : rawValue;
+  };
+  if (Array.isArray(field.value)) {
+    return field.value.length ? field.value.map(formatValue).join(", ") : "None selected";
+  }
+  return formatValue(field.value);
+}
+function providerFieldGroupLabel(resource: string): string {
+  const labels: Record<string, string> = {
+    CAMPAIGN: "Campaign settings",
+    BUDGET: "Budget and bidding",
+    TARGETING: "Audience and targeting",
+    AD_GROUP: "Ad groups and keywords",
+    AD_SET: "Ad sets and delivery",
+    AD: "Ads and copy",
+    CREATIVE: "Creative",
+    ASSET_GROUP: "Asset groups",
+    ASSET: "Media assets",
+  };
+  return labels[resource] ?? statusLabel(resource);
+}
+function providerFieldSourceLabel(source?: ProviderDraftFieldView["source"]): string {
+  const labels: Record<NonNullable<ProviderDraftFieldView["source"]>, string> = {
+    AI_BLUEPRINT: "AI suggestion",
+    BUSINESS_PROFILE: "Business profile",
+    USER_INPUT: "Your input",
+    PROVIDER_REGISTRY: "Platform requirement",
+    ACCOUNT_LOOKUP: "Connected account",
+    NONE: "Not supplied",
+  };
+  return source ? labels[source] : labels.NONE;
+}
+function providerFieldStateTone(state: string): string {
+  if (["RESOLVED", "VALID"].includes(state)) return "bg-emerald-50 text-emerald-700";
+  if (["INVALID", "BLOCKED", "UNSUPPORTED"].includes(state)) return "bg-rose-50 text-rose-700";
+  if (["MISSING", "LOOKUP_PENDING", "PROPOSED"].includes(state)) return "bg-amber-50 text-amber-800";
+  return "bg-slate-100 text-slate-600";
+}
+function providerFieldRequirementLabel(requirement: string): string {
+  const labels: Record<string, string> = {
+    AI_PROPOSABLE: "AI suggestion",
+    ADVERTISER_REQUIRED: "Your input",
+    ACCOUNT_LOOKUP_REQUIRED: "Account lookup",
+    SYSTEM_DERIVED: "System setting",
+    UNSUPPORTED: "Not supported",
+  };
+  return labels[requirement] ?? statusLabel(requirement);
+}
 function profileDescription(profile: BusinessProfile): string {
   const marketing = profile.marketingContext;
   const value = [
@@ -196,152 +254,6 @@ function profileDescription(profile: BusinessProfile): string {
   return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
 }
 
-type DraftEditorValue = string | number | boolean | string[];
-
-const PRIVATE_PROVIDER_UPLOAD_FIELDS = new Set([
-  "adCreativeDraft.imageAssets.marketingImageAssetResourceNames",
-  "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames",
-  "assetGroups[0].landscapeMarketingImages",
-  "assetGroups[0].squareMarketingImages",
-  "assetGroups[0].mediaAssets.logoAssetResourceNames",
-  "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames",
-  "campaign.branding.logoAssetResourceNames",
-  "campaign.branding.landscapeLogoAssetResourceNames",
-  "ads[0].creative.image",
-]);
-
-type OnboardingPrivateImageAsset = Pick<
-  LibraryAsset,
-  "id" | "name" | "kind" | "mimeType" | "width" | "height" | "aspectRatio" | "contentUrl"
->;
-
-function ProviderDraftFieldEditor({
-  field,
-  saving,
-  onSave,
-  privateImageAssets,
-  uploadingAsset,
-  onUploadPrivateAsset,
-}: {
-  field: ProviderDraftFieldView;
-  saving: boolean;
-  onSave: (value: ProviderDraftFieldView["value"]) => void;
-  privateImageAssets: OnboardingPrivateImageAsset[];
-  uploadingAsset: boolean;
-  onUploadPrivateAsset: (assetId: string) => void;
-}) {
-  const arrayField = Array.isArray(field.value) || /(?:headlines|descriptions|keywords|positive|negative|themes|audiences|locations|geoLocations|GeoTargetConstants|ResourceIds|languages|locales|genders|Statuses|Years|finalUrls|videos|specialAdCategories|specialAdCategoryCountries|publisherPlatforms|Positions|devicePlatforms|audienceSignals|flexibleSpec)$/i.test(field.path);
-  const booleanField = typeof field.value === "boolean" || field.path === "campaign.brandGuidelinesEnabled" || field.path.startsWith("campaign.assetAutomation.") || field.path.endsWith(".deviceExpansion") || field.path.startsWith("adSets[0].advantageAudience.");
-  const numberField = typeof field.value === "number" || /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(field.path);
-  const choices = field.options?.length ? field.options : (field.constraints?.acceptedValues ?? []).map((value) => ({ value, label: value.replaceAll("_", " ") }));
-  const [value, setValue] = useState<DraftEditorValue>(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
-  const [selectedPrivateAssetId, setSelectedPrivateAssetId] = useState("");
-  const allowsPrivateUpload = PRIVATE_PROVIDER_UPLOAD_FIELDS.has(field.path);
-  const requiresLogoAsset = field.path.toLowerCase().includes("logo");
-  const privateAssetChoices = privateImageAssets.filter((asset) =>
-    requiresLogoAsset ? asset.kind === "LOGO" : asset.kind === "IMAGE" || (field.path === "ads[0].creative.image" && asset.kind === "LOGO"),
-  );
-
-  useEffect(() => {
-    setValue(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
-  }, [field.path, field.value, arrayField]);
-  const firstPrivateAssetId = privateAssetChoices[0]?.id ?? "";
-  useEffect(() => {
-    setSelectedPrivateAssetId(firstPrivateAssetId);
-  }, [field.path, firstPrivateAssetId]);
-
-  const canEditDraftField = field.editable &&
-    !(field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length);
-  const privateUploadPanel = allowsPrivateUpload && field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !["CONDITIONAL", "NOT_APPLICABLE"].includes(field.state) ? (
-    <div className="mt-3 rounded-md border border-sky-200 bg-sky-50 p-2">
-      <p className="text-[10px] font-semibold text-slate-800">Upload from your private Asset Library</p>
-      <p className="mt-1 text-[9px] leading-4 text-slate-600">Uploads this image to the connected provider account and attaches the returned resource to this draft. It does not create a campaign.</p>
-      {privateAssetChoices.length > 0 ? (
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <select
-            value={selectedPrivateAssetId}
-            onChange={(event) => setSelectedPrivateAssetId(event.currentTarget.value)}
-            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-2 text-[10px] text-slate-800"
-          >
-            {privateAssetChoices.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.name} · {asset.kind}{asset.width && asset.height ? " · " + asset.width + "×" + asset.height : ""}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => selectedPrivateAssetId && onUploadPrivateAsset(selectedPrivateAssetId)}
-            disabled={!selectedPrivateAssetId || uploadingAsset}
-            className="rounded-md border border-sky-700 bg-white px-3 py-2 text-[10px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
-          >
-            {uploadingAsset ? "Uploading…" : "Upload to account"}
-          </button>
-        </div>
-      ) : (
-        <p className="mt-2 text-[9px] text-slate-600">No compatible private image assets are available. Add an IMAGE or LOGO asset to the Asset Library first.</p>
-      )}
-    </div>
-  ) : null;
-
-  if (!canEditDraftField) {
-    return privateUploadPanel ? <div className="mt-2">{privateUploadPanel}</div> : null;
-  }
-
-  const save = () => {
-    if (arrayField) {
-      const values = Array.isArray(value) ? value : String(value).split(String.fromCharCode(10)).map((item) => item.trim()).filter(Boolean);
-      onSave(values);
-    } else if (booleanField) {
-      onSave(value === true || value === "true");
-    } else if (numberField) {
-      const parsed = typeof value === "number" ? value : Number(value);
-      onSave(String(value).trim() === "" || !Number.isFinite(parsed) ? null : parsed);
-    } else {
-      onSave(String(value).trim() || null);
-    }
-  };
-
-  return (
-    <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
-      {choices.length > 0 ? (
-        <select
-          multiple={arrayField}
-          size={arrayField ? Math.min(5, Math.max(2, choices.length)) : 1}
-          value={arrayField ? (Array.isArray(value) ? value : []) : String(value)}
-          onChange={(event) => setValue(arrayField ? Array.from(event.currentTarget.selectedOptions, (option) => option.value) : event.currentTarget.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800"
-        >
-          {!arrayField && <option value="">Choose an option…</option>}
-          {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      ) : arrayField ? (
-        <textarea
-          rows={3}
-          value={Array.isArray(value) ? value.join(String.fromCharCode(10)) : String(value)}
-          onChange={(event) => setValue(event.currentTarget.value)}
-          placeholder="Enter one value per line"
-          className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800"
-        />
-      ) : booleanField ? (
-        <select value={String(value)} onChange={(event) => setValue(event.currentTarget.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800">
-          <option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option>
-        </select>
-      ) : numberField ? (
-        <input type="number" step="any" value={String(value)} onChange={(event) => setValue(event.currentTarget.value === "" ? "" : Number(event.currentTarget.value))} className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800" />
-      ) : (
-        <input type="text" value={String(value)} onChange={(event) => setValue(event.currentTarget.value)} className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800" />
-      )}
-      {arrayField && choices.length > 0 && <p className="mt-1 text-[9px] text-slate-500">Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.</p>}
-      <div className="mt-2 flex justify-end">
-        <button type="button" onClick={save} disabled={saving} className="rounded-md bg-blue-600 px-3 py-1.5 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
-          {saving ? "Saving…" : field.requiresConfirmation ? "Confirm and save" : "Save field"}
-        </button>
-      </div>
-      {privateUploadPanel}
-    </div>
-  );
-}
 export default function OnboardingAiCampaignPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
@@ -357,19 +269,7 @@ export default function OnboardingAiCampaignPage() {
   const [continuing, setContinuing] = useState(false);
   const [resolvingAccounts, setResolvingAccounts] = useState(false);
   const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
-  const [providerDraftSavingPath, setProviderDraftSavingPath] = useState("");
-  const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
-  const [providerDraftUploadingPath, setProviderDraftUploadingPath] = useState("");
-  const [providerDraftUploadError, setProviderDraftUploadError] = useState("");
-  const [providerDraftUploadNotice, setProviderDraftUploadNotice] = useState("");
-  const [privateImageAssets, setPrivateImageAssets] = useState<OnboardingPrivateImageAsset[]>([]);
-  const [sectionRefinementInstructions, setSectionRefinementInstructions] = useState<{ targeting: string; messaging: string }>({
-    targeting: "",
-    messaging: "",
-  });
-  const [sectionRefinementLoading, setSectionRefinementLoading] = useState<"targeting" | "messaging" | null>(null);
-  const [sectionRefinementError, setSectionRefinementError] = useState("");
-  const [sectionRefinementNotice, setSectionRefinementNotice] = useState("");
+  const [accountResolutionError, setAccountResolutionError] = useState("");
   const [providerPreflightError, setProviderPreflightError] = useState("");
   const [providerPreflight, setProviderPreflight] = useState<{
     overallStatus?: string;
@@ -392,39 +292,6 @@ export default function OnboardingAiCampaignPage() {
     }
     setRunId(id);
   }, []);
-
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
-    let cancelled = false;
-    const loadPrivateImages = async () => {
-      try {
-        const token = await getToken();
-        if (!token) return;
-        const [images, logos] = await Promise.all([
-          listAssets(token, { kind: "IMAGE", page: 1, pageSize: 100 }).catch(() => null),
-          listAssets(token, { kind: "LOGO", page: 1, pageSize: 100 }).catch(() => null),
-        ]);
-        const assets = [...(images?.assets ?? []), ...(logos?.assets ?? [])]
-          .filter((asset) => Boolean(asset.contentUrl))
-          .filter((asset, index, all) => all.findIndex((candidate) => candidate.id === asset.id) === index)
-          .map((asset) => ({
-            id: asset.id,
-            name: asset.name,
-            kind: asset.kind,
-            mimeType: asset.mimeType,
-            width: asset.width,
-            height: asset.height,
-            aspectRatio: asset.aspectRatio,
-            contentUrl: asset.contentUrl,
-          }));
-        if (!cancelled) setPrivateImageAssets(assets);
-      } catch {
-        if (!cancelled) setPrivateImageAssets([]);
-      }
-    };
-    void loadPrivateImages();
-    return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn]);
 
   const loadTemplates = useCallback(async (business: BusinessProfile, primaryGoal?: string) => {
     setLoadingTemplates(true);
@@ -541,7 +408,7 @@ export default function OnboardingAiCampaignPage() {
             }
             activeDraft = resolvePayload.draft;
           } catch (resolveError) {
-            setProviderDraftSaveError(resolveError instanceof Error ? resolveError.message : "Unable to resolve selected advertising accounts.");
+            setAccountResolutionError(resolveError instanceof Error ? resolveError.message : "Unable to resolve selected advertising accounts.");
           } finally {
             setResolvingAccounts(false);
           }
@@ -576,124 +443,6 @@ export default function OnboardingAiCampaignPage() {
       setPageError(error instanceof Error ? error.message : "Unable to finish onboarding.");
     } finally {
       setContinuing(false);
-    }
-  };
-
-  const saveProviderDraftField = async (
-    provider: string,
-    fieldPath: string,
-    value: string | number | boolean | string[] | null,
-  ) => {
-    if (provider !== "googleAds" && provider !== "metaAds") return;
-    try {
-      setProviderDraftSavingPath(fieldPath);
-      setProviderDraftSaveError("");
-      setProviderPreflight(null);
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in to save provider configuration.");
-      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ provider, fieldPath, value }),
-        cache: "no-store",
-      });
-      const payload = await response.json().catch(() => ({})) as DraftResponse;
-      if (!response.ok || !payload.draft) {
-        throw new Error(payload.message || `Unable to save ${fieldPath} (HTTP ${response.status}).`);
-      }
-      setDraft(payload.draft);
-    } catch (error) {
-      setProviderDraftSaveError(error instanceof Error ? error.message : "Unable to save this provider selection.");
-    } finally {
-      setProviderDraftSavingPath("");
-    }
-  };
-  const uploadPrivateAssetToProvider = async (provider: string, fieldPath: string, assetId: string) => {
-    if (provider !== "googleAds" && provider !== "metaAds") return;
-    const asset = privateImageAssets.find((item) => item.id === assetId);
-    if (!asset) return;
-    const providerLabel = provider === "googleAds" ? "Google Ads" : "Meta Ads";
-    const confirmed = window.confirm(
-      "Upload " + asset.name + " to the currently selected " + providerLabel + " account? This creates a provider media asset only; it does not create or modify a campaign.",
-    );
-    if (!confirmed) return;
-    try {
-      setProviderDraftUploadingPath(fieldPath);
-      setProviderDraftUploadError("");
-      setProviderDraftUploadNotice("");
-      setProviderPreflight(null);
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in before uploading provider media.");
-      const response = await fetch(
-        API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/provider-draft/assets/upload",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + token,
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ provider, fieldPath, assetId, confirm: true }),
-          cache: "no-store",
-        },
-      );
-      const payload = await response.json().catch(() => ({})) as DraftResponse & { warning?: string; notice?: string };
-      if (!response.ok || !payload.draft) {
-        throw new Error(payload.message || "Provider media upload failed (HTTP " + response.status + ").");
-      }
-      setDraft(payload.draft);
-      setProviderDraftUploadNotice(payload.notice || "The media asset was uploaded and selected in the provider draft.");
-      if (payload.warning) {
-        setProviderDraftUploadError("The provider upload succeeded, but Asset Library synchronization needs attention: " + payload.warning);
-      }
-    } catch (error) {
-      setProviderDraftUploadError(error instanceof Error ? error.message : "Unable to upload this image to the selected provider account.");
-    } finally {
-      setProviderDraftUploadingPath("");
-    }
-  };
-
-  const refineBlueprintSection = async (section: "targeting" | "messaging") => {
-    const instruction = sectionRefinementInstructions[section].trim();
-    if (instruction.length < 8 || instruction.length > 500) {
-      setSectionRefinementError("Enter a refinement instruction between 8 and 500 characters.");
-      return;
-    }
-    try {
-      setSectionRefinementLoading(section);
-      setSectionRefinementError("");
-      setSectionRefinementNotice("");
-      setProviderPreflight(null);
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in before refining the AI campaign draft.");
-      const response = await fetch(
-        API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/ai-campaign-draft/refine-section",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + token,
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ section, instruction }),
-          cache: "no-store",
-        },
-      );
-      const payload = await response.json().catch(() => ({})) as DraftResponse & { notice?: string; message?: string };
-      if (!response.ok || !payload.draft) {
-        throw new Error(payload.message || "AI section refinement failed (HTTP " + response.status + ").");
-      }
-      setDraft(payload.draft);
-      setSectionRefinementInstructions((current) => ({ ...current, [section]: "" }));
-      setSectionRefinementNotice(payload.notice || "The " + section + " section was refined and saved.");
-    } catch (error) {
-      setSectionRefinementError(error instanceof Error ? error.message : "Unable to refine this AI campaign section.");
-    } finally {
-      setSectionRefinementLoading(null);
     }
   };
 
@@ -889,132 +638,135 @@ export default function OnboardingAiCampaignPage() {
                     </ul>
                   ) : <p className="mt-2 text-xs text-slate-500">Audience details need further confirmation.</p>}
                   <p className="mt-3 text-xs leading-5 text-slate-600">{blueprint.targeting.notes?.join(" ") || "No target locations are assumed from your registered business address."}</p>
-                  <div className="mt-4 border-t border-slate-200 pt-3">
-                    <label htmlFor="refine-targeting-instruction" className="block text-[11px] font-semibold text-slate-800">Refine targeting with AI</label>
-                    <textarea
-                      id="refine-targeting-instruction"
-                      value={sectionRefinementInstructions.targeting}
-                      onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, targeting: event.currentTarget.value }))}
-                      maxLength={500}
-                      rows={2}
-                      placeholder="Example: focus the proposal on the cities where our service team can respond quickly."
-                      className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                    />
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] text-slate-500">Only targeting is updated. Geo resources must still be confirmed and resolved.</span>
-                      <button
-                        type="button"
-                        onClick={() => void refineBlueprintSection("targeting")}
-                        disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.targeting.trim().length < 8}
-                        className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {sectionRefinementLoading === "targeting" ? "Refining…" : "Refine targeting"}
-                      </button>
-                    </div>
-                  </div>
                 </div>
               </div>
 
               {draft.providerDrafts?.providers && (
-                <section className="rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900">Provider-specific draft configuration</h3>
-                      <p className="mt-1 text-xs leading-5 text-slate-500">
-                        Contract {draft.providerDrafts.contractVersion} · Capability registry {draft.providerDrafts.registryVersion}. These fields are a reviewed draft plan, not a provider create request.
+                      <h3 className="text-sm font-bold text-slate-900">Provider campaign details</h3>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">
+                        Review the complete Google Ads and Meta Ads setup. All information below is read-only.
                       </p>
                     </div>
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800">No provider changes</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1.5 text-[10px] font-semibold text-blue-800">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                      Preview only · No changes made
+                    </span>
                   </div>
-                  <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 p-4 sm:p-5">
                     {Object.entries(draft.providerDrafts.providers).map(([provider, providerDraft]) => {
-                      const blockingCount = providerDraft.fields.filter((item) => item.blocking).length;
-                      const missingCount = providerDraft.fields.filter((item) => item.required && (item.state === "MISSING" || item.state === "LOOKUP_PENDING")).length;
+                      const accountField = providerDraft.fields.find((item) => item.path === "campaign.providerAccountId");
+                      const accountResolved = accountField?.state === "RESOLVED" && Boolean(accountField.value);
+                      const accountReason = providerDraft.reasons.find((reason) => /^selected account resolved:/i.test(reason));
+                      const accountName = accountReason?.replace(/^selected account resolved:\s*/i, "");
+                      const fieldGroups = providerDraft.fields.reduce<Record<string, ProviderDraftFieldView[]>>((groups, field) => {
+                        const resource = field.resource || "OTHER";
+                        (groups[resource] ??= []).push(field);
+                        return groups;
+                      }, {});
+                      const reviewReasons = [...new Set(
+                        providerDraft.reasons.filter((reason) => !/^selected account resolved:/i.test(reason)),
+                      )];
                       return (
-                        <article key={provider} className="rounded-lg border border-slate-200 p-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-xs font-bold text-slate-900">{labelProvider(provider)} · {providerDraft.label || providerDraft.campaignType || "No campaign type"}</h4>
-                            <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">{statusLabel(providerDraft.status)}</span>
+                        <article key={provider} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                          <div className="flex items-start gap-3 border-b border-slate-100 p-4 sm:p-5">
+                            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-bold ${provider === "googleAds" ? "bg-blue-50 text-blue-700" : "bg-indigo-50 text-indigo-700"}`}>
+                              {provider === "googleAds" ? "G" : "M"}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <h4 className="text-sm font-bold text-slate-900">{labelProvider(provider)}</h4>
+                                  <p className="mt-0.5 text-xs text-slate-500">{providerDraft.label || (providerDraft.campaignType ? statusLabel(providerDraft.campaignType) : "Campaign setup")}</p>
+                                </div>
+                                <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${providerFieldStateTone(providerDraft.status)}`}>
+                                  {statusLabel(providerDraft.status)}
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                          <p className="mt-2 text-[11px] text-slate-500">
-                            API {providerDraft.apiVersion} · {providerDraft.resourceHierarchy.join(" → ")}
-                          </p>
-                          <p className="mt-1 text-[11px] text-slate-600">
-                            {blockingCount} blocking fields · {missingCount} required inputs/lookups pending · Live create: {statusLabel(providerDraft.liveCreateScope)}
-                          </p>
-                          {providerDraft.readiness && (
-                            <p className="mt-1 text-[11px] font-medium text-slate-700">
-                              Readiness: {statusLabel(providerDraft.readiness.state)} · {providerDraft.readiness.confirmationFieldPaths.length} AI/profile suggestions need confirmation · {providerDraft.readiness.lookupPendingFieldPaths.length} account lookups pending
-                            </p>
+                          <div className="grid gap-2.5 p-4 sm:grid-cols-3 sm:p-5">
+                            <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2.5">
+                              <p className="text-[10px] font-medium text-slate-500">Campaign name</p>
+                              <p className="mt-1 truncate text-xs font-semibold text-slate-800">{blueprint.campaignDefaults.campaignName || "Name to be confirmed"}</p>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 px-3 py-2.5">
+                              <p className="text-[10px] font-medium text-slate-500">Campaign goal</p>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{statusLabel(blueprint.strategy.primaryGoal)}</p>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 px-3 py-2.5">
+                              <p className="text-[10px] font-medium text-slate-500">Ad account</p>
+                              <p className="mt-1 truncate text-xs font-semibold text-slate-800">{accountResolved ? accountName || "Connected" : "Needs connection"}</p>
+                            </div>
+                          </div>
+                          {reviewReasons.length > 0 && (
+                            <div className="mx-4 mb-4 rounded-xl border border-amber-100 bg-amber-50/70 px-3 py-2.5 sm:mx-5">
+                              <p className="text-[10px] font-semibold text-amber-900">Review notes</p>
+                              {reviewReasons.slice(0, 3).map((reason, index) => <p key={index} className="mt-1 text-[11px] leading-4 text-amber-800">{reason}</p>)}
+                            </div>
                           )}
-                          {providerDraft.reasons.length > 0 && (
-                            <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-5 text-amber-800">
-                              {providerDraft.reasons.map((reason, index) => <li key={index}>{reason}</li>)}
-                            </ul>
-                          )}
-                          <details className="mt-3">
-                            <summary className="cursor-pointer text-xs font-semibold text-blue-700">View all {providerDraft.fields.length} provider fields</summary>
-                            <div className="mt-2 space-y-2">
-                              {providerDraft.fields.map((item) => {
-                                const resourceOptions = item.options ?? [];
-                                const fieldValue = item.value === null
-                                  ? ""
-                                  : Array.isArray(item.value)
-                                    ? item.value.join("\n")
-                                    : String(item.value);
-                                return (
-                                  <div key={item.path} className="rounded-md bg-slate-50 p-2">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <p className="text-[11px] font-semibold text-slate-800">{item.label}{item.required ? " *" : ""}</p>
-                                      <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{""}</span>
-                                    </div>
-                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600">
-                                      <span className="rounded bg-white px-1.5 py-0.5">
-                                        Source: {({
-                                          AI_BLUEPRINT: "AI-generated",
-                                          BUSINESS_PROFILE: "Business Profile",
-                                          USER_INPUT: "You",
-                                          PROVIDER_REGISTRY: "AdSyntra rules",
-                                          ACCOUNT_LOOKUP: "Connected account",
-                                          NONE: "Not supplied",
-                                        } as Record<string, string>)[item.source ?? "NONE"]}
-                                      </span>
-                                      
-                                      {item.evidenceIds?.map((evidenceId) => (
-                                        <span key={evidenceId} className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-blue-800" title="Trusted evidence reference">
-                                          Evidence: {evidenceId}
-                                        </span>
+                          <div className="border-t border-slate-100 px-4 py-3 sm:px-5">
+                            <details open>
+                              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">
+                                <span>Campaign details by category</span>
+                                <span aria-hidden="true" className="text-base leading-none">+</span>
+                              </summary>
+                              <div className="mt-3 space-y-2">
+                                {Object.entries(fieldGroups).map(([resource, fields]) => (
+                                  <details key={resource} className="group rounded-xl border border-slate-200 bg-slate-50/50">
+                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-xs font-semibold text-slate-800 hover:bg-slate-50">
+                                      <span>{providerFieldGroupLabel(resource)}</span>
+                                      <span className="text-slate-400 transition-transform group-open:rotate-45" aria-hidden="true">+</span>
+                                    </summary>
+                                    <div className="grid gap-2 border-t border-slate-100 p-3 md:grid-cols-2">
+                                      {fields.map((field) => (
+                                        <article key={field.path} className="min-w-0 rounded-lg border border-slate-100 bg-white p-3">
+                                          <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <h5 className="text-[11px] font-semibold leading-4 text-slate-800">
+                                              {field.label}
+                                            </h5>
+                                            <div className="flex flex-wrap justify-end gap-1">
+                                              <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${providerFieldStateTone(field.state)}`}>
+                                                {statusLabel(field.state)}
+                                              </span>
+                                              <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${field.required ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
+                                                {field.required ? "Required" : "Optional"}
+                                              </span>
+                                            </div>
+                                          </div>
+                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field)}</p>
+                                          <div className="mt-2 flex flex-wrap gap-1.5">
+                                            <span className="rounded-md bg-slate-100 px-2 py-1 text-[9px] font-medium text-slate-600">
+                                              {providerFieldRequirementLabel(field.requirement)}
+                                            </span>
+                                            <span className="rounded-md bg-blue-50 px-2 py-1 text-[9px] font-medium text-blue-700">
+                                              {providerFieldSourceLabel(field.source)}
+                                            </span>
+                                          </div>
+                                          {field.validationMessages?.map((message, index) => (
+                                            <p key={index} className="mt-2 text-[10px] leading-4 text-rose-700">{message}</p>
+                                          ))}
+                                          {field.note && <p className="mt-2 text-[10px] leading-4 text-slate-500">{field.note}</p>}
+                                        </article>
                                       ))}
                                     </div>
-                                    <p className="mt-1 break-words text-[10px] text-slate-600">
-                                      {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.map((value) => resourceOptions.find((option) => option.value === value)?.label ?? value).join(", ") : "No items yet") : resourceOptions.find((option) => option.value === String(item.value))?.label ?? String(item.value)}
-                                    </p>
-                                    <ProviderDraftFieldEditor
-                                      field={item}
-                                      saving={providerDraftSavingPath === item.path}
-                                      onSave={(nextValue) => void saveProviderDraftField(provider, item.path, nextValue)}
-                                      privateImageAssets={privateImageAssets}
-                                      uploadingAsset={providerDraftUploadingPath === item.path}
-                                      onUploadPrivateAsset={(assetId) => void uploadPrivateAssetToProvider(provider, item.path, assetId)}
-                                    />
-                                    {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
-                                    {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </details>
+                                  </details>
+                                ))}
+                              </div>
+                              <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-4 text-slate-500">
+                                Provider API {providerDraft.apiVersion} · Campaign structure: {providerDraft.resourceHierarchy.join(" → ")} · {statusLabel(providerDraft.liveCreateScope)}
+                              </div>
+                            </details>
+                          </div>
                         </article>
                       );
                     })}
                   </div>
-                  {providerDraftSaveError && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftSaveError}</p>}
-                  {sectionRefinementError && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{sectionRefinementError}</p>}
-                  {sectionRefinementNotice && <p role="status" className="mt-2 rounded-md bg-emerald-50 p-2 text-[11px] leading-5 text-emerald-800">{sectionRefinementNotice}</p>}
-                  {providerDraftUploadError && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftUploadError}</p>}
-                  {providerDraftUploadNotice && <p role="status" className="mt-2 rounded-md bg-emerald-50 p-2 text-[11px] leading-5 text-emerald-800">{providerDraftUploadNotice}</p>}
-                  <p className="mt-3 text-[11px] leading-5 text-slate-500">
-                    AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
+                  {accountResolutionError && <p role="alert" className="mx-5 mb-4 rounded-lg bg-rose-50 p-3 text-xs leading-5 text-rose-800">{accountResolutionError}</p>}
+                  <p className="border-t border-slate-100 px-5 py-3 text-[11px] leading-5 text-slate-500 sm:px-6">
+                    This section is a read-only campaign preview. Review or change settings later in Campaign Creation; nothing here creates or updates an advertising campaign.
                   </p>
                   <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1052,38 +804,15 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
-              <div className="rounded-xl border border-slate-200 p-4">
-                <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
-                <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
-                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
-                </div>
-                <div className="mt-4 border-t border-slate-200 pt-3">
-                  <label htmlFor="refine-messaging-instruction" className="block text-[11px] font-semibold text-slate-800">Refine messaging with AI</label>
-                  <textarea
-                    id="refine-messaging-instruction"
-                    value={sectionRefinementInstructions.messaging}
-                    onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, messaging: event.currentTarget.value }))}
-                    maxLength={500}
-                    rows={2}
-                    placeholder="Example: make the copy clearer and more direct while keeping every claim supported by our business details."
-                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  />
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-500">Only messaging is updated. Provider-specific fields still need advertiser review.</span>
-                    <button
-                      type="button"
-                      onClick={() => void refineBlueprintSection("messaging")}
-                      disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.messaging.trim().length < 8}
-                      className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {sectionRefinementLoading === "messaging" ? "Refining…" : "Refine messaging"}
-                    </button>
+                            {((blueprint.messaging.headlines ?? []).length > 0 || (blueprint.messaging.primaryTexts ?? []).length > 0) && (
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                    {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
                   </div>
                 </div>
-              </div>
-
+              )}
 
               {profile && (
                 <AiCreativeStudio

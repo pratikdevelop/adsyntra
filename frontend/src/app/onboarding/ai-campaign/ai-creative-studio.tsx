@@ -290,6 +290,30 @@ export default function AiCreativeStudio({
                 </div>
               )}
             </div>
+            {(activePlatform === "googleAds" ? creative.googlePack : creative.metaPack) && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs font-bold text-slate-800">Additional copy assets · Same creative</p>
+                <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                  These are text assets within this one ad creative, not separate creative variations.
+                </p>
+                <div className="mt-2 space-y-2">
+                  {(activePlatform === "googleAds"
+                    ? creative.googlePack?.headlines
+                    : creative.metaPack?.headlines)?.slice(0, 5).map((value, index) => (
+                    <p key={`headline-${index}`} className="text-xs text-slate-700">
+                      <span className="mr-1 text-slate-400">H{index + 1}</span>{value}
+                    </p>
+                  ))}
+                  {(activePlatform === "googleAds"
+                    ? creative.googlePack?.descriptions
+                    : creative.metaPack?.descriptions)?.slice(0, 4).map((value, index) => (
+                    <p key={`description-${index}`} className="text-xs leading-5 text-slate-600">
+                      <span className="mr-1 text-slate-400">D{index + 1}</span>{value}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
             <p className="text-[10px] leading-4 text-slate-500">
               Preview approximation for review only. Final rendering, placements and asset eligibility are determined by the advertising platform.
             </p>

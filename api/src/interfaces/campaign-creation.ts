@@ -398,6 +398,14 @@ export interface CreateGoogleAdsSearchCampaignFlowInput {
         biddingOptions?: BiddingOptions;
         /** Explicit advertiser declaration. Never infer or silently default this value. */
         containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+        /** Optional account-time-zone dates; empty values are omitted. */
+        startDate?: string;
+        endDate?: string;
+        /** Search is always targeted; partner and content network expansion are advertiser choices. */
+        networkSettings: {
+            targetSearchNetwork: boolean;
+            targetContentNetwork: boolean;
+        };
     };
 
     adGroup: {
@@ -655,6 +663,12 @@ export interface BuildGoogleAdsSearchCampaignOperationInput {
     biddingStrategy: string;
     biddingOptions?: BiddingOptions;
     containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+    startDate?: string;
+    endDate?: string;
+    networkSettings: {
+        targetSearchNetwork: boolean;
+        targetContentNetwork: boolean;
+    };
 }
 
 export interface GoogleAdsMutateResponse {

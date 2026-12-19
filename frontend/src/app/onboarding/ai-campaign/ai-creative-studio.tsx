@@ -117,7 +117,7 @@ export default function AiCreativeStudio({
   useEffect(() => {
     if (initialRequestStarted.current || initialCreative) return;
     initialRequestStarted.current = true;
-    void requestCreative(false);
+    void Promise.resolve().then(() => requestCreative(false));
   }, [initialCreative, requestCreative]);
 
   useEffect(() => {

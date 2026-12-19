@@ -203,13 +203,16 @@ async function enrichSelectedAccountDraft(
   const dailyBudget = recommendedDailyBudget(profile, account.currency, selectedProviders);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const [userListRows, pmaxAudiences, googleImageAssets] = await Promise.all([
+    const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets] = await Promise.all([
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
       draft.campaignType === "PERFORMANCE_MAX"
         ? getGoogleAdsAudiences(context).then((result) => result.audiences).catch(() => [])
         : Promise.resolve([]),
       ["DISPLAY", "PERFORMANCE_MAX"].includes(draft.campaignType)
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "IMAGE", limit: 100 }).then((result) => result.assets).catch(() => [])
+        : Promise.resolve([]),
+      draft.campaignType === "PERFORMANCE_MAX"
+        ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "VIDEO", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
@@ -266,6 +269,13 @@ async function enrichSelectedAccountDraft(
     const googleLandscapeLogoOptions = googleImageOptions
       .filter((item) => item.ratio !== null && item.ratio >= 2.5)
       .map(({ value, label }) => ({ value, label }));
+    const googleVideoOptions = googleVideoAssets
+      .filter((item) => item.kind === "VIDEO" && item.resourceName && item.videoId)
+      .map((item) => ({
+        value: String(item.resourceName),
+        label: [item.name || item.videoId, item.videoId].filter(Boolean).join(" · "),
+      }))
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     const withResources = applyProviderDraftLookupOptions(draft, [
       { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
       { fieldPath: "assetGroups[0].audienceSignals", options: pmaxAudienceSignalOptions, defaultValue: [], autoSelectSingle: false, note: "Reusable Google Ads Audience resources from the selected customer. These differ from User Lists and must be chosen explicitly for Performance Max signals." },
@@ -275,6 +285,7 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "assetGroups[0].squareMarketingImages", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square SQUARE_MARKETING_IMAGE assets for the selected Google Ads customer." },
       { fieldPath: "assetGroups[0].mediaAssets.logoAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets. The selected customer and resource type are verified by Google Ads preflight." },
       { fieldPath: "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets for the selected Google Ads customer." },
+      { fieldPath: "assetGroups[0].videos", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "YouTube videos available in the selected Google Ads customer. The selected resource name is passed as a YOUTUBE_VIDEO asset group attachment." },
       { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },

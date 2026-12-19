@@ -155,6 +155,10 @@ router.post("/preflight", async (req: Request, res: Response) => {
           }
         } catch {
           providerReadiness = "unable_to_verify";
+          if (provider === "googleAds") {
+            googleUndeclaredCampaignsStatus = "unable_to_verify";
+            googleUndeclaredCampaignsMessage = "Google Ads account and campaign declaration readiness could not be verified.";
+          }
           accountMessage = provider === "googleAds"
             ? "Google Ads account access could not be re-verified. Reconnect or refresh the selected customer, then retry."
             : "Meta Ads account access could not be re-verified. Reconnect or refresh the selected Ad Account, then retry.";

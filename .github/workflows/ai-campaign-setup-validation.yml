@@ -1,0 +1,62 @@
+name: AI campaign setup validation
+
+on:
+  push:
+    branches:
+      - feature/ai-campaign-setup
+    paths:
+      - "api/src/ai-campaign-setup/**"
+      - "api/src/campaign-capabilities/**"
+      - "api/src/campaign-templates/**"
+      - "api/src/models/onboarding-run.model.ts"
+      - "api/src/routes/onboarding.routes.ts"
+      - "api/src/services/onboarding/**"
+      - "api/src/googleadsAPI/services/campaign-creation*"
+      - "api/src/metaadsAPI/services/campaign-creation*"
+      - "api/package.json"
+      - "api/package-lock.json"
+      - ".github/workflows/ai-campaign-setup-validation.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "api/src/ai-campaign-setup/**"
+      - "api/src/campaign-capabilities/**"
+      - "api/src/campaign-templates/**"
+      - "api/src/models/onboarding-run.model.ts"
+      - "api/src/routes/onboarding.routes.ts"
+      - "api/src/services/onboarding/**"
+      - "api/src/googleadsAPI/services/campaign-creation*"
+      - "api/src/metaadsAPI/services/campaign-creation*"
+      - "api/package.json"
+      - "api/package-lock.json"
+      - ".github/workflows/ai-campaign-setup-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-campaign-setup-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: AI campaign setup and onboarding regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+      - name: Run focused AI campaign setup regression suite
+        working-directory: api
+        run: npm run test:ai-campaign-setup

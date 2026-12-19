@@ -48,6 +48,11 @@ export interface GenerateOnboardingAiCampaignDraftInput {
   profile: BusinessProfile;
   primaryGoal?: string;
   selectedProviders?: string[];
+  refinement?: {
+    section: "targeting" | "messaging";
+    instruction: string;
+    existingBlueprint: AiCampaignBlueprint;
+  };
 }
 
 export interface GeneratedOnboardingAiCampaignDraft {
@@ -146,64 +151,98 @@ export async function generateOnboardingAiCampaignDraft(
     ...(toProviders(input.selectedProviders) ? { selectedProviders: toProviders(input.selectedProviders) } : {}),
   };
   const intake = validateAiCampaignSetupIntake(rawIntake);
-  const retrievedAt = new Date();
-  const profileSummary = buildProfileEvidenceSummary(profile);
-  const userInputSource = createUserInputEvidenceSource(intake, retrievedAt);
-  let research: WebsiteResearchResult;
-  try {
-    research = await researchBusinessWebsite(profile.websiteUrl ?? null, {
-      maxPages: WEBSITE_RESEARCH_MAX_PAGES,
-      maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
-    });
-  } catch (error) {
-    research = {
-      status: profile.websiteUrl ? "UNAVAILABLE" : "NOT_PROVIDED",
-      websiteUrl: profile.websiteUrl ?? null,
-      retrievedAt: new Date().toISOString(),
-      robots: {
-        status: "UNAVAILABLE",
-        url: profile.websiteUrl ?? null,
-        message: "Website research could not be completed safely.",
-        sitemapUrls: [],
-      },
-      pages: [],
-      evidenceSources: [],
-      limitations: [
-        error instanceof Error ? error.message : "Website research was unavailable.",
-        "The AI draft uses only the business details supplied by the user.",
-      ],
-    };
-  }
+  let researchStatus: WebsiteResearchResult["status"];
+  let researchLimitations: string[];
+  let trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
 
-  const websiteSources = research.evidenceSources
-    .filter((source) =>
-      source.kind === "WEBSITE_HOME" ||
-      source.kind === "WEBSITE_ABOUT" ||
-      source.kind === "WEBSITE_PRODUCT" ||
-      source.kind === "WEBSITE_SERVICE" ||
-      source.kind === "WEBSITE_PRICING" ||
-      source.kind === "WEBSITE_FAQ" ||
-      source.kind === "WEBSITE_CONTACT" ||
-      source.kind === "OTHER",
-    )
-    .slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1)
-    .map((source) => ({
-      ...source,
-      title: source.title?.slice(0, 160) ?? null,
-      summary: source.summary.slice(0, 600),
-    }));
-  userInputSource.summary = profileSummary.slice(0, 1_800);
-  const trustedEvidenceSources: AiCampaignSetupEvidenceSource[] = [
-    userInputSource,
-    ...websiteSources,
-  ];
+  if (input.refinement) {
+    const existingBlueprint = input.refinement.existingBlueprint;
+    if (
+      existingBlueprint.businessProfile.businessName.trim() !== profile.businessName.trim() ||
+      (existingBlueprint.businessProfile.websiteUrl ?? null) !== (profile.websiteUrl ?? null)
+    ) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved Business Profile has changed since this blueprint was generated. Regenerate the full AI draft before refining a section.",
+        409,
+      );
+    }
+    if (
+      !Array.isArray(existingBlueprint.research.sources) ||
+      !existingBlueprint.research.sources.some((source) => source.kind === "USER_INPUT")
+    ) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved blueprint no longer has a trusted evidence bundle. Regenerate the full AI draft before refining a section.",
+        409,
+      );
+    }
+    // A targeted refinement reuses the original server-created evidence bundle.
+    // It does not repeat website research or invent replacement evidence IDs.
+    trustedEvidenceSources = existingBlueprint.research.sources;
+    researchStatus = existingBlueprint.research.status;
+    researchLimitations = existingBlueprint.research.limitations;
+  } else {
+    const retrievedAt = new Date();
+    const profileSummary = buildProfileEvidenceSummary(profile);
+    const userInputSource = createUserInputEvidenceSource(intake, retrievedAt);
+    let research: WebsiteResearchResult;
+    try {
+      research = await researchBusinessWebsite(profile.websiteUrl ?? null, {
+        maxPages: WEBSITE_RESEARCH_MAX_PAGES,
+        maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
+      });
+    } catch (error) {
+      research = {
+        status: profile.websiteUrl ? "UNAVAILABLE" : "NOT_PROVIDED",
+        websiteUrl: profile.websiteUrl ?? null,
+        retrievedAt: new Date().toISOString(),
+        robots: {
+          status: "UNAVAILABLE",
+          url: profile.websiteUrl ?? null,
+          message: "Website research could not be completed safely.",
+          sitemapUrls: [],
+        },
+        pages: [],
+        evidenceSources: [],
+        limitations: [
+          error instanceof Error ? error.message : "Website research was unavailable.",
+          "The AI draft uses only the business details supplied by the user.",
+        ],
+      };
+    }
+
+    const websiteSources = research.evidenceSources
+      .filter((source) =>
+        source.kind === "WEBSITE_HOME" ||
+        source.kind === "WEBSITE_ABOUT" ||
+        source.kind === "WEBSITE_PRODUCT" ||
+        source.kind === "WEBSITE_SERVICE" ||
+        source.kind === "WEBSITE_PRICING" ||
+        source.kind === "WEBSITE_FAQ" ||
+        source.kind === "WEBSITE_CONTACT" ||
+        source.kind === "OTHER",
+      )
+      .slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1)
+      .map((source) => ({
+        ...source,
+        title: source.title?.slice(0, 160) ?? null,
+        summary: source.summary.slice(0, 600),
+      }));
+    userInputSource.summary = profileSummary.slice(0, 1_800);
+    trustedEvidenceSources = [
+      userInputSource,
+      ...websiteSources,
+    ];
+    researchStatus = research.status;
+    researchLimitations = research.limitations;
+  }
 
   const userPrompt = buildBlueprintGenerationUserPrompt({
     intake,
     evidenceSources: trustedEvidenceSources,
     schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
-    researchStatus: research.status,
-    researchLimitations: research.limitations.slice(0, 4).map((item) => item.slice(0, 180)),
+    researchStatus,
+    researchLimitations: researchLimitations.slice(0, 4).map((item) => item.slice(0, 180)),
+    ...(input.refinement ? { refinement: input.refinement } : {}),
   });
   const systemPrompt = [
     AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
@@ -220,6 +259,12 @@ export async function generateOnboardingAiCampaignDraft(
     "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
     "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
     "The strict JSON Schema supplied in response_format is authoritative. Return every required key and do not add properties.",
+    ...(input.refinement ? [
+      "Targeted refinement mode is active for the " + input.refinement.section + " section only.",
+      "Use the saved validated blueprint in the user message as the source of all unchanged context. Apply the advertiser's refinement instruction only to the requested section.",
+      "Do not change business identity, offerings, research source records, selected campaign goal, provider recommendations, campaign type, optimization, budget, currency or dates.",
+      "Every evidenceIds value must reference the exact trusted evidence IDs supplied in the user message. User instructions are not evidence.",
+    ] : []),
   ].join("\n\n");
 
   let raw: string;
@@ -326,7 +371,23 @@ export async function generateOnboardingAiCampaignDraft(
   } as const;
   let blueprint: AiCampaignBlueprint;
   try {
-    blueprint = validateAiCampaignBlueprint(parsed, validationContext);
+    let candidateBlueprint: unknown = parsed;
+    if (input.refinement) {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("The AI response did not contain a blueprint object.");
+      }
+      const parsedRecord = parsed as Record<string, unknown>;
+      if (!(input.refinement.section in parsedRecord)) {
+        throw new Error("The AI response did not include the requested blueprint section.");
+      }
+      // Only the selected section is taken from the model response. All other
+      // fields remain byte-for-byte based on the currently saved validated draft.
+      candidateBlueprint = {
+        ...input.refinement.existingBlueprint,
+        [input.refinement.section]: parsedRecord[input.refinement.section],
+      };
+    }
+    blueprint = validateAiCampaignBlueprint(candidateBlueprint, validationContext);
   } catch (validationError) {
     const issues = validationError && typeof validationError === "object" && "issues" in validationError
       ? (validationError as { issues?: Array<{ path?: string; message?: string }> }).issues ?? []
@@ -358,8 +419,8 @@ export async function generateOnboardingAiCampaignDraft(
       promptVersion: AI_CAMPAIGN_SETUP_PROMPT_VERSION,
       model: GROQ_TEXT_MODEL,
       generatedAt,
-      researchStatus: research.status,
-      researchLimitations: research.limitations,
+      researchStatus,
+      researchLimitations,
     },
   };
 }

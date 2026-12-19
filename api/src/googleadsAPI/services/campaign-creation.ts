@@ -571,6 +571,20 @@ export function buildGoogleAdsSearchCampaignOperation(
         throw new GoogleAdsCreationError("A valid EU political advertising declaration is required for Google Search campaigns.", 400);
     }
 
+    if (
+        !input.networkSettings ||
+        typeof input.networkSettings.targetSearchNetwork !== "boolean" ||
+        typeof input.networkSettings.targetContentNetwork !== "boolean"
+    ) {
+        throw new GoogleAdsCreationError("Google Search network settings must explicitly declare Search Partners and Display expansion.", 400);
+    }
+
+    const startDate = normalizePmaxCampaignDate(input.startDate, "Search campaign start date", false);
+    const endDate = normalizePmaxCampaignDate(input.endDate, "Search campaign end date", true);
+    if (startDate && endDate && endDate.date <= startDate.date) {
+        throw new GoogleAdsCreationError("Search campaign end date must be later than its start date.", 400);
+    }
+
     const biddingStrategy = input.biddingStrategy?.trim().toUpperCase();
 
     const supportedStrategies =
@@ -616,10 +630,23 @@ export function buildGoogleAdsSearchCampaignOperation(
 
                 containsEuPoliticalAdvertising: politicalStatus,
 
+                networkSettings: {
+                    targetGoogleSearch: true,
+                    targetSearchNetwork: input.networkSettings.targetSearchNetwork,
+                    targetContentNetwork: input.networkSettings.targetContentNetwork,
+                },
+
                 ...biddingConfig,
             },
         },
     };
+
+    if (startDate) {
+        operation.campaignOperation!.create!.startDateTime = startDate.dateTime;
+    }
+    if (endDate) {
+        operation.campaignOperation!.create!.endDateTime = endDate.dateTime;
+    }
 
     // 7. Return operation and temporary resource name
 
@@ -4493,6 +4520,9 @@ export async function createGoogleAdsCampaignFlow(
 
             biddingOptions: input.campaign.biddingOptions,
             containsEuPoliticalAdvertising: input.campaign.containsEuPoliticalAdvertising,
+            startDate: input.campaign.startDate,
+            endDate: input.campaign.endDate,
+            networkSettings: input.campaign.networkSettings,
         },
         getNextTemporaryId(),
     );

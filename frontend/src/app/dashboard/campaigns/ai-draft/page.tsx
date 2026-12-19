@@ -95,7 +95,7 @@ export default function SavedAiCampaignDraftPage() {
   const blueprint = draft?.blueprint;
   const providers = Object.entries(draft?.providerDrafts?.providers ?? {});
   const resumeUrl = run
-    ? `/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(run.runId)}${run.status === "completed" ? "&afterConnections=1" : ""}`
+    ? `/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(run.runId)}`
     : "/onboarding/beginner";
 
   return (
@@ -179,7 +179,7 @@ export default function SavedAiCampaignDraftPage() {
 
               <div className="mt-5 flex flex-wrap gap-3">
                 <Link href={resumeUrl} className="inline-flex rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
-                  Resume AI draft review
+                  Continue with AI draft
                 </Link>
                 <Link href="/dashboard/campaigns" className="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
                   Campaign management

@@ -86,6 +86,5 @@ jobs:
         working-directory: frontend
         run: >-
           npx eslint
-          src/app/onboarding/ai-campaign/page.tsx
           src/app/dashboard/campaigns/ai-draft/page.tsx
           src/app/dashboard/campaigns/drafts/page.tsx

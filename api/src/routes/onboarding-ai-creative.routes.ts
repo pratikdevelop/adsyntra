@@ -13,7 +13,6 @@ import {
 import { generateCreativeVariations } from "../services/ai-creative.service.js";
 import {
   buildOnboardingCreativePrompt,
-  ONBOARDING_CREATIVE_GENERATION_LEASE_MS,
   parseOnboardingCreativeImageDataUrl,
   resolveOnboardingCreativeAspectRatio,
   resolveOnboardingCreativeCampaignType,
@@ -149,13 +148,9 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
     : {};
-  const unexpected = Object.keys(body).find((key) => key !== "regenerate");
-  if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
-  if (body.regenerate !== undefined && typeof body.regenerate !== "boolean") {
-    return sendError(res, 400, "regenerate must be a boolean.");
+  if (Object.keys(body).length > 0) {
+    return sendError(res, 400, "AI creative generation does not accept edits or regeneration options.");
   }
-
-  const regenerate = body.regenerate === true;
   const requestId = new Types.ObjectId().toString();
   const startedAt = new Date();
   let generationClaimed = false;
@@ -171,13 +166,21 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
 
     const currentDraft = asRecord(run.aiCampaignDraft);
     const existingCreative = asRecord(currentDraft.aiCreative);
-    if (Object.keys(existingCreative).length > 0 && !regenerate) {
+    if (Object.keys(existingCreative).length > 0) {
       return res.status(200).json({
         success: true,
         draft: run.aiCampaignDraft,
         creative: existingCreative,
         reused: true,
       });
+    }
+
+    const generationState = asRecord(currentDraft.creativeGeneration);
+    if (generationState.status === "FAILED") {
+      return sendError(res, 409, "AI creative generation has already been attempted for this campaign draft.");
+    }
+    if (generationState.status === "GENERATING") {
+      return sendError(res, 409, "The single AI creative is already being generated.");
     }
 
     if (!currentDraft.blueprint) {
@@ -187,7 +190,6 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) return sendError(res, 409, "Save your Business Profile before generating an AI creative.");
 
-    const staleBefore = new Date(Date.now() - ONBOARDING_CREATIVE_GENERATION_LEASE_MS);
     const claimedRun = await OnboardingRunModel.findOneAndUpdate(
       {
         _id: runId,
@@ -195,9 +197,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         mode: "beginner",
         "aiCampaignDraft": { $exists: true, $ne: null },
         $or: [
-          { "aiCampaignDraft.creativeGeneration.status": { $ne: "GENERATING" } },
-          { "aiCampaignDraft.creativeGeneration.startedAt": { $lte: staleBefore } },
-          { "aiCampaignDraft.creativeGeneration.startedAt": { $exists: false } },
+          { "aiCampaignDraft.creativeGeneration.status": { $exists: false } },
         ],
       },
       {
@@ -221,7 +221,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       }).lean().exec();
       const latestDraft = asRecord(latestRun?.aiCampaignDraft);
       const latestCreative = asRecord(latestDraft.aiCreative);
-      if (Object.keys(latestCreative).length > 0 && !regenerate) {
+      if (Object.keys(latestCreative).length > 0) {
         return res.status(200).json({
           success: true,
           draft: latestRun?.aiCampaignDraft,
@@ -232,7 +232,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       return sendError(
         res,
         409,
-        "An AI creative is already being generated for this campaign. Wait for it to finish before retrying.",
+        "The single AI creative has already been started for this campaign draft.",
         "AI_CAMPAIGN_CREATIVE_GENERATION_IN_PROGRESS",
       );
     }
@@ -432,126 +432,6 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       return sendError(res, 502, message);
     }
     return sendError(res, 502, message || "Unable to generate this AI creative right now.");
-  }
-});
-
-/* Save advertiser edits or explicitly approve the single generated creative. */
-router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => {
-  const clerkUserId = getAuthenticatedUserId(req);
-  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  const runId = typeof req.params.runId === "string" ? req.params.runId : "";
-  if (!runId || !Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
-
-  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
-    ? req.body as Record<string, unknown>
-    : {};
-  const allowed = new Set(["headline", "primaryText", "description", "callToAction", "status"]);
-  const unexpected = Object.keys(body).find((key) => !allowed.has(key));
-  if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
-  if (Object.keys(body).length === 0) return sendError(res, 400, "Provide at least one creative field to update.");
-
-  const textLimits: Record<string, number> = {
-    headline: 100,
-    primaryText: 1_000,
-    description: 300,
-    callToAction: 80,
-  };
-  const edits: Record<string, string> = {};
-  for (const [field, limit] of Object.entries(textLimits)) {
-    if (body[field] === undefined) continue;
-    if (typeof body[field] !== "string" || !body[field].trim() || body[field].trim().length > limit) {
-      return sendError(res, 400, `${field} must be a non-empty string of at most ${limit} characters.`);
-    }
-    edits[field] = (body[field] as string).trim();
-  }
-  if (body.status !== undefined && body.status !== "DRAFT" && body.status !== "APPROVED") {
-    return sendError(res, 400, "status must be DRAFT or APPROVED.");
-  }
-
-  try {
-    const run = await OnboardingRunModel.findOne({
-      _id: runId,
-      clerkUserId,
-      mode: "beginner",
-    }).exec();
-    if (!run) return sendError(res, 404, "Beginner onboarding run not found.");
-
-    const savedDraft = asRecord(run.aiCampaignDraft);
-    const existingCreative = asRecord(savedDraft.aiCreative);
-    if (!existingCreative.imageAssetId) {
-      return sendError(res, 409, "Generate the AI creative before editing or approving it.");
-    }
-
-    const googlePack = asRecord(existingCreative.googlePack);
-    const metaPack = asRecord(existingCreative.metaPack);
-    const updateFirst = (value: unknown, replacement: string | undefined): string[] | undefined => {
-      if (!Array.isArray(value)) return undefined;
-      const values = value.filter((item): item is string => typeof item === "string");
-      if (replacement !== undefined) {
-        if (values.length === 0) values.push(replacement);
-        else values[0] = replacement;
-      }
-      return values;
-    };
-    const updatedCreative: Record<string, unknown> = {
-      ...existingCreative,
-      ...edits,
-      ...(Object.keys(googlePack).length > 0 ? {
-        googlePack: {
-          ...googlePack,
-          headlines: updateFirst(googlePack.headlines, edits.headline) ?? [],
-          descriptions: updateFirst(googlePack.descriptions, edits.description) ?? [],
-        },
-      } : {}),
-      ...(Object.keys(metaPack).length > 0 ? {
-        metaPack: {
-          ...metaPack,
-          primaryTexts: updateFirst(metaPack.primaryTexts, edits.primaryText) ?? [],
-          headlines: updateFirst(metaPack.headlines, edits.headline) ?? [],
-          descriptions: updateFirst(metaPack.descriptions, edits.description) ?? [],
-          callToAction: edits.callToAction ?? metaPack.callToAction,
-          callToActionType: edits.callToAction ?? metaPack.callToActionType,
-        },
-      } : {}),
-      status: body.status === "APPROVED"
-        ? "APPROVED"
-        : body.status === "DRAFT" || Object.keys(edits).length > 0
-          ? "DRAFT"
-          : existingCreative.status ?? "DRAFT",
-      approvedAt: body.status === "APPROVED" ? new Date().toISOString() : null,
-      updatedAt: new Date().toISOString(),
-    };
-    if (body.status === "APPROVED") {
-      for (const field of ["headline", "primaryText", "description", "callToAction"] as const) {
-        if (!nonEmptyString(updatedCreative[field])) {
-          return sendError(res, 400, `Approve the creative only after ${field} has content.`);
-        }
-      }
-    }
-
-    const updatedDraft = { ...savedDraft, aiCreative: updatedCreative };
-    const savedRun = await OnboardingRunModel.findOneAndUpdate(
-      {
-        _id: runId,
-        clerkUserId,
-        updatedAt: run.updatedAt,
-      },
-      { $set: { aiCampaignDraft: updatedDraft } },
-      { new: true, runValidators: true },
-    ).exec();
-
-    if (!savedRun) {
-      return sendError(res, 409, "The campaign draft changed while you were editing. Reload it and apply your changes again.");
-    }
-
-    return res.status(200).json({
-      success: true,
-      draft: savedRun.aiCampaignDraft,
-      creative: updatedCreative,
-    });
-  } catch (error) {
-    console.error("Failed to update onboarding AI creative:", error);
-    return sendError(res, 500, "Unable to save this AI creative right now.");
   }
 });
 

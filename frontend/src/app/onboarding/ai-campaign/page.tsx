@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listAssets, type LibraryAsset } from "@/lib/asset-library-api";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import type {
   CampaignStarterTemplate,
@@ -197,24 +198,56 @@ function profileDescription(profile: BusinessProfile): string {
 
 type DraftEditorValue = string | number | boolean | string[];
 
+const PRIVATE_PROVIDER_UPLOAD_FIELDS = new Set([
+  "adCreativeDraft.imageAssets.marketingImageAssetResourceNames",
+  "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames",
+  "assetGroups[0].landscapeMarketingImages",
+  "assetGroups[0].squareMarketingImages",
+  "assetGroups[0].mediaAssets.logoAssetResourceNames",
+  "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames",
+  "campaign.branding.logoAssetResourceNames",
+  "campaign.branding.landscapeLogoAssetResourceNames",
+  "ads[0].creative.image",
+]);
+
+type OnboardingPrivateImageAsset = Pick<
+  LibraryAsset,
+  "id" | "name" | "kind" | "mimeType" | "width" | "height" | "aspectRatio" | "contentUrl"
+>;
+
 function ProviderDraftFieldEditor({
   field,
   saving,
   onSave,
+  privateImageAssets,
+  uploadingAsset,
+  onUploadPrivateAsset,
 }: {
   field: ProviderDraftFieldView;
   saving: boolean;
   onSave: (value: ProviderDraftFieldView["value"]) => void;
+  privateImageAssets: OnboardingPrivateImageAsset[];
+  uploadingAsset: boolean;
+  onUploadPrivateAsset: (assetId: string) => void;
 }) {
   const arrayField = Array.isArray(field.value) || /(?:headlines|descriptions|keywords|positive|negative|themes|audiences|locations|geoLocations|GeoTargetConstants|ResourceIds|languages|locales|genders|Statuses|Years|finalUrls|videos|specialAdCategories|specialAdCategoryCountries|publisherPlatforms|Positions|devicePlatforms|audienceSignals|flexibleSpec)$/i.test(field.path);
   const booleanField = typeof field.value === "boolean" || field.path === "campaign.brandGuidelinesEnabled" || field.path.startsWith("campaign.assetAutomation.") || field.path.endsWith(".deviceExpansion") || field.path.startsWith("adSets[0].advantageAudience.");
   const numberField = typeof field.value === "number" || /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(field.path);
   const choices = field.options?.length ? field.options : (field.constraints?.acceptedValues ?? []).map((value) => ({ value, label: value.replaceAll("_", " ") }));
   const [value, setValue] = useState<DraftEditorValue>(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
+  const [selectedPrivateAssetId, setSelectedPrivateAssetId] = useState("");
+  const allowsPrivateUpload = PRIVATE_PROVIDER_UPLOAD_FIELDS.has(field.path);
+  const requiresLogoAsset = field.path.toLowerCase().includes("logo");
+  const privateAssetChoices = privateImageAssets.filter((asset) =>
+    requiresLogoAsset ? asset.kind === "LOGO" : asset.kind === "IMAGE" || (field.path === "ads[0].creative.image" && asset.kind === "LOGO"),
+  );
 
   useEffect(() => {
     setValue(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
   }, [field.path, field.value, arrayField]);
+  useEffect(() => {
+    setSelectedPrivateAssetId(privateAssetChoices[0]?.id ?? "");
+  }, [field.path, privateAssetChoices.length]);
 
   if (!field.editable || (field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length)) return null;
 

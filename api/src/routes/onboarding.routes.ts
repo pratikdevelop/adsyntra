@@ -1345,6 +1345,12 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
     if (!currentProviderDraft || currentProviderDraft.status === "NOT_SELECTED" || currentProviderDraft.status === "NOT_RECOMMENDED") {
       return sendError(res, 409, "This provider is not selected for the current campaign draft.");
     }
+    if (provider === "metaAds") {
+      const metaCreativeFormat = String(currentProviderDraft.fields.find((item) => item.path === "ads[0].creative.format")?.value ?? "").toUpperCase();
+      if (currentProviderDraft.liveCreateScope !== "GUARDED_META_SINGLE_IMAGE" || metaCreativeFormat !== "SINGLE_IMAGE") {
+        return sendError(res, 409, "Private image upload is enabled only for the guarded Meta Single Image campaign path.");
+      }
+    }
     if (provider === "googleAds" && googleFieldType &&
         !((currentProviderDraft.campaignType === "DISPLAY" && googleFieldType.startsWith("DISPLAY_")) ||
           (currentProviderDraft.campaignType === "PERFORMANCE_MAX" && !googleFieldType.startsWith("DISPLAY_")))) {

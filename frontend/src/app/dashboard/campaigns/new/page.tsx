@@ -3735,7 +3735,7 @@ function CampaignBuilder({
           : [];
 
         setMetaPixelOptions(pixels);
-        setMetaPixelId((current) => pixels.some((pixel) => pixel.id === current) ? current : "");
+        setMetaPixelId((current) => pixels.some((pixel) => pixel.id === current && !pixel.isUnavailable) ? current : "");
       } catch (err) {
         if (!cancelled) {
           setMetaPixelsError(

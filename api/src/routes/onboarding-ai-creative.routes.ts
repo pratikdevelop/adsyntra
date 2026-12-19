@@ -79,6 +79,7 @@ function buildCreativeSaveRecord(input: {
   asset: { id: string; contentUrl: string | null };
   platforms: OnboardingCreativePlatform[];
   campaignType: string;
+  campaignObjective: string | null;
   prompt: string;
   previewAspectRatio: string;
   model: string;
@@ -110,6 +111,7 @@ function buildCreativeSaveRecord(input: {
     platforms: input.platforms,
     previewPlatform: input.platforms.includes("metaAds") ? "metaAds" : "googleAds",
     campaignType: input.campaignType,
+    campaignObjective: input.campaignObjective,
     prompt: input.prompt,
     model: input.model,
     imageProvider: input.imageProvider,
@@ -229,6 +231,10 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
 
     const campaignType = resolveOnboardingCreativeCampaignType(savedDraft, platforms);
     const aspectRatio = resolveOnboardingCreativeAspectRatio(platforms, campaignType);
+    const providerDrafts = asRecord(savedDraft.providerDrafts);
+    const providerDraftRecords = asRecord(providerDrafts.providers);
+    const metaProviderDraft = asRecord(providerDraftRecords.metaAds);
+    const campaignObjective = nonEmptyString(metaProviderDraft.objective ?? metaProviderDraft.campaignObjective) || null;
     const marketing = asRecord(profile.marketingContext);
     const strategy = asRecord(blueprint.strategy);
     const messaging = asRecord(blueprint.messaging);
@@ -320,6 +326,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       asset,
       platforms,
       campaignType,
+      campaignObjective,
       prompt,
       previewAspectRatio: aspectRatio,
       model: generated.model,

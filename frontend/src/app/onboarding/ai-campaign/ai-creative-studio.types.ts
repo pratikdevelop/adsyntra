@@ -16,6 +16,7 @@ export interface AiCampaignCreativeDraft {
   platforms: AiCampaignCreativePlatform[];
   previewPlatform: AiCampaignCreativePlatform;
   campaignType: string;
+  campaignObjective?: string | null;
   prompt: string;
   model: string;
   imageProvider: string;

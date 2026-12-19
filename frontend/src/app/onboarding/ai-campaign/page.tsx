@@ -580,7 +580,7 @@ export default function OnboardingAiCampaignPage() {
                             </ul>
                           )}
                           <details className="mt-3">
-                            <summary className="cursor-pointer text-xs font-semibold text-blue-700">Review and edit all {providerDraft.fields.length} provider fields</summary>
+                            <summary className="cursor-pointer text-xs font-semibold text-blue-700">View all {providerDraft.fields.length} provider fields</summary>
                             <div className="mt-2 space-y-2">
                               {providerDraft.fields.map((item) => {
                                 const fieldKey = `${provider}:${item.path}`;
@@ -604,7 +604,7 @@ export default function OnboardingAiCampaignPage() {
                                   <div key={item.path} className="rounded-md bg-slate-50 p-2">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <p className="text-[11px] font-semibold text-slate-800">{item.label}{item.required ? " *" : ""}</p>
-                                      <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{item.requiresConfirmation ? " · Confirm" : ""}</span>
+                                      <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{""}</span>
                                     </div>
                                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600">
                                       <span className="rounded bg-white px-1.5 py-0.5">
@@ -617,7 +617,7 @@ export default function OnboardingAiCampaignPage() {
                                           NONE: "Not supplied",
                                         } as Record<string, string>)[item.source ?? "NONE"]}
                                       </span>
-                                      {item.requiresConfirmation && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Needs your confirmation</span>}
+                                      
                                       {item.evidenceIds?.map((evidenceId) => (
                                         <span key={evidenceId} className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-blue-800" title="Trusted evidence reference">
                                           Evidence: {evidenceId}
@@ -627,7 +627,7 @@ export default function OnboardingAiCampaignPage() {
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
                                       {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}
                                     </p>
-                                    {item.editable && item.resource !== "ASSET" && (
+                                    {false && item.editable && item.resource !== "ASSET" && (
                                       <form
                                         className="mt-2 flex flex-wrap items-start gap-2"
                                         onSubmit={(event) => {

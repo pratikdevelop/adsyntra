@@ -1242,11 +1242,31 @@ export function bindSelectedAccountToProviderDraft(
     throw new Error("This provider draft is not eligible for selected-account binding.");
   }
 
+  const previousAccountId = draft.fields.find((item) => item.path === "campaign.providerAccountId")?.value;
+  const accountChanged = hasDraftValue(previousAccountId) && previousAccountId !== account.accountId.trim();
   const normalizedCurrency = account.currency?.trim().toUpperCase() ?? "";
   const validCurrency = /^[A-Z]{3}$/.test(normalizedCurrency);
   const normalizedTimezone = account.timezone?.trim() ?? "";
 
   const fields = draft.fields.map((item) => {
+    if (
+      accountChanged &&
+      item.requirement === "ACCOUNT_LOOKUP_REQUIRED" &&
+      !["campaign.providerAccountId", "budget.currencyCode", "adSets[0].budget.currencyCode"].includes(item.path)
+    ) {
+      return {
+        ...item,
+        value: null,
+        state: "LOOKUP_PENDING" as const,
+        blocking: item.required,
+        requiresConfirmation: false,
+        editable: false,
+        source: "ACCOUNT_LOOKUP" as const,
+        validationMessages: undefined,
+        note: "The selected advertising account changed. Re-resolve this resource under the newly selected account.",
+      };
+    }
+
     if (item.path === "campaign.providerAccountId") {
       return {
         ...item,
@@ -1265,7 +1285,11 @@ export function bindSelectedAccountToProviderDraft(
       item.path === "budget.currencyCode" ||
       item.path === "adSets[0].budget.currencyCode"
     ) {
-      if (!validCurrency) return item;
+      if (!validCurrency) {
+        return accountChanged
+          ? { ...item, value: null, state: "LOOKUP_PENDING" as const, blocking: item.required, requiresConfirmation: false, editable: false, source: "ACCOUNT_LOOKUP" as const, validationMessages: undefined, note: "The newly selected account did not provide a valid currency. Refresh account discovery before validating the campaign." }
+          : item;
+      }
       return {
         ...item,
         value: normalizedCurrency,
@@ -1280,7 +1304,11 @@ export function bindSelectedAccountToProviderDraft(
     }
 
     if (item.path === "campaign.accountTimeZone") {
-      if (!normalizedTimezone) return item;
+      if (!normalizedTimezone) {
+        return accountChanged
+          ? { ...item, value: null, state: "LOOKUP_PENDING" as const, blocking: item.required, requiresConfirmation: false, editable: false, source: "ACCOUNT_LOOKUP" as const, validationMessages: undefined, note: "The newly selected account did not provide a time zone. Refresh account discovery before using scheduled campaign dates." }
+          : item;
+      }
       return {
         ...item,
         value: normalizedTimezone,

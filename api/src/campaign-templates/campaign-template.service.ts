@@ -220,8 +220,8 @@ export function validateCampaignTemplateQuery(
   if (businessDescription.length < 20) {
     throw new CampaignTemplateValidationError("businessDescription must contain at least 20 characters.");
   }
-  if (businessDescription.length > 500) {
-    throw new CampaignTemplateValidationError("businessDescription must not exceed 500 characters.");
+  if (businessDescription.length > 2_000) {
+    throw new CampaignTemplateValidationError("businessDescription must not exceed 2000 characters.");
   }
   if (productOrService.length > 180 || targetCustomer.length > 180 ||
       differentiator.length > 180 || workflow.length > 180 || offer.length > 180) {

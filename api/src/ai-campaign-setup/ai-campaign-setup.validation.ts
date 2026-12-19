@@ -108,8 +108,12 @@ export function validateAiCampaignSetupIntake(value: unknown): AiCampaignSetupIn
     throw new AiCampaignSetupValidationError("industry must contain between 2 and 80 characters. Use 'Not sure' when unknown.");
   }
 
-  if (typeof value.primaryGoal !== "string" || !AI_CAMPAIGN_SETUP_GOALS.includes(value.primaryGoal as (typeof AI_CAMPAIGN_SETUP_GOALS)[number])) {
-    throw new AiCampaignSetupValidationError(`primaryGoal must be one of: ${AI_CAMPAIGN_SETUP_GOALS.join(", ")}.`);
+  let primaryGoal: AiCampaignSetupIntake["primaryGoal"];
+  if (value.primaryGoal !== undefined) {
+    if (typeof value.primaryGoal !== "string" || !AI_CAMPAIGN_SETUP_GOALS.includes(value.primaryGoal as (typeof AI_CAMPAIGN_SETUP_GOALS)[number])) {
+      throw new AiCampaignSetupValidationError(`primaryGoal must be one of: ${AI_CAMPAIGN_SETUP_GOALS.join(", ")}.`);
+    }
+    primaryGoal = value.primaryGoal as AiCampaignSetupIntake["primaryGoal"];
   }
 
   const websiteUrl = normalizeWebsiteUrl(value.websiteUrl);
@@ -131,7 +135,7 @@ export function validateAiCampaignSetupIntake(value: unknown): AiCampaignSetupIn
     businessName,
     websiteUrl,
     industry,
-    primaryGoal: value.primaryGoal as AiCampaignSetupIntake["primaryGoal"],
+    ...(primaryGoal ? { primaryGoal } : {}),
     ...(selectedProviders ? { selectedProviders } : {}),
   };
 }
@@ -230,6 +234,102 @@ function normalizedUrl(value: string | null): string | null {
   }
 }
 
+function addUniqueString(values: string[], value: string): void {
+  if (!values.includes(value)) values.push(value);
+}
+
+/**
+ * Geography confirmation is a server-owned safety invariant, not an LLM decision.
+ * Unknown geography becomes a blocking review question; suggested or populated
+ * locations always require explicit advertiser confirmation before campaign creation.
+ */
+function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): void {
+  const { targeting, review } = blueprint;
+  const hasProposedLocations =
+    targeting.includedLocations.length > 0 || targeting.excludedLocations.length > 0;
+
+  if (targeting.geoStatus === "UNKNOWN" && hasProposedLocations) {
+    targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+    addUniqueString(
+      targeting.notes,
+      "Location suggestions are unconfirmed. Review and explicitly approve or edit them before campaign creation.",
+    );
+    addUniqueString(
+      review.warnings,
+      "Geographic locations are unconfirmed; they remain suggestions only until the advertiser reviews them.",
+    );
+  }
+
+  const confirmationRequired =
+    targeting.geoStatus !== "CONFIRMED_FROM_EVIDENCE" || hasProposedLocations;
+
+  if (confirmationRequired) {
+    targeting.requiresUserConfirmation = true;
+    addUniqueString(review.requiredConfirmations, "GEO_TARGETING");
+  }
+
+  if (targeting.geoStatus === "SUGGESTED_REQUIRES_CONFIRMATION") {
+    addUniqueString(
+      targeting.notes,
+      "Suggested geographic targeting must be reviewed and explicitly approved before campaign creation.",
+    );
+    addUniqueString(
+      review.warnings,
+      "AI-suggested geographic targeting is not applied to the provider account until the advertiser confirms it.",
+    );
+  }
+
+  if (targeting.geoStatus === "UNKNOWN") {
+    const questionField = "targeting.includedLocations";
+    if (!review.blockingQuestions.some((question) => question.fieldPath === questionField)) {
+      review.blockingQuestions.push({
+        fieldPath: questionField,
+        question: "Which countries, regions or cities should this campaign target?",
+        reason: "AdSyntra has no confirmed campaign target locations. Business address and service areas are not automatically campaign targeting.",
+        blocking: true,
+      });
+    }
+    addUniqueString(
+      targeting.notes,
+      "No campaign target locations are confirmed. Supply and confirm the intended geographic targeting.",
+    );
+    addUniqueString(
+      review.warnings,
+      "Geographic targeting is unknown and must be supplied by the advertiser.",
+    );
+    if (review.readiness === "READY_FOR_REVIEW") {
+      review.readiness = "NEEDS_USER_INPUT";
+    }
+  }
+
+  if (blueprint.research.status === "UNAVAILABLE" &&
+      review.readiness === "READY_FOR_REVIEW") {
+    review.readiness = "NEEDS_USER_INPUT";
+    addUniqueString(
+      review.warnings,
+      "Public website research was unavailable; review the advertiser-supplied business details before proceeding.",
+    );
+    if (!review.blockingQuestions.some((question) => question.fieldPath === "research.status")) {
+      review.blockingQuestions.push({
+        fieldPath: "research.status",
+        question: "Please review and confirm the business offerings and campaign destination.",
+        reason: "Website research was unavailable, so the relevant business and destination details need advertiser confirmation.",
+        blocking: true,
+      });
+    }
+  }
+
+  if (review.blockingQuestions.some((question) => question.blocking) &&
+      review.readiness === "READY_FOR_REVIEW") {
+    review.readiness = "NEEDS_USER_INPUT";
+  }
+
+  // These are duplicate status fields. Keep the public status synchronized
+  // with the normalized review readiness instead of rejecting an otherwise
+  // safe draft because the model returned inconsistent copies.
+  blueprint.status = review.readiness;
+}
+
 export function validateAiCampaignBlueprint(
   value: unknown,
   context: AiCampaignBlueprintValidationContext,
@@ -244,6 +344,7 @@ export function validateAiCampaignBlueprint(
   }
 
   const blueprint = structuredClone(value) as unknown as AiCampaignBlueprint;
+  normalizeGeographicReviewRequirements(blueprint);
   const businessIssues: AiCampaignSetupValidationIssue[] = [];
 
   if (blueprint.businessProfile.businessName.trim() !== context.intake.businessName) {
@@ -252,8 +353,9 @@ export function validateAiCampaignBlueprint(
   if (normalizedUrl(blueprint.businessProfile.websiteUrl) !== normalizedUrl(context.intake.websiteUrl)) {
     businessIssues.push({ path: "$.businessProfile.websiteUrl", message: "The AI output must preserve the website URL supplied by the user, or null when no website was supplied." });
   }
-  if (blueprint.strategy.primaryGoal !== context.intake.primaryGoal) {
-    businessIssues.push({ path: "$.strategy.primaryGoal", message: "The AI output must preserve the primary campaign goal selected by the user." });
+  const expectedPrimaryGoal = context.intake.primaryGoal ?? "UNKNOWN";
+  if (blueprint.strategy.primaryGoal !== expectedPrimaryGoal) {
+    businessIssues.push({ path: "$.strategy.primaryGoal", message: "The AI output must preserve the user's selected campaign goal, or use UNKNOWN when no goal was selected." });
   }
   if (blueprint.status !== blueprint.review.readiness) {
     businessIssues.push({ path: "$.review.readiness", message: "Blueprint status and review readiness must agree." });
@@ -292,11 +394,9 @@ export function validateAiCampaignBlueprint(
       businessIssues.push({ path: `$.research.sources[${index}]`, message: "Research source metadata must match the source record created by AdSyntra." });
     }
   }
-  for (const trustedSource of context.trustedEvidenceSources) {
-    if (!modelSourceIds.has(trustedSource.id)) {
-      businessIssues.push({ path: "$.research.sources", message: `The AI output omitted trusted source '${trustedSource.id}'.` });
-    }
-  }
+  // A model may legitimately omit a supplied source it did not use.
+  // Unknown or modified sources remain rejected above, and the final output
+  // replaces model source records with the complete server-trusted evidence set.
 
   for (const ref of collectEvidenceReferences(blueprint)) {
     if (!trustedSourceMap.has(ref.id)) {
@@ -305,7 +405,8 @@ export function validateAiCampaignBlueprint(
   }
 
   const onlyMinimalIntakeEvidence = context.trustedEvidenceSources.length === 1 &&
-    context.trustedEvidenceSources[0]?.kind === "USER_INPUT";
+    context.trustedEvidenceSources[0]?.kind === "USER_INPUT" &&
+    context.hasSubstantiveBusinessContext !== true;
   if (onlyMinimalIntakeEvidence) {
     if (blueprint.businessProfile.offerings.length > 0 || blueprint.businessProfile.differentiators.length > 0 || blueprint.businessProfile.customerProblems.length > 0) {
       businessIssues.push({ path: "$.businessProfile.offerings", message: "Do not invent products, services, differentiators or customer problems from business name, industry and goal alone." });
@@ -346,12 +447,8 @@ export function validateAiCampaignBlueprint(
   if (blueprint.targeting.geoStatus === "UNKNOWN" && (blueprint.targeting.includedLocations.length > 0 || blueprint.targeting.excludedLocations.length > 0)) {
     businessIssues.push({ path: "$.targeting.includedLocations", message: "Included and excluded locations must be empty while geoStatus is UNKNOWN." });
   }
-  if (blueprint.targeting.geoStatus === "UNKNOWN" && !blueprint.targeting.requiresUserConfirmation) {
-    businessIssues.push({ path: "$.targeting.requiresUserConfirmation", message: "Unknown geographic targeting must require user confirmation." });
-  }
-  if (blueprint.targeting.includedLocations.length > 0 && !blueprint.targeting.requiresUserConfirmation) {
-    businessIssues.push({ path: "$.targeting.requiresUserConfirmation", message: "AI-proposed geographic targeting must require user confirmation before create." });
-  }
+  // Geographic confirmation and readiness were normalized by the server above.
+  // Unknown geo with concrete locations was downgraded to a proposal requiring review.
 
   if (context.intake.selectedProviders) {
     const selected = new Set(context.intake.selectedProviders);
@@ -393,7 +490,7 @@ export function createUserInputEvidenceSource(
     url: null,
     title: "Business intake",
     retrievedAt: retrievedAt.toISOString(),
-    summary: `User-entered business name, industry (${intake.industry}) and primary goal (${intake.primaryGoal}).${websiteText}`,
+    summary: `User-entered business name and industry (${intake.industry}). ${intake.primaryGoal ? `Primary campaign goal: ${intake.primaryGoal}.` : "No primary campaign goal was selected."}${websiteText}`,
     trustLevel: "HIGH",
   };
 }

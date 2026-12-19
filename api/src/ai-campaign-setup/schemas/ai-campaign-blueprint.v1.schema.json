@@ -744,6 +744,7 @@
               "type": "string",
               "enum": [
                 "SEARCH",
+                "DISPLAY",
                 "PERFORMANCE_MAX",
                 "DEMAND_GEN",
                 "SHOPPING",

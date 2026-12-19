@@ -4,6 +4,7 @@ import {
   evaluateCampaignCreateGate,
   evaluateMetaLiveCreationSupport,
   getCapabilityConfigurationError,
+  isMetaGuardedLiveCreateCandidate,
 } from "./campaign-capability.enforcement.js";
 import { findCampaignCapabilityByProviderType } from "./campaign-capability.registry.js";
 
@@ -172,5 +173,34 @@ test("Google campaign bidding strategy is checked against the selected type", ()
     }) ?? "",
     /not listed as supported/i,
   );
+});
+
+test("shared Meta live-create policy accepts only the guarded Auction Single Image combinations", () => {
+  const supported = [
+    ["OUTCOME_SALES", "OFFSITE_CONVERSIONS", "WEBSITE"],
+    ["OUTCOME_TRAFFIC", "LANDING_PAGE_VIEWS", "WEBSITE"],
+    ["OUTCOME_TRAFFIC", "LINK_CLICKS", "WEBSITE"],
+    ["OUTCOME_LEADS", "LEAD_GENERATION", "INSTANT_FORM"],
+    ["OUTCOME_LEADS", "OFFSITE_CONVERSIONS", "WEBSITE"],
+  ] as const;
+
+  for (const [objective, optimizationGoal, destinationType] of supported) {
+    assert.equal(isMetaGuardedLiveCreateCandidate({
+      objective, optimizationGoal, destinationType, creativeFormat: "SINGLE_IMAGE", buyingType: "AUCTION",
+    }), true);
+    assert.equal(isMetaGuardedLiveCreateCandidate({
+      objective, optimizationGoal, destinationType, creativeFormat: "CAROUSEL", buyingType: "AUCTION",
+    }), false);
+    assert.equal(isMetaGuardedLiveCreateCandidate({
+      objective, optimizationGoal, destinationType, creativeFormat: "SINGLE_IMAGE", buyingType: "RESERVED",
+    }), false);
+  }
+
+  assert.equal(isMetaGuardedLiveCreateCandidate({
+    objective: "OUTCOME_AWARENESS",
+    optimizationGoal: "REACH",
+    destinationType: "WEBSITE",
+    creativeFormat: "SINGLE_IMAGE",
+  }), false);
 });
 

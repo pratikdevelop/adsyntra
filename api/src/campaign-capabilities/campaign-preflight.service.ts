@@ -30,6 +30,9 @@ export interface CampaignCapabilityPreflightInput {
   pagesManageAdsPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
   pagesReadEngagementPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
   prerequisiteError?: string | null;
+  googleUndeclaredCampaignsStatus?: "ready" | "action_required" | "unable_to_verify" | "not_selected";
+  googleUndeclaredCampaignsMessage?: string | null;
+  googleUndeclaredCampaignsCount?: number | null;
   warnings?: string[];
 }
 
@@ -159,6 +162,36 @@ export function evaluateCampaignCapabilityPreflight(
         label: "Provider account status",
         status: "unverified",
         message: input.accountMessage || "The provider account status could not be verified.",
+      });
+    }
+  }
+
+  if (input.provider === "googleAds") {
+    if (input.googleUndeclaredCampaignsStatus === "ready") {
+      checks.push({
+        id: "google-eu-political-declarations",
+        label: "Existing campaign EU political-advertising declarations",
+        status: "passed",
+        message: input.googleUndeclaredCampaignsMessage ||
+          "No existing campaigns missing the required EU political-advertising declaration were found.",
+      });
+    } else if (input.googleUndeclaredCampaignsStatus === "action_required") {
+      checks.push({
+        id: "google-eu-political-declarations",
+        label: "Existing campaign EU political-advertising declarations",
+        status: "warning",
+        message: (input.googleUndeclaredCampaignsMessage ||
+          `Google Ads reports ${input.googleUndeclaredCampaignsCount ?? "one or more"} existing campaigns without an EU political-advertising declaration.`) +
+          " This does not block creating a new campaign with its own declaration. It must be resolved before changing location or proximity targeting on the affected existing campaigns.",
+      });
+    } else {
+      checks.push({
+        id: "google-eu-political-declarations",
+        label: "Existing campaign EU political-advertising declarations",
+        status: "warning",
+        message: (input.googleUndeclaredCampaignsMessage ||
+          "AdSyntra could not verify the selected account's existing campaign declarations.") +
+          " New campaign creation is still checked against its own declaration; verify this inventory before editing geographic targeting on existing campaigns.",
       });
     }
   }
@@ -312,13 +345,20 @@ export function evaluateCampaignCapabilityPreflight(
     }
   }
 
-  if (input.provider === "metaAds" && !liveGate.allowed) {
-    checks.push({
-      id: "meta-live-creation-configuration",
-      label: "Meta live-creation configuration",
-      status: "warning",
-      message: liveGate.reason ?? "This Meta objective, destination and creative combination is not enabled for live creation.",
-    });
+  if (input.provider === "metaAds") {
+    checks.push(liveGate.allowed
+      ? {
+          id: "meta-live-creation-configuration",
+          label: "Meta live-creation configuration",
+          status: "passed",
+          message: "This configuration matches the guarded Meta live-creation subset. Account permissions, ownership, resource prerequisites and fresh provider validation remain separate checks.",
+        }
+      : {
+          id: "meta-live-creation-configuration",
+          label: "Meta live-creation configuration",
+          status: "warning",
+          message: liveGate.reason ?? "This Meta objective, destination and creative combination is not enabled for live creation.",
+        });
   }
 
   for (const warning of input.warnings ?? []) {

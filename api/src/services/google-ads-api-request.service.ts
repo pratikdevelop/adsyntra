@@ -55,7 +55,6 @@ export async function requestGoogleAdsJson<T>(
   input: {
     url: string;
     accessToken: string;
-    developerToken?: string;
     /** Manager account context for operations performed under an MCC. */
     loginCustomerId?: string;
     method?: "GET" | "POST";
@@ -65,7 +64,6 @@ export async function requestGoogleAdsJson<T>(
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
   const accessToken = normalizeGoogleOAuthAccessToken(input.accessToken);
-  const developerToken = input.developerToken?.trim() ?? "";
 
   if (!accessToken) {
     throw new Error("Google Ads OAuth access token is empty. Reconnect Google Ads.");
@@ -74,7 +72,6 @@ export async function requestGoogleAdsJson<T>(
     method: input.method ?? "GET",
     headers: {
       Authorization: "Bearer " + accessToken,
-      ...(developerToken ? { "developer-token": developerToken } : {}),
       ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -110,13 +107,11 @@ export async function requestGoogleAdsJson<T>(
 
 export async function listAccessibleGoogleAdsCustomers(
   accessToken: string,
-  developerToken?: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ resourceNames: string[] }> {
   const payload = await requestGoogleAdsJson<{ resourceNames?: unknown }>({
     url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
     accessToken,
-    developerToken,
     method: "GET",
     timeoutMs: 20_000,
   }, fetcher);

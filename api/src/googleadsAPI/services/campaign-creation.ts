@@ -26,6 +26,7 @@ import type {
     GoogleAdsCampaignConfig,
     GoogleAdsCreatedResource,
     GoogleAdsCreationContext,
+    GoogleEuPoliticalAdvertisingStatus,
     GoogleAdsKeywordCreationResult,
     GoogleAdsKeywordInput,
     GoogleAdsProximityTargetInput,
@@ -63,8 +64,6 @@ export async function getGoogleAdsCreationContext(
 
     const customerId = normalizeCustomerId(selectedAccountId);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const apiVersion =
         process.env[`GOOGLE_ADS_API_VERSION`]?.trim() || DEFAULT_API_VERSION;
 
@@ -77,7 +76,6 @@ export async function getGoogleAdsCreationContext(
     return {
         customerId,
         accessToken,
-        developerToken,
         apiVersion,
     };
 }
@@ -96,6 +94,23 @@ export class GoogleAdsCreationError extends Error {
         this.name = "GoogleAdsCreationError";
     }
 }
+
+export function validateGoogleEuPoliticalAdvertisingStatus(
+    value: unknown,
+    campaignTypeLabel = "Google Ads",
+): GoogleEuPoliticalAdvertisingStatus {
+    if (
+        value !== "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING" &&
+        value !== "CONTAINS_EU_POLITICAL_ADVERTISING"
+    ) {
+        throw new GoogleAdsCreationError(
+            `A valid EU political advertising declaration is required for ${campaignTypeLabel} campaigns.`,
+            400,
+        );
+    }
+    return value;
+}
+
 
 const GOOGLE_ADS_CAMPAIGN_CONFIG: Record<
     GoogleAdsCampaignType,
@@ -566,6 +581,25 @@ export function buildGoogleAdsSearchCampaignOperation(
 
     // 3. Validate Search bidding strategy
 
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.containsEuPoliticalAdvertising,
+        "Google Search",
+    );
+
+    if (
+        !input.networkSettings ||
+        typeof input.networkSettings.targetSearchNetwork !== "boolean" ||
+        typeof input.networkSettings.targetContentNetwork !== "boolean"
+    ) {
+        throw new GoogleAdsCreationError("Google Search network settings must explicitly declare Search Partners and Display expansion.", 400);
+    }
+
+    const startDate = normalizePmaxCampaignDate(input.startDate, "Search campaign start date", false);
+    const endDate = normalizePmaxCampaignDate(input.endDate, "Search campaign end date", true);
+    if (startDate && endDate && endDate.date <= startDate.date) {
+        throw new GoogleAdsCreationError("Search campaign end date must be later than its start date.", 400);
+    }
+
     const biddingStrategy = input.biddingStrategy?.trim().toUpperCase();
 
     const supportedStrategies =
@@ -609,13 +643,25 @@ export function buildGoogleAdsSearchCampaignOperation(
 
                 campaignBudget: budgetResourceName,
 
-                containsEuPoliticalAdvertising:
-                    "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+                containsEuPoliticalAdvertising: politicalStatus,
+
+                networkSettings: {
+                    targetGoogleSearch: true,
+                    targetSearchNetwork: input.networkSettings.targetSearchNetwork,
+                    targetContentNetwork: input.networkSettings.targetContentNetwork,
+                },
 
                 ...biddingConfig,
             },
         },
     };
+
+    if (startDate) {
+        operation.campaignOperation!.create!.startDateTime = startDate.dateTime;
+    }
+    if (endDate) {
+        operation.campaignOperation!.create!.endDateTime = endDate.dateTime;
+    }
 
     // 7. Return operation and temporary resource name
 
@@ -2188,12 +2234,10 @@ export async function createGoogleAdsPerformanceMaxCampaignFlow(
     });
 
     // Campaign and mandatory CampaignAsset resources must be in the same request.
-    const politicalStatus = input.campaign.containsEuPoliticalAdvertising ??
-        "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING";
-
-    if (!["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"].includes(politicalStatus)) {
-        throw new GoogleAdsCreationError("Invalid EU political advertising declaration.", 400);
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Performance Max",
+    );
 
     const campaignPayload: Record<string, unknown> = {
         resourceName: campaignResourceName,
@@ -2923,7 +2967,6 @@ async function googleAdsMutate(
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
                 "Content-Type": "application/json",
-                ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
@@ -3079,6 +3122,11 @@ export async function createGoogleAdsCampaign(
         );
     }
 
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.containsEuPoliticalAdvertising,
+        campaignType,
+    );
+
     // 3. Validate budget resource name
 
     const budgetPrefix = `customers/${context.customerId}/campaignBudgets/`;
@@ -3144,7 +3192,7 @@ export async function createGoogleAdsCampaign(
 
         campaignBudget: budgetResourceName,
 
-        containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+        containsEuPoliticalAdvertising: politicalStatus,
         brandGuidelinesEnabled:
             campaignType === "PERFORMANCE_MAX" ? false : undefined,
         ...biddingConfig,
@@ -4488,6 +4536,10 @@ export async function createGoogleAdsCampaignFlow(
             biddingStrategy: input.campaign.biddingStrategy,
 
             biddingOptions: input.campaign.biddingOptions,
+            containsEuPoliticalAdvertising: input.campaign.containsEuPoliticalAdvertising,
+            startDate: input.campaign.startDate,
+            endDate: input.campaign.endDate,
+            networkSettings: input.campaign.networkSettings,
         },
         getNextTemporaryId(),
     );
@@ -4914,16 +4966,10 @@ export async function createGoogleAdsDisplayCampaignFlow(
         "CONTAINS_EU_POLITICAL_ADVERTISING",
     ];
 
-    const politicalStatus =
-        input.campaign.containsEuPoliticalAdvertising ??
-        "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING";
-
-    if (!allowedPoliticalStatuses.includes(politicalStatus)) {
-        throw new GoogleAdsCreationError(
-            "Invalid EU political advertising declaration.",
-            400,
-        );
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Display",
+    );
 
     // 6. Validate Ad Group.
 

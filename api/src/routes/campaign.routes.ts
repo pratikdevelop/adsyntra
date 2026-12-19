@@ -2795,12 +2795,46 @@ router.post("/", async (req: Request, res: Response) => {
                     googleRequest.accountId,
                 );
 
+                // The new campaign's own EU declaration is validated by each
+                // campaign-type-specific builder. Existing undeclared campaigns
+                // are a warning here; Google applies that restriction to edits of
+                // their geographic criteria, not to all new campaign creations.
+
                 // 2. Apply global execution controls.
                 const flowInput: Record<string, unknown> = {
                     ...(googleRequest.configuration as Record<string, unknown>),
                     validateOnly: execution.validateOnly,
                     confirm: execution.confirm,
                 };
+
+                // Normalize legacy snake_case Search form payloads into the current
+                // typed service contract. Do not default the advertiser declaration
+                // or the Search network choices when the client omits them.
+                if (campaignType === "SEARCH") {
+                    const campaignConfig = isRecord(flowInput.campaign)
+                        ? { ...flowInput.campaign }
+                        : {};
+                    const networkConfig = isRecord(campaignConfig.networkSettings)
+                        ? campaignConfig.networkSettings
+                        : isRecord(campaignConfig.network_settings)
+                            ? campaignConfig.network_settings
+                            : {};
+                    const politicalDeclaration =
+                        campaignConfig.containsEuPoliticalAdvertising ??
+                        campaignConfig.contains_eu_political_advertising;
+                    flowInput.campaign = {
+                        ...campaignConfig,
+                        containsEuPoliticalAdvertising: politicalDeclaration,
+                        networkSettings: {
+                            targetSearchNetwork:
+                                networkConfig.targetSearchNetwork ??
+                                networkConfig.target_search_network,
+                            targetContentNetwork:
+                                networkConfig.targetContentNetwork ??
+                                networkConfig.target_content_network,
+                        },
+                    };
+                }
 
                 // Validate Search/Display radius targets before any provider image
                 // uploads, so invalid targeting cannot leave avoidable orphan assets.

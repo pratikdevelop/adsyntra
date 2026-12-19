@@ -2,7 +2,7 @@ import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 import { getMetaGraphApiVersion } from "../../config/meta.js";
 import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
 import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
-import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
+import { META_RESTRICTED_AUDIENCE_CATEGORIES, META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 export interface MetaAdsCreationContext {
   adAccountId: string;
@@ -2524,16 +2524,8 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  const restrictedCategories = [
-    "HOUSING",
-    "EMPLOYMENT",
-    "CREDIT",
-  ];
-
-  const hasRestrictedCategory = (
-    input.specialAdCategories ?? []
-  ).some((category) =>
-    restrictedCategories.includes(category.toUpperCase()),
+  const hasRestrictedCategory = (input.specialAdCategories ?? []).some((category) =>
+    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category.toUpperCase()),
   );
 
   const hasRelaxableTargeting = Boolean(

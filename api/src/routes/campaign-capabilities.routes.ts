@@ -66,6 +66,9 @@ router.post("/preflight", async (req: Request, res: Response) => {
       let pagesManageAdsPermission: "granted" | "declined" | "expired" | "not_granted" | "unknown" = "unknown";
       let pagesReadEngagementPermission: "granted" | "declined" | "expired" | "not_granted" | "unknown" = "unknown";
       let prerequisiteError: string | null = null;
+      let googleUndeclaredCampaignsStatus: "ready" | "action_required" | "unable_to_verify" | "not_selected" = "not_selected";
+      let googleUndeclaredCampaignsMessage: string | null = null;
+      let googleUndeclaredCampaignsCount: number | null = null;
       const warnings: string[] = [];
 
       const account = await AdAccountModel.findOne({
@@ -89,7 +92,6 @@ router.post("/preflight", async (req: Request, res: Response) => {
           if (provider === "googleAds") {
             const readiness = await discoverGoogleAdsAccessReadiness(
               accessToken,
-              process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined,
               {
                 externalAccountId: account.externalAccountId,
                 name: account.name,
@@ -97,6 +99,9 @@ router.post("/preflight", async (req: Request, res: Response) => {
             );
             providerReadiness = readiness.account?.readiness ?? "unable_to_verify";
             accountMessage = readiness.account?.message ?? "Google Ads did not return the selected customer status.";
+            googleUndeclaredCampaignsStatus = readiness.undeclaredCampaigns.status;
+            googleUndeclaredCampaignsMessage = readiness.undeclaredCampaigns.message;
+            googleUndeclaredCampaignsCount = readiness.undeclaredCampaigns.undeclaredCampaignCount;
             if (readiness.userAccessRoster.status === "permission_missing") {
               warnings.push("Google Ads did not expose the account user roster to this connection. This is not treated as proof that campaign access is missing.");
             } else if (readiness.userAccessRoster.status === "unable_to_verify") {
@@ -150,6 +155,10 @@ router.post("/preflight", async (req: Request, res: Response) => {
           }
         } catch {
           providerReadiness = "unable_to_verify";
+          if (provider === "googleAds") {
+            googleUndeclaredCampaignsStatus = "unable_to_verify";
+            googleUndeclaredCampaignsMessage = "Google Ads account and campaign declaration readiness could not be verified.";
+          }
           accountMessage = provider === "googleAds"
             ? "Google Ads account access could not be re-verified. Reconnect or refresh the selected customer, then retry."
             : "Meta Ads account access could not be re-verified. Reconnect or refresh the selected Ad Account, then retry.";
@@ -174,6 +183,9 @@ router.post("/preflight", async (req: Request, res: Response) => {
         pagesManageAdsPermission,
         pagesReadEngagementPermission,
         prerequisiteError,
+        googleUndeclaredCampaignsStatus,
+        googleUndeclaredCampaignsMessage,
+        googleUndeclaredCampaignsCount,
         warnings,
       });
     }));

@@ -4,11 +4,11 @@ import {
   type HydratedDocument,
 } from "mongoose";
 
-import { BUSINESS_MODELS, type BusinessAddress, type BusinessIndustry, type BusinessModelType } from "../services/onboarding/business-profile.types.js";
+import { BUSINESS_MODELS, type BusinessAddress, type BusinessIndustry, type BusinessMarketingContext, type BusinessModelType } from "../services/onboarding/business-profile.types.js";
 import type { BusinessProfileFields } from "../services/onboarding/business-profile.types.js";
 
 export { BUSINESS_MODELS };
-export type { BusinessAddress, BusinessIndustry, BusinessModelType };
+export type { BusinessAddress, BusinessIndustry, BusinessMarketingContext, BusinessModelType };
 
 export interface BusinessProfile extends BusinessProfileFields {
   clerkUserId: string;
@@ -38,6 +38,16 @@ const addressSchema = new Schema<BusinessAddress>(
   { _id: false, id: false, strict: "throw" },
 );
 
+const marketingContextSchema = new Schema<BusinessMarketingContext>(
+  {
+    productOrService: { type: String, trim: true, maxlength: 500 },
+    targetCustomer: { type: String, trim: true, maxlength: 500 },
+    differentiator: { type: String, trim: true, maxlength: 500 },
+    workflow: { type: String, trim: true, maxlength: 500 },
+  },
+  { _id: false, id: false, strict: "throw" },
+);
+
 const businessProfileSchema = new Schema<BusinessProfile>(
   {
     clerkUserId: {
@@ -61,10 +71,38 @@ const businessProfileSchema = new Schema<BusinessProfile>(
       enum: BUSINESS_MODELS,
       required: true,
     },
+    brandName: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+    },
     websiteUrl: {
       type: String,
       trim: true,
       maxlength: 2048,
+    },
+    productPriceRange: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+    },
+    monthlyAdBudget: {
+      type: Number,
+      min: 0,
+      max: 1_000_000_000,
+    },
+    targetLocations: {
+      type: [{ type: String, trim: true, maxlength: 160 }],
+      default: [],
+    },
+    landingPageUrl: {
+      type: String,
+      trim: true,
+      maxlength: 2048,
+    },
+    competitorWebsites: {
+      type: [{ type: String, trim: true, maxlength: 2048 }],
+      default: [],
     },
     businessEmail: {
       type: String,
@@ -112,6 +150,10 @@ const businessProfileSchema = new Schema<BusinessProfile>(
       type: String,
       trim: true,
       maxlength: 2000,
+    },
+    marketingContext: {
+      type: marketingContextSchema,
+      default: undefined,
     },
   },
   {

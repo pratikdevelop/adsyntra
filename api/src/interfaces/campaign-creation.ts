@@ -1,6 +1,10 @@
 import { type BiddingOptions } from "../utils/bidding.js";
 import type { GoogleAdsCampaignType, DemandGenAdField, PerformanceMaxAssetFieldType, GoogleAdsKeywordMatchType, GoogleAdsMutateOperation, GoogleAdsTextAssetType } from "../types/campaign-creation.types.js";
 
+export type GoogleEuPoliticalAdvertisingStatus =
+    | "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+    | "CONTAINS_EU_POLITICAL_ADVERTISING";
+
 export interface BuildGoogleAdsSearchRSAOperationInput {
     adGroupResourceName: string;
 
@@ -47,6 +51,7 @@ export interface CreateGoogleAdsCampaignInput {
     budgetResourceName: string;
 
     biddingStrategy: string;
+    containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     biddingOptions?: BiddingOptions;
 
     validateOnly?: boolean;
@@ -183,7 +188,7 @@ export interface CreateGoogleAdsPerformanceMaxCampaignFlowInput {
         startDate?: string;
         /** Calendar date in YYYY-MM-DD format (customer account timezone). */
         endDate?: string;
-        containsEuPoliticalAdvertising?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
         /** Defaults to true for new standard PMax campaigns. */
         brandGuidelinesEnabled?: boolean;
         branding: GoogleAdsPerformanceMaxBrandingInput;
@@ -392,6 +397,16 @@ export interface CreateGoogleAdsSearchCampaignFlowInput {
         name: string;
         biddingStrategy: string;
         biddingOptions?: BiddingOptions;
+        /** Explicit advertiser declaration. Never infer or silently default this value. */
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+        /** Optional account-time-zone dates; empty values are omitted. */
+        startDate?: string;
+        endDate?: string;
+        /** Search is always targeted; partner and content network expansion are advertiser choices. */
+        networkSettings: {
+            targetSearchNetwork: boolean;
+            targetContentNetwork: boolean;
+        };
     };
 
     adGroup: {
@@ -431,7 +446,7 @@ export interface CreateGoogleAdsDisplayCampaignFlowInput {
         startDate?: string;
         /** Calendar date in YYYY-MM-DD format (customer account timezone). */
         endDate?: string;
-        containsEuPoliticalAdvertising?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     };
 
     adGroup: {
@@ -626,7 +641,6 @@ export interface CreateGoogleAdsTextAssetInput {
 export interface GoogleAdsCreationContext {
     customerId: string;
     accessToken: string;
-    developerToken?: string;
     apiVersion: string;
 }
 // Standard Shopping campaign configuration
@@ -648,6 +662,13 @@ export interface BuildGoogleAdsSearchCampaignOperationInput {
 
     biddingStrategy: string;
     biddingOptions?: BiddingOptions;
+    containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+    startDate?: string;
+    endDate?: string;
+    networkSettings: {
+        targetSearchNetwork: boolean;
+        targetContentNetwork: boolean;
+    };
 }
 
 export interface GoogleAdsMutateResponse {

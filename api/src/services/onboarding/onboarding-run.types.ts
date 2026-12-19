@@ -30,7 +30,27 @@ export type OnboardingRunStatus = (typeof ONBOARDING_STATUSES)[number];
 
 export type OnboardingRunStep =
   | "business_profile"
+  | "ai_campaign_draft"
   | "provider_connection"
   | "asset_discovery"
   | "asset_review"
   | "workspace";
+
+
+export const AI_CAMPAIGN_DRAFT_GENERATION_STATUSES = [
+  "GENERATING",
+  "FAILED",
+  "SUCCEEDED",
+] as const;
+
+export type AiCampaignDraftGenerationStatus =
+  (typeof AI_CAMPAIGN_DRAFT_GENERATION_STATUSES)[number];
+
+/** Durable status for the default AI draft generation attached to an onboarding run. */
+export interface OnboardingAiCampaignDraftGeneration {
+  status: AiCampaignDraftGenerationStatus;
+  requestId: string;
+  startedAt: Date;
+  completedAt?: Date | null;
+  lastError?: string | null;
+}

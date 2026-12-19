@@ -29,7 +29,13 @@ interface BusinessProfileResponse {
     businessName?: string;
     industry?: { code?: string; label?: string };
     businessModel?: BusinessModel;
+    brandName?: string;
     websiteUrl?: string;
+    productPriceRange?: string;
+    monthlyAdBudget?: number;
+    targetLocations?: string[];
+    landingPageUrl?: string;
+    competitorWebsites?: string[];
     businessEmail?: string;
     phoneE164?: string;
     countryCode?: string;
@@ -45,6 +51,12 @@ interface BusinessProfileResponse {
     timezone?: string;
     currency?: string;
     description?: string;
+    marketingContext?: {
+      productOrService?: string;
+      targetCustomer?: string;
+      differentiator?: string;
+      workflow?: string;
+    };
   } | null;
 }
 
@@ -92,7 +104,13 @@ export default function BeginnerOnboardingPage() {
   const [businessName, setBusinessName] = useState("");
   const [industry, setIndustry] = useState("");
   const [businessModel, setBusinessModel] = useState<BusinessModel | "">("");
+  const [brandName, setBrandName] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [productPriceRange, setProductPriceRange] = useState("");
+  const [monthlyAdBudget, setMonthlyAdBudget] = useState("");
+  const [targetLocationsText, setTargetLocationsText] = useState("");
+  const [landingPageUrl, setLandingPageUrl] = useState("");
+  const [competitorWebsitesText, setCompetitorWebsitesText] = useState("");
   const [businessEmail, setBusinessEmail] = useState("");
   const [phoneE164, setPhoneE164] = useState("");
   const [countryCode, setCountryCode] = useState("");
@@ -105,6 +123,11 @@ export default function BeginnerOnboardingPage() {
   const [timezone, setTimezone] = useState("");
   const [currency, setCurrency] = useState("");
   const [description, setDescription] = useState("");
+  const [showMarketingContext, setShowMarketingContext] = useState(false);
+  const [productOrService, setProductOrService] = useState("");
+  const [targetCustomer, setTargetCustomer] = useState("");
+  const [differentiator, setDifferentiator] = useState("");
+  const [workflow, setWorkflow] = useState("");
   const [primaryGoal, setPrimaryGoal] = useState<OnboardingGoal | "">("");
   const [selectedProviders, setSelectedProviders] = useState<OnboardingProvider[]>([]);
   const [providersManuallySelected, setProvidersManuallySelected] = useState(false);
@@ -174,7 +197,13 @@ setProvidersManuallySelected(savedProviders.length > 0);
         setBusinessName(profile.businessName ?? "");
         setIndustry(profile.industry?.label ?? "");
         setBusinessModel(profile.businessModel ?? "");
+        setBrandName(profile.brandName ?? "");
         setWebsiteUrl(profile.websiteUrl ?? "");
+        setProductPriceRange(profile.productPriceRange ?? "");
+        setMonthlyAdBudget(profile.monthlyAdBudget === undefined ? "" : String(profile.monthlyAdBudget));
+        setTargetLocationsText((profile.targetLocations ?? []).join(", "));
+        setLandingPageUrl(profile.landingPageUrl ?? "");
+        setCompetitorWebsitesText((profile.competitorWebsites ?? []).join("\n"));
         setBusinessEmail(profile.businessEmail ?? "");
         setPhoneE164(profile.phoneE164 ?? "");
         setCountryCode(profile.countryCode ?? "");
@@ -187,6 +216,13 @@ setProvidersManuallySelected(savedProviders.length > 0);
         setTimezone(profile.timezone ?? "");
         setCurrency(profile.currency ?? "");
         setDescription(profile.description ?? "");
+        setProductOrService(profile.marketingContext?.productOrService ?? "");
+        setTargetCustomer(profile.marketingContext?.targetCustomer ?? "");
+        setDifferentiator(profile.marketingContext?.differentiator ?? "");
+        setWorkflow(profile.marketingContext?.workflow ?? "");
+        setShowMarketingContext(
+          Object.values(profile.marketingContext ?? {}).some((value) => Boolean(value?.trim())),
+        );
       } catch (cause) {
         if (!cancelled) {
           setError(
@@ -228,15 +264,6 @@ setProvidersManuallySelected(savedProviders.length > 0);
       setError("Choose the type of business you operate.");
       return;
     }
-    if (!primaryGoal) {
-      setError("Choose the main result you want from advertising.");
-      return;
-    }
-    if (selectedProviders.length === 0) {
-      setError("Choose Google Ads, Meta Ads, or both.");
-      return;
-    }
-
     const country = countryCode.trim().toUpperCase();
     const industryLabel = industry.trim();
     if (!/^[A-Z]{2}$/.test(country)) {
@@ -253,15 +280,36 @@ setProvidersManuallySelected(savedProviders.length > 0);
       .map((item) => item.trim())
       .filter(Boolean);
 
+    const monthlyBudgetValue = monthlyAdBudget.trim() === "" ? null : Number(monthlyAdBudget);
+    if (monthlyBudgetValue !== null && (!Number.isFinite(monthlyBudgetValue) || monthlyBudgetValue < 0)) {
+      setError("Monthly advertising budget must be a valid amount of zero or more.");
+      return;
+    }
+    const splitListInput = (value: string) => [...new Set(
+      value.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean),
+    )];
+
     const profilePayload: Record<string, unknown> = {
       businessName: businessName.trim(),
       industry: { code: toIndustryCode(industryLabel), label: industryLabel },
       businessModel,
+      brandName: brandName.trim(),
+      productPriceRange: productPriceRange.trim(),
+      monthlyAdBudget: monthlyBudgetValue,
+      targetLocations: splitListInput(targetLocationsText),
+      landingPageUrl: landingPageUrl.trim(),
+      competitorWebsites: splitListInput(competitorWebsitesText),
       businessEmail: businessEmail.trim(),
       countryCode: country,
       serviceAreas,
       timezone: timezone.trim(),
       currency: currency.trim().toUpperCase(),
+      marketingContext: {
+        productOrService: productOrService.trim(),
+        targetCustomer: targetCustomer.trim(),
+        differentiator: differentiator.trim(),
+        workflow: workflow.trim(),
+      },
     };
 
     if (websiteUrl.trim()) profilePayload.websiteUrl = websiteUrl.trim();
@@ -294,12 +342,20 @@ setProvidersManuallySelected(savedProviders.length > 0);
       await authenticatedApiRequest(`/api/onboarding/runs/${encodeURIComponent(runId)}`, token, {
         method: "PATCH",
         body: JSON.stringify({
-          primaryGoal,
+          ...(primaryGoal ? { primaryGoal } : {}),
           selectedProviders,
         }),
       });
 
-      setNotice("Your business profile and onboarding choices have been saved.");
+      // Mark the saved run as ready for provider connectivity before routing
+      // to the next step. Previously the AI page performed this transition.
+      await authenticatedApiRequest(
+        `/api/onboarding/runs/${encodeURIComponent(runId)}/advance-to-connections`,
+        token,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+
+      setNotice("Your business profile is saved. Next, connect your advertising platforms.");
       router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {
       setError(
@@ -327,7 +383,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
           <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
             ← Change onboarding path
           </Link>
-          <span className="text-xs font-semibold text-slate-500">Step 1 of guided setup</span>
+          <span className="text-xs font-semibold text-slate-500">Step 1 of 3 · Business profile</span>
         </div>
 
         <header className="mb-8">
@@ -419,11 +475,104 @@ setProvidersManuallySelected(savedProviders.length > 0);
                 <textarea rows={3} maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} placeholder="Describe your products, services and customers…" />
               </Field>
             </div>
+
+            <div className="mt-6 border-t border-slate-100 pt-6">
+              <button
+                type="button"
+                aria-expanded={showMarketingContext}
+                onClick={() => setShowMarketingContext((current) => !current)}
+                className="flex w-full items-center justify-between gap-3 text-left"
+              >
+                <span>
+                  <span className="block text-sm font-bold text-slate-900">
+                    Help AdSyntra understand your business
+                  </span>
+                  <span className="mt-1 block text-xs font-normal text-slate-500">
+                    Optional marketing context. You can skip this and add it later.
+                  </span>
+                </span>
+                <span className="shrink-0 text-sm font-semibold text-blue-700">
+                  {showMarketingContext ? "Hide details" : "Add details"}
+                </span>
+              </button>
+
+              {showMarketingContext && (
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <Field label="What product or service do you want to promote?" hint="Keep it factual. Up to 500 characters.">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={productOrService}
+                      onChange={(event) => setProductOrService(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Custom-made furniture and interior solutions"
+                    />
+                  </Field>
+                  <Field label="Who is your ideal customer?" hint="Describe the customer group you want to reach.">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={targetCustomer}
+                      onChange={(event) => setTargetCustomer(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Homeowners renovating their living spaces"
+                    />
+                  </Field>
+                  <Field label="What makes your business different?" hint="Avoid claims you cannot substantiate.">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={differentiator}
+                      onChange={(event) => setDifferentiator(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Made-to-measure designs with local installation"
+                    />
+                  </Field>
+                  <Field label="What is the main customer use case or workflow?" hint="What does a customer typically do with your product or service?">
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={workflow}
+                      onChange={(event) => setWorkflow(event.target.value)}
+                      className={inputClass}
+                      placeholder="e.g. Browse designs, request a consultation, then place an order"
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-lg font-bold text-slate-900">What do you want to achieve?</h2>
-            <p className="mt-1 text-sm text-slate-500">Choose the main result you want from advertising. You can work on other goals later.</p>
+            <div className="mb-5">
+              <h2 className="text-lg font-bold text-slate-900">Campaign planning details <span className="text-xs font-medium text-slate-400">Optional</span></h2>
+              <p className="mt-1 text-sm text-slate-500">These details help AdSyntra prepare a more relevant campaign preview. You can leave any field blank.</p>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Brand name" hint="If your public-facing brand differs from your registered business name.">
+                <input maxLength={160} value={brandName} onChange={(event) => setBrandName(event.target.value)} className={inputClass} placeholder="e.g. Acme Living" />
+              </Field>
+              <Field label="Product or service price range" hint="A factual range, e.g. ₹5,000–₹25,000.">
+                <input maxLength={120} value={productPriceRange} onChange={(event) => setProductPriceRange(event.target.value)} className={inputClass} placeholder="e.g. ₹5,000–₹25,000" />
+              </Field>
+              <Field label="Monthly advertising budget" hint={currency ? `Optional amount in ${currency}. This is a planning input, not a spend authorization.` : "Optional planning amount in your selected account currency."}>
+                <input type="number" min="0" max="1000000000" step="0.01" value={monthlyAdBudget} onChange={(event) => setMonthlyAdBudget(event.target.value)} className={inputClass} placeholder="e.g. 15000" />
+              </Field>
+              <Field label="Preferred campaign target locations" hint="Separate locations with commas or new lines. These are campaign preferences, not your registered address.">
+                <textarea rows={3} maxLength={2000} value={targetLocationsText} onChange={(event) => setTargetLocationsText(event.target.value)} className={inputClass} placeholder="e.g. Indore, Ujjain, Bhopal" />
+              </Field>
+              <Field label="Landing page URL" hint="Optional. Use the page you want people to visit from an ad.">
+                <input type="url" maxLength={2048} value={landingPageUrl} onChange={(event) => setLandingPageUrl(event.target.value)} className={inputClass} placeholder="https://example.com/offer" />
+              </Field>
+              <Field label="Competitor websites" hint="Optional. Add public website URLs, one per line. AdSyntra stores these as research references; it does not assume their claims are true.">
+                <textarea rows={3} maxLength={5000} value={competitorWebsitesText} onChange={(event) => setCompetitorWebsitesText(event.target.value)} className={inputClass} placeholder={"https://competitor-one.com\nhttps://competitor-two.com"} />
+              </Field>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <h2 className="text-lg font-bold text-slate-900">What do you want to achieve? <span className="text-xs font-medium text-slate-400">Optional</span></h2>
+            <p className="mt-1 text-sm text-slate-500">This helps tailor your AI campaign ideas. You can skip it and choose an objective later.</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {GOALS.map((goal) => {
                 const checked = primaryGoal === goal.id;
@@ -441,7 +590,8 @@ setProvidersManuallySelected(savedProviders.length > 0);
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-lg font-bold text-slate-900">Which platforms should we prepare?</h2>
+            <h2 className="text-lg font-bold text-slate-900">Recommended advertising channels <span className="text-xs font-medium text-slate-400">Optional</span></h2>
+            <p className="mt-1 text-sm text-slate-500">These are planning suggestions only. You do not need to connect Google Ads or Meta during onboarding.</p>
             {/* <p className="mt-1 text-sm text-slate-500">Choose Google, Meta, or both. AdSyntra will guide setup for the platforms you select.</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {PROVIDERS.map((provider) => {
@@ -458,6 +608,9 @@ setProvidersManuallySelected(savedProviders.length > 0);
               })}
             </div> */}
 
+            {!channelRecommendation && (
+              <p className="mt-4 text-sm text-slate-500">Choose an advertising goal above to see channel suggestions, or skip it and let the AI help you decide later.</p>
+            )}
             {channelRecommendation && (
   <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-7">
     <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">
@@ -559,14 +712,14 @@ setProvidersManuallySelected(savedProviders.length > 0);
               Back
             </Link>
             <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-              {saving ? "Saving your details…" : "Save and connect platforms"}
+              {saving ? "Saving your details…" : "Save and explore AI campaigns"}
               {!saving && <span aria-hidden="true">→</span>}
             </button>
           </div>
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-          Your profile is saved in AdSyntra. Provider account currency, timezone, ownership, verification and payment steps will be confirmed separately before any applicable account creation or campaign launch.
+          Your business profile powers AI campaign recommendations. Connect an advertising account later, only when you are ready to create or publish campaigns on that platform.
         </p>
       </div>
     </main>

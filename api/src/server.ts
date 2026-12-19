@@ -23,6 +23,7 @@ import billingRouter from "./routes/billing.routes.js";
 import campaignCapabilitiesRouter from "./routes/campaign-capabilities.routes.js";
 import campaignTemplatesRouter from "./routes/campaign-templates.routes.js";
 import onboardingRouter from "./routes/onboarding.routes.js";
+import onboardingAiCreativeRouter from "./routes/onboarding-ai-creative.routes.js";
 import metaAssetReadinessRoutes from "./routes/meta-asset-readiness.routes.js";
 import googleAssetReadinessRoutes from "./routes/google-asset-readiness.routes.js";
 
@@ -195,6 +196,7 @@ app.use("/api/conversions", conversionsRouter);
 app.use("/api/user-settings", userSettingsRouter);
 app.use("/api/billing", billingRouter);
 app.use("/api/onboarding", onboardingRouter);
+app.use("/api/onboarding", onboardingAiCreativeRouter);
 
 // --------------------------------------------------
 // 404 handler

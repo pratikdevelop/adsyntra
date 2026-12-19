@@ -440,7 +440,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         if (cancelled) return;
         setGoogle(normalizeProvider(data.providers?.googleAds));
         setMeta(normalizeProvider(data.providers?.metaAds));
-      } catch (err) {
+          } catch (err) {
         if (!cancelled) {
           console.error("Connection loading error:", err);
           setError(
@@ -1057,6 +1057,9 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
             <p className="mt-3 text-3xl font-bold tracking-tight">2</p>
           </div>
         </div>
+
+          </section>
+        )}
 
         {/* Provider Cards */}
         <div className="mt-10">

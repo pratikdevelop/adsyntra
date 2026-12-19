@@ -294,7 +294,7 @@ All API variables are read from `api/.env`. See [`api/.env.example`](./api/.env.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google OAuth client for customer account connection. |
 | `GOOGLE_ADS_API_VERSION` | Google Ads API version (example: `v26`). |
 | `GOOGLE_ADS_API_ACCESS_LEVEL` | Confirmed API access level: `EXPLORER`, `BASIC` or `STANDARD`. The code defaults to `EXPLORER` and **blocks account creation/linking methods** unless `BASIC` or `STANDARD` is confirmed. |
-| `GOOGLE_ADS_DEVELOPER_TOKEN` | Optional legacy compatibility only. Developer tokens were sunset on 9 September 2026. |
+| Google Ads API access | Managed by the Google Cloud project that owns the OAuth client; no developer-token variable is used. |
 | `GOOGLE_ADS_CUSTOMER_ID` | Default customer ID for server-side helpers. Hyphens are stripped. |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Optional manager (MCC) login customer ID sent as `login-customer-id`. |
 

@@ -69,6 +69,46 @@ test("validates the v1 blueprint and replaces model evidence with trusted server
   assert.equal(validated.status, "NEEDS_USER_INPUT");
 });
 
+test("allows the model to omit an unused trusted website source and restores the full trusted source list", () => {
+  const websiteSource = {
+    id: "website-page-002",
+    kind: "WEBSITE_ABOUT" as const,
+    url: "https://example.com/about",
+    title: "About the business",
+    retrievedAt: "2026-12-18T10:00:00.000Z",
+    summary: "Verified server-side extraction summary for the about page.",
+    trustLevel: "MEDIUM" as const,
+  };
+  const blueprint = blueprintFixture();
+
+  // The model used the user-provided source but did not need to cite this
+  // additional website page. This is valid; unknown or altered sources still fail.
+  blueprint.research.sources = [structuredClone(trustedEvidence[0]!)];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: [...trustedEvidence, websiteSource],
+  });
+
+  assert.deepEqual(
+    validated.research.sources.map((source) => source.id),
+    [trustedEvidence[0]!.id, websiteSource.id],
+  );
+  assert.equal(validated.research.sources[1]?.summary, websiteSource.summary);
+});
+
+test("still rejects a model-invented research source when optional trusted sources may be omitted", () => {
+  const blueprint = blueprintFixture();
+  blueprint.research.sources.push({
+    ...structuredClone(trustedEvidence[0]!),
+    id: "model-invented-source",
+  });
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  }), /business-rule validation/);
+});
+
 test("rejects model-invented budgets and unknown evidence IDs", () => {
   const withBudget = blueprintFixture();
   withBudget.campaignDefaults.dailyBudgetMinor = 50000;
@@ -100,4 +140,108 @@ test("rejects fabricated offerings and provider recommendations from minimal int
     intake,
     trustedEvidenceSources: trustedEvidence,
   }), /business-rule validation/);
+});
+
+test("server downgrades a ready blueprint when website research is unavailable", () => {
+  const blueprint = blueprintFixture();
+  blueprint.status = "READY_FOR_REVIEW";
+  blueprint.review.readiness = "READY_FOR_REVIEW";
+  blueprint.review.blockingQuestions = [];
+  blueprint.research.status = "UNAVAILABLE";
+  blueprint.targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+  blueprint.targeting.requiresUserConfirmation = false;
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.status, "NEEDS_USER_INPUT");
+  assert.equal(validated.review.readiness, "NEEDS_USER_INPUT");
+  assert.ok(validated.review.blockingQuestions.some((question) =>
+    question.fieldPath === "research.status" && question.blocking,
+  ));
+});
+
+test("server enforces confirmation when geographic targeting is UNKNOWN", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.geoStatus = "UNKNOWN";
+  blueprint.targeting.includedLocations = [];
+  blueprint.targeting.excludedLocations = [];
+  blueprint.targeting.requiresUserConfirmation = false;
+  blueprint.status = "READY_FOR_REVIEW";
+  blueprint.review.readiness = "READY_FOR_REVIEW";
+  blueprint.review.blockingQuestions = [];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.equal(validated.review.readiness, "NEEDS_USER_INPUT");
+  assert.equal(validated.status, "NEEDS_USER_INPUT");
+  assert.equal(
+    validated.review.blockingQuestions.some((question) =>
+      question.fieldPath === "targeting.includedLocations" && question.blocking,
+    ),
+    true,
+  );
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+});
+
+test("server upgrades UNKNOWN geography with suggested locations to a confirmation-required proposal", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.geoStatus = "UNKNOWN";
+  blueprint.targeting.includedLocations = [{
+    name: "Indore",
+    countryCode: "IN",
+    evidenceIds: ["user-1"],
+  }];
+  blueprint.targeting.requiresUserConfirmation = false;
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.targeting.geoStatus, "SUGGESTED_REQUIRES_CONFIRMATION");
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+  assert.ok(validated.review.warnings.some((warning) => warning.includes("unconfirmed")));
+});
+
+test("server enforces confirmation for AI-suggested geographic targeting", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+  blueprint.targeting.requiresUserConfirmation = false;
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+  });
+
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+});
+
+test("allows account-free intake without a primary goal and preserves UNKNOWN", () => {
+  const noGoalIntake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: null,
+    industry: "Online retail",
+  });
+  assert.equal(noGoalIntake.primaryGoal, undefined);
+  assert.deepEqual(noGoalIntake.selectedProviders, undefined);
+
+  const source = createUserInputEvidenceSource(noGoalIntake, new Date("2026-11-30T00:00:00.000Z"));
+  assert.match(source.summary, /No primary campaign goal was selected/);
+
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "UNKNOWN";
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake: noGoalIntake,
+    trustedEvidenceSources: [source],
+  });
+  assert.equal(validated.strategy.primaryGoal, "UNKNOWN");
 });

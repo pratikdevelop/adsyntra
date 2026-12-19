@@ -14,6 +14,14 @@ export class ProviderDraftHandoffError extends Error {
   }
 }
 
+export function normalizeOnboardingProviderSelection(values: readonly string[]): AiCampaignSetupProvider[] {
+  return [...new Set(values.flatMap((provider): AiCampaignSetupProvider[] => {
+    if (provider === "google") return ["googleAds"];
+    if (provider === "meta") return ["metaAds"];
+    return [];
+  }))];
+}
+
 const NON_CONFIGURATION_PATHS = new Set([
   "campaign.providerAccountId",
   "campaign.accountTimeZone",

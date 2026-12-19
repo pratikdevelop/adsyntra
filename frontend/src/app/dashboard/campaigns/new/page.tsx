@@ -2703,7 +2703,7 @@ function CampaignBuilder({
   const [googleEuPoliticalStatus, setGoogleEuPoliticalStatus] =
     useState<GoogleEuPoliticalStatus>("");
   const [googleBiddingMode, setGoogleBiddingMode] =
-    useState<GoogleBiddingMode>("AUTOMATED");
+    useState<GoogleBiddingMode>(prefill.googleBiddingMode);
   const [googlePerformanceGoal, setGooglePerformanceGoal] =
     useState<GooglePerformanceGoal>(prefill.googlePerformanceGoal);
   const [googleBudgetMode, setGoogleBudgetMode] =
@@ -2767,8 +2767,8 @@ function CampaignBuilder({
     useState("TOP_OF_PAGE");
   const [googleImpressionShareMaxCpc, setGoogleImpressionShareMaxCpc] =
     useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleImpressionShareMaxCpc);
-  const [googleSearchPartners, setGoogleSearchPartners] = useState(false);
-  const [googleDisplayExpansion, setGoogleDisplayExpansion] = useState(false);
+  const [googleSearchPartners, setGoogleSearchPartners] = useState(prefill.googleSearchPartners);
+  const [googleDisplayExpansion, setGoogleDisplayExpansion] = useState(prefill.googleDisplayExpansion);
   const [googleHotelCenterId, setGoogleHotelCenterId] = useState("");
   const [googleHotelBidStrategy, setGoogleHotelBidStrategy] =
     useState<GoogleHotelBidStrategy>("PERCENT_CPC");
@@ -2876,23 +2876,21 @@ function CampaignBuilder({
   );
   const [metaPlacementMode, setMetaPlacementMode] = useState<
     "AUTOMATIC" | "MANUAL"
-  >("AUTOMATIC");
+  >(prefill.metaPlacementMode);
   const [metaPublisherPlatforms, setMetaPublisherPlatforms] = useState<
     string[]
-  >(["facebook", "instagram", "messenger", "audience_network"]);
-  const [metaFacebookPositions, setMetaFacebookPositions] = useState<string[]>([
-    "feed",
-    "story",
-    "facebook_reels",
-  ]);
+  >(prefill.metaPublisherPlatforms.length ? prefill.metaPublisherPlatforms : ["facebook", "instagram", "messenger", "audience_network"]);
+  const [metaFacebookPositions, setMetaFacebookPositions] = useState<string[]>(
+    prefill.metaFacebookPositions.length ? prefill.metaFacebookPositions : ["feed", "story", "facebook_reels"],
+  );
   const [metaInstagramPositions, setMetaInstagramPositions] = useState<
     string[]
-  >(["stream", "story", "reels"]);
+  >(prefill.metaInstagramPositions.length ? prefill.metaInstagramPositions : ["stream", "story", "reels"]);
   const [metaMessengerPositions, setMetaMessengerPositions] = useState<
     string[]
-  >(["messenger_home", "sponsored_messages"]);
+  >(prefill.metaMessengerPositions.length ? prefill.metaMessengerPositions : ["messenger_home", "sponsored_messages"]);
   const [metaAudienceNetworkPositions, setMetaAudienceNetworkPositions] =
-    useState<string[]>(["classic", "rewarded_video"]);
+    useState<string[]>(prefill.metaAudienceNetworkPositions.length ? prefill.metaAudienceNetworkPositions : ["classic", "rewarded_video"]);
   const [metaAudienceInterestIds, setMetaAudienceInterestIds] =
     useState("");
   const [metaIncludedCustomAudienceIds, setMetaIncludedCustomAudienceIds] =
@@ -2915,14 +2913,14 @@ function CampaignBuilder({
   const [keywordAiLoading, setKeywordAiLoading] = useState(false);
   const [keywordAiError, setKeywordAiError] = useState("");
   const [keywordAiNotice, setKeywordAiNotice] = useState("");
-  const [googleDefaultCpcBid, setGoogleDefaultCpcBid] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDefaultCpcBid);
+  const [googleDefaultCpcBid, setGoogleDefaultCpcBid] = useState(prefill.googleDefaultCpcBid || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDefaultCpcBid);
   const [pmaxAssetGroupName, setPmaxAssetGroupName] =
-    useState(prefill.pmax?.name ?? "");
-  const [pmaxFinalUrl, setPmaxFinalUrl] = useState(prefill.googleUrl);
+    useState(prefill.pmaxAssetGroupName || prefill.pmax?.name || "");
+  const [pmaxFinalUrl, setPmaxFinalUrl] = useState(prefill.pmaxFinalUrl || prefill.googleUrl);
   const [pmaxHeadlines, setPmaxHeadlines] = useState(prefill.pmaxHeadlines || prefill.pmax?.headlines.join("\n") || "");
   const [pmaxLongHeadline, setPmaxLongHeadline] = useState(prefill.pmaxLongHeadline || prefill.pmax?.longHeadlines.join("\n") || "");
   const [pmaxDescriptions, setPmaxDescriptions] = useState(prefill.pmaxDescriptions || prefill.pmax?.descriptions.join("\n") || "");
-  const [pmaxBusinessName, setPmaxBusinessName] = useState(prefill.pmax?.businessName ?? "");
+  const [pmaxBusinessName, setPmaxBusinessName] = useState(prefill.pmaxBusinessName || prefill.pmax?.businessName || prefill.businessName);
   // Google locks this setting when the PMax campaign is created. Default to enabled.
   const [pmaxBrandGuidelinesEnabled, setPmaxBrandGuidelinesEnabled] =
     useState(true);
@@ -3047,12 +3045,12 @@ function CampaignBuilder({
   const [metaCallToAction, setMetaCallToAction] = useState<string>(prefill.metaCallToAction);
 
   // Google ad drafts are collected after the campaign's Ad Group / Asset Group.
-  const [googleSearchFinalUrl, setGoogleSearchFinalUrl] = useState(prefill.googleUrl);
+  const [googleSearchFinalUrl, setGoogleSearchFinalUrl] = useState(prefill.googleFinalUrl || prefill.googleUrl);
   const [googleSearchHeadlines, setGoogleSearchHeadlines] = useState(prefill.googleHeadlines);
   const [googleSearchDescriptions, setGoogleSearchDescriptions] = useState(prefill.googleDescriptions);
   const [googleSearchPath1, setGoogleSearchPath1] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleSearchPath1);
   const [googleSearchPath2, setGoogleSearchPath2] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleSearchPath2);
-  const [googleDisplayFinalUrl, setGoogleDisplayFinalUrl] = useState(prefill.googleUrl);
+  const [googleDisplayFinalUrl, setGoogleDisplayFinalUrl] = useState(prefill.googleFinalUrl || prefill.googleUrl);
   const [googleDisplayHeadlines, setGoogleDisplayHeadlines] = useState(prefill.googleHeadlines);
   const [googleDisplayDescriptions, setGoogleDisplayDescriptions] = useState(prefill.googleDescriptions);
   const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);

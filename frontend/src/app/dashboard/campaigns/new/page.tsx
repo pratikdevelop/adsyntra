@@ -2690,17 +2690,17 @@ function CampaignBuilder({
     useState<GooglePerformanceGoal>(prefill.googlePerformanceGoal);
   const [googleBudgetMode, setGoogleBudgetMode] =
     useState<GoogleBudgetMode>("DAILY");
-  const [googleDailyBudget, setGoogleDailyBudget] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDailyBudget);
+  const [googleDailyBudget, setGoogleDailyBudget] = useState(prefill.googleDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDailyBudget);
   const [googleCampaignTotalBudget, setGoogleCampaignTotalBudget] =
-    useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleCampaignTotalBudget);
+    useState(prefill.googleCampaignTotalBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleCampaignTotalBudget);
   const [googleBiddingScope, setGoogleBiddingScope] =
     useState<GoogleBiddingScope>("STANDARD");
   const [
     googlePortfolioStrategyResourceName,
     setGooglePortfolioStrategyResourceName,
   ] = useState("");
-  const [googleStartDate, setGoogleStartDate] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
-  const [googleEndDate, setGoogleEndDate] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
+  const [googleStartDate, setGoogleStartDate] = useState(prefill.googleStartDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
+  const [googleEndDate, setGoogleEndDate] = useState(prefill.googleEndDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
   const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState("");
   const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState("");
   const [googleLocationTargetMode, setGoogleLocationTargetMode] =
@@ -2740,8 +2740,8 @@ function CampaignBuilder({
     setGoogleCustomConversionGoalResourceName,
   ] = useState("");
   const [googleLanguageResources, setGoogleLanguageResources] = useState<GoogleAdsLookupOption[]>([]);
-  const [googleTargetCpa, setGoogleTargetCpa] = useState("");
-  const [googleTargetRoas, setGoogleTargetRoas] = useState("");
+  const [googleTargetCpa, setGoogleTargetCpa] = useState(prefill.googleTargetCpa);
+  const [googleTargetRoas, setGoogleTargetRoas] = useState(prefill.googleTargetRoas);
   const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState("");
   const [googleImpressionSharePercent, setGoogleImpressionSharePercent] =
     useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleImpressionSharePercent);
@@ -2807,28 +2807,26 @@ function CampaignBuilder({
   const [metaBuyingType, setMetaBuyingType] =
     useState<MetaBuyingType>("AUCTION");
   const [metaBudgetLevel, setMetaBudgetLevel] =
-    useState<MetaBudgetLevel>("CAMPAIGN");
+    useState<MetaBudgetLevel>(prefill.metaBudgetLevel);
   // Meta requires an explicit boolean when the Campaign does not own the budget.
   // Keep this opt-in and default it to false.
   const [metaIsAdsetBudgetSharingEnabled, setMetaIsAdsetBudgetSharingEnabled] =
     useState(false);
-  const [metaBudgetMode, setMetaBudgetMode] = useState<"DAILY" | "LIFETIME">(
-    "DAILY",
-  );
-  const [metaDailyBudget, setMetaDailyBudget] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaDailyBudget);
-  const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
-  const [metaStartTime, setMetaStartTime] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
-  const [metaEndTime, setMetaEndTime] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
+  const [metaBudgetMode, setMetaBudgetMode] = useState<"DAILY" | "LIFETIME">(prefill.metaBudgetMode);
+  const [metaDailyBudget, setMetaDailyBudget] = useState(prefill.metaDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaDailyBudget);
+  const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(prefill.metaLifetimeBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
+  const [metaStartTime, setMetaStartTime] = useState(prefill.metaStartTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
+  const [metaEndTime, setMetaEndTime] = useState(prefill.metaEndTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
   const [metaOptimizationGoal, setMetaOptimizationGoal] = useState(prefill.metaOptimizationGoal);
-  const [metaBillingEvent, setMetaBillingEvent] = useState("IMPRESSIONS");
+  const [metaBillingEvent, setMetaBillingEvent] = useState(prefill.metaBillingEvent);
   const [metaBillingLookupState, setMetaBillingLookupState] =
     useState<MetaBillingLookupState | null>(null);
   const [metaBillingLookupRetry, setMetaBillingLookupRetry] = useState(0);
   const [metaBidStrategy, setMetaBidStrategy] = useState<MetaBidStrategy>(
-    "LOWEST_COST_WITHOUT_CAP",
+    prefill.metaBidStrategy,
   );
-  const [metaBidAmount, setMetaBidAmount] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
-  const [metaMinimumRoas, setMetaMinimumRoas] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
+  const [metaBidAmount, setMetaBidAmount] = useState(prefill.metaBidAmount || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
+  const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
   const [metaCountries, setMetaCountries] = useState("");
   const [metaRegionKeys, setMetaRegionKeys] = useState("");
   const [metaCityKeys, setMetaCityKeys] = useState("");
@@ -2886,10 +2884,10 @@ function CampaignBuilder({
 
   // Google child structure: standard Ad Group or Performance Max Asset Group.
   const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName);
-  const [googleKeywordLines, setGoogleKeywordLines] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
-  const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
+  const [googleKeywordLines, setGoogleKeywordLines] = useState(prefill.googleKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
+  const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(prefill.googleNegativeKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
   const [googleKeywordMatchType, setGoogleKeywordMatchType] =
-    useState("PHRASE");
+    useState(prefill.googleKeywordMatchType || "PHRASE");
   const [keywordAiSuggestions, setKeywordAiSuggestions] = useState<Array<{
     keyword: string;
     reason: string;
@@ -2903,9 +2901,9 @@ function CampaignBuilder({
   const [pmaxAssetGroupName, setPmaxAssetGroupName] =
     useState(prefill.pmax?.name ?? "");
   const [pmaxFinalUrl, setPmaxFinalUrl] = useState(prefill.googleUrl);
-  const [pmaxHeadlines, setPmaxHeadlines] = useState(prefill.pmax?.headlines.join("\n") ?? "");
-  const [pmaxLongHeadline, setPmaxLongHeadline] = useState(prefill.pmax?.longHeadlines.join("\n") ?? "");
-  const [pmaxDescriptions, setPmaxDescriptions] = useState(prefill.pmax?.descriptions.join("\n") ?? "");
+  const [pmaxHeadlines, setPmaxHeadlines] = useState(prefill.pmaxHeadlines || prefill.pmax?.headlines.join("\n") || "");
+  const [pmaxLongHeadline, setPmaxLongHeadline] = useState(prefill.pmaxLongHeadline || prefill.pmax?.longHeadlines.join("\n") || "");
+  const [pmaxDescriptions, setPmaxDescriptions] = useState(prefill.pmaxDescriptions || prefill.pmax?.descriptions.join("\n") || "");
   const [pmaxBusinessName, setPmaxBusinessName] = useState(prefill.pmax?.businessName ?? "");
   // Google locks this setting when the PMax campaign is created. Default to enabled.
   const [pmaxBrandGuidelinesEnabled, setPmaxBrandGuidelinesEnabled] =
@@ -2915,7 +2913,7 @@ function CampaignBuilder({
   const [pmaxLogoUrl, setPmaxLogoUrl] = useState("");
   const [pmaxLandscapeImageUrl, setPmaxLandscapeImageUrl] = useState("");
   const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState("");
-  const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmax?.searchThemes.join("\n") ?? "");
+  const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmaxSearchThemes || prefill.pmax?.searchThemes.join("\n") || "");
   const [pmaxAudienceResourceNames, setPmaxAudienceResourceNames] =
     useState("");
   const [
@@ -2929,10 +2927,10 @@ function CampaignBuilder({
   const [metaPagesLoading, setMetaPagesLoading] = useState(false);
   const [metaPagesError, setMetaPagesError] = useState("");
   const [metaPagesNextCursor, setMetaPagesNextCursor] = useState<string | null>(null);
-  const [metaPageId, setMetaPageId] = useState("");
-  const [metaInstagramActorId, setMetaInstagramActorId] = useState("");
-  const [metaPixelId, setMetaPixelId] = useState("");
-  const [metaConversionEvent, setMetaConversionEvent] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
+  const [metaPageId, setMetaPageId] = useState(prefill.metaPageId);
+  const [metaInstagramActorId, setMetaInstagramActorId] = useState(prefill.metaInstagramActorId);
+  const [metaPixelId, setMetaPixelId] = useState(prefill.metaPixelId);
+  const [metaConversionEvent, setMetaConversionEvent] = useState(prefill.metaConversionEvent || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
 
   const [metaPixelOptions, setMetaPixelOptions] = useState<
     MetaPixelResource[]
@@ -2967,7 +2965,7 @@ function CampaignBuilder({
     "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP"
   >(prefill.metaDestinationType);
   const [metaInstantFormId, setMetaInstantFormId] =
-    useState("");
+    useState(prefill.metaInstantFormId);
 
   const [metaInstantFormOptions, setMetaInstantFormOptions] =
     useState<MetaInstantFormResource[]>([]);

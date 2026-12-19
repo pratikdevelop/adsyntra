@@ -190,6 +190,9 @@ export default function AiCreativeStudio({
     ? previewPlatform
     : selectedPlatforms[0] ?? "metaAds";
   const isGoogleSearch = activePlatform === "googleAds" && creative?.campaignType === "SEARCH";
+  const previewFormat = activePlatform === "metaAds"
+    ? creative?.campaignObjective?.replaceAll("_", " ") || "Single image"
+    : creative?.campaignType.replaceAll("_", " ") || "Campaign";
 
   return (
     <section className="mb-7 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-7">
@@ -254,7 +257,7 @@ export default function AiCreativeStudio({
               <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
                 <div>
                   <p className="text-xs font-bold text-slate-900">{businessName}</p>
-                  <p className="text-[10px] text-slate-500">{isGoogleSearch ? "Sponsored · Google Search" : activePlatform === "metaAds" ? "Sponsored · Facebook / Instagram" : "Sponsored · Google Display"}</p>
+                  <p className="text-[10px] text-slate-500">{isGoogleSearch ? "Sponsored · Google Search" : activePlatform === "metaAds" ? `Sponsored · Facebook / Instagram · ${previewFormat}` : `Sponsored · Google ${previewFormat}`}</p>
                 </div>
                 <span className="text-[10px] font-medium text-slate-400">Ad preview</span>
               </div>
@@ -272,7 +275,7 @@ export default function AiCreativeStudio({
                 <p className="text-base font-bold leading-6 text-slate-950">{form.headline}</p>
                 <p className="text-xs leading-5 text-slate-600">{form.description}</p>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="truncate text-[10px] text-slate-500">{creative.imageAspectRatio} · {creative.campaignType.replaceAll("_", " ")}</span>
+                  <span className="truncate text-[10px] text-slate-500">{creative.imageAspectRatio} · {previewFormat}</span>
                   <span className="shrink-0 rounded-md bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800">{ctaLabel(form.callToAction)}</span>
                 </div>
               </div>

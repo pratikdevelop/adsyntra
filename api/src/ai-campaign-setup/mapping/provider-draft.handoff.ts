@@ -1,6 +1,6 @@
 import type { AiCampaignBlueprint, AiCampaignSetupProvider } from "../ai-campaign-setup.types.js";
 import type { CreateCampaignRequest } from "../../services/campaign-validation.service.js";
-import type { AiProviderCampaignDrafts, ProviderCampaignDraft, ProviderDraftField } from "./provider-draft.builder.js";
+import type { AiProviderCampaignDrafts, ProviderCampaignDraft } from "./provider-draft.builder.js";
 
 export class ProviderDraftHandoffError extends Error {
   readonly statusCode: number;

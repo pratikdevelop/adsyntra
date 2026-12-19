@@ -40,7 +40,7 @@ export function buildBlueprintGenerationUserPrompt(args: {
   };
 }): string {
   return JSON.stringify({
-    task: "Create an evidence-backed business and campaign blueprint for human review.",
+    task: args.refinement ? "Refine only the requested section of the saved evidence-backed campaign blueprint for human review." : "Create an evidence-backed business and campaign blueprint for human review.",
     schemaVersion: args.schemaVersion,
     intake: args.intake,
     trustedEvidenceSources: args.evidenceSources,

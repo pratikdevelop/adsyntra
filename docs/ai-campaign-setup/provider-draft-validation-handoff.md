@@ -12,7 +12,7 @@ The AI onboarding draft is persisted as a provider-neutral blueprint plus provid
 - Available only for beginner AI campaign onboarding.
 - Accepts an empty request body; client-supplied provider IDs or configuration overrides are rejected.
 - Uses the provider selection saved on the onboarding run and the saved provider draft.
-- Requires a selected authenticated account and a provider draft whose readiness is `READY_FOR_PROVIDER_PREFLIGHT`.
+- Requires the currently selected active provider account to still match the account bound to each saved provider draft, and a provider draft whose readiness is `READY_FOR_PROVIDER_PREFLIGHT`. If the user switches accounts after draft generation, preflight is rejected until the draft is refreshed.
 - Rejects blocking, invalid, unsupported, missing-required or unconfirmed fields.
 - Returns a request compatible with the existing `POST /api/campaign-capabilities/preflight` endpoint.
 
@@ -39,6 +39,19 @@ The endpoint does not call a provider API, persist a Campaign, upload assets, or
 - Internal planning fields (such as `adSyntra.*` and `provider.*`) and account context are not sent as provider configuration.
 - Null optional values are omitted.
 - Prototype-polluting paths, duplicate leaves and conflicting parent/child paths are rejected.
+
+## Targeted AI section refinement
+
+The saved blueprint review supports targeted AI refinement for the **targeting** and **messaging** sections only.
+
+- `POST /api/onboarding/runs/:runId/ai-campaign-draft/refine-section` accepts only a section name and an advertiser instruction (8–500 characters). Other body fields are rejected.
+- Refinement reuses the blueprint's existing server-created evidence records and does not repeat website research. It rejects requests when the Business Profile evidence summary has changed since the full blueprint was generated.
+- The model returns the full schema for compatibility, but the service takes only the requested section from that response and merges it into the current validated blueprint. Business identity, goal, research, strategy, provider recommendations, budget, currency, dates and the other blueprint section remain sourced from the saved version.
+- The merged blueprint is run through the same strict schema and business-rule validation as initial generation. Evidence references must resolve to the original trusted source IDs; advertiser instructions do not become evidence.
+- Provider draft suggestions are refreshed for the changed section. Existing user-entered field values and account lookup selections are preserved. When a currently selected account still matches the draft's account binding, its related resource options are refreshed; stale values are dropped if they are no longer present in the account's lookup response.
+- The update uses a generation lease and an optimistic compare-and-swap save. A concurrent edit is not overwritten; the endpoint returns a conflict and releases its lease.
+
+Strategy/provider recommendation, campaign objective/type, budget and schedule are deliberately not exposed as AI section-refinement targets in this slice.
 
 ## Existing selected-account lookup coverage
 

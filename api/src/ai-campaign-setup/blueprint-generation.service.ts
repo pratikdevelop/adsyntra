@@ -87,6 +87,17 @@ function toProviders(values?: string[]): AiCampaignSetupProvider[] | undefined {
   return providers.length ? providers : undefined;
 }
 
+function comparableWebsiteUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value.trim());
+    url.hash = "";
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return value.trim();
+  }
+}
+
 function buildProfileEvidenceSummary(profile: BusinessProfile): string {
   const marketing = profile.marketingContext;
   const fields = [
@@ -159,7 +170,7 @@ export async function generateOnboardingAiCampaignDraft(
     const existingBlueprint = input.refinement.existingBlueprint;
     if (
       existingBlueprint.businessProfile.businessName.trim() !== profile.businessName.trim() ||
-      (existingBlueprint.businessProfile.websiteUrl ?? null) !== (profile.websiteUrl ?? null)
+      comparableWebsiteUrl(existingBlueprint.businessProfile.websiteUrl) !== comparableWebsiteUrl(profile.websiteUrl ?? null)
     ) {
       throw new AiCampaignDraftGenerationError(
         "The saved Business Profile has changed since this blueprint was generated. Regenerate the full AI draft before refining a section.",

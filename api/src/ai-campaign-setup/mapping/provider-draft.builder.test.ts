@@ -584,6 +584,71 @@ test("Meta account-owned targeting and identity options are lookups, never free 
   }
 });
 
+test("Meta separates included and excluded locations and resolves location types independently", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  blueprint.targeting.includedLocations = [{
+    name: "Indore",
+    evidenceIds: ["user-1"],
+    countryCode: "IN",
+  }];
+  blueprint.targeting.excludedLocations = [{
+    name: "Ujjain",
+    evidenceIds: ["user-1"],
+    countryCode: "IN",
+  }];
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  assert.deepEqual(fieldByPath(draft, "adSets[0].targeting.includedGeoLocations").value, ["Indore"]);
+  assert.deepEqual(fieldByPath(draft, "adSets[0].targeting.excludedGeoLocations").value, ["Ujjain"]);
+  assert.equal(fieldByPath(draft, "adSets[0].targeting.includedGeoResourceIds").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+  assert.equal(fieldByPath(draft, "adSets[0].targeting.excludedGeoResourceIds").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+
+  const locationTypes = updateProviderDraftField(draft, "adSets[0].targeting.locationTypes", ["home", "recent"]);
+  assert.deepEqual(fieldByPath(locationTypes, "adSets[0].targeting.locationTypes").value, ["home", "recent"]);
+  assert.throws(
+    () => updateProviderDraftField(draft, "adSets[0].targeting.locationTypes", ["all"]),
+    ProviderDraftFieldUpdateError,
+  );
+});
+
+test("Meta manual placement draft only exposes the v26.0 prerequisite allowlist", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  assert.deepEqual(
+    fieldByPath(draft, "adSets[0].placements.publisherPlatforms").constraints?.acceptedValues,
+    ["facebook", "instagram", "audience_network", "messenger"],
+  );
+  assert.deepEqual(
+    fieldByPath(draft, "adSets[0].placements.facebookPositions").constraints?.acceptedValues,
+    ["feed", "story", "video_feeds", "right_hand_column", "marketplace", "instream_video", "facebook_reels"],
+  );
+  assert.equal(draft.fields.some((item) => item.path.includes("threadsPositions")), false);
+  assert.equal(draft.fields.some((item) => item.path.includes("whatsappPositions")), false);
+  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("explore_home"), true);
+});
+
 test("Meta Ad Set schedule requires an end later than the start", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

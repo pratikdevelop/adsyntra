@@ -9,7 +9,7 @@ import OnboardingRunModel from "../models/onboarding-run.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
 import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
-import { getGoogleAdsLanguages, searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
+import { getGoogleAdsAudiences, getGoogleAdsLanguages, searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
 import { searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
@@ -201,9 +201,11 @@ async function enrichSelectedAccountDraft(
   const dailyBudget = recommendedDailyBudget(profile, account.currency, selectedProviders);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const [conversionRows, userListRows] = await Promise.all([
-      googleLookupRows(context, `SELECT conversion_action.resource_name, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.primary_for_goal, conversion_action.type FROM conversion_action WHERE conversion_action.status = 'ENABLED' ORDER BY conversion_action.primary_for_goal DESC, conversion_action.name LIMIT 200`).catch(() => []),
+    const [userListRows, pmaxAudiences] = await Promise.all([
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
+      draft.campaignType === "PERFORMANCE_MAX"
+        ? getGoogleAdsAudiences(context).then((result) => result.audiences).catch(() => [])
+        : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
     const googleLocationNames = Array.isArray(proposedGoogleLocations)
@@ -223,15 +225,15 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
-    const conversions = conversionRows.map((row) => row.conversionAction ?? {}).filter((item) => item.resourceName);
-    const conversionOptions = conversions.map((item) => ({ value: String(item.resourceName), label: `${String(item.name ?? "Unnamed conversion action")} · ${String(item.category ?? item.type ?? "Conversion")}` }));
-    const primary = conversions.filter((item) => item.primaryForGoal === true);
-    const preferred = primary.length === 1 ? String(primary[0].resourceName) : conversions.length === 1 ? String(conversions[0].resourceName) : undefined;
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
+    const pmaxAudienceSignalOptions = pmaxAudiences
+      .filter((item) => item.resourceName && String(item.status ?? "").toUpperCase() === "ENABLED")
+      .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads Audience") }))
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     const withResources = applyProviderDraftLookupOptions(draft, [
-      { fieldPath: "campaign.conversionAction", options: conversionOptions, defaultValue: preferred, note: "Enabled conversion actions discovered from the selected Google Ads customer. A sole primary-for-goal action is preselected when available." },
       { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
+      { fieldPath: "assetGroups[0].audienceSignals", options: pmaxAudienceSignalOptions, defaultValue: [], autoSelectSingle: false, note: "Reusable Google Ads Audience resources from the selected customer. These differ from User Lists and must be chosen explicitly for Performance Max signals." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "languages", options: languageOptions, defaultValue: [], autoSelectSingle: false, note: "Targetable language constants returned by the selected Google Ads customer. Select only languages the advertiser intends to target." },
@@ -967,7 +969,7 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
       updatedProviderDraft = await enrichSelectedAccountDraft(
         clerkUserId,
-        "metaAds",
+        provider,
         {
           externalAccountId: selectedAccount.externalAccountId,
           name: selectedAccount.name,
@@ -977,7 +979,7 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
         },
         updatedProviderDraft,
         (savedDraft as { blueprint: AiCampaignBlueprint }).blueprint,
-        run.selectedProviders ?? ["metaAds"],
+        run.selectedProviders ?? [provider],
         profile as BusinessProfile | null,
       );
     }

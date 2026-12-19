@@ -469,7 +469,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
       ...edits,
       status: body.status === "APPROVED"
         ? "APPROVED"
-        : Object.keys(edits).length > 0
+        : body.status === "DRAFT" || Object.keys(edits).length > 0
           ? "DRAFT"
           : existingCreative.status ?? "DRAFT",
       approvedAt: body.status === "APPROVED" ? new Date().toISOString() : null,

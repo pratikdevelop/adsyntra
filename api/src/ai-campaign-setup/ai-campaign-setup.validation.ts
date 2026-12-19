@@ -256,7 +256,7 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
     );
     addUniqueString(
       review.warnings,
-      "Geographic locations were returned without confirmed targeting status; they remain suggestions only.",
+      "Geographic locations are unconfirmed; they remain suggestions only until the advertiser reviews them.",
     );
   }
 

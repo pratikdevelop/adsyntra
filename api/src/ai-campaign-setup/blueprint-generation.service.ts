@@ -86,25 +86,25 @@ function buildProfileEvidenceSummary(profile: BusinessProfile): string {
   const marketing = profile.marketingContext;
   const fields = [
     `Business name (user-confirmed): ${profile.businessName}`,
-    profile.brandName?.trim() ? `Brand name (user-provided): ${profile.brandName.trim()}` : "",
     `Industry (user-confirmed): ${profile.industry?.label ?? profile.industry?.code ?? "Not provided"}`,
     `Business model (user-confirmed): ${profile.businessModel}`,
-    profile.description?.trim() ? `Business description (user-provided): ${profile.description.trim()}` : "",
+    profile.brandName?.trim() ? `Brand name (user-provided): ${profile.brandName.trim()}` : "",
+    profile.productPriceRange?.trim() ? `Product/service price range (user-provided, not independently verified): ${profile.productPriceRange.trim()}` : "",
+    profile.monthlyAdBudget !== undefined ? `Monthly advertising budget (user-provided): ${profile.monthlyAdBudget} ${profile.currency}` : "",
+    profile.targetLocations?.length ? `Preferred campaign target locations (explicitly user-selected): ${profile.targetLocations.slice(0, 8).join(", ").slice(0, 500)}` : "",
+    profile.landingPageUrl?.trim() ? `Preferred campaign landing page supplied by user: ${profile.landingPageUrl.trim().slice(0, 250)}` : "",
+    profile.competitorWebsites?.length ? `Competitor website URLs supplied by user as research references only (not fetched or verified): ${profile.competitorWebsites.slice(0, 3).map((url) => url.slice(0, 180)).join(", ")}` : "",
+    profile.websiteUrl?.trim() ? `Website supplied by user: ${profile.websiteUrl.trim().slice(0, 250)}` : "No website URL was provided.",
     marketing?.productOrService?.trim() ? `Products or services (user-provided): ${marketing.productOrService.trim()}` : "",
     marketing?.targetCustomer?.trim() ? `Target customer (user-provided): ${marketing.targetCustomer.trim()}` : "",
     marketing?.differentiator?.trim() ? `Differentiator (user-provided): ${marketing.differentiator.trim()}` : "",
     marketing?.workflow?.trim() ? `Customer use case or workflow (user-provided): ${marketing.workflow.trim()}` : "",
-    profile.productPriceRange?.trim() ? `Product/service price range (user-provided, not independently verified): ${profile.productPriceRange.trim()}` : "",
-    profile.monthlyAdBudget !== undefined ? `Monthly advertising budget (user-provided): ${profile.monthlyAdBudget} ${profile.currency}` : "",
-    profile.targetLocations?.length ? `Preferred campaign target locations (explicitly user-selected): ${profile.targetLocations.join(", ")}` : "",
-    profile.landingPageUrl?.trim() ? `Preferred campaign landing page supplied by user: ${profile.landingPageUrl.trim()}` : "",
-    profile.competitorWebsites?.length ? `Competitor website URLs supplied by user as research references only (not fetched or verified): ${profile.competitorWebsites.join(", ")}` : "",
-    profile.websiteUrl?.trim() ? `Website supplied by user: ${profile.websiteUrl.trim()}` : "No website URL was provided.",
+    profile.description?.trim() ? `Business description (user-provided): ${profile.description.trim().slice(0, 600)}` : "",
     profile.address?.locality || profile.address?.administrativeArea
       ? `Registered business location (operational context only, not campaign targeting): ${[profile.address.locality, profile.address.administrativeArea, profile.address.countryCode].filter(Boolean).join(", ")}`
       : "",
     profile.serviceAreas?.length
-      ? `Operational service areas (not automatically campaign target locations): ${profile.serviceAreas.join(", ")}`
+      ? `Operational service areas (not automatically campaign target locations): ${profile.serviceAreas.slice(0, 8).join(", ")}`
       : "",
   ];
   return fields.filter(Boolean).join("\n").slice(0, 8_000);

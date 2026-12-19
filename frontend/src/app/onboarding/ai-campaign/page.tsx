@@ -176,19 +176,20 @@ function statusLabel(status?: string): string {
 function profileDescription(profile: BusinessProfile): string {
   const marketing = profile.marketingContext;
   const value = [
-    profile.description,
+    profile.businessName ? `Business: ${profile.businessName}` : "",
     profile.brandName ? `Brand name: ${profile.brandName}` : "",
+    profile.industry?.label ? `Industry: ${profile.industry.label}` : "",
+    profile.businessModel ? `Business model: ${profile.businessModel.toLowerCase().replaceAll("_", " ")}` : "",
     profile.productPriceRange ? `Product/service price range: ${profile.productPriceRange}` : "",
     profile.monthlyAdBudget !== undefined ? `Monthly advertising budget: ${profile.monthlyAdBudget} ${profile.currency ?? ""}` : "",
-    profile.targetLocations?.length ? `Preferred campaign target locations: ${profile.targetLocations.join(", ")}` : "",
-    profile.landingPageUrl ? `Preferred landing page: ${profile.landingPageUrl}` : "",
-    profile.competitorWebsites?.length ? `Competitor website references supplied by the user: ${profile.competitorWebsites.join(", ")}` : "",
+    profile.targetLocations?.length ? `Preferred campaign target locations: ${profile.targetLocations.slice(0, 8).join(", ").slice(0, 500)}` : "",
+    profile.landingPageUrl ? `Preferred landing page: ${profile.landingPageUrl.slice(0, 250)}` : "",
+    profile.competitorWebsites?.length ? `Competitor website references: ${profile.competitorWebsites.slice(0, 3).map((url) => url.slice(0, 180)).join(", ")}` : "",
     marketing?.productOrService ? `Products or services: ${marketing.productOrService}` : "",
     marketing?.targetCustomer ? `Target customer: ${marketing.targetCustomer}` : "",
     marketing?.differentiator ? `Differentiator: ${marketing.differentiator}` : "",
     marketing?.workflow ? `Main use case: ${marketing.workflow}` : "",
-    profile.industry?.label ? `Industry: ${profile.industry.label}` : "",
-    profile.businessModel ? `Business model: ${profile.businessModel.toLowerCase().replaceAll("_", " ")}` : "",
+    profile.description ? `Business description: ${profile.description.slice(0, 400)}` : "",
   ].filter(Boolean).join(". ");
   return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
 }

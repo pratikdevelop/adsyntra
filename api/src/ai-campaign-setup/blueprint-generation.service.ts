@@ -31,7 +31,7 @@ const MAX_MODEL_EVIDENCE_SOURCES = 5;
 const WEBSITE_RESEARCH_MAX_PAGES = 3;
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
 const GROQ_REQUEST_TIMEOUT_MS = 30_000;
-const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 4_500;
+const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 2_500;
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
@@ -335,8 +335,28 @@ export async function generateOnboardingAiCampaignDraft(
       issues: firstIssues.slice(0, 30),
     });
 
-    // One bounded repair pass: preserve model facts, fill missing contract
-    // structure with UNKNOWN/null/[] values, and never invent evidence or claims.
+    // One bounded repair pass. Ask only for the missing/invalid top-level
+    // sections instead of regenerating the entire blueprint; this keeps the
+    // repair request within Groq's context/TPM budget.
+    if (firstIssues.length === 0) {
+      throw new AiCampaignDraftGenerationError("The AI campaign blueprint failed a business safety check. No campaign draft was saved.", 502);
+    }
+    const schemaRoot = AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA as unknown as {
+      properties?: Record<string, unknown>;
+    };
+    const repairSections = [...new Set(firstIssues.flatMap((issue) => {
+      const match = typeof issue.path === "string" ? /^\\$\\.([A-Za-z][A-Za-z0-9_]*)/.exec(issue.path) : null;
+      return match?.[1] ? [match[1]] : [];
+    }))].filter((key) => Boolean(schemaRoot.properties?.[key]));
+    if (repairSections.length === 0) {
+      throw new AiCampaignDraftGenerationError("The AI campaign blueprint could not be repaired safely. No campaign draft was saved.", 502);
+    }
+    const repairSchema = {
+      type: "object",
+      additionalProperties: false,
+      properties: Object.fromEntries(repairSections.map((key) => [key, schemaRoot.properties?.[key]])),
+      required: repairSections,
+    };
     let repairedRaw: string;
     try {
       const repairResponse = await axios.post(
@@ -345,14 +365,15 @@ export async function generateOnboardingAiCampaignDraft(
           model: GROQ_TEXT_MODEL,
           messages: [
             { role: "system", content: [
-              AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
-              "You are repairing an incomplete JSON object. Return one complete JSON object matching the exact schema below. Preserve all supported facts. Add missing required fields using UNKNOWN, null, false or empty arrays as the schema allows. Do not invent business facts, evidence IDs, prices, targeting, budgets or provider resources. Keep provider recommendations conservative and set unsupported/not-selected providers to recommended=false.",
-              JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
+              "You are AdSyntra's strict JSON blueprint repair function. Return only the requested missing/invalid sections as one JSON object. Include every required nested property in each requested section. Use UNKNOWN, null, false and [] when facts are unavailable. Preserve the supplied business facts and evidence references exactly. Never invent claims, prices, budgets, locations, evidence IDs or provider resources. Provider recommendations must be conservative and respect the supplied provider taxonomy.",
+              "The output must match this JSON Schema exactly:",
+              JSON.stringify(compactJsonSchema(repairSchema)),
             ].join("\n\n") },
             { role: "user", content: JSON.stringify({
-              task: "Repair this blueprint so it contains every required field and passes schema validation.",
+              task: "Return only these missing or invalid top-level sections so AdSyntra can merge them into the existing blueprint.",
+              sectionsToRepair: repairSections,
               originalBlueprint: parsed,
-              validationIssues: firstIssues.slice(0, 60),
+              validationIssues: firstIssues.slice(0, 40),
               trustedIntake: intake,
               trustedEvidenceSources,
               researchStatus: research.status,
@@ -378,11 +399,16 @@ export async function generateOnboardingAiCampaignDraft(
       repairedRaw = repairedContent;
     } catch (repairError) {
       console.error("[AI Campaign Setup] Blueprint schema repair request failed:", repairError);
-      throw new AiCampaignDraftGenerationError("The AI could not complete the campaign blueprint structure. No campaign draft was saved.", 502);
+      throw new AiCampaignDraftGenerationError("The AI could not complete the missing campaign blueprint sections. No campaign draft was saved.", 502);
     }
 
     try {
-      blueprint = validateAiCampaignBlueprint(parseModelJson(repairedRaw), validationContext);
+      const repairedSections = parseModelJson(repairedRaw);
+      if (!repairedSections || typeof repairedSections !== "object" || Array.isArray(repairedSections)) {
+        throw new Error("The AI schema repair did not return a JSON object.");
+      }
+      const mergedBlueprint = { ...(parsed as Record<string, unknown>), ...(repairedSections as Record<string, unknown>) };
+      blueprint = validateAiCampaignBlueprint(mergedBlueprint, validationContext);
     } catch (repairValidationError) {
       const repairIssues = repairValidationError && typeof repairValidationError === "object" && "issues" in repairValidationError
         ? (repairValidationError as { issues?: unknown }).issues

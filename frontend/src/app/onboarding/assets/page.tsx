@@ -594,7 +594,7 @@ export default function OnboardingAssetReadinessPage() {
             <p className="text-xs font-bold uppercase tracking-wide text-blue-700">Choose when you are ready</p>
             <h2 className="mt-1 text-lg font-bold text-slate-950">Which advertising account would you like to connect now?</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">
-              Your AI campaign blueprint is saved on this onboarding run. The catalog templates were shown separately for comparison. Choose one platform, both, or skip connections for now. You can connect accounts later from Provider Settings.
+              Your business details and platform choices are saved on this onboarding run. Choose one platform, both, or skip account connections for now. You can connect accounts later from Provider Settings.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <button type="button" onClick={() => void updateBeginnerProviderChoices(["google"])} disabled={savingProviderChoices} className="rounded-xl border border-slate-200 p-4 text-left hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50">
@@ -924,7 +924,7 @@ export default function OnboardingAssetReadinessPage() {
 
         {isBeginnerJourney && providerSequence.length > 0 && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs leading-5 text-slate-600">Want to finish later? Your AI campaign draft and current connection progress will remain saved.</p>
+            <p className="text-xs leading-5 text-slate-600">Your business details and completed connection steps are saved as you go. Nothing is published or changed on your advertising accounts.</p>
             <button type="button" onClick={() => void completeBeginnerSetup()} disabled={finishingSetup || savingProviderChoices} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
               {finishingSetup ? "Finishing…" : "Skip remaining connections"}
             </button>

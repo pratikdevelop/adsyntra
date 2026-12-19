@@ -34,6 +34,7 @@ const NON_CONFIGURATION_PATHS = new Set([
   "adGroup.audienceThemes",
   "keywords.themes",
   "keywords.negativeThemes",
+  "assetGroups[0].audienceSignals",
   "adSets[0].targeting.includedGeoLocations",
   "adSets[0].targeting.excludedGeoLocations",
   "adSets[0].targeting.includedGeoResourceIds",
@@ -290,6 +291,8 @@ function mapMetaConfiguration(
     targeting.location_types = targeting.locationTypes;
   }
   delete targeting.locationTypes;
+  if (Array.isArray(targeting.flexibleSpec)) targeting.flexible_spec = targeting.flexibleSpec;
+  delete targeting.flexibleSpec;
 
   if (Array.isArray(targeting.includedCustomAudiences)) {
     targeting.custom_audiences = targeting.includedCustomAudiences.map((id) => ({ id: String(id) }));
@@ -344,6 +347,7 @@ function mapMetaConfiguration(
   if (budgetMode.startsWith("CAMPAIGN_")) {
     campaign.budgetLevel = "CAMPAIGN";
     adSet.budgetLevel = "CAMPAIGN";
+    if (typeof adSet.budgetCurrency === "string") campaign.budgetCurrency = adSet.budgetCurrency;
   } else if (budgetMode.startsWith("AD_SET_")) {
     campaign.budgetLevel = "AD_SET";
     adSet.budgetLevel = "AD_SET";

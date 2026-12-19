@@ -2357,13 +2357,16 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
   appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
   appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
+  const googleBudgetPeriod = String(g("campaign.budget.period") ?? "DAILY");
+  const usesCustomGoogleBudget = googleBudgetPeriod === "CUSTOM_PERIOD";
+  appendAiDraftParam(params, "googleBudgetMode", usesCustomGoogleBudget ? "CAMPAIGN_TOTAL" : "DAILY");
   const googleBiddingStrategy = String(g("campaign.biddingStrategy") ?? "");
   appendAiDraftParam(params, "googleBiddingMode", googleBiddingStrategy === "MANUAL_CPC" ? "MANUAL_CPC" : googleBiddingStrategy === "MANUAL_CPM" ? "MANUAL_CPM" : "AUTOMATED");
   appendAiDraftParam(params, "googleDefaultCpcBid", g("campaign.biddingOptions.cpcBidCeiling") ?? g("adGroup.defaultCpcBidAmount"));
   appendAiDraftParam(params, "googleSearchPartners", g("campaign.networkSettings.targetSearchNetwork"));
   appendAiDraftParam(params, "googleDisplayExpansion", g("campaign.networkSettings.targetContentNetwork"));
-  appendAiDraftParam(params, "googleDailyBudget", g("budget.amount"));
-  appendAiDraftParam(params, "googleCampaignTotalBudget", g("budget.amount"));
+  appendAiDraftParam(params, "googleDailyBudget", usesCustomGoogleBudget ? null : g("budget.amount"));
+  appendAiDraftParam(params, "googleCampaignTotalBudget", usesCustomGoogleBudget ? g("budget.amount") : null);
   appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
   appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
   appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));

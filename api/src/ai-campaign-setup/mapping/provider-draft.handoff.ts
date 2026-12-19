@@ -90,10 +90,6 @@ function selectedStrings(providerDraft: ProviderCampaignDraft, path: string): st
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
-function selectedString(providerDraft: ProviderCampaignDraft, path: string): string | null {
-  const value = providerDraft.fields.find((field) => field.path === path)?.value;
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
 
 function mapGoogleConfiguration(
   configuration: Record<string, unknown>,
@@ -105,6 +101,9 @@ function mapGoogleConfiguration(
   if (schedule.startDate !== undefined) campaign.startDate = schedule.startDate;
   if (schedule.endDate !== undefined) campaign.endDate = schedule.endDate;
   delete campaign.schedule;
+  const campaignBudget = asRecord(campaign.budget);
+  if (campaignBudget.period !== undefined) budget.period = campaignBudget.period;
+  delete campaign.budget;
   delete campaign.channelType;
   delete campaign.optimizationIntent;
 
@@ -290,9 +289,6 @@ function mapMetaConfiguration(
   delete adSet.bidStrategy;
   delete adSet.bidConstraints;
   if (campaign.objective !== undefined) adSet.campaignObjective = campaign.objective;
-  if (adSet.destinationType !== undefined) {
-    adSet.destinationType = adSet.destinationType;
-  }
 
   const budgetMode = typeof campaign.budgetMode === "string" ? campaign.budgetMode : "";
   if (budgetMode.startsWith("CAMPAIGN_")) {
@@ -308,8 +304,21 @@ function mapMetaConfiguration(
 
   const identity = asRecord(ad.identity);
   const destination = asRecord(ad.destination);
+  const measurement = asRecord(ad.measurement);
   const creativeDraft = asRecord(ad.creative);
   const destinationType = typeof adSet.destinationType === "string" ? adSet.destinationType : undefined;
+
+  const promotedObject: Record<string, unknown> = {};
+  if (typeof identity.pageId === "string" && identity.pageId.trim()) {
+    promotedObject.page_id = identity.pageId.trim();
+  }
+  if (typeof measurement.pixelOrDatasetId === "string" && measurement.pixelOrDatasetId.trim()) {
+    promotedObject.pixel_id = measurement.pixelOrDatasetId.trim();
+  }
+  if (typeof measurement.conversionEvent === "string" && measurement.conversionEvent.trim()) {
+    promotedObject.custom_event_type = measurement.conversionEvent.trim();
+  }
+  if (Object.keys(promotedObject).length) adSet.promoted_object = promotedObject;
   const creative = {
     ...creativeDraft,
     ...(typeof identity.pageId === "string" ? { pageId: identity.pageId } : {}),

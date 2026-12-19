@@ -153,7 +153,6 @@ function googleResourceName(customerId: string): string {
 
 async function searchGoogleAds<T>(
   accessToken: string,
-  developerToken: string | undefined,
   customerId: string,
   query: string,
 ): Promise<T[]> {
@@ -175,7 +174,6 @@ async function searchGoogleAds<T>(
         "/customers/" + normalizedCustomerId + "/googleAds:search",
       method: "POST",
       accessToken,
-      developerToken,
       body: {
         query,
         ...(pageToken ? { pageToken } : {}),
@@ -239,7 +237,6 @@ function mapGoogleAccount(
 
 async function discoverGoogleAdsAccounts(
   accessToken: string,
-  developerToken: string | undefined,
 ): Promise<{
   accessibleCustomerResourceNames: string[];
   accounts: GoogleDiscoveredAccount[];
@@ -252,7 +249,6 @@ async function discoverGoogleAdsAccounts(
   try {
     const response = await listAccessibleGoogleAdsCustomers(
       accessToken,
-      developerToken,
     );
     accessibleCustomerResourceNames = response.resourceNames.filter(
       (value) => Boolean(normalizeGoogleCustomerId(value)),
@@ -313,7 +309,6 @@ async function discoverGoogleAdsAccounts(
         >[number]
       >(
         accessToken,
-        developerToken,
         customerId,
         [
           "SELECT customer.id, customer.descriptive_name,",
@@ -357,7 +352,6 @@ async function discoverGoogleAdsAccounts(
         >[number]
       >(
         accessToken,
-        developerToken,
         customerId,
         [
           "SELECT customer_client.id, customer_client.client_customer,",
@@ -426,10 +420,9 @@ async function discoverGoogleAdsAccounts(
 
 async function discoverGoogleAdsAccountsWithEmptyFallback(
   accessToken: string,
-  developerToken: string | undefined,
 ): ReturnType<typeof discoverGoogleAdsAccounts> {
   try {
-    return await discoverGoogleAdsAccounts(accessToken, developerToken);
+    return await discoverGoogleAdsAccounts(accessToken);
   } catch (error) {
     if (!isExplicitGoogleNoAccountError(error)) throw error;
 
@@ -756,7 +749,6 @@ router.get("/google/accounts", async (req, res) => {
     }
 
     // API access is assigned to the Cloud project that owns this OAuth client.
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 
     // Get the user's valid Google Ads access token.
     let accessToken = await getProviderAccessToken(userId, "googleAds");
@@ -772,7 +764,7 @@ router.get("/google/accounts", async (req, res) => {
     // refresh token and retry discovery exactly once.
     let discovery: Awaited<ReturnType<typeof discoverGoogleAdsAccounts>>;
     try {
-      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken, developerToken);
+      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken);
     } catch (error) {
       if (!(error instanceof GoogleAdsApiRequestError) || error.httpStatus !== 401) {
         throw error;
@@ -784,7 +776,7 @@ router.get("/google/accounts", async (req, res) => {
       accessToken = await getProviderAccessToken(userId, "googleAds", {
         forceRefresh: true,
       });
-      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken, developerToken);
+      discovery = await discoverGoogleAdsAccountsWithEmptyFallback(accessToken);
     }
 
     // Save accounts belonging to the currently authorized Google identity.

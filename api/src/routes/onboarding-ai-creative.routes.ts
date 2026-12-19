@@ -115,6 +115,24 @@ function buildCreativeSaveRecord(input: {
     prompt: input.prompt,
     model: input.model,
     imageProvider: input.imageProvider,
+    googlePack: input.variation.googlePack
+      ? {
+          ...input.variation.googlePack,
+          imageUrl: undefined,
+          imageUrls: [],
+          logoUrls: [],
+          squareLogoUrls: [],
+          landscapeLogoUrls: [],
+        }
+      : null,
+    metaPack: input.variation.metaPack
+      ? {
+          ...input.variation.metaPack,
+          mediaUrl: undefined,
+          thumbnailUrl: undefined,
+          carouselCards: [],
+        }
+      : null,
     generatedAt: input.variation.generatedAt || new Date().toISOString(),
     status: "DRAFT" as const,
     approvedAt: null as string | null,
@@ -464,9 +482,37 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
       return sendError(res, 409, "Generate the AI creative before editing or approving it.");
     }
 
+    const googlePack = asRecord(existingCreative.googlePack);
+    const metaPack = asRecord(existingCreative.metaPack);
+    const updateFirst = (value: unknown, replacement: string | undefined): string[] | undefined => {
+      if (!Array.isArray(value)) return undefined;
+      const values = value.filter((item): item is string => typeof item === "string");
+      if (replacement !== undefined) {
+        if (values.length === 0) values.push(replacement);
+        else values[0] = replacement;
+      }
+      return values;
+    };
     const updatedCreative: Record<string, unknown> = {
       ...existingCreative,
       ...edits,
+      ...(Object.keys(googlePack).length > 0 ? {
+        googlePack: {
+          ...googlePack,
+          headlines: updateFirst(googlePack.headlines, edits.headline) ?? [],
+          descriptions: updateFirst(googlePack.descriptions, edits.description) ?? [],
+        },
+      } : {}),
+      ...(Object.keys(metaPack).length > 0 ? {
+        metaPack: {
+          ...metaPack,
+          primaryTexts: updateFirst(metaPack.primaryTexts, edits.primaryText) ?? [],
+          headlines: updateFirst(metaPack.headlines, edits.headline) ?? [],
+          descriptions: updateFirst(metaPack.descriptions, edits.description) ?? [],
+          callToAction: edits.callToAction ?? metaPack.callToAction,
+          callToActionType: edits.callToAction ?? metaPack.callToActionType,
+        },
+      } : {}),
       status: body.status === "APPROVED"
         ? "APPROVED"
         : body.status === "DRAFT" || Object.keys(edits).length > 0

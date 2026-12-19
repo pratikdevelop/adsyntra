@@ -9,8 +9,8 @@ import OnboardingRunModel from "../models/onboarding-run.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
 import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
-import { searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
-import { searchMetaLocations } from "../metaadsAPI/services/targeting.js";
+import { getGoogleAdsLanguages, searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
+import { searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
   parseBusinessProfile,
@@ -205,9 +205,18 @@ async function enrichSelectedAccountDraft(
       googleLookupRows(context, `SELECT conversion_action.resource_name, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.primary_for_goal, conversion_action.type FROM conversion_action WHERE conversion_action.status = 'ENABLED' ORDER BY conversion_action.primary_for_goal DESC, conversion_action.name LIMIT 200`).catch(() => []),
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
     ]);
-    const locationNames = [...blueprint.targeting.includedLocations, ...blueprint.targeting.excludedLocations].map((item) => item.name.trim()).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
-    const geoResults = await Promise.all(locationNames.map((query) => searchGoogleAdsLocations(context, { query, locale: "en" }).catch(() => null)));
-    const geoOptions = geoResults.flatMap((result) => result?.locations ?? []).filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.canonicalName || item.name, item.countryCode, item.targetType].filter(Boolean).join(" · ") })).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    const resolveGoogleGeoOptions = async (names: string[]) => {
+      const normalized = names.map((item) => item.trim()).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
+      const results = await Promise.all(normalized.map((query) => searchGoogleAdsLocations(context, { query, locale: "en" }).catch(() => null)));
+      return results.flatMap((result) => result?.locations ?? []).filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.canonicalName || item.name, item.countryCode, item.targetType].filter(Boolean).join(" · ") })).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    };
+    const [includedGeoOptions, excludedGeoOptions, languageOptions] = await Promise.all([
+      resolveGoogleGeoOptions(blueprint.targeting.includedLocations.map((item) => item.name)),
+      resolveGoogleGeoOptions(blueprint.targeting.excludedLocations.map((item) => item.name)),
+      draft.fields.some((item) => item.path === "languages")
+        ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
+        : Promise.resolve([]),
+    ]);
     const conversions = conversionRows.map((row) => row.conversionAction ?? {}).filter((item) => item.resourceName);
     const conversionOptions = conversions.map((item) => ({ value: String(item.resourceName), label: `${String(item.name ?? "Unnamed conversion action")} · ${String(item.category ?? item.type ?? "Conversion")}` }));
     const primary = conversions.filter((item) => item.primaryForGoal === true);
@@ -217,7 +226,9 @@ async function enrichSelectedAccountDraft(
     const withResources = applyProviderDraftLookupOptions(draft, [
       { fieldPath: "campaign.conversionAction", options: conversionOptions, defaultValue: preferred, note: "Enabled conversion actions discovered from the selected Google Ads customer. A sole primary-for-goal action is preselected when available." },
       { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
-      { fieldPath: "locations.geoTargetConstants", options: geoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matched against proposed locations. Review and select exact resources; ambiguous matches are not auto-selected." },
+      { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
+      { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
+      { fieldPath: "languages", options: languageOptions, defaultValue: [], autoSelectSingle: false, note: "Targetable language constants returned by the selected Google Ads customer. Select only languages the advertiser intends to target." },
     ]);
     return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget);
   }

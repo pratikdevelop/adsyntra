@@ -689,7 +689,7 @@ export default function OnboardingAiCampaignPage() {
           >
             {afterConnections ? "Back to Connectivity" : "Back to Business Details"}
           </Link>
-          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts || generating || false} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts || generating} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
             {continuing ? (afterConnections ? "Opening Campaign Creation…" : "Opening account setup…") : afterConnections ? "Finish onboarding · Go to Campaign Creation" : "Continue to account connections"}
           </button>
         </div>

@@ -193,8 +193,15 @@ function mapGoogleConfiguration(
   }
 
   if (providerDraft.campaignType === "DISPLAY") {
-    selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.marketingImageAssetResourceNames");
-    selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames");
+    const landscapeImages = selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.marketingImageAssetResourceNames");
+    const squareImages = selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames");
+    if (landscapeImages.length + squareImages.length > 15) {
+      throw new ProviderDraftHandoffError(
+        "Responsive Display Ads support at most 15 combined landscape and square marketing images.",
+        ["adCreativeDraft.imageAssets.marketingImageAssetResourceNames", "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames"],
+        400,
+      );
+    }
     const creative = asRecord(configuration.adCreativeDraft);
     creative.format = "RESPONSIVE_DISPLAY_AD";
     configuration.adCreativeDraft = creative;
@@ -231,20 +238,33 @@ function mapGoogleConfiguration(
     appendAssets(assetGroup.videos, "YOUTUBE_VIDEO");
     assetGroup.mediaAssets = mediaAssets;
 
-    const accountAssetPaths = [
-      "assetGroups[0].landscapeMarketingImages",
-      "assetGroups[0].squareMarketingImages",
-      "assetGroups[0].videos",
-      "assetGroups[0].mediaAssets.logoAssetResourceNames",
-      "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames",
-      "campaign.branding.logoAssetResourceNames",
-      "campaign.branding.landscapeLogoAssetResourceNames",
-    ];
-    for (const fieldPath of accountAssetPaths) {
-      selectedLookupStrings(providerDraft, fieldPath);
-    }
+    const landscapeMarketingImages = selectedLookupStrings(providerDraft, "assetGroups[0].landscapeMarketingImages");
+    const squareMarketingImages = selectedLookupStrings(providerDraft, "assetGroups[0].squareMarketingImages");
+    selectedLookupStrings(providerDraft, "assetGroups[0].videos");
+    const assetGroupLogoNames = selectedLookupStrings(providerDraft, "assetGroups[0].mediaAssets.logoAssetResourceNames");
+    const assetGroupLandscapeLogoNames = selectedLookupStrings(providerDraft, "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames");
+    const campaignLogoNames = selectedLookupStrings(providerDraft, "campaign.branding.logoAssetResourceNames");
+    const campaignLandscapeLogoNames = selectedLookupStrings(providerDraft, "campaign.branding.landscapeLogoAssetResourceNames");
     selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.marketingImageAssetResourceNames");
     selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames");
+    if (landscapeMarketingImages.length + squareMarketingImages.length > 20) {
+      throw new ProviderDraftHandoffError(
+        "Performance Max asset groups support at most 20 combined landscape and square marketing images.",
+        ["assetGroups[0].landscapeMarketingImages", "assetGroups[0].squareMarketingImages"],
+        400,
+      );
+    }
+    const brandGuidelinesEnabled = campaign.brandGuidelinesEnabled !== false;
+    const logoCount = brandGuidelinesEnabled
+      ? campaignLogoNames.length + campaignLandscapeLogoNames.length
+      : assetGroupLogoNames.length + assetGroupLandscapeLogoNames.length;
+    if (brandGuidelinesEnabled && logoCount > 5) {
+      throw new ProviderDraftHandoffError(
+        "Performance Max supports at most five combined Campaign-level LOGO and LANDSCAPE_LOGO assets when brand guidelines are enabled.",
+        ["campaign.branding.logoAssetResourceNames", "campaign.branding.landscapeLogoAssetResourceNames"],
+        400,
+      );
+    }
     const selectedAudienceResourceNames = selectedLookupStrings(providerDraft, "assetGroups[0].audienceSignals");
     if (selectedAudienceResourceNames.length) {
       const accountId = String(

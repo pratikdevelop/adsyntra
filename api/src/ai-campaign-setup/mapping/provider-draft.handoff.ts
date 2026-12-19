@@ -25,7 +25,20 @@ export function normalizeOnboardingProviderSelection(values: readonly string[]):
 const NON_CONFIGURATION_PATHS = new Set([
   "campaign.providerAccountId",
   "campaign.accountTimeZone",
+  "campaign.targeting.locations",
   "locations.geoTargetConstants",
+  "locations.includedGeoTargetConstants",
+  "locations.excludedGeoTargetConstants",
+  "adGroup.audienceThemes",
+  "keywords.themes",
+  "keywords.negativeThemes",
+  "adSets[0].targeting.includedGeoLocations",
+  "adSets[0].targeting.excludedGeoLocations",
+  "adSets[0].targeting.includedGeoResourceIds",
+  "adSets[0].targeting.excludedGeoResourceIds",
+  "adSets[0].targeting.audienceThemes",
+  "adSets[0].targeting.audiences",
+  "adSets[0].targeting.locales",
 ]);
 
 function setPath(target: Record<string, unknown>, path: string, value: unknown): void {
@@ -65,6 +78,262 @@ function setPath(target: Record<string, unknown>, path: string, value: unknown):
   }
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function selectedStrings(providerDraft: ProviderCampaignDraft, path: string): string[] {
+  const value = providerDraft.fields.find((field) => field.path === path)?.value;
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+function selectedString(providerDraft: ProviderCampaignDraft, path: string): string | null {
+  const value = providerDraft.fields.find((field) => field.path === path)?.value;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function mapGoogleConfiguration(
+  configuration: Record<string, unknown>,
+  providerDraft: ProviderCampaignDraft,
+): Record<string, unknown> {
+  const campaign = asRecord(configuration.campaign);
+  const budget = asRecord(configuration.budget);
+  const schedule = asRecord(campaign.schedule);
+  if (schedule.startDate !== undefined) campaign.startDate = schedule.startDate;
+  if (schedule.endDate !== undefined) campaign.endDate = schedule.endDate;
+  delete campaign.schedule;
+  delete campaign.channelType;
+  delete campaign.optimizationIntent;
+
+  if (typeof campaign.name === "string" && typeof budget.name !== "string") {
+    budget.name = `${campaign.name} budget`;
+  }
+  delete budget.currencyCode;
+  configuration.budget = budget;
+
+  const included = selectedStrings(providerDraft, "locations.includedGeoTargetConstants");
+  const excluded = selectedStrings(providerDraft, "locations.excludedGeoTargetConstants");
+  const locations = [
+    ...included.map((resourceName) => ({ geoTargetConstantResourceName: resourceName, negative: false })),
+    ...excluded.map((resourceName) => ({ geoTargetConstantResourceName: resourceName, negative: true })),
+  ];
+  for (const location of locations) {
+    if (!/^geoTargetConstants\/\d+$/.test(location.geoTargetConstantResourceName)) {
+      throw new ProviderDraftHandoffError("A selected Google location is not a valid GeoTargetConstant resource.", [
+        location.negative ? "locations.excludedGeoTargetConstants" : "locations.includedGeoTargetConstants",
+      ], 400);
+    }
+  }
+  if (locations.length) configuration.locations = locations;
+
+  const languages = selectedStrings(providerDraft, "languages");
+  if (languages.length) {
+    for (const resourceName of languages) {
+      if (!/^languageConstants\/\d+$/.test(resourceName)) {
+        throw new ProviderDraftHandoffError("A selected Google language is not a valid languageConstant resource.", ["languages"], 400);
+      }
+    }
+    configuration.languages = languages.map((languageConstantResourceName) => ({ languageConstantResourceName }));
+  } else {
+    delete configuration.languages;
+  }
+
+  const keywords = asRecord(configuration.keywords);
+  const matchType = typeof keywords.matchType === "string" ? keywords.matchType : null;
+  if (matchType) {
+    const allowed = new Set(["EXACT", "PHRASE", "BROAD"]);
+    if (!allowed.has(matchType)) {
+      throw new ProviderDraftHandoffError("Choose a valid Google Ads keyword match type.", ["keywords.matchType"], 400);
+    }
+    for (const key of ["positive", "negative"] as const) {
+      const values = keywords[key];
+      if (Array.isArray(values)) {
+        keywords[key] = values.map((text) => ({ text, matchType }));
+      }
+    }
+  }
+  delete keywords.matchType;
+  if (Object.keys(keywords).length) configuration.keywords = keywords;
+
+  const adGroup = asRecord(configuration.adGroup);
+  if (Array.isArray(adGroup.audienceCriteria)) {
+    adGroup.audienceCriteria = adGroup.audienceCriteria.map((userListResourceName) => ({
+      type: "USER_LIST",
+      userListResourceName,
+    }));
+    configuration.adGroup = adGroup;
+  }
+  return configuration;
+}
+
+function buildMetaGeoLocations(values: string[], fieldPath: string): Record<string, unknown> | null {
+  const countries: string[] = [];
+  const regions: Array<{ key: string }> = [];
+  const cities: Array<{ key: string }> = [];
+  const zips: Array<{ key: string }> = [];
+
+  for (const value of values) {
+    const separator = value.indexOf(":");
+    if (separator <= 0 || separator === value.length - 1) {
+      throw new ProviderDraftHandoffError("A selected Meta location is not a valid provider search result.", [fieldPath], 400);
+    }
+    const type = value.slice(0, separator).toLowerCase();
+    const key = value.slice(separator + 1).trim();
+    if (!key) throw new ProviderDraftHandoffError("A selected Meta location has an empty provider key.", [fieldPath], 400);
+    if (type === "country") countries.push(key);
+    else if (type === "region") regions.push({ key });
+    else if (type === "city") cities.push({ key });
+    else if (type === "zip") zips.push({ key });
+    else throw new ProviderDraftHandoffError("The selected Meta location type is not supported by the campaign targeting contract.", [fieldPath], 400);
+  }
+
+  const result: Record<string, unknown> = {};
+  if (countries.length) result.countries = [...new Set(countries)];
+  if (regions.length) result.regions = regions.filter((item, index, all) => all.findIndex((candidate) => candidate.key === item.key) === index);
+  if (cities.length) result.cities = cities.filter((item, index, all) => all.findIndex((candidate) => candidate.key === item.key) === index);
+  if (zips.length) result.zips = zips.filter((item, index, all) => all.findIndex((candidate) => candidate.key === item.key) === index);
+  return Object.keys(result).length ? result : null;
+}
+
+function selectedMetaLocaleIds(providerDraft: ProviderCampaignDraft): number[] {
+  const values = selectedStrings(providerDraft, "adSets[0].targeting.locales");
+  const ids = values.map((value) => {
+    if (!/^\d+$/.test(value)) {
+      throw new ProviderDraftHandoffError("A selected Meta locale must be a numeric adlocale ID.", ["adSets[0].targeting.locales"], 400);
+    }
+    return Number(value);
+  });
+  if (ids.some((value) => !Number.isSafeInteger(value) || value <= 0)) {
+    throw new ProviderDraftHandoffError("A selected Meta locale ID is outside the supported numeric range.", ["adSets[0].targeting.locales"], 400);
+  }
+  return [...new Set(ids)];
+}
+
+function mapMetaConfiguration(
+  configuration: Record<string, unknown>,
+  providerDraft: ProviderCampaignDraft,
+): Record<string, unknown> {
+  const campaign = asRecord(configuration.campaign);
+  const adSets = Array.isArray(configuration.adSets) ? configuration.adSets : [];
+  const ads = Array.isArray(configuration.ads) ? configuration.ads : [];
+  const adSet = asRecord(adSets[0]);
+  const ad = asRecord(ads[0]);
+  const targeting = asRecord(adSet.targeting);
+
+  const includedGeo = buildMetaGeoLocations(
+    selectedStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds"),
+    "adSets[0].targeting.includedGeoResourceIds",
+  );
+  const excludedGeo = buildMetaGeoLocations(
+    selectedStrings(providerDraft, "adSets[0].targeting.excludedGeoResourceIds"),
+    "adSets[0].targeting.excludedGeoResourceIds",
+  );
+  if (includedGeo) targeting.geo_locations = includedGeo;
+  if (excludedGeo) targeting.excluded_geo_locations = excludedGeo;
+
+  const locales = selectedMetaLocaleIds(providerDraft);
+  if (locales.length) targeting.locales = locales;
+
+  if (Array.isArray(targeting.locationTypes) && targeting.locationTypes.length) {
+    targeting.location_types = targeting.locationTypes;
+  }
+  delete targeting.locationTypes;
+
+  if (Array.isArray(targeting.includedCustomAudiences)) {
+    targeting.custom_audiences = targeting.includedCustomAudiences.map((id) => ({ id: String(id) }));
+  }
+  if (Array.isArray(targeting.excludedCustomAudiences)) {
+    targeting.excluded_custom_audiences = targeting.excludedCustomAudiences.map((id) => ({ id: String(id) }));
+  }
+  delete targeting.includedCustomAudiences;
+  delete targeting.excludedCustomAudiences;
+
+  if (targeting.ageMin !== undefined) targeting.age_min = targeting.ageMin;
+  if (targeting.ageMax !== undefined) targeting.age_max = targeting.ageMax;
+  if (Array.isArray(targeting.genders)) targeting.genders = targeting.genders.map((value) => Number(value));
+  if (Array.isArray(targeting.educationStatuses)) targeting.education_statuses = targeting.educationStatuses.map((value) => Number(value));
+  if (Array.isArray(targeting.relationshipStatuses)) targeting.relationship_statuses = targeting.relationshipStatuses.map((value) => Number(value));
+  if (Array.isArray(targeting.collegeYears)) targeting.college_years = targeting.collegeYears.map((value) => Number(value));
+  if (targeting.advantageAgeRangeMin !== undefined && targeting.advantageAgeRangeMax !== undefined) {
+    targeting.age_range = [Number(targeting.advantageAgeRangeMin), Number(targeting.advantageAgeRangeMax)];
+  }
+  delete targeting.ageMin;
+  delete targeting.ageMax;
+  delete targeting.educationStatuses;
+  delete targeting.relationshipStatuses;
+  delete targeting.collegeYears;
+  delete targeting.advantageAgeRangeMin;
+  delete targeting.advantageAgeRangeMax;
+  adSet.targeting = targeting;
+
+  const budget = asRecord(adSet.budget);
+  if (typeof budget.currencyCode === "string") adSet.budgetCurrency = budget.currencyCode;
+  delete adSet.budget;
+
+  const schedule = asRecord(adSet.schedule);
+  if (schedule.startTime !== undefined) adSet.startTime = schedule.startTime;
+  if (schedule.endTime !== undefined) adSet.endTime = schedule.endTime;
+  delete adSet.schedule;
+
+  if (adSet.optimizationGoal !== undefined) adSet.optimization_goal = adSet.optimizationGoal;
+  if (adSet.billingEvent !== undefined) adSet.billing_event = adSet.billingEvent;
+  if (adSet.bidStrategy !== undefined) adSet.bid_strategy = adSet.bidStrategy;
+  const bidConstraints = asRecord(adSet.bidConstraints);
+  if (bidConstraints.roasAverageFloor !== undefined) {
+    adSet.bid_constraints = { roas_average_floor: bidConstraints.roasAverageFloor };
+  }
+  delete adSet.optimizationGoal;
+  delete adSet.billingEvent;
+  delete adSet.bidStrategy;
+  delete adSet.bidConstraints;
+  if (campaign.objective !== undefined) adSet.campaignObjective = campaign.objective;
+  if (adSet.destinationType !== undefined) {
+    adSet.destinationType = adSet.destinationType;
+  }
+
+  const budgetMode = typeof campaign.budgetMode === "string" ? campaign.budgetMode : "";
+  if (budgetMode.startsWith("CAMPAIGN_")) {
+    campaign.budgetLevel = "CAMPAIGN";
+    adSet.budgetLevel = "CAMPAIGN";
+  } else if (budgetMode.startsWith("AD_SET_")) {
+    campaign.budgetLevel = "AD_SET";
+    adSet.budgetLevel = "AD_SET";
+  }
+  if (campaign.specialAdCategoryDeclaration === "NONE") campaign.specialAdCategories = [];
+  delete campaign.specialAdCategoryDeclaration;
+  delete campaign.budgetMode;
+
+  const identity = asRecord(ad.identity);
+  const destination = asRecord(ad.destination);
+  const creativeDraft = asRecord(ad.creative);
+  const destinationType = typeof adSet.destinationType === "string" ? adSet.destinationType : undefined;
+  const creative = {
+    ...creativeDraft,
+    ...(typeof identity.pageId === "string" ? { pageId: identity.pageId } : {}),
+    ...(typeof identity.instagramActorId === "string" ? { instagramActorId: identity.instagramActorId } : {}),
+    ...(destinationType ? { destinationType } : {}),
+    ...(Object.keys(destination).length || destinationType
+      ? { destination: { ...destination, ...(destinationType ? { type: destinationType } : {}) } }
+      : {}),
+  };
+  if (typeof destination.url === "string") creative.destinationUrl = destination.url;
+  if (typeof destination.instantFormId === "string") creative.instantFormId = destination.instantFormId;
+  if (typeof creativeDraft.image === "string" && /^https:\/\//i.test(creativeDraft.image)) {
+    creative.imageUrl = creativeDraft.image;
+  }
+
+  configuration.campaign = campaign;
+  configuration.adSet = adSet;
+  configuration.creative = creative;
+  configuration.ad = { ...(typeof ad.name === "string" ? { name: ad.name } : {}) };
+  delete configuration.adSets;
+  delete configuration.ads;
+  return configuration;
+}
+
 function buildConfiguration(providerDraft: ProviderCampaignDraft): Record<string, unknown> {
   if (providerDraft.readiness.state !== "READY_FOR_PROVIDER_PREFLIGHT" ||
       !providerDraft.readiness.canRunProviderValidation) {
@@ -97,7 +366,9 @@ function buildConfiguration(providerDraft: ProviderCampaignDraft): Record<string
       blocking,
     );
   }
-  return configuration;
+  return providerDraft.provider === "googleAds"
+    ? mapGoogleConfiguration(configuration, providerDraft)
+    : mapMetaConfiguration(configuration, providerDraft);
 }
 
 /**

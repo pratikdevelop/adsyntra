@@ -298,7 +298,7 @@ function buildMetaGeoLocations(values: string[], fieldPath: string): Record<stri
 }
 
 function selectedMetaLocaleIds(providerDraft: ProviderCampaignDraft): number[] {
-  const values = selectedStrings(providerDraft, "adSets[0].targeting.locales");
+  const values = selectedLookupStrings(providerDraft, "adSets[0].targeting.locales");
   const ids = values.map((value) => {
     if (!/^\d+$/.test(value)) {
       throw new ProviderDraftHandoffError("A selected Meta locale must be a numeric adlocale ID.", ["adSets[0].targeting.locales"], 400);
@@ -342,7 +342,7 @@ function mapMetaConfiguration(
     targeting.location_types = targeting.locationTypes;
   }
   delete targeting.locationTypes;
-  const flexibleSelections = selectedStrings(providerDraft, "adSets[0].targeting.flexibleSpec");
+  const flexibleSelections = selectedLookupStrings(providerDraft, "adSets[0].targeting.flexibleSpec");
   if (flexibleSelections.length) {
     const group: Record<string, Array<{ id: string; name: string }>> = {};
     const allowedFields = new Set(["interests", "behaviors"]);

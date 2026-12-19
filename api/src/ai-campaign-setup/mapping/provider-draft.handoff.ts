@@ -181,12 +181,15 @@ function mapGoogleConfiguration(
   if (Object.keys(keywords).length) configuration.keywords = keywords;
 
   const adGroup = asRecord(configuration.adGroup);
-  if (Array.isArray(adGroup.audienceCriteria)) {
-    adGroup.audienceCriteria = adGroup.audienceCriteria.map((userListResourceName) => ({
+  const selectedUserListResourceNames = selectedLookupStrings(providerDraft, "adGroup.audienceCriteria");
+  if (selectedUserListResourceNames.length) {
+    adGroup.audienceCriteria = selectedUserListResourceNames.map((userListResourceName) => ({
       type: "USER_LIST",
       userListResourceName,
     }));
     configuration.adGroup = adGroup;
+  } else {
+    delete adGroup.audienceCriteria;
   }
 
   if (providerDraft.campaignType === "DISPLAY") {

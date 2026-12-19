@@ -427,6 +427,163 @@ test("keeps Meta combinations outside the guarded live-creation allowlist previe
 });
 
 
+test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {
+  const googleTypes = [
+    { campaignType: "SEARCH", creativeApproach: "RESPONSIVE_SEARCH" },
+    { campaignType: "DISPLAY", creativeApproach: "RESPONSIVE_DISPLAY" },
+    { campaignType: "PERFORMANCE_MAX", creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP" },
+  ] as const;
+
+  for (const item of googleTypes) {
+    const blueprint = fixture();
+    blueprint.providerRecommendations.googleAds = {
+      ...blueprint.providerRecommendations.googleAds,
+      recommended: true,
+      campaignType: item.campaignType,
+      businessObjective: "SALES",
+      optimizationIntent: "CONVERSIONS",
+      creativeApproach: item.creativeApproach,
+      rationale: "Field coverage regression fixture.",
+    };
+    const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+    const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+    const paths = draft.fields.map((field) => field.path);
+    assert.equal(new Set(paths).size, paths.length, `Duplicate Google ${item.campaignType} field path`);
+    assert.equal(draft.status, "NEEDS_ACCOUNT");
+  }
+
+  const metaBlueprint = fixture();
+  metaBlueprint.providerRecommendations.metaAds = {
+    ...metaBlueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Field coverage regression fixture.",
+  };
+  const metaResolution = resolveBlueprintCampaignCapabilities(metaBlueprint, bothProviders);
+  const metaDraft = buildAiProviderCampaignDrafts(metaBlueprint, metaResolution).providers.metaAds;
+  const metaPaths = metaDraft.fields.map((field) => field.path);
+  assert.equal(new Set(metaPaths).size, metaPaths.length, "Duplicate Meta field path");
+});
+
+test("Meta guarded draft represents required Ad Set, Ad and Creative names", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  for (const path of ["adSets[0].name", "ads[0].name", "ads[0].creative.name"]) {
+    assert.equal(fieldByPath(draft, path).required, true, path);
+    assert.ok(typeof fieldByPath(draft, path).value === "string");
+    assert.equal(fieldByPath(draft, path).blocking, false);
+  }
+});
+
+test("Meta demographic controls require an explicit non-Special-Ad-Category declaration", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  for (const path of [
+    "adSets[0].targeting.ageMin",
+    "adSets[0].targeting.ageMax",
+    "adSets[0].targeting.genders",
+  ]) {
+    assert.equal(fieldByPath(draft, path).state, "CONDITIONAL");
+    assert.equal(fieldByPath(draft, path).blocking, false);
+  }
+
+  const none = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "NONE");
+  assert.equal(fieldByPath(none, "adSets[0].targeting.ageMin").editable, true);
+  assert.equal(fieldByPath(none, "adSets[0].targeting.ageMin").required, false);
+  assert.equal(fieldByPath(none, "adSets[0].targeting.ageMin").constraints?.minValue, 18);
+
+  const withAge = updateProviderDraftField(none, "adSets[0].targeting.ageMin", 25);
+  assert.equal(fieldByPath(withAge, "adSets[0].targeting.ageMin").value, 25);
+  const withGender = updateProviderDraftField(withAge, "adSets[0].targeting.genders", ["1"]);
+  assert.deepEqual(fieldByPath(withGender, "adSets[0].targeting.genders").value, ["1"]);
+
+  const category = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "CATEGORIES_APPLY");
+  assert.equal(fieldByPath(category, "adSets[0].targeting.ageMin").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(category, "adSets[0].targeting.ageMax").state, "NOT_APPLICABLE");
+  assert.equal(fieldByPath(category, "adSets[0].targeting.genders").state, "NOT_APPLICABLE");
+  assert.throws(
+    () => updateProviderDraftField(category, "adSets[0].targeting.ageMin", 25),
+    ProviderDraftFieldUpdateError,
+  );
+});
+
+test("Meta account-owned targeting and identity options are lookups, never free text", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  for (const path of [
+    "adSets[0].targeting.includedCustomAudiences",
+    "adSets[0].targeting.excludedCustomAudiences",
+    "adSets[0].targeting.locales",
+    "adSets[0].targeting.flexibleSpec",
+    "adSets[0].targeting.educationStatuses",
+    "adSets[0].targeting.relationshipStatuses",
+    "adSets[0].targeting.collegeYears",
+  ]) {
+    assert.equal(fieldByPath(draft, path).requirement, "ACCOUNT_LOOKUP_REQUIRED", path);
+    assert.equal(fieldByPath(draft, path).editable, false, path);
+  }
+});
+
+test("Meta Ad Set schedule requires an end later than the start", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  const start = updateProviderDraftField(draft, "adSets[0].schedule.startTime", "2026-12-22T10:00");
+  const invalidEnd = updateProviderDraftField(start, "adSets[0].schedule.endTime", "2026-12-22T09:00");
+  assert.equal(fieldByPath(invalidEnd, "adSets[0].schedule.endTime").state, "INVALID");
+  assert.equal(fieldByPath(invalidEnd, "adSets[0].schedule.endTime").blocking, true);
+
+  const corrected = updateProviderDraftField(invalidEnd, "adSets[0].schedule.endTime", "2026-12-22T11:00");
+  assert.equal(fieldByPath(corrected, "adSets[0].schedule.endTime").state, "PROPOSED");
+  assert.equal(fieldByPath(corrected, "adSets[0].schedule.endTime").blocking, false);
+});
+
 test("persists advertiser edits and clears AI confirmation for the edited field", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

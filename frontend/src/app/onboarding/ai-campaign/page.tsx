@@ -9,6 +9,11 @@ import type {
   CampaignStarterTemplate,
   CampaignTemplateRecommendation,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
+import AiCreativeStudio from "./ai-creative-studio";
+import type {
+  AiCampaignCreativeDraft,
+  AiCampaignCreativeGeneration,
+} from "./ai-creative-studio.types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
@@ -135,6 +140,8 @@ interface DraftEnvelope {
     researchStatus?: string;
     researchLimitations?: string[];
   };
+  aiCreative?: AiCampaignCreativeDraft;
+  creativeGeneration?: AiCampaignCreativeGeneration;
 }
 
 interface BusinessProfileResponse {
@@ -726,6 +733,16 @@ export default function OnboardingAiCampaignPage() {
                     {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
                   </div>
                 </div>
+              )}
+
+              {profile && (
+                <AiCreativeStudio
+                  runId={runId}
+                  businessName={profile.businessName}
+                  initialCreative={draft.aiCreative}
+                  initialGeneration={draft.creativeGeneration}
+                  onDraftUpdated={(updatedDraft) => setDraft(updatedDraft as DraftEnvelope)}
+                />
               )}
 
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">

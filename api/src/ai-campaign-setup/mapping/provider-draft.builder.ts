@@ -286,6 +286,12 @@ function googleFields(
       constraints: { acceptedValues: ["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"] },
       note: "The advertiser must explicitly declare whether the campaign contains EU political advertising. Never infer this from the business profile or default to 'does not contain'.",
     }),
+    field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      note: "Optional customer-account-time-zone date (YYYY-MM-DD); not AI-generated.",
+    }),
+    field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      note: "Optional customer-account-time-zone date (YYYY-MM-DD); when supplied it must be later than the start date.",
+    }),
     field("budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { minValue: 0.01 },
@@ -342,6 +348,19 @@ function googleFields(
 
   if (campaignType === "SEARCH") {
     fields.push(
+      field("campaign.networkSettings.targetGoogleSearch", "Target Google Search", "CAMPAIGN", "SYSTEM_DERIVED", true, {
+        required: true,
+        editable: false,
+        note: "Search campaigns always target Google Search.",
+      }),
+      field("campaign.networkSettings.targetSearchNetwork", "Include Search Partners", "CAMPAIGN", "ADVERTISER_REQUIRED", false, {
+        requiresConfirmation: true,
+        note: "Explicitly choose whether to extend reach to Google Search Partners.",
+      }),
+      field("campaign.networkSettings.targetContentNetwork", "Display Network expansion", "CAMPAIGN", "ADVERTISER_REQUIRED", false, {
+        requiresConfirmation: true,
+        note: "Explicitly choose whether to enable Display Network expansion for this Search campaign.",
+      }),
       field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "Research ideas only. Convert relevant themes into explicit keyword text before provider creation.",

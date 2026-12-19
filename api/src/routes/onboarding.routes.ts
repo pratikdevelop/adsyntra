@@ -954,10 +954,16 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       body.fieldPath.trim(),
       body.value,
     );
-    if (provider === "metaAds" && [
-      "ads[0].identity.pageId",
-      "ads[0].measurement.pixelOrDatasetId",
-    ].includes(body.fieldPath.trim())) {
+    const fieldPath = body.fieldPath.trim();
+    const shouldRefreshAccountResources =
+      (provider === "googleAds" && fieldPath === "campaign.targeting.locations") ||
+      (provider === "metaAds" && [
+        "ads[0].identity.pageId",
+        "ads[0].measurement.pixelOrDatasetId",
+        "adSets[0].targeting.includedGeoLocations",
+        "adSets[0].targeting.excludedGeoLocations",
+      ].includes(fieldPath));
+    if (shouldRefreshAccountResources) {
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
       updatedProviderDraft = await enrichSelectedAccountDraft(
         clerkUserId,

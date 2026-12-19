@@ -71,6 +71,9 @@ jobs:
       - name: Run focused AI campaign setup regression suite
         working-directory: api
         run: npm run test:ai-campaign-setup
+      - name: Typecheck API
+        working-directory: api
+        run: npm run typecheck
 
   frontend:
     name: Saved AI draft page lint

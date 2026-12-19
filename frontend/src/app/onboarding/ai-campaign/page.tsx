@@ -598,6 +598,51 @@ export default function OnboardingAiCampaignPage() {
       setProviderDraftSavingPath("");
     }
   };
+  const uploadPrivateAssetToProvider = async (provider: string, fieldPath: string, assetId: string) => {
+    if (provider !== "googleAds" && provider !== "metaAds") return;
+    const asset = privateImageAssets.find((item) => item.id === assetId);
+    if (!asset) return;
+    const providerLabel = provider === "googleAds" ? "Google Ads" : "Meta Ads";
+    const confirmed = window.confirm(
+      "Upload " + asset.name + " to the currently selected " + providerLabel + " account? This creates a provider media asset only; it does not create or modify a campaign.",
+    );
+    if (!confirmed) return;
+    try {
+      setProviderDraftUploadingPath(fieldPath);
+      setProviderDraftUploadError("");
+      setProviderDraftUploadNotice("");
+      setProviderPreflight(null);
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before uploading provider media.");
+      const response = await fetch(
+        API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/provider-draft/assets/upload",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ provider, fieldPath, assetId, confirm: true }),
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as DraftResponse & { warning?: string; notice?: string };
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || "Provider media upload failed (HTTP " + response.status + ").");
+      }
+      setDraft(payload.draft);
+      setProviderDraftUploadNotice(payload.notice || "The media asset was uploaded and selected in the provider draft.");
+      if (payload.warning) {
+        setProviderDraftUploadError("The provider upload succeeded, but Asset Library synchronization needs attention: " + payload.warning);
+      }
+    } catch (error) {
+      setProviderDraftUploadError(error instanceof Error ? error.message : "Unable to upload this image to the selected provider account.");
+    } finally {
+      setProviderDraftUploadingPath("");
+    }
+  };
+
   const runProviderPreflight = async () => {
     try {
       setProviderPreflightLoading(true);
@@ -871,6 +916,9 @@ export default function OnboardingAiCampaignPage() {
                                       field={item}
                                       saving={providerDraftSavingPath === item.path}
                                       onSave={(nextValue) => void saveProviderDraftField(provider, item.path, nextValue)}
+                                      privateImageAssets={privateImageAssets}
+                                      uploadingAsset={providerDraftUploadingPath === item.path}
+                                      onUploadPrivateAsset={(assetId) => void uploadPrivateAssetToProvider(provider, item.path, assetId)}
                                     />
                                     {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                     {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
@@ -884,6 +932,8 @@ export default function OnboardingAiCampaignPage() {
                     })}
                   </div>
                   {providerDraftSaveError && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftSaveError}</p>}
+                  {providerDraftUploadError && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftUploadError}</p>}
+                  {providerDraftUploadNotice && <p role="status" className="mt-2 rounded-md bg-emerald-50 p-2 text-[11px] leading-5 text-emerald-800">{providerDraftUploadNotice}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
                     AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
                   </p>

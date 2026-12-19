@@ -996,9 +996,11 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       return sendError(res, 409, "Generate and save the AI campaign draft before requesting provider validation.");
     }
 
-    const providers = (run.selectedProviders ?? []).filter(
-      (provider): provider is AiCampaignSetupProvider => provider === "googleAds" || provider === "metaAds",
-    );
+    const providers = [...new Set((run.selectedProviders ?? []).flatMap((provider) => {
+      if (provider === "google" || provider === "googleAds") return ["googleAds" as const];
+      if (provider === "meta" || provider === "metaAds") return ["metaAds" as const];
+      return [];
+    }))];
     const validationRequest = buildProviderDraftValidationRequest({
       blueprint: savedDraft.blueprint,
       providerDrafts: savedDraft.providerDrafts,

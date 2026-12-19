@@ -332,6 +332,7 @@ export interface MetaDetailedTargetingOption {
 
 interface MetaDetailedTargetingApiItem {
     id?: string | number;
+    key?: string | number;
     name?: string;
     type?: string;
     path?: string[];

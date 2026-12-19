@@ -739,6 +739,28 @@ function metaFields(
       appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
       note: "Optional explicit provider values (1=male, 2=female). Do not infer or recommend protected-trait targeting; unavailable for Special Ad Category declarations.",
     }),
+    field("adSets[0].targeting.advantageAgeRangeMin", "Advantage+ age suggestion minimum", "TARGETING", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 18, maxValue: 65 },
+      appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
+      note: "Optional Advantage+ age suggestion, not a hard targeting restriction. Must be an advertiser choice.",
+    }),
+    field("adSets[0].targeting.advantageAgeRangeMax", "Advantage+ age suggestion maximum", "TARGETING", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 18, maxValue: 65 },
+      appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
+      note: "Optional Advantage+ age suggestion, not a hard targeting restriction. Must be an advertiser choice.",
+    }),
+    field("adSets[0].promotedObject.pageId", "Promoted Page resource", "AD_SET", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: destination === "INSTANT_FORM",
+      note: "The provider Ad Set promoted_object requires the Page ID for Page-owned Instant Form lead generation. Resolve it from the selected Page; never use AI output.",
+    }),
+    field("adSets[0].promotedObject.pixelId", "Promoted Pixel / Dataset resource", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
+      note: "Resolve the selected account-owned Pixel/Dataset from the same verified measurement resource used by the campaign.",
+    }),
+    field("adSets[0].promotedObject.customEventType", "Promoted conversion event", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
+      note: "Resolve a provider-supported conversion event or Custom Conversion for this Ad Account and Pixel/Dataset.",
+    }),
     field("ads[0].identity.pageId", "Facebook Page identity", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
       note: "Resolve a Page the authenticated user can advertise for.",
@@ -940,6 +962,76 @@ function applyProviderDraftCrossFieldRules(
   }
 
   if (provider === "metaAds") {
+    const budgetMode = valueOf("campaign.budgetMode");
+    const lifetimeBudget = budgetMode === "CAMPAIGN_LIFETIME" || budgetMode === "AD_SET_LIFETIME";
+    updateField("adSets[0].schedule.endTime", (item) => {
+      if (!lifetimeBudget) {
+        const hasLifetimeMessage = item.validationMessages?.some((message) =>
+          message.includes("required for a lifetime budget"),
+        );
+        return {
+          ...item,
+          required: false,
+          state: hasLifetimeMessage ? (hasDraftValue(item.value) ? "PROPOSED" : "MISSING") : item.state,
+          blocking: hasLifetimeMessage ? false : item.blocking,
+          validationMessages: hasLifetimeMessage
+            ? item.validationMessages?.filter((message) => !message.includes("required for a lifetime budget"))
+            : item.validationMessages,
+        };
+      }
+      const missing = !hasDraftValue(item.value);
+      const existingMessages = item.validationMessages?.filter((message) =>
+        !message.includes("required for a lifetime budget"),
+      ) ?? [];
+      return {
+        ...item,
+        required: true,
+        state: missing ? "MISSING" : item.state,
+        blocking: missing || item.blocking,
+        validationMessages: missing
+          ? [...existingMessages, "An end date/time is required when using a lifetime budget."]
+          : existingMessages.length ? existingMessages : undefined,
+      };
+    });
+
+    const ageMin = valueOf("adSets[0].targeting.ageMin");
+    const ageMax = valueOf("adSets[0].targeting.ageMax");
+    const advantageAgeMin = valueOf("adSets[0].targeting.advantageAgeRangeMin");
+    const advantageAgeMax = valueOf("adSets[0].targeting.advantageAgeRangeMax");
+    const validateAgePair = (minPath: string, maxPath: string, min: ProviderDraftFieldValue, max: ProviderDraftFieldValue) => {
+      const invalid = typeof min === "number" && typeof max === "number" && min > max;
+      updateField(maxPath, (item) => {
+        const existingMessages = item.validationMessages?.filter((message) =>
+          !message.includes("minimum age cannot exceed maximum age"),
+        ) ?? [];
+        if (!invalid) {
+          return {
+            ...item,
+            validationMessages: existingMessages.length ? existingMessages : undefined,
+            state: item.state === "INVALID" && item.validationMessages?.some((message) =>
+              message.includes("minimum age cannot exceed maximum age"),
+            ) ? "PROPOSED" : item.state,
+            blocking: item.state === "INVALID" && item.validationMessages?.some((message) =>
+              message.includes("minimum age cannot exceed maximum age"),
+            ) ? false : item.blocking,
+          };
+        }
+        return {
+          ...item,
+          state: "INVALID",
+          blocking: true,
+          validationMessages: [...existingMessages, "The minimum age cannot exceed the maximum age."],
+        };
+      });
+    };
+    validateAgePair("adSets[0].targeting.ageMin", "adSets[0].targeting.ageMax", ageMin, ageMax);
+    validateAgePair(
+      "adSets[0].targeting.advantageAgeRangeMin",
+      "adSets[0].targeting.advantageAgeRangeMax",
+      advantageAgeMin,
+      advantageAgeMax,
+    );
+
     const categoryDeclaration = valueOf("campaign.specialAdCategoryDeclaration");
     if (categoryDeclaration === "CATEGORIES_APPLY") {
       for (const restrictedPath of [
@@ -1142,7 +1234,7 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
     field.path.startsWith("adSets[0].advantageAudience.")
   ) return "boolean";
   if (
-    /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax)$/.test(field.path)
+    /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(field.path)
   ) return "number";
   if (
     /(?:headlines|longHeadlines|descriptions|keywords|negativeKeywordThemes|keywordThemes|audienceThemes|audienceSignals|locations|geoLocations|finalUrls|videos|languages)$/.test(field.path)

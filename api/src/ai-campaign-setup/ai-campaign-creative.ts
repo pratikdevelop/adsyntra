@@ -123,8 +123,13 @@ export function parseOnboardingCreativeImageDataUrl(value: unknown): OnboardingC
     throw new Error("The generated image is not a supported PNG or JPEG data URL.");
   }
 
-  const mimeType = match[1] as OnboardingCreativeImage["mimeType"];
-  const encoded = match[2].replace(/\s/g, "");
+  const rawMimeType = match[1];
+  const rawEncoded = match[2];
+  if (!rawMimeType || !rawEncoded) {
+    throw new Error("The generated image data URL is incomplete.");
+  }
+  const mimeType = rawMimeType as OnboardingCreativeImage["mimeType"];
+  const encoded = rawEncoded.replace(/\s/g, "");
   const buffer = Buffer.from(encoded, "base64");
   if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
     throw new Error("The generated image is empty or exceeds the 8 MB asset limit.");

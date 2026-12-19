@@ -1913,6 +1913,26 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
     }
 
     const providers = normalizeOnboardingProviderSelection(run.selectedProviders ?? []);
+    for (const provider of providers) {
+      const providerDraft = savedDraft.providerDrafts.providers[provider];
+      const boundAccountId = String(
+        providerDraft?.fields.find((field) => field.path === "campaign.providerAccountId")?.value ?? "",
+      );
+      const selectedAccount = await AdAccountModel.findOne({
+        userId: clerkUserId,
+        provider,
+        isSelected: true,
+        status: "active",
+      }).select("externalAccountId").lean().exec();
+      if (!selectedAccount || !boundAccountId || selectedAccount.externalAccountId !== boundAccountId) {
+        return sendError(
+          res,
+          409,
+          "The selected " + (provider === "googleAds" ? "Google Ads" : "Meta Ads") +
+            " account changed after this draft was generated. Reload the provider draft and resolve its account resources before preflight.",
+        );
+      }
+    }
     const validationRequest = buildProviderDraftValidationRequest({
       blueprint: savedDraft.blueprint,
       providerDrafts: savedDraft.providerDrafts,

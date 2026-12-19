@@ -1099,7 +1099,7 @@ function buildProviderDraft(
     reasons.push("The provider draft contains duplicate field paths and cannot be reviewed safely: " + [...duplicateFieldPaths].join(", ") + ".");
   }
   if (allFields.some((item) => item.requirement === "UNSUPPORTED") &&
-      status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED") {
+      status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED" && status !== "BLOCKED") {
     status = "PREVIEW_ONLY";
   }
 
@@ -1140,7 +1140,11 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
   if (typeof field.value === "boolean") return "boolean";
   if (typeof field.value === "string") return "string";
 
-  if (field.path === "campaign.brandGuidelinesEnabled" || field.path.endsWith(".deviceExpansion")) return "boolean";
+  if (
+    field.path === "campaign.brandGuidelinesEnabled" ||
+    field.path.endsWith(".deviceExpansion") ||
+    field.path.startsWith("adSets[0].advantageAudience.")
+  ) return "boolean";
   if (
     /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax)$/.test(field.path)
   ) return "number";

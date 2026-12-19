@@ -297,6 +297,16 @@ export default function AiCreativeStudio({
                   These are text assets within this one ad creative, not separate creative variations.
                 </p>
                 <div className="mt-2 space-y-2">
+                  {activePlatform === "metaAds" && creative.metaPack?.primaryTexts?.slice(0, 4).map((value, index) => (
+                    <p key={`primary-${index}`} className="text-xs leading-5 text-slate-700">
+                      <span className="mr-1 text-slate-400">Text {index + 1}</span>{value}
+                    </p>
+                  ))}
+                  {activePlatform === "googleAds" && creative.googlePack?.longHeadlines?.slice(0, 3).map((value, index) => (
+                    <p key={`long-headline-${index}`} className="text-xs leading-5 text-slate-700">
+                      <span className="mr-1 text-slate-400">Long H{index + 1}</span>{value}
+                    </p>
+                  ))}
                   {(activePlatform === "googleAds"
                     ? creative.googlePack?.headlines
                     : creative.metaPack?.headlines)?.slice(0, 5).map((value, index) => (

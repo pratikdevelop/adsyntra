@@ -348,7 +348,7 @@ export async function generateOnboardingAiCampaignDraft(
               AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
               "You are repairing an incomplete JSON object. Return one complete JSON object matching the exact schema below. Preserve all supported facts. Add missing required fields using UNKNOWN, null, false or empty arrays as the schema allows. Do not invent business facts, evidence IDs, prices, targeting, budgets or provider resources. Keep provider recommendations conservative and set unsupported/not-selected providers to recommended=false.",
               JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
-            ].join("\\n\\n") },
+            ].join("\n\n") },
             { role: "user", content: JSON.stringify({
               task: "Repair this blueprint so it contains every required field and passes schema validation.",
               originalBlueprint: parsed,

@@ -15,10 +15,6 @@ function getGoogleAdsApiVersion(): string {
     return version;
 }
 
-function getGoogleAdsDeveloperToken(): string | undefined {
-    return process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-}
-
 function normalizeCustomerResourceName(customerId: string): string {
     const value = customerId.trim();
 
@@ -179,8 +175,6 @@ export const getCampaigns = async (
     const customerResourceName = normalizeCustomerResourceName(customerId);
     // const datePreset = normalizeDatePreset(options.datePreset);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const apiVersion = getGoogleAdsApiVersion();
 
     try {
@@ -234,7 +228,6 @@ export const getCampaigns = async (
         const headers: Record<string, string> = {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
-            ...(developerToken ? { "developer-token": developerToken } : {}),
         };
 
         // Required when accessing a client account through an MCC.
@@ -341,7 +334,6 @@ export const renameCampaign = async (
         }
 
         const accessToken = await getProviderAccessToken(userId, "googleAds");
-        const developerToken = getGoogleAdsDeveloperToken();
 
         const resourceName = `${customerId}/campaigns/${campaignId}`;
 
@@ -352,7 +344,6 @@ export const renameCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [
@@ -404,7 +395,6 @@ export const updateGoogleAdsStatus = async (
 ) => {
     try {
         const accessToken = await getProviderAccessToken(userId, "googleAds");
-        const developerToken = getGoogleAdsDeveloperToken();
         const newStatus = status.toUpperCase();
         const campaignResourceName = `${customerId}/campaigns/${campaignId}`;
         const response = await fetch(
@@ -415,7 +405,6 @@ export const updateGoogleAdsStatus = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
 
                 body: JSON.stringify({
@@ -491,8 +480,6 @@ export const removeGoogleAdsCampaign = async (
         throw new Error("Connect your Google Ads account first.");
     }
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const campaignResourceName =
         `customers/${normalizedCustomerId}/campaigns/${normalizedCampaignId}`;
 
@@ -504,7 +491,6 @@ export const removeGoogleAdsCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [

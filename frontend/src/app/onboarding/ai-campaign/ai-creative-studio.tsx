@@ -262,23 +262,33 @@ export default function AiCreativeStudio({
                 <span className="text-[10px] font-medium text-slate-400">Ad preview</span>
               </div>
 
-              {imageSrc ? (
-                <img src={imageSrc} alt="Generated campaign creative" className={isGoogleSearch ? "mx-auto max-h-48 w-full object-contain bg-slate-50" : "aspect-[4/3] w-full object-cover"} />
+              {isGoogleSearch ? (
+                <div className="space-y-2 border-b border-slate-100 p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Search result · Sponsored</p>
+                  <p className="text-sm font-semibold leading-5 text-blue-700">{form.headline}</p>
+                  <p className="text-xs leading-5 text-slate-700">{form.description}</p>
+                  <p className="text-xs leading-5 text-slate-600">{form.primaryText}</p>
+                  <span className="inline-flex rounded-md bg-slate-100 px-2.5 py-1.5 text-[10px] font-semibold text-slate-700">{ctaLabel(form.callToAction)}</span>
+                </div>
+              ) : imageSrc ? (
+                <img src={imageSrc} alt="Generated campaign creative" className="aspect-[4/3] w-full object-cover" />
               ) : (
                 <div className="flex aspect-[4/3] items-center justify-center bg-slate-100 text-xs text-slate-500">
                   {imageError || "Loading your generated image…"}
                 </div>
               )}
 
-              <div className="space-y-2 p-3">
-                <p className="text-xs leading-5 text-slate-700">{form.primaryText}</p>
-                <p className="text-base font-bold leading-6 text-slate-950">{form.headline}</p>
-                <p className="text-xs leading-5 text-slate-600">{form.description}</p>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="truncate text-[10px] text-slate-500">{creative.imageAspectRatio} · {previewFormat}</span>
-                  <span className="shrink-0 rounded-md bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800">{ctaLabel(form.callToAction)}</span>
+              {!isGoogleSearch && (
+                <div className="space-y-2 p-3">
+                  <p className="text-xs leading-5 text-slate-700">{form.primaryText}</p>
+                  <p className="text-base font-bold leading-6 text-slate-950">{form.headline}</p>
+                  <p className="text-xs leading-5 text-slate-600">{form.description}</p>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="truncate text-[10px] text-slate-500">{creative.imageAspectRatio} · {previewFormat}</span>
+                    <span className="shrink-0 rounded-md bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800">{ctaLabel(form.callToAction)}</span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
             <p className="text-[10px] leading-4 text-slate-500">
               Preview approximation for review only. Final rendering, placements and asset eligibility are determined by the advertising platform.

@@ -99,6 +99,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googlePerformanceGoal: oneOf(googleField("googlePerformanceGoal"),
       ["CONVERSIONS", "CLICKS", "IMPRESSIONS", "IMPRESSION_SHARE", "CONVERSION_VALUE"], "CONVERSIONS"),
     googleBiddingMode: oneOf(googleField("googleBiddingMode"), ["AUTOMATED", "MANUAL_CPC", "MANUAL_CPM"], "AUTOMATED"),
+    googleBudgetMode: oneOf(googleField("googleBudgetMode"), ["DAILY", "CAMPAIGN_TOTAL"], "DAILY"),
     googleDefaultCpcBid: googleField("googleDefaultCpcBid"),
     googleSearchPartners: googleField("googleSearchPartners") === "true",
     googleDisplayExpansion: googleField("googleDisplayExpansion") === "true",

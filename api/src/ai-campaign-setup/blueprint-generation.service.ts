@@ -31,7 +31,7 @@ const MAX_MODEL_EVIDENCE_SOURCES = 5;
 const WEBSITE_RESEARCH_MAX_PAGES = 3;
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
 const GROQ_REQUEST_TIMEOUT_MS = 30_000;
-const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 2_500;
+const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 4_500;
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
@@ -223,7 +223,13 @@ export async function generateOnboardingAiCampaignDraft(
     "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
     "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
     "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
-    "Return a complete object matching the compact JSON contract below. The server independently validates all fields and enum values.",
+    "Return every required top-level section. Never omit a section because information is unknown; use the schema's UNKNOWN enum, null values, empty arrays, and explicit status fields instead.",
+    "Required top-level keys, exactly: schemaVersion, status, businessProfile, research, strategy, targeting, messaging, campaignDefaults, providerRecommendations, review.",
+    "Required nested sections: businessProfile must include industry, businessModel, offerings, valueProposition, differentiators, customerProblems, serviceArea and evidenceIds; research must include status, sources, limitations and conflicts; strategy must include primaryGoal, conversionEvent, funnelStage, summary, recommendedChannels, audiences, keywordThemes, negativeKeywordThemes and confidence; targeting must include geoStatus, includedLocations, excludedLocations, languageCodes, audienceThemes, keywordThemes, requiresUserConfirmation and notes; messaging must include tone, angles, valuePropositions, headlines, primaryTexts, descriptions, callToActionSuggestions and evidenceIds; campaignDefaults must include campaignName, dailyBudgetMinor, currencyCode, budgetStatus, startDate, endDate and scheduleStatus; providerRecommendations must include BOTH googleAds and metaAds objects, even when not selected (set recommended=false and all enum fields to UNKNOWN or NOT_RECOMMENDED as appropriate); review must include readiness, blockingQuestions, warnings and requiredConfirmations.",
+    "Use null for unknown nullable values and [] for unknown list values. Do not omit keys. For each nested object, include every required property even when its value is UNKNOWN, null, false, or an empty array.",
+    "Campaign taxonomy: Google Ads campaignType candidates are SEARCH, DISPLAY, PERFORMANCE_MAX, DEMAND_GEN, SHOPPING, APP, HOTEL, LOCAL, LOCAL_SERVICES, VIDEO, SMART, TRAVEL, UNKNOWN or NOT_RECOMMENDED. Only recommend a type supported by the current AdSyntra capability registry; the registry resolves eligibility. Google Search uses responsive-search text assets; Performance Max uses an asset-group bundle; Demand Gen and Display use their supported image/video asset combinations; Shopping requires product feed/catalog context; App requires app assets; Hotel/Travel/Local/Local Services require their dedicated business/feed/account prerequisites. Do not pretend a single image satisfies all required assets.",
+    "Meta objective candidates use current outcome objectives: OUTCOME_SALES, OUTCOME_LEADS, OUTCOME_TRAFFIC, OUTCOME_AWARENESS, OUTCOME_ENGAGEMENT and OUTCOME_APP_PROMOTION. Select destination and optimization only when compatible; otherwise UNKNOWN. Meta creative formats are objective/placement dependent; single image, single video, carousel and catalog are distinct formats and must not be mixed as if interchangeable.",
+    "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
     "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
     JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
   ].join("\n\n");
@@ -309,22 +315,84 @@ export async function generateOnboardingAiCampaignDraft(
     profile.marketingContext?.workflow?.trim(),
   );
 
+  const validationContext = {
+    intake,
+    trustedEvidenceSources,
+    hasSubstantiveBusinessContext,
+    // Business-profile currency is not provider account currency. Leave it unset
+    // until the user selects a real advertising account.
+    trustedCurrencyCode: null,
+  } as const;
   let blueprint: AiCampaignBlueprint;
   try {
-    blueprint = validateAiCampaignBlueprint(parsed, {
-      intake,
-      trustedEvidenceSources,
-      hasSubstantiveBusinessContext,
-      // Business-profile currency is not provider account currency. Leave it unset
-      // until the user selects a real advertising account.
-      trustedCurrencyCode: null,
+    blueprint = validateAiCampaignBlueprint(parsed, validationContext);
+  } catch (firstError) {
+    const firstIssues = firstError && typeof firstError === "object" && "issues" in firstError
+      ? (firstError as { issues?: Array<{ path?: string; message?: string }> }).issues ?? []
+      : [];
+    console.warn("[AI Campaign Setup] Blueprint incomplete; requesting one bounded schema repair:", {
+      message: firstError instanceof Error ? firstError.message : "Validation failed",
+      issues: firstIssues.slice(0, 30),
     });
-  } catch (error) {
-    console.error("[AI Campaign Setup] Blueprint validation rejected model output:", {
-      message: error instanceof Error ? error.message : "Validation failed",
-      issues: error && typeof error === "object" && "issues" in error ? (error as { issues: unknown }).issues : undefined,
-    });
-    throw new AiCampaignDraftGenerationError("The AI draft did not pass AdSyntra's evidence and safety checks. Retry generation or continue with the template suggestions.", 502);
+
+    // One bounded repair pass: preserve model facts, fill missing contract
+    // structure with UNKNOWN/null/[] values, and never invent evidence or claims.
+    let repairedRaw: string;
+    try {
+      const repairResponse = await axios.post(
+        `${GROQ_BASE_URL.replace(/\\/+$/, "")}/chat/completions`,
+        {
+          model: GROQ_TEXT_MODEL,
+          messages: [
+            { role: "system", content: [
+              AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
+              "You are repairing an incomplete JSON object. Return one complete JSON object matching the exact schema below. Preserve all supported facts. Add missing required fields using UNKNOWN, null, false or empty arrays as the schema allows. Do not invent business facts, evidence IDs, prices, targeting, budgets or provider resources. Keep provider recommendations conservative and set unsupported/not-selected providers to recommended=false.",
+              JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
+            ].join("\\n\\n") },
+            { role: "user", content: JSON.stringify({
+              task: "Repair this blueprint so it contains every required field and passes schema validation.",
+              originalBlueprint: parsed,
+              validationIssues: firstIssues.slice(0, 60),
+              trustedIntake: intake,
+              trustedEvidenceSources,
+              researchStatus: research.status,
+              researchLimitations: research.limitations.slice(0, 4),
+            }) },
+          ],
+          temperature: 0,
+          max_completion_tokens: GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS,
+          ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
+            ? { reasoning_format: "hidden", reasoning_effort: "low" }
+            : {}),
+          response_format: { type: "json_object" },
+        },
+        {
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          timeout: GROQ_REQUEST_TIMEOUT_MS,
+        },
+      );
+      const repairedContent = repairResponse.data?.choices?.[0]?.message?.content;
+      if (typeof repairedContent !== "string" || !repairedContent.trim()) {
+        throw new Error("The AI provider returned an empty schema-repair response.");
+      }
+      repairedRaw = repairedContent;
+    } catch (repairError) {
+      console.error("[AI Campaign Setup] Blueprint schema repair request failed:", repairError);
+      throw new AiCampaignDraftGenerationError("The AI could not complete the campaign blueprint structure. No campaign draft was saved.", 502);
+    }
+
+    try {
+      blueprint = validateAiCampaignBlueprint(parseModelJson(repairedRaw), validationContext);
+    } catch (repairValidationError) {
+      const repairIssues = repairValidationError && typeof repairValidationError === "object" && "issues" in repairValidationError
+        ? (repairValidationError as { issues?: unknown }).issues
+        : undefined;
+      console.error("[AI Campaign Setup] Blueprint schema repair still failed validation:", {
+        message: repairValidationError instanceof Error ? repairValidationError.message : "Validation failed",
+        issues: repairIssues,
+      });
+      throw new AiCampaignDraftGenerationError("The AI campaign blueprint remained incomplete after one automatic repair. No campaign draft was saved.", 502);
+    }
   }
 
   const capabilityResolution = resolveBlueprintCampaignCapabilities(blueprint, intake);

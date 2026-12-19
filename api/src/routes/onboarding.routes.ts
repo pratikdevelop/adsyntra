@@ -252,8 +252,12 @@ async function enrichSelectedAccountDraft(
     metaLookup(context, `${context.adAccountId}/customaudiences`, "id,name,subtype,operation_status,delivery_status", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/saved_audiences`, "id,name", 200).catch(() => []),
   ]);
+  const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
+  const metaExcludedValue = draftFieldValue(draft, "adSets[0].targeting.excludedGeoLocations");
+  const metaIncludedNames = Array.isArray(metaIncludedValue) ? metaIncludedValue.filter((item): item is string => typeof item === "string") : blueprint.targeting.includedLocations.map((item) => item.name);
+  const metaExcludedNames = Array.isArray(metaExcludedValue) ? metaExcludedValue.filter((item): item is string => typeof item === "string") : blueprint.targeting.excludedLocations.map((item) => item.name);
   const searchMetaGeoOptions = async (names: string[]) => {
-    const normalized = names.map((item) => item.trim()).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
+    const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
     const results = await Promise.all(normalized.map(async (query) => Promise.all(["country", "region", "city", "zip"].map((type) => searchMetaLocations(userId, { query, type, limit: 25 }).catch(() => null)))));
     return results.flat(2).flatMap((result) => result?.locations ?? []).filter((item) => item.key).map((item) => {
       const locationType = String(item.type ?? "").toLowerCase();
@@ -261,8 +265,8 @@ async function enrichSelectedAccountDraft(
     }).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   };
   const [includedGeoOptions, excludedGeoOptions, localeOptions] = await Promise.all([
-    searchMetaGeoOptions(blueprint.targeting.includedLocations.map((item) => item.name)),
-    searchMetaGeoOptions(blueprint.targeting.excludedLocations.map((item) => item.name)),
+    searchMetaGeoOptions(metaIncludedNames),
+    searchMetaGeoOptions(metaExcludedNames),
     draft.fields.some((item) => item.path === "adSets[0].targeting.locales")
       ? searchMetaLocales(userId, { limit: 100 }).then((result) => result.locales.map((item) => ({ value: item.id, label: item.name }))).catch(() => [])
       : Promise.resolve([]),

@@ -2710,7 +2710,7 @@ function CampaignBuilder({
   const [googlePerformanceGoal, setGooglePerformanceGoal] =
     useState<GooglePerformanceGoal>(prefill.googlePerformanceGoal);
   const [googleBudgetMode, setGoogleBudgetMode] =
-    useState<GoogleBudgetMode>("DAILY");
+    useState<GoogleBudgetMode>(prefill.googleBudgetMode);
   const [googleDailyBudget, setGoogleDailyBudget] = useState(prefill.googleDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDailyBudget);
   const [googleCampaignTotalBudget, setGoogleCampaignTotalBudget] =
     useState(prefill.googleCampaignTotalBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleCampaignTotalBudget);

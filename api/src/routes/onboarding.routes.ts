@@ -39,7 +39,7 @@ import type {
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup/ai-campaign-setup.types.js";
 import type { AiProviderCampaignDrafts } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
-import { buildProviderDraftValidationRequest, ProviderDraftHandoffError } from "../ai-campaign-setup/mapping/provider-draft.handoff.js";
+import { buildProviderDraftValidationRequest, normalizeOnboardingProviderSelection, ProviderDraftHandoffError } from "../ai-campaign-setup/mapping/provider-draft.handoff.js";
 import {
   AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS,
   isAiCampaignDraftGenerationLeaseExpired,
@@ -997,13 +997,7 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       return sendError(res, 409, "Generate and save the AI campaign draft before requesting provider validation.");
     }
 
-    const providers: AiCampaignSetupProvider[] = [...new Set(
-      (run.selectedProviders ?? []).flatMap((provider): AiCampaignSetupProvider[] => {
-        if (provider === "google") return ["googleAds"];
-        if (provider === "meta") return ["metaAds"];
-        return [];
-      }),
-    )];
+    const providers = normalizeOnboardingProviderSelection(run.selectedProviders ?? []);
     const validationRequest = buildProviderDraftValidationRequest({
       blueprint: savedDraft.blueprint,
       providerDrafts: savedDraft.providerDrafts,

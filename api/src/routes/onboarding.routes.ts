@@ -217,9 +217,14 @@ async function normalizeOnboardingGoogleImage(
       position: target.brandMark ? "centre" : sharp.strategy.attention,
       ...(target.brandMark ? { background: { r: 0, g: 0, b: 0, alpha: 0 } } : {}),
     });
-  const normalized = target.brandMark
-    ? await pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer()
-    : await pipeline.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  let normalized: Buffer;
+  try {
+    normalized = target.brandMark
+      ? await pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer()
+      : await pipeline.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  } catch {
+    throw new ProviderAssetUploadError("The selected Asset Library image could not be normalized for Google Ads.");
+  }
   if (!normalized.length || normalized.length > 5 * 1024 * 1024) {
     throw new ProviderAssetUploadError("The normalized Google Ads image must not exceed 5 MB.");
   }
@@ -242,9 +247,15 @@ async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
       throw new ProviderAssetUploadError("The selected Asset Library file is not a supported image.");
     }
   } catch (error) {
-    throw new Error(error instanceof Error ? error.message : "The selected Asset Library image is invalid.");
+    if (error instanceof ProviderAssetUploadError) throw error;
+    throw new ProviderAssetUploadError(error instanceof Error ? error.message : "The selected Asset Library image is invalid.");
   }
-  const normalized = await pipeline.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+  let normalized: Buffer;
+  try {
+    normalized = await pipeline.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+  } catch {
+    throw new ProviderAssetUploadError("The selected Asset Library image could not be normalized for Meta Ads.");
+  }
   if (!normalized.length || normalized.length > 20 * 1024 * 1024) {
     throw new ProviderAssetUploadError("The normalized Meta Ads image must not exceed 20 MB.");
   }

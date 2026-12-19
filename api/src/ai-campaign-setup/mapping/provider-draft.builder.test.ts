@@ -66,6 +66,11 @@ test("builds a provider-specific Search draft without inventing budget or accoun
     "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
     "CONTAINS_EU_POLITICAL_ADVERTISING",
   ]);
+  assert.equal(fieldByPath(search, "campaign.schedule.startDate").required, false);
+  assert.equal(fieldByPath(search, "campaign.networkSettings.targetGoogleSearch").value, true);
+  assert.equal(fieldByPath(search, "campaign.networkSettings.targetGoogleSearch").editable, false);
+  assert.equal(fieldByPath(search, "campaign.networkSettings.targetSearchNetwork").requiresConfirmation, true);
+  assert.equal(fieldByPath(search, "campaign.networkSettings.targetContentNetwork").requiresConfirmation, true);
   assert.equal(fieldByPath(search, "locations.geoTargetConstants").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.ok(fieldByPath(search, "campaign.biddingStrategy").constraints?.acceptedValues?.length);
   assert.equal(fieldByPath(search, "campaign.biddingOptions.targetCpa").required, false);

@@ -247,13 +247,6 @@ function mapGoogleConfiguration(
     const campaignLandscapeLogoNames = selectedLookupStrings(providerDraft, "campaign.branding.landscapeLogoAssetResourceNames");
     selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.marketingImageAssetResourceNames");
     selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames");
-    if (landscapeMarketingImages.length + squareMarketingImages.length > 20) {
-      throw new ProviderDraftHandoffError(
-        "Performance Max asset groups support at most 20 combined landscape and square marketing images.",
-        ["assetGroups[0].landscapeMarketingImages", "assetGroups[0].squareMarketingImages"],
-        400,
-      );
-    }
     const brandGuidelinesEnabled = campaign.brandGuidelinesEnabled !== false;
     const logoCount = brandGuidelinesEnabled
       ? campaignLogoNames.length + campaignLandscapeLogoNames.length

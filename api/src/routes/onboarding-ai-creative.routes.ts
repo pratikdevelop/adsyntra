@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { Types } from "mongoose";
 import { getAuth } from "@clerk/express";
+import { rateLimit } from "express-rate-limit";
 import { imageSize } from "image-size";
 
 import BusinessProfileModel from "../models/business-profile.model.js";
@@ -22,6 +23,16 @@ import type { OnboardingCreativePlatform } from "../ai-campaign-setup/ai-campaig
 import type { GeneratedVariation } from "../types/ai-creative.types.js";
 
 const router = Router();
+const aiCreativeLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 4,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many AI creative generation requests. Please wait before retrying.",
+  },
+});
 
 function getAuthenticatedUserId(req: Request): string | null {
   const auth = getAuth(req);
@@ -82,7 +93,14 @@ function buildCreativeSaveRecord(input: {
     headline: nonEmptyString(input.variation.headline, "Explore what makes us different.").slice(0, 100),
     primaryText: nonEmptyString(input.variation.primaryText, "Discover more about our products and services.").slice(0, 1_000),
     description: getCreativeDescription(input.variation, input.blueprint),
-    callToAction: nonEmptyString(input.variation.callToAction, "LEARN_MORE").slice(0, 80),
+    callToAction: (() => {
+      const value = nonEmptyString(input.variation.callToAction, "LEARN_MORE")
+        .toUpperCase()
+        .replace(/\\s+/g, "_");
+      return ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"].includes(value)
+        ? value
+        : "LEARN_MORE";
+    })(),
     imageAssetId: input.asset.id,
     imageContentUrl: input.asset.contentUrl || `/api/assets/${input.asset.id}/content`,
     imageMimeType: media.mimeType,
@@ -102,7 +120,7 @@ function buildCreativeSaveRecord(input: {
 }
 
 /* Generate and persist exactly one onboarding creative. */
-router.post("/runs/:runId/ai-creative", async (req: Request, res: Response) => {
+router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
   if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");

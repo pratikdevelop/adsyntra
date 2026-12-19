@@ -76,7 +76,7 @@ jobs:
       - name: Focused provider-draft handoff typecheck
         working-directory: api
         run: >-
-          npx tsc --noEmit --skipLibCheck --strict
+          npx tsc --ignoreConfig --noEmit --skipLibCheck --strict
           --target ES2022 --module NodeNext --moduleResolution NodeNext
           --types node
           src/ai-campaign-setup/mapping/provider-draft.handoff.ts

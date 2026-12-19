@@ -612,7 +612,7 @@ test("creative format catalog is provider- and placement-aware", () => {
     if (campaign.googleAds) {
       for (const group of campaign.googleAds.adGroups) {
         for (const ad of group.ads) {
-          const formats = ad.creativeFormats;
+          const formats = ad.creativeFormats ?? [];
           for (const format of formats) {
             assert.deepEqual(format.copyRequirements, format.provider === "googleAds"
               ? {

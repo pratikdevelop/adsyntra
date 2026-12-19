@@ -278,6 +278,15 @@ export default function AiCreativeStudio({
                 </div>
               )}
 
+              {isGoogleSearch && imageSrc && (
+                <div className="border-t border-slate-100 p-3">
+                  <img src={imageSrc} alt="Generated campaign image asset" className="max-h-52 w-full rounded-lg object-contain bg-slate-50" />
+                  <p className="mt-2 text-[10px] leading-4 text-slate-500">
+                    Generated image asset saved with this creative. Google Search text ads do not display this image in the search-result preview.
+                  </p>
+                </div>
+              )}
+
               {!isGoogleSearch && (
                 <div className="space-y-2 p-3">
                   <p className="text-xs leading-5 text-slate-700">{form.primaryText}</p>

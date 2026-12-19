@@ -345,7 +345,7 @@ export async function generateOnboardingAiCampaignDraft(
       properties?: Record<string, unknown>;
     };
     const repairSections = [...new Set(firstIssues.flatMap((issue) => {
-      const match = typeof issue.path === "string" ? /^\\$\\.([A-Za-z][A-Za-z0-9_]*)/.exec(issue.path) : null;
+      const match = typeof issue.path === "string" ? /^\$\.([A-Za-z][A-Za-z0-9_]*)/.exec(issue.path) : null;
       return match?.[1] ? [match[1]] : [];
     }))].filter((key) => Boolean(schemaRoot.properties?.[key]));
     if (repairSections.length === 0) {

@@ -305,6 +305,10 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return res.status(200).json({ success: true, draft: run.aiCampaignDraft, reused: true });
     }
 
+    if (run.status === "completed") {
+      return sendError(res, 409, "This onboarding session is already complete. Start a new campaign from your workspace.");
+    }
+
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) return sendError(res, 409, "Save your business profile before generating an AI campaign draft.");
 
@@ -316,6 +320,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         _id: req.params.runId,
         clerkUserId,
         mode: "beginner",
+        status: { $ne: "completed" },
         $or: [
           { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
           { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
@@ -341,6 +346,10 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         _id: req.params.runId,
         clerkUserId,
       }).lean().exec();
+
+      if (latestRun?.status === "completed") {
+        return sendError(res, 409, "This onboarding session is already complete. Start a new campaign from your workspace.");
+      }
 
       // A concurrent request may have completed after the initial read.
       if (latestRun?.aiCampaignDraft && !regenerate) {
@@ -374,6 +383,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         clerkUserId,
         "aiCampaignDraftGeneration.requestId": generationRequestId,
         "aiCampaignDraftGeneration.status": "GENERATING",
+        status: { $ne: "completed" },
       },
       {
         $set: {
@@ -686,13 +696,69 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     ) {
       return sendError(res, 409, "Your AI campaign draft is still being generated. Wait for it to finish before completing onboarding.");
     }
+
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-    if (!profile) return sendError(res, 409, "Save your business profile before completing onboarding.");
-    run.businessProfileId = profile._id;
-    run.status = "completed";
-    run.currentStep = "workspace";
-    await run.save();
-    return res.status(200).json({ success: true, run, connectionsDeferred: true });
+    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
+
+    const generationToInvalidate = run.aiCampaignDraftGeneration?.status === "GENERATING"
+      ? {
+          requestId: run.aiCampaignDraftGeneration.requestId,
+          startedAt: run.aiCampaignDraftGeneration.startedAt,
+        }
+      : null;
+    const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
+
+    // The completion CAS succeeds only if there is no fresh generation lease.
+    // If another request reclaimed an expired lease after the read above, this
+    // update fails and the user can retry after that request has settled.
+    const completedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: req.params.runId,
+        clerkUserId,
+        mode: "beginner",
+        $or: [
+          { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+          { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+          { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          businessProfileId: profile._id,
+          status: "completed",
+          currentStep: "workspace",
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!completedRun) {
+      return sendError(res, 409, "Your AI campaign draft is being generated or the onboarding session changed. Reload the session and try again.");
+    }
+
+    // Invalidate only the exact expired lease observed above. The requestId guard
+    // prevents this cleanup from clobbering a newer or already-succeeded generation.
+    if (generationToInvalidate) {
+      await OnboardingRunModel.updateOne(
+        {
+          _id: req.params.runId,
+          clerkUserId,
+          status: "completed",
+          "aiCampaignDraftGeneration.requestId": generationToInvalidate.requestId,
+          "aiCampaignDraftGeneration.status": "GENERATING",
+        },
+        {
+          $set: {
+            "aiCampaignDraftGeneration.status": "FAILED",
+            "aiCampaignDraftGeneration.completedAt": new Date(),
+            "aiCampaignDraftGeneration.lastError": "Generation lease expired before onboarding was completed.",
+          },
+        },
+      ).exec();
+    }
+
+    const finalRun = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).lean().exec();
+    return res.status(200).json({ success: true, run: finalRun ?? completedRun, connectionsDeferred: true });
   } catch (error) {
     console.error("Failed to complete beginner onboarding:", error);
     return sendError(res, 500, "Unable to complete onboarding right now.");

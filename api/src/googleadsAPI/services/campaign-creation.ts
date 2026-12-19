@@ -26,6 +26,7 @@ import type {
     GoogleAdsCampaignConfig,
     GoogleAdsCreatedResource,
     GoogleAdsCreationContext,
+    GoogleEuPoliticalAdvertisingStatus,
     GoogleAdsKeywordCreationResult,
     GoogleAdsKeywordInput,
     GoogleAdsProximityTargetInput,
@@ -93,6 +94,23 @@ export class GoogleAdsCreationError extends Error {
         this.name = "GoogleAdsCreationError";
     }
 }
+
+export function validateGoogleEuPoliticalAdvertisingStatus(
+    value: unknown,
+    campaignTypeLabel = "Google Ads",
+): GoogleEuPoliticalAdvertisingStatus {
+    if (
+        value !== "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING" &&
+        value !== "CONTAINS_EU_POLITICAL_ADVERTISING"
+    ) {
+        throw new GoogleAdsCreationError(
+            `A valid EU political advertising declaration is required for ${campaignTypeLabel} campaigns.`,
+            400,
+        );
+    }
+    return value;
+}
+
 
 const GOOGLE_ADS_CAMPAIGN_CONFIG: Record<
     GoogleAdsCampaignType,
@@ -563,10 +581,10 @@ export function buildGoogleAdsSearchCampaignOperation(
 
     // 3. Validate Search bidding strategy
 
-    const politicalStatus = input.containsEuPoliticalAdvertising;
-    if (!["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"].includes(politicalStatus)) {
-        throw new GoogleAdsCreationError("A valid EU political advertising declaration is required for Google Search campaigns.", 400);
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.containsEuPoliticalAdvertising,
+        "Google Search",
+    );
 
     if (
         !input.networkSettings ||
@@ -2216,11 +2234,10 @@ export async function createGoogleAdsPerformanceMaxCampaignFlow(
     });
 
     // Campaign and mandatory CampaignAsset resources must be in the same request.
-    const politicalStatus = input.campaign.containsEuPoliticalAdvertising;
-
-    if (!["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"].includes(politicalStatus)) {
-        throw new GoogleAdsCreationError("Invalid EU political advertising declaration.", 400);
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Performance Max",
+    );
 
     const campaignPayload: Record<string, unknown> = {
         resourceName: campaignResourceName,
@@ -3105,6 +3122,11 @@ export async function createGoogleAdsCampaign(
         );
     }
 
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.containsEuPoliticalAdvertising,
+        campaignType,
+    );
+
     // 3. Validate budget resource name
 
     const budgetPrefix = `customers/${context.customerId}/campaignBudgets/`;
@@ -3170,7 +3192,7 @@ export async function createGoogleAdsCampaign(
 
         campaignBudget: budgetResourceName,
 
-        containsEuPoliticalAdvertising: input.containsEuPoliticalAdvertising,
+        containsEuPoliticalAdvertising: politicalStatus,
         brandGuidelinesEnabled:
             campaignType === "PERFORMANCE_MAX" ? false : undefined,
         ...biddingConfig,
@@ -4944,14 +4966,10 @@ export async function createGoogleAdsDisplayCampaignFlow(
         "CONTAINS_EU_POLITICAL_ADVERTISING",
     ];
 
-    const politicalStatus = input.campaign.containsEuPoliticalAdvertising;
-
-    if (!allowedPoliticalStatuses.includes(politicalStatus)) {
-        throw new GoogleAdsCreationError(
-            "Invalid EU political advertising declaration.",
-            400,
-        );
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Display",
+    );
 
     // 6. Validate Ad Group.
 

@@ -214,7 +214,7 @@ export default function OnboardingAiCampaignPage() {
   const [providerPreflight, setProviderPreflight] = useState<{
     overallStatus?: string;
     checkedAt?: string;
-    providers?: Array<{ provider?: string; status?: string; message?: string; accountMessage?: string; warnings?: string[] }>;
+    providers?: Array<{ provider?: string; status?: string; message?: string; accountMessage?: string; warnings?: string[]; checks?: Array<{ id?: string; label?: string; status?: string; message?: string }> }>;
   } | null>(null);
   const [draftError, setDraftError] = useState("");
   const [templateError, setTemplateError] = useState("");
@@ -693,6 +693,7 @@ export default function OnboardingAiCampaignPage() {
                             <div key={item.provider ?? index} className="rounded-md border border-slate-200 bg-white p-2">
                               <p className="text-[11px] font-semibold text-slate-900">{labelProvider(item.provider ?? "Provider")} · {statusLabel(item.status)}</p>
                               {(item.message || item.accountMessage) && <p className="mt-1 text-[10px] leading-4 text-slate-600">{item.message || item.accountMessage}</p>}
+                              {item.checks?.length ? <ul className="mt-2 space-y-1 text-[10px] leading-4 text-slate-600">{item.checks.map((check, checkIndex) => <li key={check.id ?? checkIndex}><span className="font-semibold">{check.label}: {statusLabel(check.status)}</span> — {check.message}</li>)}</ul> : null}
                               {item.warnings?.length ? <ul className="mt-1 list-disc pl-4 text-[10px] leading-4 text-amber-800">{item.warnings.slice(0, 3).map((warning, warningIndex) => <li key={warningIndex}>{warning}</li>)}</ul> : null}
                             </div>
                           ))}

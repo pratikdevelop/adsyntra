@@ -253,21 +253,25 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
     if (conditionField.value === null) {
       return {
         ...item,
+        value: Array.isArray(item.value) ? [] : null,
         required: false,
         state: "CONDITIONAL",
         blocking: false,
         editable: false,
         requiresConfirmation: false,
+        validationMessages: undefined,
       };
     }
     if (conditionField.value !== item.appliesWhen.equals) {
       return {
         ...item,
+        value: Array.isArray(item.value) ? [] : null,
         required: false,
         state: "NOT_APPLICABLE",
         blocking: false,
         editable: false,
         requiresConfirmation: false,
+        validationMessages: undefined,
       };
     }
 
@@ -753,18 +757,15 @@ function metaFields(
     }),
     field("adSets[0].targeting.ageMin", "Minimum age", "TARGETING", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 18, maxValue: 65 },
-      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
-      note: "Optional explicit hard age restriction. Never infer age from the business profile; unavailable for Special Ad Category declarations.",
+      note: "Optional explicit hard age restriction. Never infer age from the business profile; restricted Meta categories can prohibit this field.",
     }),
     field("adSets[0].targeting.ageMax", "Maximum age", "TARGETING", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 18, maxValue: 65 },
-      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
-      note: "Optional explicit hard age restriction. Never infer age from the business profile; unavailable for Special Ad Category declarations.",
+      note: "Optional explicit hard age restriction. Never infer age from the business profile; restricted Meta categories can prohibit this field.",
     }),
     field("adSets[0].targeting.genders", "Gender restrictions", "TARGETING", "ADVERTISER_REQUIRED", [], {
       constraints: { maxItems: 2, acceptedValues: ["1", "2"] },
-      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
-      note: "Optional explicit provider values (1=male, 2=female). Do not infer or recommend protected-trait targeting; unavailable for Special Ad Category declarations.",
+      note: "Optional advertiser-supplied provider values (1=male, 2=female). Do not infer or recommend protected-trait targeting. Some Meta categories prohibit this field.",
     }),
     field("adSets[0].targeting.advantageAgeRangeMin", "Advantage+ age suggestion minimum", "TARGETING", "ADVERTISER_REQUIRED", null, {
       constraints: { minValue: 18, maxValue: 65 },
@@ -1035,23 +1036,83 @@ function applyProviderDraftCrossFieldRules(
     validateAgePair("adSets[0].targeting.advantageAgeRangeMax", advantageAgeMin, advantageAgeMax);
 
     const categoryDeclaration = valueOf("campaign.specialAdCategoryDeclaration");
-    if (categoryDeclaration === "CATEGORIES_APPLY") {
-      for (const restrictedPath of [
-        "adSets[0].targeting.ageMin",
-        "adSets[0].targeting.ageMax",
-        "adSets[0].targeting.genders",
-      ]) {
-        updateField(restrictedPath, (item) => ({
+    const selectedSpecialCategories = valueOf("campaign.specialAdCategories");
+    const restrictedSpecialCategories = new Set([
+      "HOUSING",
+      "EMPLOYMENT",
+      "CREDIT",
+      "FINANCIAL_PRODUCTS_SERVICES",
+    ]);
+    const hasRestrictedSpecialCategory = Array.isArray(selectedSpecialCategories) &&
+      selectedSpecialCategories.some((category) =>
+        typeof category === "string" && restrictedSpecialCategories.has(category.toUpperCase()),
+      );
+    const categoryDecisionPending =
+      categoryDeclaration === null ||
+      (categoryDeclaration === "CATEGORIES_APPLY" &&
+        (!Array.isArray(selectedSpecialCategories) || selectedSpecialCategories.length === 0));
+
+    const categoryConditionalPaths = [
+      "adSets[0].targeting.ageMin",
+      "adSets[0].targeting.ageMax",
+      "adSets[0].targeting.genders",
+      "adSets[0].targeting.advantageAgeRangeMin",
+      "adSets[0].targeting.advantageAgeRangeMax",
+      "adSets[0].targeting.flexibleSpec",
+      "adSets[0].targeting.educationStatuses",
+      "adSets[0].targeting.relationshipStatuses",
+      "adSets[0].targeting.collegeYears",
+      "adSets[0].placements.deviceExpansion",
+      "adSets[0].advantageAudience.ageAsSuggestion",
+      "adSets[0].advantageAudience.genderAsSuggestion",
+    ];
+
+    for (const restrictedPath of categoryConditionalPaths) {
+      updateField(restrictedPath, (item) => {
+        if (categoryDecisionPending) {
+          return {
+            ...item,
+            value: Array.isArray(item.value) ? [] : null,
+            required: false,
+            state: "CONDITIONAL",
+            blocking: false,
+            editable: false,
+            requiresConfirmation: false,
+            validationMessages: undefined,
+            note: "Choose whether a Special Ad Category applies and select the applicable category before configuring this targeting option.",
+          };
+        }
+
+        if (hasRestrictedSpecialCategory) {
+          return {
+            ...item,
+            value: Array.isArray(item.value) ? [] : null,
+            required: false,
+            state: "NOT_APPLICABLE",
+            blocking: false,
+            editable: false,
+            requiresConfirmation: false,
+            validationMessages: undefined,
+            note: "This targeting option is unavailable for Housing, Employment, Credit and Financial Products & Services Special Ad Categories.",
+          };
+        }
+
+        const hasValue = hasDraftValue(item.value);
+        const isLookup = item.requirement === "ACCOUNT_LOOKUP_REQUIRED";
+        return {
           ...item,
           required: false,
-          state: "NOT_APPLICABLE",
+          state: isLookup ? "LOOKUP_PENDING" : hasValue ? "PROPOSED" : "MISSING",
           blocking: false,
-          editable: false,
-          requiresConfirmation: false,
+          editable: item.resource !== "ASSET" &&
+            item.requirement !== "SYSTEM_DERIVED" &&
+            item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" &&
+            item.requirement !== "UNSUPPORTED",
+          requiresConfirmation: item.requirement === "AI_PROPOSABLE" && hasValue,
           validationMessages: undefined,
-          note: "This field is not available when a Special Ad Category is declared.",
-        }));
-      }
+          note: "Optional only where permitted by the selected Meta objective, Special Ad Category and account policy.",
+        };
+      });
     }
 
     const strategy = valueOf("adSets[0].bidStrategy");

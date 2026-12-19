@@ -175,6 +175,13 @@ export async function generateOnboardingAiCampaignDraft(
         409,
       );
     }
+    const existingUserEvidence = existingBlueprint.research.sources.find((source) => source.kind === "USER_INPUT");
+    if (existingUserEvidence?.summary !== buildProfileEvidenceSummary(profile).slice(0, 1_800)) {
+      throw new AiCampaignDraftGenerationError(
+        "Your saved business context has changed since this blueprint was generated. Regenerate the full AI draft before refining a section.",
+        409,
+      );
+    }
     // A targeted refinement reuses the original server-created evidence bundle.
     // It does not repeat website research or invent replacement evidence IDs.
     trustedEvidenceSources = existingBlueprint.research.sources;

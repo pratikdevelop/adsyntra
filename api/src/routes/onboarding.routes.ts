@@ -1,4 +1,6 @@
 import { Router, type Request, type Response } from "express";
+import { readFile } from "node:fs/promises";
+import sharp from "sharp";
 import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
@@ -6,13 +8,15 @@ import { rateLimit } from "express-rate-limit";
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
-import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
+import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
+import { uploadMetaAdsImageAsset } from "../metaadsAPI/services/meta-ads-image-upload.service.js";
 import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
 import { getGoogleAdsAudiences, getGoogleAdsLanguages, searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
 import { listGoogleAdsAssets } from "../googleadsAPI/services/asset-library.js";
 import { searchMetaDetailedTargeting, searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
 import { listMetaAdsAssets } from "../metaadsAPI/services/asset-library.js";
+import { getAssetContent, syncProviderAsset } from "../services/asset-library.service.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
   parseBusinessProfile,
@@ -118,6 +122,145 @@ function recommendedDailyBudget(
   const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
   const amount = Math.round((monthly / count / 30.4) * 100) / 100;
   return amount >= 0.01 ? amount : undefined;
+}
+
+type OnboardingGoogleImageField =
+  | "DISPLAY_LANDSCAPE"
+  | "DISPLAY_SQUARE"
+  | "MARKETING_IMAGE"
+  | "SQUARE_MARKETING_IMAGE"
+  | "LOGO"
+  | "LANDSCAPE_LOGO";
+
+const ONBOARDING_GOOGLE_IMAGE_FIELDS: Record<string, OnboardingGoogleImageField> = {
+  "adCreativeDraft.imageAssets.marketingImageAssetResourceNames": "DISPLAY_LANDSCAPE",
+  "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames": "DISPLAY_SQUARE",
+  "assetGroups[0].landscapeMarketingImages": "MARKETING_IMAGE",
+  "assetGroups[0].squareMarketingImages": "SQUARE_MARKETING_IMAGE",
+  "assetGroups[0].mediaAssets.logoAssetResourceNames": "LOGO",
+  "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames": "LANDSCAPE_LOGO",
+  "campaign.branding.logoAssetResourceNames": "LOGO",
+  "campaign.branding.landscapeLogoAssetResourceNames": "LANDSCAPE_LOGO",
+};
+
+async function normalizeOnboardingGoogleImage(
+  buffer: Buffer,
+  fileName: string,
+  fieldType: OnboardingGoogleImageField,
+) {
+  const targetByType: Record<OnboardingGoogleImageField, {
+    width: number;
+    height: number;
+    minWidth: number;
+    minHeight: number;
+    brandMark: boolean;
+  }> = {
+    DISPLAY_LANDSCAPE: { width: 1200, height: 628, minWidth: 600, minHeight: 314, brandMark: false },
+    DISPLAY_SQUARE: { width: 1200, height: 1200, minWidth: 300, minHeight: 300, brandMark: false },
+    MARKETING_IMAGE: { width: 1200, height: 628, minWidth: 600, minHeight: 314, brandMark: false },
+    SQUARE_MARKETING_IMAGE: { width: 1200, height: 1200, minWidth: 300, minHeight: 300, brandMark: false },
+    LOGO: { width: 1200, height: 1200, minWidth: 128, minHeight: 128, brandMark: true },
+    LANDSCAPE_LOGO: { width: 1200, height: 300, minWidth: 512, minHeight: 128, brandMark: true },
+  };
+  const target = targetByType[fieldType];
+  let metadata: sharp.Metadata;
+  try {
+    metadata = await sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).metadata();
+  } catch {
+    throw new Error("The selected Asset Library file is not a valid readable image.");
+  }
+  if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif"].includes(metadata.format ?? "")) {
+    throw new Error("Provider image upload supports valid JPEG, PNG, WebP or GIF source images.");
+  }
+  const swaps = [5, 6, 7, 8].includes(metadata.orientation ?? 1);
+  const sourceWidth = swaps ? metadata.height! : metadata.width;
+  const sourceHeight = swaps ? metadata.width! : metadata.height;
+  if (target.brandMark) {
+    if (sourceWidth < target.minWidth || sourceHeight < target.minHeight) {
+      throw new Error(`The selected ${fieldType} is too small. At least ${target.minWidth}×${target.minHeight} source pixels are required.`);
+    }
+  } else {
+    const ratio = target.width / target.height;
+    const cropWidth = Math.min(sourceWidth, sourceHeight * ratio);
+    const cropHeight = Math.min(sourceHeight, sourceWidth / ratio);
+    if (cropWidth < target.minWidth || cropHeight < target.minHeight) {
+      throw new Error(`The selected ${fieldType} is too small after cropping. At least ${target.minWidth}×${target.minHeight} retained pixels are required.`);
+    }
+  }
+  const baseName = fileName.replace(/\\.[^/.]+$/, "") || "campaign-image";
+  const extension = target.brandMark ? "png" : "jpg";
+  const normalizedFileName = `${baseName}-${fieldType.toLowerCase()}-google.${extension}`;
+  const pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 })
+    .rotate()
+    .resize(target.width, target.height, {
+      fit: target.brandMark ? "contain" : "cover",
+      position: target.brandMark ? "centre" : sharp.strategy.attention,
+      ...(target.brandMark ? { background: { r: 0, g: 0, b: 0, alpha: 0 } } : {}),
+    });
+  const normalized = target.brandMark
+    ? await pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer()
+    : await pipeline.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  if (!normalized.length || normalized.length > 5 * 1024 * 1024) {
+    throw new Error("The normalized Google Ads image must not exceed 5 MB.");
+  }
+  return {
+    buffer: normalized,
+    fileName: normalizedFileName,
+    mimeType: target.brandMark ? "image/png" : "image/jpeg",
+    width: target.width,
+    height: target.height,
+    sizeBytes: normalized.length,
+  };
+}
+
+async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
+  let pipeline: sharp.Sharp;
+  try {
+    pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).rotate();
+    const metadata = await pipeline.metadata();
+    if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif"].includes(metadata.format ?? "")) {
+      throw new Error("The selected Asset Library file is not a supported image.");
+    }
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : "The selected Asset Library image is invalid.");
+  }
+  const normalized = await pipeline.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+  if (!normalized.length || normalized.length > 20 * 1024 * 1024) {
+    throw new Error("The normalized Meta Ads image must not exceed 20 MB.");
+  }
+  return {
+    buffer: normalized,
+    fileName: (fileName.replace(/\\.[^/.]+$/, "") || "campaign-image") + "-meta.jpg",
+    mimeType: "image/jpeg",
+    sizeBytes: normalized.length,
+  };
+}
+
+function appendUploadedAssetOption(
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  fieldPath: string,
+  option: { value: string; label: string },
+) {
+  const field = draft.fields.find((item) => item.path === fieldPath);
+  if (!field || field.resource !== "ASSET" || field.requirement !== "ACCOUNT_LOOKUP_REQUIRED") {
+    throw new Error("The selected provider draft field does not accept uploaded media.");
+  }
+  const options = [
+    ...(field.options ?? []).filter((item) => item.value !== option.value),
+    option,
+  ];
+  const withOption = applyProviderDraftLookupOptions(draft, [{
+    fieldPath,
+    options,
+    defaultValue: field.value,
+    autoSelectSingle: false,
+    note: [field.note, "This asset was uploaded from your private AdSyntra Asset Library to the currently selected provider account after your confirmation."].filter(Boolean).join(" "),
+  }]);
+  const refreshedField = withOption.fields.find((item) => item.path === fieldPath);
+  const nextValue = Array.isArray(refreshedField?.value)
+    ? [...new Set([...(refreshedField.value as string[]), option.value])]
+    : option.value;
+  return updateProviderDraftField(withOption, fieldPath, nextValue);
 }
 
 async function googleLookupRows(

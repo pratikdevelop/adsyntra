@@ -106,6 +106,7 @@ interface ProviderDraftFieldView {
   editable: boolean;
   source?: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
   evidenceIds?: string[];
+  options?: Array<{ value: string; label: string }>;
   constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; minValue?: number; maxValue?: number; acceptedValues?: string[]; note?: string };
   requiresConfirmation?: boolean;
   validationMessages?: string[];
@@ -608,6 +609,7 @@ export default function OnboardingAiCampaignPage() {
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
                                 const isDateTime = item.path.endsWith("startTime") || item.path.endsWith("endTime");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];
+                                const resourceOptions = item.options ?? [];
                                 const fieldValue = item.value === null
                                   ? ""
                                   : Array.isArray(item.value)
@@ -638,9 +640,9 @@ export default function OnboardingAiCampaignPage() {
                                       ))}
                                     </div>
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
-                                      {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}
+                                      {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.map((value) => resourceOptions.find((option) => option.value === value)?.label ?? value).join(", ") : "No items yet") : resourceOptions.find((option) => option.value === String(item.value))?.label ?? String(item.value)}
                                     </p>
-                                    {false && item.editable && item.resource !== "ASSET" && (
+                                    {item.editable && item.resource !== "ASSET" && (
                                       <form
                                         className="mt-2 flex flex-wrap items-start gap-2"
                                         onSubmit={(event) => {
@@ -663,15 +665,24 @@ export default function OnboardingAiCampaignPage() {
                                           void saveProviderField(provider, item.path, value);
                                         }}
                                       >
-                                        {isArray && acceptedValues.length > 0 ? (
+                                        {isArray && (resourceOptions.length > 0 || acceptedValues.length > 0) ? (
                                           <select
                                             name="fieldValue"
                                             multiple
-                                            size={Math.min(5, acceptedValues.length)}
+                                            size={Math.min(5, resourceOptions.length || acceptedValues.length)}
                                             defaultValue={Array.isArray(item.value) ? item.value : []}
                                             className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
                                           >
-                                            {acceptedValues.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
+                                            {(resourceOptions.length ? resourceOptions : acceptedValues.map((value) => ({ value, label: statusLabel(value) }))).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                          </select>
+                                        ) : resourceOptions.length > 0 ? (
+                                          <select
+                                            name="fieldValue"
+                                            defaultValue={fieldValue}
+                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                                          >
+                                            <option value="">Choose an account resource</option>
+                                            {resourceOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                                           </select>
                                         ) : acceptedValues.length > 0 ? (
                                           <select
@@ -733,7 +744,7 @@ export default function OnboardingAiCampaignPage() {
                   </div>
                   {providerDraftSaveError && <p role="alert" className="mt-3 text-xs font-medium text-rose-700">{providerDraftSaveError}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
-                    AI-proposed values still need advertiser review. Account IDs, currency, Pages, Pixels, conversion events, forms and other owned resources are fetched only after account connection. The backend remains the authority for validation and final preflight.
+                    AI recommendations remain editable draft values. Account IDs, currency and time zone are system-derived; Pages, Pixels/Datasets, conversion actions, forms and audience resources are selectable only from the authenticated connected account. Edits are stored with the draft and checked against the current account resource options.
                   </p>
                 </section>
               )}

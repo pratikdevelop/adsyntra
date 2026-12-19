@@ -6,6 +6,10 @@ import { rateLimit } from "express-rate-limit";
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
+import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
+import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
+import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
+import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
   parseBusinessProfile,
   type BusinessProfileInput,
@@ -22,6 +26,8 @@ import {
   generateOnboardingAiCampaignDraft,
 } from "../ai-campaign-setup/blueprint-generation.service.js";
 import {
+  applyProviderDraftLookupOptions,
+  applyProviderDraftRecommendations,
   bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
   ProviderDraftFieldUpdateError,
@@ -58,6 +64,235 @@ function getAuthenticatedUserId(req: Request): string | null {
 
 function sendError(res: Response, status: number, message: string) {
   return res.status(status).json({ success: false, message });
+}
+
+
+type DraftResourceOption = { value: string; label: string };
+
+function draftFieldValue(draft: { fields: Array<{ path: string; value: unknown }> }, path: string): unknown {
+  return draft.fields.find((item) => item.path === path)?.value ?? null;
+}
+
+function soleOption(options: DraftResourceOption[]): string | undefined {
+  return options.length === 1 ? options[0].value : undefined;
+}
+
+function recommendGoogleBiddingStrategy(blueprint: AiCampaignBlueprint, allowed: string[]): string | undefined {
+  const goal = blueprint.strategy.primaryGoal;
+  const intent = blueprint.providerRecommendations.googleAds.optimizationIntent;
+  const preferred = goal === "WEBSITE_TRAFFIC" || intent === "CLICKS"
+    ? ["MAXIMIZE_CLICKS", "MANUAL_CPC"]
+    : goal === "AWARENESS"
+      ? ["MAXIMIZE_CLICKS"]
+      : intent === "CONVERSION_VALUE"
+        ? ["MAXIMIZE_CONVERSION_VALUE", "MAXIMIZE_CONVERSIONS"]
+        : ["MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"];
+  return preferred.find((value) => allowed.includes(value));
+}
+
+function recommendMetaCallToAction(blueprint: AiCampaignBlueprint): string {
+  const suggestions = blueprint.messaging.callToActionSuggestions.map((value) => value.toLowerCase()).join(" ");
+  if (/shop|buy|purchase|order/.test(suggestions)) return "SHOP_NOW";
+  if (/sign.?up|register|trial|subscribe/.test(suggestions)) return "SIGN_UP";
+  if (/contact|call|quote|enquir/.test(suggestions)) return "CONTACT_US";
+  if (/download|install/.test(suggestions)) return "DOWNLOAD";
+  return blueprint.strategy.primaryGoal === "SALES" ? "SHOP_NOW"
+    : blueprint.strategy.primaryGoal === "LEADS" ? "CONTACT_US" : "LEARN_MORE";
+}
+
+function recommendedDailyBudget(
+  profile: BusinessProfile | null,
+  accountCurrency: string | null | undefined,
+  selectedProviders: string[],
+): number | undefined {
+  const monthly = Number(profile?.monthlyAdBudget);
+  const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
+  const currency = String(accountCurrency ?? "").trim().toUpperCase();
+  if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
+  const count = Math.max(1, new Set(selectedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
+  const amount = Math.round((monthly / count / 30.4) * 100) / 100;
+  return amount >= 0.01 ? amount : undefined;
+}
+
+async function googleLookupRows(
+  context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
+  query: string,
+): Promise<Record<string, any>[]> {
+  const url = `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/googleAds:search`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${context.accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const payload = await response.json().catch(() => ({})) as { results?: Record<string, any>[]; error?: { message?: string } };
+  if (!response.ok) throw new Error(payload.error?.message ?? `Google Ads lookup failed (HTTP ${response.status}).`);
+  return Array.isArray(payload.results) ? payload.results : [];
+}
+
+async function metaLookup<T = Record<string, any>>(
+  context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
+  path: string,
+  fields: string,
+  limit = 100,
+): Promise<T[]> {
+  const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${path.replace(/^\\/+/, "")}`);
+  url.searchParams.set("fields", fields);
+  url.searchParams.set("limit", String(limit));
+  const response = await fetch(url, { method: "GET", headers: { Authorization: `Bearer ${context.accessToken}` }, signal: AbortSignal.timeout(25_000) });
+  const payload = await response.json().catch(() => ({})) as { data?: T[]; error?: { message?: string } };
+  if (!response.ok || payload.error) throw new Error(payload.error?.message ?? `Meta resource lookup failed (HTTP ${response.status}).`);
+  return Array.isArray(payload.data) ? payload.data : [];
+}
+
+function applyGoogleDraftRecommendations(
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  blueprint: AiCampaignBlueprint,
+  dailyBudget: number | undefined,
+) {
+  const defaults: Record<string, string | number | boolean | string[] | null> = {};
+  const bidding = draft.fields.find((item) => item.path === "campaign.biddingStrategy");
+  if (bidding) {
+    const recommendation = recommendGoogleBiddingStrategy(blueprint, bidding.constraints?.acceptedValues ?? []);
+    if (recommendation) defaults["campaign.biddingStrategy"] = recommendation;
+  }
+  if (draft.fields.some((item) => item.path === "campaign.budget.period")) defaults["campaign.budget.period"] = "DAILY";
+  if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
+  if (blueprint.strategy.primaryGoal === "SALES" || blueprint.strategy.primaryGoal === "LEADS") {
+    defaults["keywords.positive"] = blueprint.strategy.keywordThemes.slice(0, 20);
+    defaults["keywords.matchType"] = "PHRASE";
+  }
+  const longHeadline = (blueprint.businessProfile.valueProposition || blueprint.businessProfile.offerings[0]?.summary || blueprint.messaging.angles[0] || "").trim().slice(0, 90);
+  if (longHeadline) {
+    defaults["adCreativeDraft.longHeadline"] = longHeadline;
+    defaults["assetGroups[0].longHeadlines"] = [longHeadline];
+  }
+  return applyProviderDraftRecommendations(draft, defaults);
+}
+
+function applyMetaDraftRecommendations(
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  blueprint: AiCampaignBlueprint,
+  dailyBudget: number | undefined,
+) {
+  const defaults: Record<string, string | number | boolean | string[] | null> = {
+    "campaign.budgetMode": "CAMPAIGN_DAILY",
+    "adSets[0].bidStrategy": "LOWEST_COST_WITHOUT_CAP",
+    "adSets[0].placements.mode": "AUTOMATIC",
+    "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
+  };
+  if (dailyBudget !== undefined) defaults["campaign.dailyBudgetAmount"] = dailyBudget;
+  return applyProviderDraftRecommendations(draft, defaults);
+}
+
+async function enrichSelectedAccountDraft(
+  userId: string,
+  provider: "googleAds" | "metaAds",
+  account: { externalAccountId: string; name: string; currency?: string | null; timezone?: string | null; providerData?: Record<string, unknown> },
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  blueprint: AiCampaignBlueprint,
+  selectedProviders: string[],
+  profile: BusinessProfile | null,
+) {
+  const dailyBudget = recommendedDailyBudget(profile, account.currency, selectedProviders);
+  if (provider === "googleAds") {
+    const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    const [conversionRows, userListRows] = await Promise.all([
+      googleLookupRows(context, `SELECT conversion_action.resource_name, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.primary_for_goal, conversion_action.type FROM conversion_action WHERE conversion_action.status = 'ENABLED' ORDER BY conversion_action.primary_for_goal DESC, conversion_action.name LIMIT 200`).catch(() => []),
+      googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
+    ]);
+    const conversions = conversionRows.map((row) => row.conversionAction ?? {}).filter((item) => item.resourceName);
+    const conversionOptions = conversions.map((item) => ({ value: String(item.resourceName), label: `${String(item.name ?? "Unnamed conversion action")} · ${String(item.category ?? item.type ?? "Conversion")}` }));
+    const primary = conversions.filter((item) => item.primaryForGoal === true);
+    const preferred = primary.length === 1 ? String(primary[0].resourceName) : conversions.length === 1 ? String(conversions[0].resourceName) : undefined;
+    const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
+      .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
+    const withResources = applyProviderDraftLookupOptions(draft, [
+      { fieldPath: "campaign.conversionAction", options: conversionOptions, defaultValue: preferred, note: "Enabled conversion actions discovered from the selected Google Ads customer. A sole primary-for-goal action is preselected when available." },
+      { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
+    ]);
+    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget);
+  }
+
+  const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
+  const accessToken = await getProviderAccessToken(userId, "metaAds");
+  const discovery = await discoverMetaAssetReadiness(accessToken, {
+    externalAccountId: account.externalAccountId,
+    name: account.name,
+    providerData: account.providerData,
+  });
+  const [pixels, customConversions, customAudiences, savedAudiences] = await Promise.all([
+    metaLookup(context, `${context.adAccountId}/adspixels`, "id,name,last_fired_time,creation_time", 200).catch(() => []),
+    metaLookup(context, `${context.adAccountId}/customconversions`, "id,name,custom_event_type,event_source_id,event_source_type,is_archived,is_unavailable", 200).catch(() => []),
+    metaLookup(context, `${context.adAccountId}/customaudiences`, "id,name,subtype,operation_status,delivery_status", 200).catch(() => []),
+    metaLookup(context, `${context.adAccountId}/saved_audiences`, "id,name", 200).catch(() => []),
+  ]);
+  const pixelById = new Map(pixels.filter((item) => item.id).map((item) => [String(item.id), item]));
+  const pixelOptions = discovery.pixels.items
+    .filter((item) => item.selectedAdAccountAssociation === "available_through_selected_account")
+    .map((item) => ({
+      value: item.id,
+      label: item.name || pixelById.get(item.id)?.name || `Meta Dataset ${item.id}`,
+      lastFired: String(pixelById.get(item.id)?.last_fired_time ?? ""),
+    }))
+    .sort((a, b) => b.lastFired.localeCompare(a.lastFired))
+    .map(({ value, label }) => ({ value, label }));
+  const pageOptions = discovery.pages.items.filter((item) => item.canAdvertise === true)
+    .map((item) => ({ value: item.id, label: `${item.name} · Facebook Page` }));
+  const instagramOptions = discovery.instagramAccounts.items
+    .map((item) => ({ value: item.id, label: item.username ? `@${item.username}` : item.name || `Instagram ${item.id}` }));
+  const customAudienceOptions = customAudiences.filter((item) => item.id && !["DELETED", "ARCHIVED"].includes(String(item.operation_status ?? "").toUpperCase()))
+    .map((item) => ({ value: String(item.id), label: String(item.name ?? "Meta Custom Audience") }));
+  const savedAudienceOptions = savedAudiences.filter((item) => item.id)
+    .map((item) => ({ value: String(item.id), label: String(item.name ?? "Meta Saved Audience") }));
+  const audienceOptions = [...customAudienceOptions, ...savedAudienceOptions];
+  let next = applyProviderDraftLookupOptions(draft, [
+    { fieldPath: "ads[0].identity.pageId", options: pageOptions, defaultValue: soleOption(pageOptions), note: discovery.pages.message },
+    { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
+    { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: soleOption(pixelOptions), note: discovery.pixels.message },
+    { fieldPath: "adSets[0].targeting.audiences", options: audienceOptions, defaultValue: [], note: "Custom and Saved Audiences returned by the selected Meta Ad Account." },
+    { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },
+    { fieldPath: "adSets[0].targeting.excludedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for exclusion." },
+  ]);
+
+  const selectedPageId = String(draftFieldValue(next, "ads[0].identity.pageId") ?? "");
+  let formOptions: DraftResourceOption[] = [];
+  if (selectedPageId) {
+    const forms = await metaLookup(context, `${selectedPageId}/leadgen_forms`, "id,name,status", 100).catch(() => []);
+    formOptions = forms.filter((item) => item.id && String(item.status ?? "ACTIVE").toUpperCase() === "ACTIVE")
+      .map((item) => ({ value: String(item.id), label: String(item.name ?? "Instant Form") }));
+  }
+  const eventOptions = [
+    { value: "PURCHASE", label: "Purchase · Standard event" },
+    { value: "LEAD", label: "Lead · Standard event" },
+    { value: "ADD_TO_CART", label: "Add to cart · Standard event" },
+    { value: "INITIATED_CHECKOUT", label: "Initiate checkout · Standard event" },
+    { value: "COMPLETE_REGISTRATION", label: "Complete registration · Standard event" },
+    { value: "CONTACT", label: "Contact · Standard event" },
+    { value: "SUBSCRIBE", label: "Subscribe · Standard event" },
+    { value: "START_TRIAL", label: "Start trial · Standard event" },
+    ...customConversions.filter((item) => item.custom_event_type && !item.is_archived && !item.is_unavailable)
+      .map((item) => ({ value: String(item.custom_event_type), label: `${String(item.name ?? "Custom conversion")} · Custom conversion` })),
+  ].filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+  const objective = String(draftFieldValue(next, "campaign.objective") ?? "");
+  const preferredEvent = objective === "OUTCOME_SALES" ? "PURCHASE" : objective === "OUTCOME_LEADS" ? "LEAD" : undefined;
+  let billingOptions: DraftResourceOption[] = [];
+  try {
+    const billing = getMetaAdsBillingCapabilities({
+      adAccountId: context.adAccountId,
+      campaignObjective: objective,
+      optimizationGoal: String(draftFieldValue(next, "adSets[0].optimizationGoal") ?? ""),
+    });
+    billingOptions = billing.supportedBillingEvents.map((value) => ({ value, label: value.replaceAll("_", " ") }));
+  } catch {
+    // Keep unsupported combinations explicitly unresolved.
+  }
+  next = applyProviderDraftLookupOptions(next, [
+    { fieldPath: "ads[0].destination.instantFormId", options: formOptions, defaultValue: soleOption(formOptions), note: "Active lead forms owned by the selected Facebook Page." },
+    { fieldPath: "ads[0].measurement.conversionEvent", options: eventOptions, defaultValue: eventOptions.some((item) => item.value === preferredEvent) ? preferredEvent : undefined, note: "Standard events and custom-conversion event types returned by Meta. Pixel existence does not prove event delivery." },
+    { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
+  ]);
+  return applyMetaDraftRecommendations(next, blueprint, dailyBudget);
 }
 
 function buildProfileUpdate(
@@ -507,6 +742,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
 
     const resolvedProviders: string[] = [];
     const pendingProviders: Array<{ provider: string; reason: string }> = [];
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     const nextProviders = { ...providerDrafts.providers };
 
     for (const provider of ["googleAds", "metaAds"] as const) {
@@ -523,7 +759,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         isSelected: true,
         status: "active",
       })
-        .select("externalAccountId name currency timezone status")
+        .select("externalAccountId name currency timezone status providerData")
         .lean()
         .exec();
 
@@ -535,14 +771,37 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         continue;
       }
 
-      nextProviders[provider] = bindSelectedAccountToProviderDraft(providerDraft, {
+      const accountBoundDraft = bindSelectedAccountToProviderDraft(providerDraft, {
         provider,
         accountId: account.externalAccountId,
         accountName: account.name,
         currency: account.currency,
         timezone: account.timezone,
       });
-      resolvedProviders.push(provider);
+      try {
+        nextProviders[provider] = await enrichSelectedAccountDraft(
+          clerkUserId,
+          provider,
+          {
+            externalAccountId: account.externalAccountId,
+            name: account.name,
+            currency: account.currency,
+            timezone: account.timezone,
+            providerData: account.providerData as Record<string, unknown> | undefined,
+          },
+          accountBoundDraft,
+          savedDraft.blueprint as AiCampaignBlueprint,
+          run.selectedProviders ?? [provider],
+          profile as BusinessProfile | null,
+        );
+        resolvedProviders.push(provider);
+      } catch (lookupError) {
+        nextProviders[provider] = accountBoundDraft;
+        pendingProviders.push({
+          provider,
+          reason: lookupError instanceof Error ? lookupError.message : "Connected account resources could not be loaded.",
+        });
+      }
     }
 
     const updatedDraft = {
@@ -575,7 +834,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
       resolvedProviders,
       pendingProviders,
       draft: savedRun.aiCampaignDraft,
-      notice: "Only the authenticated user's currently selected active AdSyntra accounts were used. Account currency and time zone are read-only. Remaining Page, Pixel, form, geo, audience and other resource lookups must still be completed before provider validation.",
+      notice: "Only the authenticated user's currently selected active AdSyntra accounts were used. Account IDs, currency and time zone are system-derived. Verified account resources are prefilled when unambiguous and selectable from account-scoped options when multiple values exist. AI budget and campaign settings are editable planning recommendations; no provider campaign is created.",
     });
   } catch (error) {
     console.error("Failed to resolve selected provider accounts for onboarding draft:", error);

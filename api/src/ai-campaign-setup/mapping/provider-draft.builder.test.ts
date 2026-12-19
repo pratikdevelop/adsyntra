@@ -4,6 +4,8 @@ import exampleBlueprint from "../schemas/ai-campaign-blueprint.v1.example.json" 
 import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../ai-campaign-setup.types.js";
 import { resolveBlueprintCampaignCapabilities } from "./campaign-capability.resolver.js";
 import {
+  applyProviderDraftLookupOptions,
+  applyProviderDraftRecommendations,
   bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
   ProviderDraftFieldUpdateError,
@@ -107,6 +109,55 @@ test("requires an explicit Google political advertising declaration and records 
   assert.equal(declaration.source, "USER_INPUT");
   assert.equal(declaration.requiresConfirmation, false);
   assert.equal(declaration.blocking, false);
+});
+
+test("allows users to change a resource field only to options returned by the selected account", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LINK_CLICKS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const withResources = applyProviderDraftLookupOptions(draft, [{
+    fieldPath: "ads[0].identity.pageId",
+    options: [{ value: "1001", label: "Primary Page" }, { value: "1002", label: "Secondary Page" }],
+  }]);
+  assert.equal(fieldByPath(withResources, "ads[0].identity.pageId").value, null);
+  assert.equal(fieldByPath(withResources, "ads[0].identity.pageId").editable, true);
+  const selected = updateProviderDraftField(withResources, "ads[0].identity.pageId", "1002");
+  assert.equal(fieldByPath(selected, "ads[0].identity.pageId").value, "1002");
+  assert.equal(fieldByPath(selected, "ads[0].identity.pageId").source, "USER_INPUT");
+  assert.throws(() => updateProviderDraftField(withResources, "ads[0].identity.pageId", "9999"),
+    (error: unknown) => error instanceof ProviderDraftFieldUpdateError && error.statusCode === 409);
+});
+
+test("applies AI budget and bidding recommendations as editable draft values", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const recommended = applyProviderDraftRecommendations(draft, {
+    "budget.amount": 125,
+    "campaign.biddingStrategy": "MAXIMIZE_CONVERSIONS",
+  });
+  assert.equal(fieldByPath(recommended, "budget.amount").value, 125);
+  assert.equal(fieldByPath(recommended, "budget.amount").source, "AI_BLUEPRINT");
+  assert.equal(fieldByPath(recommended, "budget.amount").editable, true);
+  assert.equal(fieldByPath(recommended, "campaign.biddingStrategy").value, "MAXIMIZE_CONVERSIONS");
 });
 
 test("marks provider copy invalid when provider character constraints are exceeded", () => {

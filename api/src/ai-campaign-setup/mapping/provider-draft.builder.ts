@@ -1318,9 +1318,10 @@ export function bindSelectedAccountToProviderDraft(
   if (!account.accountId.trim() || !account.accountName.trim()) {
     throw new Error("The selected advertising account must have a valid ID and name.");
   }
-  if (draft.status !== "NEEDS_ACCOUNT" && draft.status !== "CONFIGURING") {
+  if (draft.status !== "NEEDS_ACCOUNT" && draft.status !== "CONFIGURING" && draft.status !== "PREVIEW_ONLY") {
     throw new Error("This provider draft is not eligible for selected-account binding.");
   }
+  const nextStatus = draft.status === "PREVIEW_ONLY" ? "PREVIEW_ONLY" : "CONFIGURING";
 
   const previousAccountId = draft.fields.find((item) => item.path === "campaign.providerAccountId")?.value;
   const accountChanged = hasDraftValue(previousAccountId) && previousAccountId !== account.accountId.trim();
@@ -1409,9 +1410,9 @@ export function bindSelectedAccountToProviderDraft(
 
   return {
     ...draft,
-    status: "CONFIGURING",
+    status: nextStatus,
     fields,
-    readiness: buildProviderDraftReadiness("CONFIGURING", fields),
+    readiness: buildProviderDraftReadiness(nextStatus, fields),
     accountConnectionRequired: false,
     reasons: [
       ...draft.reasons.filter((reason) => !/connect|select .*account/i.test(reason)),

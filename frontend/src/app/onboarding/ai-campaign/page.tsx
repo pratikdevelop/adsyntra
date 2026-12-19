@@ -210,6 +210,8 @@ export default function OnboardingAiCampaignPage() {
   const [continuing, setContinuing] = useState(false);
   const [resolvingAccounts, setResolvingAccounts] = useState(false);
   const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
+  const [providerDraftSavingPath, setProviderDraftSavingPath] = useState("");
+  const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
   const [providerPreflightError, setProviderPreflightError] = useState("");
   const [providerPreflight, setProviderPreflight] = useState<{
     overallStatus?: string;
@@ -386,6 +388,39 @@ export default function OnboardingAiCampaignPage() {
     }
   };
 
+  const saveProviderDraftField = async (
+    provider: string,
+    fieldPath: string,
+    value: string | number | boolean | string[] | null,
+  ) => {
+    if (provider !== "googleAds" && provider !== "metaAds") return;
+    try {
+      setProviderDraftSavingPath(fieldPath);
+      setProviderDraftSaveError("");
+      setProviderPreflight(null);
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to save provider configuration.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ provider, fieldPath, value }),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || `Unable to save ${fieldPath} (HTTP ${response.status}).`);
+      }
+      setDraft(payload.draft);
+    } catch (error) {
+      setProviderDraftSaveError(error instanceof Error ? error.message : "Unable to save this provider selection.");
+    } finally {
+      setProviderDraftSavingPath("");
+    }
+  };
   const runProviderPreflight = async () => {
     try {
       setProviderPreflightLoading(true);
@@ -655,6 +690,33 @@ export default function OnboardingAiCampaignPage() {
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
                                       {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.map((value) => resourceOptions.find((option) => option.value === value)?.label ?? value).join(", ") : "No items yet") : resourceOptions.find((option) => option.value === String(item.value))?.label ?? String(item.value)}
                                     </p>
+                                    {item.editable && resourceOptions.length > 0 && (
+                                      <div className="mt-2">
+                                        <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+                                          {Array.isArray(item.value) ? "Select one or more provider resources" : "Select a provider resource"}
+                                        </label>
+                                        <select
+                                          multiple={Array.isArray(item.value)}
+                                          size={Array.isArray(item.value) ? Math.min(5, Math.max(2, resourceOptions.length)) : 1}
+                                          value={Array.isArray(item.value) ? item.value : item.value === null ? "" : String(item.value)}
+                                          onChange={(event) => {
+                                            const nextValue = Array.isArray(item.value)
+                                              ? Array.from(event.currentTarget.selectedOptions, (option) => option.value)
+                                              : event.currentTarget.value || null;
+                                            void saveProviderDraftField(provider, item.path, nextValue);
+                                          }}
+                                          disabled={providerDraftSavingPath === item.path}
+                                          className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800 disabled:opacity-60"
+                                        >
+                                          {!Array.isArray(item.value) && <option value="">Choose a resource…</option>}
+                                          {resourceOptions.map((option) => (
+                                            <option key={option.value} value={option.value}>{option.label}</option>
+                                          ))}
+                                        </select>
+                                        {Array.isArray(item.value) && <p className="mt-1 text-[9px] text-slate-500">Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.</p>}
+                                        {providerDraftSavingPath === item.path && <p className="mt-1 text-[10px] text-blue-700">Saving selection…</p>}
+                                      </div>
+                                    )}
                                     {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                     {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
                                   </div>
@@ -666,6 +728,7 @@ export default function OnboardingAiCampaignPage() {
                       );
                     })}
                   </div>
+                  {providerDraftSaveError && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftSaveError}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
                     AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
                   </p>

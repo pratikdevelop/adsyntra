@@ -626,7 +626,7 @@ test("Meta guarded draft represents required Ad Set, Ad and Creative names", () 
   }
 });
 
-test("Meta demographic controls require an explicit non-Special-Ad-Category declaration", () => {
+test("Meta demographic controls are allowed only after a category decision and restricted by applicable categories", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {
     ...blueprint.providerRecommendations.metaAds,
@@ -640,28 +640,24 @@ test("Meta demographic controls require an explicit non-Special-Ad-Category decl
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
 
-  const supportedCategories = fieldByPath(draft, "campaign.specialAdCategories").constraints?.acceptedValues ?? [];
-  for (const category of [
-    "HOUSING",
-    "EMPLOYMENT",
-    "CREDIT",
-    "ISSUES_ELECTIONS_POLITICS",
-    "FINANCIAL_PRODUCTS_SERVICES",
-    "ONLINE_GAMBLING_AND_GAMING",
-  ]) {
-    assert.ok(supportedCategories.includes(category), `Missing supported Special Ad Category ${category}`);
-  }
-
   for (const path of [
     "adSets[0].targeting.ageMin",
     "adSets[0].targeting.ageMax",
     "adSets[0].targeting.genders",
+    "adSets[0].targeting.advantageAgeRangeMin",
+    "adSets[0].targeting.advantageAgeRangeMax",
+    "adSets[0].targeting.flexibleSpec",
+    "adSets[0].targeting.educationStatuses",
+    "adSets[0].targeting.relationshipStatuses",
+    "adSets[0].targeting.collegeYears",
   ]) {
-    assert.equal(fieldByPath(draft, path).state, "CONDITIONAL");
-    assert.equal(fieldByPath(draft, path).blocking, false);
+    assert.equal(fieldByPath(draft, path).state, "CONDITIONAL", path);
+    assert.equal(fieldByPath(draft, path).blocking, false, path);
   }
 
   const none = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "NONE");
+  assert.equal(fieldByPath(none, "campaign.specialAdCategories").state, "NOT_APPLICABLE");
+  assert.deepEqual(fieldByPath(none, "campaign.specialAdCategories").value, []);
   assert.equal(fieldByPath(none, "adSets[0].targeting.ageMin").editable, true);
   assert.equal(fieldByPath(none, "adSets[0].targeting.ageMin").required, false);
   assert.equal(fieldByPath(none, "adSets[0].targeting.ageMin").constraints?.minValue, 18);
@@ -671,15 +667,61 @@ test("Meta demographic controls require an explicit non-Special-Ad-Category decl
   const withGender = updateProviderDraftField(withAge, "adSets[0].targeting.genders", ["1"]);
   assert.deepEqual(fieldByPath(withGender, "adSets[0].targeting.genders").value, ["1"]);
 
-  const category = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "CATEGORIES_APPLY");
-  assert.equal(fieldByPath(category, "adSets[0].targeting.ageMin").state, "NOT_APPLICABLE");
-  assert.equal(fieldByPath(category, "adSets[0].targeting.ageMax").state, "NOT_APPLICABLE");
-  assert.equal(fieldByPath(category, "adSets[0].targeting.genders").state, "NOT_APPLICABLE");
+  const categoryDeclaration = updateProviderDraftField(withGender, "campaign.specialAdCategoryDeclaration", "CATEGORIES_APPLY");
+  assert.equal(fieldByPath(categoryDeclaration, "adSets[0].targeting.ageMin").state, "CONDITIONAL");
+  const housing = updateProviderDraftField(categoryDeclaration, "campaign.specialAdCategories", ["HOUSING"]);
+  for (const path of [
+    "adSets[0].targeting.ageMin",
+    "adSets[0].targeting.ageMax",
+    "adSets[0].targeting.genders",
+    "adSets[0].targeting.advantageAgeRangeMin",
+    "adSets[0].targeting.advantageAgeRangeMax",
+    "adSets[0].targeting.flexibleSpec",
+    "adSets[0].targeting.educationStatuses",
+    "adSets[0].targeting.relationshipStatuses",
+    "adSets[0].targeting.collegeYears",
+  ]) {
+    assert.equal(fieldByPath(housing, path).state, "NOT_APPLICABLE", path);
+    assert.equal(fieldByPath(housing, path).value, Array.isArray(fieldByPath(housing, path).value) ? [] : null, path);
+    assert.equal(fieldByPath(housing, path).editable, false, path);
+  }
   assert.throws(
-    () => updateProviderDraftField(category, "adSets[0].targeting.ageMin", 25),
+    () => updateProviderDraftField(housing, "adSets[0].targeting.ageMin", 25),
     ProviderDraftFieldUpdateError,
   );
+
+  // Switching to NONE clears the old Special Ad Category and re-opens the
+  // demographic fields as empty advertiser inputs, never reusing old values.
+  const backToNone = updateProviderDraftField(housing, "campaign.specialAdCategoryDeclaration", "NONE");
+  assert.deepEqual(fieldByPath(backToNone, "campaign.specialAdCategories").value, []);
+  assert.equal(fieldByPath(backToNone, "adSets[0].targeting.ageMin").state, "MISSING");
+  assert.equal(fieldByPath(backToNone, "adSets[0].targeting.ageMin").value, null);
+  assert.equal(fieldByPath(backToNone, "adSets[0].targeting.ageMin").editable, true);
 });
+
+test("Meta political and online-gambling categories are not blanket-treated as H/E/C/FPS demographic restrictions", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const declaration = updateProviderDraftField(draft, "campaign.specialAdCategoryDeclaration", "CATEGORIES_APPLY");
+
+  for (const category of ["ISSUES_ELECTIONS_POLITICS", "ONLINE_GAMBLING_AND_GAMING"]) {
+    const selected = updateProviderDraftField(declaration, "campaign.specialAdCategories", [category]);
+    assert.equal(fieldByPath(selected, "adSets[0].targeting.ageMin").state, "MISSING", category);
+    assert.equal(fieldByPath(selected, "adSets[0].targeting.ageMin").editable, true, category);
+    assert.equal(fieldByPath(selected, "adSets[0].targeting.genders").editable, true, category);
+  }
+});
+
 
 test("Meta account-owned targeting and identity options are lookups, never free text", () => {
   const blueprint = fixture();

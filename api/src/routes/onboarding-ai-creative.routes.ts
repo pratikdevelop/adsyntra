@@ -96,7 +96,7 @@ function buildCreativeSaveRecord(input: {
     callToAction: (() => {
       const value = nonEmptyString(input.variation.callToAction, "LEARN_MORE")
         .toUpperCase()
-        .replace(/\\s+/g, "_");
+        .replace(/\s+/g, "_");
       return ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"].includes(value)
         ? value
         : "LEARN_MORE";

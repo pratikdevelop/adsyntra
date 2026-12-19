@@ -29,6 +29,7 @@ import {
     CampaignRequestValidationError,
     parseCreateCampaignRequest,
 } from "../services/campaign-validation.service.js";
+import { discoverGoogleAdsUndeclaredCampaigns } from "../services/google-ads-access-readiness.service.js";
 import {
     getGoogleAdsCreationContext,
     createGoogleAdsCampaignFlow,
@@ -2794,6 +2795,17 @@ router.post("/", async (req: Request, res: Response) => {
                     userId,
                     googleRequest.accountId,
                 );
+
+                // Google applies an account-wide campaign-management restriction
+                // when any existing campaign lacks its EU political-advertising
+                // declaration. Check this before uploads or any campaign mutation.
+                const declarationReadiness = await discoverGoogleAdsUndeclaredCampaigns(
+                    context.accessToken,
+                    { externalAccountId: googleRequest.accountId, name: googleRequest.accountId },
+                );
+                if (declarationReadiness.status !== "ready") {
+                    throw new CampaignRequestValidationError(declarationReadiness.message);
+                }
 
                 // 2. Apply global execution controls.
                 const flowInput: Record<string, unknown> = {

@@ -125,7 +125,7 @@ function buildCreativeSaveRecord(input: {
 router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  const runId = typeof runId === "string" ? runId : "";
+  const runId = typeof req.params.runId === "string" ? req.params.runId : "";
   if (!runId || !Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
 
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)

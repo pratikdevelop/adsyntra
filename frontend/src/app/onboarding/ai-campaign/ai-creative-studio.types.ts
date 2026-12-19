@@ -17,6 +17,25 @@ export interface AiCampaignCreativeDraft {
   previewPlatform: AiCampaignCreativePlatform;
   campaignType: string;
   campaignObjective?: string | null;
+  googlePack?: {
+    campaignType?: string;
+    formatLabel?: string;
+    headlines?: string[];
+    longHeadlines?: string[];
+    descriptions?: string[];
+    finalUrl?: string;
+    validationWarnings?: string[];
+  } | null;
+  metaPack?: {
+    format?: string;
+    primaryTexts?: string[];
+    headlines?: string[];
+    descriptions?: string[];
+    callToAction?: string;
+    callToActionType?: string;
+    destinationUrl?: string;
+    validationWarnings?: string[];
+  } | null;
   prompt: string;
   model: string;
   imageProvider: string;

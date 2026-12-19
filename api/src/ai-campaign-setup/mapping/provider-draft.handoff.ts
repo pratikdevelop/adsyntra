@@ -193,8 +193,14 @@ function mapGoogleConfiguration(
     campaign.branding = branding;
     delete assetGroup.businessName;
 
-    const mediaAssets: Array<{ assetResourceName: string; fieldType: string }> = [];
-    const appendAssets = (values: unknown, fieldType: string) => {
+    const mediaAssets: Array<{
+      assetResourceName: string;
+      fieldType: "MARKETING_IMAGE" | "SQUARE_MARKETING_IMAGE" | "YOUTUBE_VIDEO";
+    }> = [];
+    const appendAssets = (
+      values: unknown,
+      fieldType: "MARKETING_IMAGE" | "SQUARE_MARKETING_IMAGE" | "YOUTUBE_VIDEO",
+    ) => {
       if (!Array.isArray(values)) return;
       for (const value of values) {
         if (typeof value === "string" && value.trim()) mediaAssets.push({ assetResourceName: value.trim(), fieldType });
@@ -205,10 +211,23 @@ function mapGoogleConfiguration(
     appendAssets(assetGroup.videos, "YOUTUBE_VIDEO");
     assetGroup.mediaAssets = mediaAssets;
 
-    if (Array.isArray(assetGroup.audienceSignals)) {
-      assetGroup.audienceSignals = assetGroup.audienceSignals.map((audienceResourceName) => ({
-        audienceResourceName: String(audienceResourceName),
+    const selectedAudienceResourceNames = selectedStrings(providerDraft, "assetGroups[0].audienceSignals");
+    if (selectedAudienceResourceNames.length) {
+      const accountId = String(
+        providerDraft.fields.find((field) => field.path === "campaign.providerAccountId")?.value ?? "",
+      ).replace(/[^0-9]/g, "");
+      if (!accountId) {
+        throw new ProviderDraftHandoffError("The selected Google Ads customer is required to validate Performance Max audience resources.", ["campaign.providerAccountId"]);
+      }
+      const accountAudiencePattern = new RegExp("^customers/" + accountId + "/audiences/[0-9]+$");
+      if (selectedAudienceResourceNames.some((resourceName) => !accountAudiencePattern.test(resourceName))) {
+        throw new ProviderDraftHandoffError("A Performance Max audience signal does not belong to the selected Google Ads customer.", ["assetGroups[0].audienceSignals"], 400);
+      }
+      assetGroup.audienceSignals = selectedAudienceResourceNames.map((audienceResourceName) => ({
+        audienceResourceName,
       }));
+    } else {
+      delete assetGroup.audienceSignals;
     }
     delete assetGroup.landscapeMarketingImages;
     delete assetGroup.squareMarketingImages;
@@ -375,7 +394,7 @@ function mapMetaConfiguration(
     promotedObject.custom_conversion_id = measurement.customConversionId.trim();
   }
   if (typeof measurement.conversionEvent === "string" && measurement.conversionEvent.trim() &&
-      typeof measurement.customConversionId !== "string") {
+      !(typeof measurement.customConversionId === "string" && measurement.customConversionId.trim())) {
     promotedObject.custom_event_type = measurement.conversionEvent.trim();
   }
   if (Object.keys(promotedObject).length) adSet.promoted_object = promotedObject;

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listAssets, type LibraryAsset } from "@/lib/asset-library-api";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import type {
   CampaignStarterTemplate,
@@ -197,26 +198,95 @@ function profileDescription(profile: BusinessProfile): string {
 
 type DraftEditorValue = string | number | boolean | string[];
 
+const PRIVATE_PROVIDER_UPLOAD_FIELDS = new Set([
+  "adCreativeDraft.imageAssets.marketingImageAssetResourceNames",
+  "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames",
+  "assetGroups[0].landscapeMarketingImages",
+  "assetGroups[0].squareMarketingImages",
+  "assetGroups[0].mediaAssets.logoAssetResourceNames",
+  "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames",
+  "campaign.branding.logoAssetResourceNames",
+  "campaign.branding.landscapeLogoAssetResourceNames",
+  "ads[0].creative.image",
+]);
+
+type OnboardingPrivateImageAsset = Pick<
+  LibraryAsset,
+  "id" | "name" | "kind" | "mimeType" | "width" | "height" | "aspectRatio" | "contentUrl"
+>;
+
 function ProviderDraftFieldEditor({
   field,
   saving,
   onSave,
+  privateImageAssets,
+  uploadingAsset,
+  onUploadPrivateAsset,
 }: {
   field: ProviderDraftFieldView;
   saving: boolean;
   onSave: (value: ProviderDraftFieldView["value"]) => void;
+  privateImageAssets: OnboardingPrivateImageAsset[];
+  uploadingAsset: boolean;
+  onUploadPrivateAsset: (assetId: string) => void;
 }) {
-  const arrayField = Array.isArray(field.value) || /(?:headlines|descriptions|keywords|positive|negative|themes|audiences|locations|geoLocations|GeoTargetConstants|ResourceIds|languages|locales|genders|Statuses|Years|finalUrls|videos|specialAdCategories|specialAdCategoryCountries|publisherPlatforms|Positions|devicePlatforms|audienceSignals)$/i.test(field.path);
+  const arrayField = Array.isArray(field.value) || /(?:headlines|descriptions|keywords|positive|negative|themes|audiences|locations|geoLocations|GeoTargetConstants|ResourceIds|languages|locales|genders|Statuses|Years|finalUrls|videos|specialAdCategories|specialAdCategoryCountries|publisherPlatforms|Positions|devicePlatforms|audienceSignals|flexibleSpec)$/i.test(field.path);
   const booleanField = typeof field.value === "boolean" || field.path === "campaign.brandGuidelinesEnabled" || field.path.startsWith("campaign.assetAutomation.") || field.path.endsWith(".deviceExpansion") || field.path.startsWith("adSets[0].advantageAudience.");
   const numberField = typeof field.value === "number" || /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(field.path);
   const choices = field.options?.length ? field.options : (field.constraints?.acceptedValues ?? []).map((value) => ({ value, label: value.replaceAll("_", " ") }));
   const [value, setValue] = useState<DraftEditorValue>(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
+  const [selectedPrivateAssetId, setSelectedPrivateAssetId] = useState("");
+  const allowsPrivateUpload = PRIVATE_PROVIDER_UPLOAD_FIELDS.has(field.path);
+  const requiresLogoAsset = field.path.toLowerCase().includes("logo");
+  const privateAssetChoices = privateImageAssets.filter((asset) =>
+    requiresLogoAsset ? asset.kind === "LOGO" : asset.kind === "IMAGE" || (field.path === "ads[0].creative.image" && asset.kind === "LOGO"),
+  );
 
   useEffect(() => {
     setValue(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
   }, [field.path, field.value, arrayField]);
+  const firstPrivateAssetId = privateAssetChoices[0]?.id ?? "";
+  useEffect(() => {
+    setSelectedPrivateAssetId(firstPrivateAssetId);
+  }, [field.path, firstPrivateAssetId]);
 
-  if (!field.editable || (field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length)) return null;
+  const canEditDraftField = field.editable &&
+    !(field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length);
+  const privateUploadPanel = allowsPrivateUpload && field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !["CONDITIONAL", "NOT_APPLICABLE"].includes(field.state) ? (
+    <div className="mt-3 rounded-md border border-sky-200 bg-sky-50 p-2">
+      <p className="text-[10px] font-semibold text-slate-800">Upload from your private Asset Library</p>
+      <p className="mt-1 text-[9px] leading-4 text-slate-600">Uploads this image to the connected provider account and attaches the returned resource to this draft. It does not create a campaign.</p>
+      {privateAssetChoices.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <select
+            value={selectedPrivateAssetId}
+            onChange={(event) => setSelectedPrivateAssetId(event.currentTarget.value)}
+            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-2 text-[10px] text-slate-800"
+          >
+            {privateAssetChoices.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {asset.name} · {asset.kind}{asset.width && asset.height ? " · " + asset.width + "×" + asset.height : ""}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => selectedPrivateAssetId && onUploadPrivateAsset(selectedPrivateAssetId)}
+            disabled={!selectedPrivateAssetId || uploadingAsset}
+            className="rounded-md border border-sky-700 bg-white px-3 py-2 text-[10px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+          >
+            {uploadingAsset ? "Uploading…" : "Upload to account"}
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 text-[9px] text-slate-600">No compatible private image assets are available. Add an IMAGE or LOGO asset to the Asset Library first.</p>
+      )}
+    </div>
+  ) : null;
+
+  if (!canEditDraftField) {
+    return privateUploadPanel ? <div className="mt-2">{privateUploadPanel}</div> : null;
+  }
 
   const save = () => {
     if (arrayField) {
@@ -268,6 +338,7 @@ function ProviderDraftFieldEditor({
           {saving ? "Saving…" : field.requiresConfirmation ? "Confirm and save" : "Save field"}
         </button>
       </div>
+      {privateUploadPanel}
     </div>
   );
 }
@@ -288,6 +359,17 @@ export default function OnboardingAiCampaignPage() {
   const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
   const [providerDraftSavingPath, setProviderDraftSavingPath] = useState("");
   const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
+  const [providerDraftUploadingPath, setProviderDraftUploadingPath] = useState("");
+  const [providerDraftUploadError, setProviderDraftUploadError] = useState("");
+  const [providerDraftUploadNotice, setProviderDraftUploadNotice] = useState("");
+  const [privateImageAssets, setPrivateImageAssets] = useState<OnboardingPrivateImageAsset[]>([]);
+  const [sectionRefinementInstructions, setSectionRefinementInstructions] = useState<{ targeting: string; messaging: string }>({
+    targeting: "",
+    messaging: "",
+  });
+  const [sectionRefinementLoading, setSectionRefinementLoading] = useState<"targeting" | "messaging" | null>(null);
+  const [sectionRefinementError, setSectionRefinementError] = useState("");
+  const [sectionRefinementNotice, setSectionRefinementNotice] = useState("");
   const [providerPreflightError, setProviderPreflightError] = useState("");
   const [providerPreflight, setProviderPreflight] = useState<{
     overallStatus?: string;
@@ -310,6 +392,39 @@ export default function OnboardingAiCampaignPage() {
     }
     setRunId(id);
   }, []);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    const loadPrivateImages = async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const [images, logos] = await Promise.all([
+          listAssets(token, { kind: "IMAGE", page: 1, pageSize: 100 }).catch(() => null),
+          listAssets(token, { kind: "LOGO", page: 1, pageSize: 100 }).catch(() => null),
+        ]);
+        const assets = [...(images?.assets ?? []), ...(logos?.assets ?? [])]
+          .filter((asset) => Boolean(asset.contentUrl))
+          .filter((asset, index, all) => all.findIndex((candidate) => candidate.id === asset.id) === index)
+          .map((asset) => ({
+            id: asset.id,
+            name: asset.name,
+            kind: asset.kind,
+            mimeType: asset.mimeType,
+            width: asset.width,
+            height: asset.height,
+            aspectRatio: asset.aspectRatio,
+            contentUrl: asset.contentUrl,
+          }));
+        if (!cancelled) setPrivateImageAssets(assets);
+      } catch {
+        if (!cancelled) setPrivateImageAssets([]);
+      }
+    };
+    void loadPrivateImages();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn]);
 
   const loadTemplates = useCallback(async (business: BusinessProfile, primaryGoal?: string) => {
     setLoadingTemplates(true);
@@ -497,6 +612,91 @@ export default function OnboardingAiCampaignPage() {
       setProviderDraftSavingPath("");
     }
   };
+  const uploadPrivateAssetToProvider = async (provider: string, fieldPath: string, assetId: string) => {
+    if (provider !== "googleAds" && provider !== "metaAds") return;
+    const asset = privateImageAssets.find((item) => item.id === assetId);
+    if (!asset) return;
+    const providerLabel = provider === "googleAds" ? "Google Ads" : "Meta Ads";
+    const confirmed = window.confirm(
+      "Upload " + asset.name + " to the currently selected " + providerLabel + " account? This creates a provider media asset only; it does not create or modify a campaign.",
+    );
+    if (!confirmed) return;
+    try {
+      setProviderDraftUploadingPath(fieldPath);
+      setProviderDraftUploadError("");
+      setProviderDraftUploadNotice("");
+      setProviderPreflight(null);
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before uploading provider media.");
+      const response = await fetch(
+        API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/provider-draft/assets/upload",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ provider, fieldPath, assetId, confirm: true }),
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as DraftResponse & { warning?: string; notice?: string };
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || "Provider media upload failed (HTTP " + response.status + ").");
+      }
+      setDraft(payload.draft);
+      setProviderDraftUploadNotice(payload.notice || "The media asset was uploaded and selected in the provider draft.");
+      if (payload.warning) {
+        setProviderDraftUploadError("The provider upload succeeded, but Asset Library synchronization needs attention: " + payload.warning);
+      }
+    } catch (error) {
+      setProviderDraftUploadError(error instanceof Error ? error.message : "Unable to upload this image to the selected provider account.");
+    } finally {
+      setProviderDraftUploadingPath("");
+    }
+  };
+
+  const refineBlueprintSection = async (section: "targeting" | "messaging") => {
+    const instruction = sectionRefinementInstructions[section].trim();
+    if (instruction.length < 8 || instruction.length > 500) {
+      setSectionRefinementError("Enter a refinement instruction between 8 and 500 characters.");
+      return;
+    }
+    try {
+      setSectionRefinementLoading(section);
+      setSectionRefinementError("");
+      setSectionRefinementNotice("");
+      setProviderPreflight(null);
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before refining the AI campaign draft.");
+      const response = await fetch(
+        API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/ai-campaign-draft/refine-section",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ section, instruction }),
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as DraftResponse & { notice?: string; message?: string };
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || "AI section refinement failed (HTTP " + response.status + ").");
+      }
+      setDraft(payload.draft);
+      setSectionRefinementInstructions((current) => ({ ...current, [section]: "" }));
+      setSectionRefinementNotice(payload.notice || "The " + section + " section was refined and saved.");
+    } catch (error) {
+      setSectionRefinementError(error instanceof Error ? error.message : "Unable to refine this AI campaign section.");
+    } finally {
+      setSectionRefinementLoading(null);
+    }
+  };
+
   const runProviderPreflight = async () => {
     try {
       setProviderPreflightLoading(true);
@@ -689,6 +889,29 @@ export default function OnboardingAiCampaignPage() {
                     </ul>
                   ) : <p className="mt-2 text-xs text-slate-500">Audience details need further confirmation.</p>}
                   <p className="mt-3 text-xs leading-5 text-slate-600">{blueprint.targeting.notes?.join(" ") || "No target locations are assumed from your registered business address."}</p>
+                  <div className="mt-4 border-t border-slate-200 pt-3">
+                    <label htmlFor="refine-targeting-instruction" className="block text-[11px] font-semibold text-slate-800">Refine targeting with AI</label>
+                    <textarea
+                      id="refine-targeting-instruction"
+                      value={sectionRefinementInstructions.targeting}
+                      onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, targeting: event.currentTarget.value }))}
+                      maxLength={500}
+                      rows={2}
+                      placeholder="Example: focus the proposal on the cities where our service team can respond quickly."
+                      className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-500">Only targeting is updated. Geo resources must still be confirmed and resolved.</span>
+                      <button
+                        type="button"
+                        onClick={() => void refineBlueprintSection("targeting")}
+                        disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.targeting.trim().length < 8}
+                        className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {sectionRefinementLoading === "targeting" ? "Refining…" : "Refine targeting"}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -770,6 +993,9 @@ export default function OnboardingAiCampaignPage() {
                                       field={item}
                                       saving={providerDraftSavingPath === item.path}
                                       onSave={(nextValue) => void saveProviderDraftField(provider, item.path, nextValue)}
+                                      privateImageAssets={privateImageAssets}
+                                      uploadingAsset={providerDraftUploadingPath === item.path}
+                                      onUploadPrivateAsset={(assetId) => void uploadPrivateAssetToProvider(provider, item.path, assetId)}
                                     />
                                     {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                     {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
@@ -783,6 +1009,10 @@ export default function OnboardingAiCampaignPage() {
                     })}
                   </div>
                   {providerDraftSaveError && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftSaveError}</p>}
+                  {sectionRefinementError && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{sectionRefinementError}</p>}
+                  {sectionRefinementNotice && <p role="status" className="mt-2 rounded-md bg-emerald-50 p-2 text-[11px] leading-5 text-emerald-800">{sectionRefinementNotice}</p>}
+                  {providerDraftUploadError && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftUploadError}</p>}
+                  {providerDraftUploadNotice && <p role="status" className="mt-2 rounded-md bg-emerald-50 p-2 text-[11px] leading-5 text-emerald-800">{providerDraftUploadNotice}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
                     AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
                   </p>
@@ -822,15 +1052,38 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
-                            {((blueprint.messaging.headlines ?? []).length > 0 || (blueprint.messaging.primaryTexts ?? []).length > 0) && (
-                <div className="rounded-xl border border-slate-200 p-4">
-                  <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
-                  <div className="mt-3 grid gap-3 md:grid-cols-2">
-                    {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                    {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+              <div className="rounded-xl border border-slate-200 p-4">
+                <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
+                </div>
+                <div className="mt-4 border-t border-slate-200 pt-3">
+                  <label htmlFor="refine-messaging-instruction" className="block text-[11px] font-semibold text-slate-800">Refine messaging with AI</label>
+                  <textarea
+                    id="refine-messaging-instruction"
+                    value={sectionRefinementInstructions.messaging}
+                    onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, messaging: event.currentTarget.value }))}
+                    maxLength={500}
+                    rows={2}
+                    placeholder="Example: make the copy clearer and more direct while keeping every claim supported by our business details."
+                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] text-slate-500">Only messaging is updated. Provider-specific fields still need advertiser review.</span>
+                    <button
+                      type="button"
+                      onClick={() => void refineBlueprintSection("messaging")}
+                      disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.messaging.trim().length < 8}
+                      className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {sectionRefinementLoading === "messaging" ? "Refining…" : "Refine messaging"}
+                    </button>
                   </div>
                 </div>
-              )}
+              </div>
+
 
               {profile && (
                 <AiCreativeStudio

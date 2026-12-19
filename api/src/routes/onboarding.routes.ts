@@ -1,4 +1,6 @@
 import { Router, type Request, type Response } from "express";
+import { readFile } from "node:fs/promises";
+import sharp from "sharp";
 import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
@@ -6,11 +8,15 @@ import { rateLimit } from "express-rate-limit";
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
-import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
+import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
+import { uploadMetaAdsImageAsset } from "../metaadsAPI/services/meta-ads-image-upload.service.js";
 import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
 import { getGoogleAdsAudiences, getGoogleAdsLanguages, searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
-import { searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
+import { listGoogleAdsAssets } from "../googleadsAPI/services/asset-library.js";
+import { searchMetaDetailedTargeting, searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
+import { listMetaAdsAssets } from "../metaadsAPI/services/asset-library.js";
+import { getAssetContent, syncProviderAsset } from "../services/asset-library.service.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
 import {
   parseBusinessProfile,
@@ -47,6 +53,15 @@ import {
   isAiCampaignDraftGenerationLeaseExpired,
 } from "../ai-campaign-setup/ai-campaign-draft-generation.js";
 
+class ProviderAssetUploadError extends Error {
+  readonly statusCode = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderAssetUploadError";
+  }
+}
+
 const router = Router();
 
 const aiCampaignDraftLimiter = rateLimit({
@@ -57,6 +72,17 @@ const aiCampaignDraftLimiter = rateLimit({
   message: {
     success: false,
     message: "Too many AI campaign draft requests. Please wait a moment and try again.",
+  },
+});
+
+const providerDraftAssetUploadLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many provider asset uploads. Please wait before trying again.",
   },
 });
 
@@ -116,6 +142,156 @@ function recommendedDailyBudget(
   const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
   const amount = Math.round((monthly / count / 30.4) * 100) / 100;
   return amount >= 0.01 ? amount : undefined;
+}
+
+type OnboardingGoogleImageField =
+  | "DISPLAY_LANDSCAPE"
+  | "DISPLAY_SQUARE"
+  | "MARKETING_IMAGE"
+  | "SQUARE_MARKETING_IMAGE"
+  | "LOGO"
+  | "LANDSCAPE_LOGO";
+
+const ONBOARDING_GOOGLE_IMAGE_FIELDS: Record<string, OnboardingGoogleImageField> = {
+  "adCreativeDraft.imageAssets.marketingImageAssetResourceNames": "DISPLAY_LANDSCAPE",
+  "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames": "DISPLAY_SQUARE",
+  "assetGroups[0].landscapeMarketingImages": "MARKETING_IMAGE",
+  "assetGroups[0].squareMarketingImages": "SQUARE_MARKETING_IMAGE",
+  "assetGroups[0].mediaAssets.logoAssetResourceNames": "LOGO",
+  "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames": "LANDSCAPE_LOGO",
+  "campaign.branding.logoAssetResourceNames": "LOGO",
+  "campaign.branding.landscapeLogoAssetResourceNames": "LANDSCAPE_LOGO",
+};
+
+async function normalizeOnboardingGoogleImage(
+  buffer: Buffer,
+  fileName: string,
+  fieldType: OnboardingGoogleImageField,
+) {
+  const targetByType: Record<OnboardingGoogleImageField, {
+    width: number;
+    height: number;
+    minWidth: number;
+    minHeight: number;
+    brandMark: boolean;
+  }> = {
+    DISPLAY_LANDSCAPE: { width: 1200, height: 628, minWidth: 600, minHeight: 314, brandMark: false },
+    DISPLAY_SQUARE: { width: 1200, height: 1200, minWidth: 300, minHeight: 300, brandMark: false },
+    MARKETING_IMAGE: { width: 1200, height: 628, minWidth: 600, minHeight: 314, brandMark: false },
+    SQUARE_MARKETING_IMAGE: { width: 1200, height: 1200, minWidth: 300, minHeight: 300, brandMark: false },
+    LOGO: { width: 1200, height: 1200, minWidth: 128, minHeight: 128, brandMark: true },
+    LANDSCAPE_LOGO: { width: 1200, height: 300, minWidth: 512, minHeight: 128, brandMark: true },
+  };
+  const target = targetByType[fieldType];
+  let metadata: sharp.Metadata;
+  try {
+    metadata = await sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).metadata();
+  } catch {
+    throw new ProviderAssetUploadError("The selected Asset Library file is not a valid readable image.");
+  }
+  if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif"].includes(metadata.format ?? "")) {
+    throw new ProviderAssetUploadError("Provider image upload supports valid JPEG, PNG, WebP or GIF source images.");
+  }
+  const swaps = [5, 6, 7, 8].includes(metadata.orientation ?? 1);
+  const sourceWidth = swaps ? metadata.height! : metadata.width;
+  const sourceHeight = swaps ? metadata.width! : metadata.height;
+  if (target.brandMark) {
+    if (sourceWidth < target.minWidth || sourceHeight < target.minHeight) {
+      throw new ProviderAssetUploadError(`The selected ${fieldType} is too small. At least ${target.minWidth}×${target.minHeight} source pixels are required.`);
+    }
+  } else {
+    const ratio = target.width / target.height;
+    const cropWidth = Math.min(sourceWidth, sourceHeight * ratio);
+    const cropHeight = Math.min(sourceHeight, sourceWidth / ratio);
+    if (cropWidth < target.minWidth || cropHeight < target.minHeight) {
+      throw new ProviderAssetUploadError(`The selected ${fieldType} is too small after cropping. At least ${target.minWidth}×${target.minHeight} retained pixels are required.`);
+    }
+  }
+  const baseName = fileName.replace(/\.[^/.]+$/, "") || "campaign-image";
+  const extension = target.brandMark ? "png" : "jpg";
+  const normalizedFileName = `${baseName}-${fieldType.toLowerCase()}-google.${extension}`;
+  const pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 })
+    .rotate()
+    .resize(target.width, target.height, {
+      fit: target.brandMark ? "contain" : "cover",
+      position: target.brandMark ? "centre" : sharp.strategy.attention,
+      ...(target.brandMark ? { background: { r: 0, g: 0, b: 0, alpha: 0 } } : {}),
+    });
+  let normalized: Buffer;
+  try {
+    normalized = target.brandMark
+      ? await pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer()
+      : await pipeline.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  } catch {
+    throw new ProviderAssetUploadError("The selected Asset Library image could not be normalized for Google Ads.");
+  }
+  if (!normalized.length || normalized.length > 5 * 1024 * 1024) {
+    throw new ProviderAssetUploadError("The normalized Google Ads image must not exceed 5 MB.");
+  }
+  return {
+    buffer: normalized,
+    fileName: normalizedFileName,
+    mimeType: target.brandMark ? "image/png" : "image/jpeg",
+    width: target.width,
+    height: target.height,
+    sizeBytes: normalized.length,
+  };
+}
+
+async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
+  let pipeline: sharp.Sharp;
+  try {
+    pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).rotate();
+    const metadata = await pipeline.metadata();
+    if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif"].includes(metadata.format ?? "")) {
+      throw new ProviderAssetUploadError("The selected Asset Library file is not a supported image.");
+    }
+  } catch (error) {
+    if (error instanceof ProviderAssetUploadError) throw error;
+    throw new ProviderAssetUploadError(error instanceof Error ? error.message : "The selected Asset Library image is invalid.");
+  }
+  let normalized: Buffer;
+  try {
+    normalized = await pipeline.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+  } catch {
+    throw new ProviderAssetUploadError("The selected Asset Library image could not be normalized for Meta Ads.");
+  }
+  if (!normalized.length || normalized.length > 20 * 1024 * 1024) {
+    throw new ProviderAssetUploadError("The normalized Meta Ads image must not exceed 20 MB.");
+  }
+  return {
+    buffer: normalized,
+    fileName: (fileName.replace(/\.[^/.]+$/, "") || "campaign-image") + "-meta.jpg",
+    mimeType: "image/jpeg",
+    sizeBytes: normalized.length,
+  };
+}
+
+function appendUploadedAssetOption(
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  fieldPath: string,
+  option: { value: string; label: string },
+) {
+  const field = draft.fields.find((item) => item.path === fieldPath);
+  if (!field || field.resource !== "ASSET" || field.requirement !== "ACCOUNT_LOOKUP_REQUIRED") {
+    throw new Error("The selected provider draft field does not accept uploaded media.");
+  }
+  const options = [
+    ...(field.options ?? []).filter((item) => item.value !== option.value),
+    option,
+  ];
+  const withOption = applyProviderDraftLookupOptions(draft, [{
+    fieldPath,
+    options,
+    defaultValue: field.value,
+    autoSelectSingle: false,
+    note: [field.note, "This asset was uploaded from your private AdSyntra Asset Library to the currently selected provider account after your confirmation."].filter(Boolean).join(" "),
+  }]);
+  const refreshedField = withOption.fields.find((item) => item.path === fieldPath);
+  const nextValue = Array.isArray(refreshedField?.value)
+    ? [...new Set([...(refreshedField.value as string[]), option.value])]
+    : option.value;
+  return updateProviderDraftField(withOption, fieldPath, nextValue);
 }
 
 async function googleLookupRows(
@@ -189,6 +365,88 @@ function applyMetaDraftRecommendations(
   return applyProviderDraftRecommendations(draft, defaults);
 }
 
+function applyBlueprintSectionToProviderDraft(
+  provider: "googleAds" | "metaAds",
+  draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
+  blueprint: AiCampaignBlueprint,
+  section: "targeting" | "messaging",
+) {
+  const defaults: Record<string, string | number | boolean | string[] | null> = {};
+  const hasField = (path: string) => draft.fields.some((item) => item.path === path);
+
+  if (section === "targeting") {
+    if (provider === "googleAds") {
+      const locationProposals = [
+        ...blueprint.targeting.includedLocations.map((item) => item.name),
+        ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
+      ];
+      const keywordThemes = blueprint.targeting.keywordThemes.length
+        ? blueprint.targeting.keywordThemes
+        : blueprint.strategy.keywordThemes;
+      if (hasField("campaign.targeting.locations")) defaults["campaign.targeting.locations"] = locationProposals;
+      if (hasField("keywords.themes")) defaults["keywords.themes"] = keywordThemes;
+      if (hasField("keywords.negativeThemes")) defaults["keywords.negativeThemes"] = blueprint.strategy.negativeKeywordThemes;
+      if (hasField("adGroup.audienceThemes")) defaults["adGroup.audienceThemes"] = blueprint.targeting.audienceThemes.length
+        ? blueprint.targeting.audienceThemes
+        : blueprint.strategy.audiences.map((item) => item.name);
+      if (hasField("assetGroups[0].searchThemes")) defaults["assetGroups[0].searchThemes"] = keywordThemes;
+    } else {
+      if (hasField("adSets[0].targeting.includedGeoLocations")) {
+        defaults["adSets[0].targeting.includedGeoLocations"] = blueprint.targeting.includedLocations.map((item) => item.name);
+      }
+      if (hasField("adSets[0].targeting.excludedGeoLocations")) {
+        defaults["adSets[0].targeting.excludedGeoLocations"] = blueprint.targeting.excludedLocations.map((item) => item.name);
+      }
+      if (hasField("adSets[0].targeting.audienceThemes")) {
+        defaults["adSets[0].targeting.audienceThemes"] = blueprint.targeting.audienceThemes.length
+          ? blueprint.targeting.audienceThemes
+          : blueprint.strategy.audiences.map((item) => item.name);
+      }
+    }
+  } else {
+    const firstLongHeadline = (
+      blueprint.businessProfile.valueProposition ||
+      blueprint.messaging.angles[0] ||
+      blueprint.messaging.valuePropositions[0] ||
+      ""
+    ).trim().slice(0, 90);
+    if (provider === "googleAds") {
+      for (const fieldPath of [
+        "ad.headlines",
+        "adCreativeDraft.headlines",
+        "assetGroups[0].headlines",
+      ]) {
+        if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.headlines;
+      }
+      for (const fieldPath of [
+        "ad.descriptions",
+        "adCreativeDraft.descriptions",
+        "assetGroups[0].descriptions",
+      ]) {
+        if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.descriptions;
+      }
+      if (firstLongHeadline && hasField("adCreativeDraft.longHeadline")) {
+        defaults["adCreativeDraft.longHeadline"] = firstLongHeadline;
+      }
+      if (firstLongHeadline && hasField("assetGroups[0].longHeadlines")) {
+        defaults["assetGroups[0].longHeadlines"] = [firstLongHeadline];
+      }
+    } else {
+      if (hasField("ads[0].creative.primaryText")) {
+        defaults["ads[0].creative.primaryText"] = blueprint.messaging.primaryTexts[0] ?? "";
+      }
+      if (hasField("ads[0].creative.headline")) {
+        defaults["ads[0].creative.headline"] = blueprint.messaging.headlines[0] ?? "";
+      }
+      if (hasField("ads[0].creative.description")) {
+        defaults["ads[0].creative.description"] = blueprint.messaging.descriptions[0] ?? "";
+      }
+    }
+  }
+
+  return applyProviderDraftRecommendations(draft, defaults);
+}
+
 async function enrichSelectedAccountDraft(
   userId: string,
   provider: "googleAds" | "metaAds",
@@ -201,10 +459,16 @@ async function enrichSelectedAccountDraft(
   const dailyBudget = recommendedDailyBudget(profile, account.currency, selectedProviders);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const [userListRows, pmaxAudiences] = await Promise.all([
+    const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets] = await Promise.all([
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
       draft.campaignType === "PERFORMANCE_MAX"
         ? getGoogleAdsAudiences(context).then((result) => result.audiences).catch(() => [])
+        : Promise.resolve([]),
+      ["DISPLAY", "PERFORMANCE_MAX"].includes(draft.campaignType)
+        ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "IMAGE", limit: 100 }).then((result) => result.assets).catch(() => [])
+        : Promise.resolve([]),
+      draft.campaignType === "PERFORMANCE_MAX"
+        ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "VIDEO", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
@@ -231,9 +495,60 @@ async function enrichSelectedAccountDraft(
       .filter((item) => item.resourceName && String(item.status ?? "").toUpperCase() === "ENABLED")
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads Audience") }))
       .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    const googleImageOptions = googleImageAssets
+      .filter((item) => item.kind === "IMAGE" && item.resourceName)
+      .map((item) => {
+        const dimensionsRatio = item.width && item.height ? item.width / item.height : null;
+        const ratioParts = typeof item.aspectRatio === "string" ? item.aspectRatio.split(":").map(Number) : [];
+        const ratioNumerator = ratioParts[0] ?? 0;
+        const ratioDenominator = ratioParts[1] ?? 0;
+        const ratio = dimensionsRatio && Number.isFinite(dimensionsRatio)
+          ? dimensionsRatio
+          : ratioParts.length === 2 && ratioNumerator > 0 && ratioDenominator > 0
+            ? ratioNumerator / ratioDenominator
+            : null;
+        const dimensions = item.width && item.height ? item.width + "×" + item.height : "";
+        return {
+          value: String(item.resourceName),
+          label: [item.name || "Google Ads image", dimensions, item.aspectRatio].filter(Boolean).join(" · "),
+          ratio,
+          width: item.width,
+          height: item.height,
+        };
+      })
+      .filter((item) => item.ratio !== null)
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    const googleLandscapeImageOptions = googleImageOptions
+      .filter((item) => item.ratio !== null && item.ratio >= 1.75 && item.ratio <= 2.1 && (item.width ?? 0) >= 600 && (item.height ?? 0) >= 314)
+      .map(({ value, label }) => ({ value, label }));
+    const googleSquareImageOptions = googleImageOptions
+      .filter((item) => item.ratio !== null && item.ratio >= 0.9 && item.ratio <= 1.1 && (item.width ?? 0) >= 300 && (item.height ?? 0) >= 300)
+      .map(({ value, label }) => ({ value, label }));
+    const googleLogoOptions = googleImageOptions
+      .filter((item) => item.ratio !== null && item.ratio >= 0.9 && item.ratio <= 1.1 && (item.width ?? 0) >= 128 && (item.height ?? 0) >= 128)
+      .map(({ value, label }) => ({ value, label }));
+    const googleLandscapeLogoOptions = googleImageOptions
+      .filter((item) => item.ratio !== null && item.ratio >= 2.5 && item.ratio <= 5 && (item.width ?? 0) >= 512 && (item.height ?? 0) >= 128)
+      .map(({ value, label }) => ({ value, label }));
+    const googleVideoOptions = googleVideoAssets
+      .filter((item) => item.kind === "VIDEO" && item.resourceName && item.videoId)
+      .map((item) => ({
+        value: String(item.resourceName),
+        label: [item.name || item.videoId, item.videoId].filter(Boolean).join(" · "),
+      }))
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     const withResources = applyProviderDraftLookupOptions(draft, [
       { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
       { fieldPath: "assetGroups[0].audienceSignals", options: pmaxAudienceSignalOptions, defaultValue: [], autoSelectSingle: false, note: "Reusable Google Ads Audience resources from the selected customer. These differ from User Lists and must be chosen explicitly for Performance Max signals." },
+      { fieldPath: "adCreativeDraft.imageAssets.marketingImageAssetResourceNames", options: googleLandscapeImageOptions, defaultValue: [], autoSelectSingle: false, note: "Landscape Image assets owned by this Google Ads customer. Select at least one for a Responsive Display Ad. If none appear, upload the image to this Google Ads customer through the existing campaign asset workflow, then reload the draft." },
+      { fieldPath: "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Square Image assets owned by this Google Ads customer. Select at least one for a Responsive Display Ad. If none appear, upload the image to this Google Ads customer through the existing campaign asset workflow, then reload the draft." },
+      { fieldPath: "assetGroups[0].landscapeMarketingImages", options: googleLandscapeImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape MARKETING_IMAGE assets for the selected Google Ads customer. Upload missing media to that customer before returning to this picker." },
+      { fieldPath: "assetGroups[0].squareMarketingImages", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square SQUARE_MARKETING_IMAGE assets for the selected Google Ads customer. Upload missing media to that customer before returning to this picker." },
+      { fieldPath: "assetGroups[0].mediaAssets.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets. The selected customer and resource type are verified by Google Ads preflight." },
+      { fieldPath: "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets for the selected Google Ads customer." },
+      { fieldPath: "assetGroups[0].videos", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "YouTube videos available in the selected Google Ads customer. The selected resource name is passed as a YOUTUBE_VIDEO asset group attachment. Add missing videos to the account first, then reload the draft." },
+      { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
+      { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "languages", options: languageOptions, defaultValue: [], autoSelectSingle: false, note: "Targetable language constants returned by the selected Google Ads customer. Select only languages the advertiser intends to target." },
@@ -248,10 +563,13 @@ async function enrichSelectedAccountDraft(
     name: account.name,
     providerData: account.providerData,
   });
-  const [pixels, customConversions, customAudiences, savedAudiences] = await Promise.all([
+  const [pixels, customConversions, customAudiences, metaImageAssets] = await Promise.all([
     metaLookup(context, `${context.adAccountId}/adspixels`, "id,name,last_fired_time,creation_time", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/customconversions`, "id,name,custom_event_type,event_source_id,event_source_type,is_archived,is_unavailable", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/customaudiences`, "id,name,subtype,operation_status,delivery_status", 200).catch(() => []),
+    draft.fields.some((item) => item.path === "ads[0].creative.image")
+      ? listMetaAdsAssets(userId, account.externalAccountId, { kind: "IMAGE", limit: 100 }).then((result) => result.assets).catch(() => [])
+      : Promise.resolve([]),
   ]);
   const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
   const metaExcludedValue = draftFieldValue(draft, "adSets[0].targeting.excludedGeoLocations");
@@ -265,13 +583,33 @@ async function enrichSelectedAccountDraft(
       return { value: locationType + ":" + String(item.key), label: [item.name, locationType, item.countryCode].filter(Boolean).join(" · ") };
     }).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   };
-  const [includedGeoOptions, excludedGeoOptions, localeOptions] = await Promise.all([
+  const proposedAudienceThemes = draftFieldValue(draft, "adSets[0].targeting.audienceThemes");
+  const audienceQueries = (Array.isArray(proposedAudienceThemes)
+    ? proposedAudienceThemes.filter((item): item is string => typeof item === "string")
+    : blueprint.strategy.audiences.map((item) => item.name))
+    .map((item) => item.trim().slice(0, 100))
+    .filter((item, index, all) => item.length >= 2 && all.indexOf(item) === index)
+    .slice(0, 3);
+  const [includedGeoOptions, excludedGeoOptions, localeOptions, detailedTargetingResults] = await Promise.all([
     searchMetaGeoOptions(metaIncludedNames),
     searchMetaGeoOptions(metaExcludedNames),
     draft.fields.some((item) => item.path === "adSets[0].targeting.locales")
       ? searchMetaLocales(userId, { limit: 100 }).then((result) => result.locales.map((item) => ({ value: item.id, label: item.name }))).catch(() => [])
       : Promise.resolve([]),
+    Promise.all(audienceQueries.flatMap((query) =>
+      (["interest", "behavior"] as const).map((kind) =>
+        searchMetaDetailedTargeting(userId, { kind, query, limit: 25 }).catch(() => null),
+      ),
+    )),
   ]);
+  const flexibleSpecOptions = detailedTargetingResults
+    .flatMap((result) => result?.results ?? [])
+    .filter((item) => ["interests", "behaviors"].includes(item.targetingField) && /^\d+$/.test(item.id))
+    .map((item) => ({
+      value: item.targetingField + ":" + item.id + ":" + encodeURIComponent(item.name),
+      label: item.name + " · " + item.targetingField.replaceAll("_", " "),
+    }))
+    .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   const pixelById = new Map(pixels.filter((item) => item.id).map((item) => [String(item.id), item]));
   const pixelOptions = discovery.pixels.items
     .filter((item) => item.selectedAdAccountAssociation === "available_through_selected_account")
@@ -282,6 +620,16 @@ async function enrichSelectedAccountDraft(
     }))
     .sort((a, b) => b.lastFired.localeCompare(a.lastFired))
     .map(({ value, label }) => ({ value, label }));
+  const metaImageOptions = metaImageAssets
+    .filter((item) => item.kind === "IMAGE" && typeof item.imageHash === "string" && item.imageHash.trim())
+    .map((item) => {
+      const dimensions = item.width && item.height ? item.width + "×" + item.height : "";
+      return {
+        value: String(item.imageHash),
+        label: [item.name || "Meta account image", dimensions, item.aspectRatio].filter(Boolean).join(" · "),
+      };
+    })
+    .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   const eligiblePages = discovery.pages.items.filter((item) => item.canAdvertise === true);
   const pageOptions = eligiblePages.map((item) => ({ value: item.id, label: `${item.name} · Facebook Page` }));
   const promotedPages = eligiblePages.filter((item) => item.adAccountAssociation === "promoted_under_selected_account");
@@ -292,11 +640,13 @@ async function enrichSelectedAccountDraft(
     .map((item) => ({ value: String(item.id), label: String(item.name ?? "Meta Custom Audience") }));
   let next = applyProviderDraftLookupOptions(draft, [
     { fieldPath: "ads[0].identity.pageId", options: pageOptions, defaultValue: preferredPage, note: discovery.pages.message },
+    { fieldPath: "ads[0].creative.image", options: metaImageOptions, defaultValue: undefined, autoSelectSingle: false, note: "Image hashes returned by the selected Meta Ad Account. Choose an image already uploaded to this account; no image upload is performed during onboarding preflight. Upload missing media to the account before returning to this picker." },
     { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
     { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
     { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed included locations. Review exact geography before selection." },
     { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed exclusions. Review exact geography before selection." },
     { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: [], autoSelectSingle: false, note: "Locale IDs returned by Meta adlocale targeting search. Select intended languages; IDs are converted to numeric provider locale IDs for the Ad Set DTO." },
+    { fieldPath: "adSets[0].targeting.flexibleSpec", options: flexibleSpecOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-returned interests and behaviors based on reviewed audience themes. Select only relevant, policy-eligible options; demographic/protected categories are not suggested here." },
     { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },
     { fieldPath: "adSets[0].targeting.excludedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for exclusion." },
   ]);
@@ -339,7 +689,7 @@ async function enrichSelectedAccountDraft(
   }
   next = applyProviderDraftLookupOptions(next, [
     { fieldPath: "ads[0].destination.instantFormId", options: formOptions, defaultValue: soleOption(formOptions), note: "Active lead forms owned by the selected Facebook Page." },
-    { fieldPath: "ads[0].measurement.conversionEvent", options: eventOptions, defaultValue: eventOptions.some((item) => item.value === preferredEvent) ? preferredEvent : undefined, note: "Standard events and custom-conversion event types returned by Meta. Pixel existence does not prove event delivery." },
+    { fieldPath: "ads[0].measurement.conversionEvent", options: eventOptions, defaultValue: eventOptions.some((item) => item.value === preferredEvent) ? preferredEvent : undefined, note: "Standard Meta conversion events supported by this campaign path. Pixel existence does not prove event delivery or event activity." },
     { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: undefined, autoSelectSingle: false, note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
@@ -764,6 +1114,276 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
   }
 });
 
+router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  const runId = req.params.runId;
+  if (typeof runId !== "string" || !Types.ObjectId.isValid(runId)) {
+    return sendError(res, 400, "Invalid onboarding run ID.");
+  }
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set(["section", "instruction"]);
+  const unexpected = Object.keys(body).find((key) => !allowedKeys.has(key));
+  if (unexpected) return sendError(res, 400, "Unsupported field: " + unexpected + ".");
+  if (body.section !== "targeting" && body.section !== "messaging") {
+    return sendError(res, 400, "section must be targeting or messaging.");
+  }
+  if (typeof body.instruction !== "string") {
+    return sendError(res, 400, "instruction must be text.");
+  }
+  const instruction = body.instruction.trim();
+  if (instruction.length < 8 || instruction.length > 500) {
+    return sendError(res, 400, "instruction must contain between 8 and 500 characters.");
+  }
+  const section = body.section;
+
+  const generationRequestId = new Types.ObjectId().toString();
+  const generationStartedAt = new Date();
+  let generationClaimed = false;
+
+  try {
+    const initialRun = await OnboardingRunModel.findOne({
+      _id: runId,
+      clerkUserId,
+    }).lean().exec();
+    if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
+    if (initialRun.mode !== "beginner") {
+      return sendError(res, 409, "AI section refinement is available only in beginner onboarding.");
+    }
+    if (initialRun.status === "completed") {
+      return sendError(res, 409, "This onboarding session is already complete.");
+    }
+    if (!initialRun.aiCampaignDraft) {
+      return sendError(res, 409, "Generate and save the AI campaign draft before refining a section.");
+    }
+    if (initialRun.aiCampaignDraftGeneration?.status === "GENERATING" &&
+        !isAiCampaignDraftGenerationLeaseExpired(initialRun.aiCampaignDraftGeneration)) {
+      return sendError(res, 409, "Another AI campaign draft update is in progress. Wait for it to finish, then retry.");
+    }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!profile) return sendError(res, 409, "The saved Business Profile is required before refining a draft section.");
+
+    const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
+    const claimedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: runId,
+        clerkUserId,
+        mode: "beginner",
+        status: { $ne: "completed" },
+        aiCampaignDraft: { $exists: true, $ne: null },
+        $or: [
+          { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+          { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+          { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          aiCampaignDraftGeneration: {
+            status: "GENERATING",
+            requestId: generationRequestId,
+            startedAt: generationStartedAt,
+            completedAt: null,
+            lastError: null,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!claimedRun) {
+      return sendError(res, 409, "The saved draft changed or another AI update started. Reload the draft and try again.");
+    }
+    generationClaimed = true;
+
+    const savedDraft = claimedRun.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
+      capabilityResolution?: AiCampaignCapabilityResolution;
+      providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
+      [key: string]: unknown;
+    } | undefined);
+    if (!savedDraft?.blueprint || !savedDraft.providerDrafts?.providers) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved AI campaign draft is missing its provider configuration. Regenerate the full draft before refining a section.",
+        409,
+      );
+    }
+
+    const generated = await generateOnboardingAiCampaignDraft({
+      profile: profile as BusinessProfile,
+      primaryGoal: claimedRun.primaryGoal,
+      selectedProviders: claimedRun.selectedProviders,
+      refinement: {
+        section,
+        instruction,
+        existingBlueprint: savedDraft.blueprint,
+      },
+    });
+
+    const providers = { ...savedDraft.providerDrafts.providers };
+    for (const provider of ["googleAds", "metaAds"] as const) {
+      const currentProviderDraft = providers[provider];
+      if (!currentProviderDraft ||
+          currentProviderDraft.status === "NOT_SELECTED" ||
+          currentProviderDraft.status === "NOT_RECOMMENDED" ||
+          currentProviderDraft.status === "BLOCKED") {
+        continue;
+      }
+
+      let updatedProviderDraft = applyBlueprintSectionToProviderDraft(
+        provider,
+        currentProviderDraft,
+        generated.blueprint,
+        section,
+      );
+      const account = await AdAccountModel.findOne({
+        userId: clerkUserId,
+        provider,
+        isSelected: true,
+        status: "active",
+      }).select("externalAccountId name currency timezone providerData").lean().exec();
+      const boundAccountId = String(
+        currentProviderDraft.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "",
+      );
+      if (account && boundAccountId && account.externalAccountId === boundAccountId) {
+        updatedProviderDraft = await enrichSelectedAccountDraft(
+          clerkUserId,
+          provider,
+          {
+            externalAccountId: account.externalAccountId,
+            name: account.name,
+            currency: account.currency,
+            timezone: account.timezone,
+            providerData: account.providerData as Record<string, unknown> | undefined,
+          },
+          updatedProviderDraft,
+          generated.blueprint,
+          claimedRun.selectedProviders ?? [provider],
+          profile as BusinessProfile | null,
+        );
+      }
+      providers[provider] = updatedProviderDraft;
+    }
+
+    const updatedProviderDrafts: AiProviderCampaignDrafts = {
+      ...savedDraft.providerDrafts,
+      generatedAt: generated.metadata.generatedAt,
+      registryVersion: generated.capabilityResolution.registryVersion,
+      providers,
+    };
+    const updatedDraft = {
+      ...savedDraft,
+      blueprint: generated.blueprint,
+      capabilityResolution: generated.capabilityResolution,
+      providerDrafts: updatedProviderDrafts,
+      metadata: {
+        ...(savedDraft.metadata ?? {}),
+        ...generated.metadata,
+      },
+    };
+    const generatedAt = new Date(generated.metadata.generatedAt);
+    const safeGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
+    const completedAt = new Date();
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: runId,
+        clerkUserId,
+        updatedAt: claimedRun.updatedAt,
+        "aiCampaignDraftGeneration.requestId": generationRequestId,
+        "aiCampaignDraftGeneration.status": "GENERATING",
+        status: { $ne: "completed" },
+      },
+      {
+        $set: {
+          aiCampaignDraft: updatedDraft,
+          aiCampaignDraftGeneratedAt: safeGeneratedAt,
+          aiCampaignDraftGeneration: {
+            status: "SUCCEEDED",
+            requestId: generationRequestId,
+            startedAt: generationStartedAt,
+            completedAt,
+            lastError: null,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!savedRun) {
+      await OnboardingRunModel.findOneAndUpdate(
+        {
+          _id: runId,
+          clerkUserId,
+          "aiCampaignDraftGeneration.requestId": generationRequestId,
+          "aiCampaignDraftGeneration.status": "GENERATING",
+        },
+        {
+          $set: {
+            aiCampaignDraftGeneration: {
+              status: "FAILED",
+              requestId: generationRequestId,
+              startedAt: generationStartedAt,
+              completedAt: new Date(),
+              lastError: "The saved draft changed during section refinement; no section was overwritten.",
+            },
+          },
+        },
+        { new: true, runValidators: true },
+      ).exec();
+      generationClaimed = false;
+      return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      section,
+      draft: savedRun.aiCampaignDraft,
+      notice: "Only the " + section + " section was refined. Other blueprint sections, advertiser-entered provider fields and selected account resources were preserved.",
+    });
+  } catch (error) {
+    const safeMessage = error instanceof AiCampaignDraftGenerationError
+      ? error.message
+      : "Unable to refine this AI campaign section right now.";
+    if (generationClaimed) {
+      try {
+        await OnboardingRunModel.findOneAndUpdate(
+          {
+            _id: runId,
+            clerkUserId,
+            "aiCampaignDraftGeneration.requestId": generationRequestId,
+            "aiCampaignDraftGeneration.status": "GENERATING",
+          },
+          {
+            $set: {
+              aiCampaignDraftGeneration: {
+                status: "FAILED",
+                requestId: generationRequestId,
+                startedAt: generationStartedAt,
+                completedAt: new Date(),
+                lastError: safeMessage.slice(0, 500),
+              },
+            },
+          },
+          { new: true, runValidators: true },
+        ).exec();
+      } catch (stateError) {
+        console.error("Failed to persist AI campaign section-refinement failure state:", stateError);
+      }
+    }
+    if (error instanceof AiCampaignDraftGenerationError) {
+      return sendError(res, error.statusCode, error.message);
+    }
+    console.error("AI campaign section refinement failed:", error instanceof Error ? error.message : "unknown error");
+    return sendError(res, 500, safeMessage);
+  }
+});
+
 router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
@@ -960,8 +1580,12 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       (provider === "metaAds" && [
         "ads[0].identity.pageId",
         "ads[0].measurement.pixelOrDatasetId",
+        "campaign.objective",
+        "adSets[0].optimizationGoal",
+        "adSets[0].destinationType",
         "adSets[0].targeting.includedGeoLocations",
         "adSets[0].targeting.excludedGeoLocations",
+        "adSets[0].targeting.audienceThemes",
       ].includes(fieldPath));
     if (shouldRefreshAccountResources) {
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
@@ -1021,6 +1645,251 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
   }
 });
 
+router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploadLimiter, async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  const runId = req.params.runId;
+  if (typeof runId !== "string" || !Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set(["provider", "fieldPath", "assetId", "confirm"]);
+  const unexpected = Object.keys(body).find((key) => !allowedKeys.has(key));
+  if (unexpected) return sendError(res, 400, "Unsupported field: " + unexpected + ".");
+  if (body.provider !== "googleAds" && body.provider !== "metaAds") {
+    return sendError(res, 400, "provider must be googleAds or metaAds.");
+  }
+  if (typeof body.fieldPath !== "string" || body.fieldPath.length > 160 || !body.fieldPath.trim()) {
+    return sendError(res, 400, "fieldPath must identify a supported provider image field.");
+  }
+  if (typeof body.assetId !== "string" || !Types.ObjectId.isValid(body.assetId)) {
+    return sendError(res, 400, "assetId must be a valid private Asset Library ID.");
+  }
+  if (body.confirm !== true) {
+    return sendError(res, 400, "Explicit confirmation is required before uploading a private Asset Library image to a provider account.");
+  }
+
+  const provider = body.provider as AiCampaignSetupProvider;
+  const fieldPath = body.fieldPath.trim();
+  const googleFieldType = provider === "googleAds" ? ONBOARDING_GOOGLE_IMAGE_FIELDS[fieldPath] : undefined;
+  if (provider === "googleAds" && !googleFieldType) {
+    return sendError(res, 400, "This Google provider draft field does not support private image uploads.");
+  }
+  if (provider === "metaAds" && fieldPath !== "ads[0].creative.image") {
+    return sendError(res, 400, "This Meta provider draft field does not support private image uploads.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") return sendError(res, 409, "Provider draft asset uploads are available only in beginner onboarding.");
+
+    const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
+      providerDrafts?: AiProviderCampaignDrafts;
+      [key: string]: unknown;
+    } | undefined);
+    if (!savedDraft?.blueprint || !savedDraft.providerDrafts?.providers) {
+      return sendError(res, 409, "Generate and save the AI campaign draft before uploading provider assets.");
+    }
+    const currentProviderDraft = savedDraft.providerDrafts.providers[provider];
+    if (!currentProviderDraft || currentProviderDraft.status === "NOT_SELECTED" || currentProviderDraft.status === "NOT_RECOMMENDED") {
+      return sendError(res, 409, "This provider is not selected for the current campaign draft.");
+    }
+    if (provider === "googleAds" && ["PREVIEW_ONLY", "BLOCKED"].includes(currentProviderDraft.status)) {
+      return sendError(res, 409, "Provider media upload is unavailable for a preview-only or blocked Google campaign draft.");
+    }
+    if (provider === "metaAds") {
+      const metaCreativeFormat = String(currentProviderDraft.fields.find((item) => item.path === "ads[0].creative.format")?.value ?? "").toUpperCase();
+      if (currentProviderDraft.liveCreateScope !== "GUARDED_META_SINGLE_IMAGE" || metaCreativeFormat !== "SINGLE_IMAGE") {
+        return sendError(res, 409, "Private image upload is enabled only for the guarded Meta Single Image campaign path.");
+      }
+    }
+    if (provider === "googleAds" && googleFieldType &&
+        !((currentProviderDraft.campaignType === "DISPLAY" && googleFieldType.startsWith("DISPLAY_")) ||
+          (currentProviderDraft.campaignType === "PERFORMANCE_MAX" && !googleFieldType.startsWith("DISPLAY_")))) {
+      return sendError(res, 409, "This image slot is not supported by the current Google campaign type.");
+    }
+
+    const targetField = currentProviderDraft.fields.find((item) => item.path === fieldPath);
+    if (!targetField || targetField.resource !== "ASSET" || targetField.requirement !== "ACCOUNT_LOOKUP_REQUIRED") {
+      return sendError(res, 409, "The selected field is not an account-owned media slot in the current provider draft.");
+    }
+    if (targetField.state === "CONDITIONAL" || targetField.state === "NOT_APPLICABLE") {
+      return sendError(res, 409, "Resolve the dependent campaign choice before uploading an asset to this slot.");
+    }
+
+    const selectedAccount = await AdAccountModel.findOne({
+      userId: clerkUserId,
+      provider,
+      isSelected: true,
+      status: "active",
+    }).select("externalAccountId name currency timezone providerData").lean().exec();
+    const boundAccountId = String(currentProviderDraft.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "");
+    if (!selectedAccount || selectedAccount.externalAccountId !== boundAccountId) {
+      return sendError(res, 409, "The selected advertising account changed. Reload the draft before uploading provider media.");
+    }
+
+    const storedAsset = await getAssetContent(clerkUserId, body.assetId);
+    const sourceAsset = storedAsset.asset;
+    if (!["IMAGE", "LOGO"].includes(sourceAsset.kind) || !storedAsset.mimeType.toLowerCase().startsWith("image/")) {
+      return sendError(res, 400, "Choose an image or logo stored in your private Asset Library.");
+    }
+    if (sourceAsset.kind === "LOGO" && sourceAsset.origin === "AI_STUDIO" && sourceAsset.reviewStatus !== "APPROVED") {
+      return sendError(res, 409, "Approve this AI-generated logo in the Asset Library before uploading it to an advertising account.");
+    }
+    const expectsLogo = googleFieldType === "LOGO" || googleFieldType === "LANDSCAPE_LOGO";
+    if (provider === "googleAds" && expectsLogo !== (sourceAsset.kind === "LOGO")) {
+      return sendError(res, 400, expectsLogo ? "Choose a LOGO asset for this provider slot." : "Choose an IMAGE asset for this provider slot.");
+    }
+
+    const originalBuffer = await readFile(storedAsset.absolutePath);
+    if (!originalBuffer.length) return sendError(res, 400, "The selected Asset Library image is empty.");
+
+    let option: { value: string; label: string };
+    let syncWarning: string | null = null;
+
+    if (provider === "googleAds" && googleFieldType) {
+      const normalized = await normalizeOnboardingGoogleImage(
+        originalBuffer,
+        sourceAsset.originalFileName || sourceAsset.name,
+        googleFieldType,
+      );
+      const context = await getGoogleAdsCreationContext(clerkUserId, selectedAccount.externalAccountId);
+      const uploaded = await createGoogleAdsImageAsset(context, {
+        buffer: normalized.buffer,
+        name: sourceAsset.name + " - " + googleFieldType,
+        originalName: normalized.fileName,
+        validateOnly: false,
+        confirm: true,
+      });
+      if (!uploaded.resourceName) {
+        throw new Error("Google Ads accepted the image upload but did not return an Asset resource name.");
+      }
+      option = {
+        value: uploaded.resourceName,
+        label: [sourceAsset.name, normalized.width + "×" + normalized.height, googleFieldType].join(" · "),
+      };
+      try {
+        await syncProviderAsset({
+          ownerUserId: clerkUserId,
+          name: sourceAsset.name,
+          kind: expectsLogo ? "LOGO" : "IMAGE",
+          provider: "googleAds",
+          accountId: selectedAccount.externalAccountId,
+          accountName: selectedAccount.name,
+          assetId: uploaded.resourceId || uploaded.resourceName.split("/").pop() || uploaded.resourceName,
+          assetType: "IMAGE",
+          resourceName: uploaded.resourceName,
+          mimeType: normalized.mimeType,
+          sizeBytes: normalized.sizeBytes,
+          width: normalized.width,
+          height: normalized.height,
+          aspectRatio: (normalized.width / normalized.height).toFixed(3),
+          imageHash: null,
+          videoId: null,
+          mediaUrl: null,
+          thumbnailUrl: null,
+          textContent: null,
+          providerCreative: null,
+          providerExtension: null,
+          platformTargets: ["googleAds"],
+        });
+      } catch (error) {
+        syncWarning = error instanceof Error ? error.message : "The provider asset was uploaded but could not be synchronized into the Asset Library.";
+      }
+    } else {
+      const normalized = await normalizeOnboardingMetaImage(originalBuffer, sourceAsset.originalFileName || sourceAsset.name);
+      const context = await getMetaAdsCreationContext(clerkUserId, selectedAccount.externalAccountId);
+      const uploaded = await uploadMetaAdsImageAsset(context, {
+        buffer: normalized.buffer,
+        fileName: normalized.fileName,
+        mimeType: normalized.mimeType,
+      });
+      option = {
+        value: uploaded.imageHash,
+        label: [sourceAsset.name, "Meta image", normalized.mimeType].join(" · "),
+      };
+      try {
+        await syncProviderAsset({
+          ownerUserId: clerkUserId,
+          name: sourceAsset.name,
+          kind: "IMAGE",
+          provider: "metaAds",
+          accountId: selectedAccount.externalAccountId,
+          accountName: selectedAccount.name,
+          assetId: uploaded.imageHash,
+          assetType: "IMAGE",
+          resourceName: null,
+          imageHash: uploaded.imageHash,
+          videoId: null,
+          mediaUrl: uploaded.imageUrl,
+          thumbnailUrl: uploaded.thumbnailUrl,
+          mimeType: normalized.mimeType,
+          sizeBytes: normalized.sizeBytes,
+          width: null,
+          height: null,
+          aspectRatio: null,
+          textContent: null,
+          providerCreative: null,
+          providerExtension: null,
+          platformTargets: ["metaAds"],
+        });
+      } catch (error) {
+        syncWarning = error instanceof Error ? error.message : "The Meta image was uploaded but could not be synchronized into the Asset Library.";
+      }
+    }
+
+    const latestSelectedAccount = await AdAccountModel.findOne({
+      userId: clerkUserId,
+      provider,
+      isSelected: true,
+      status: "active",
+    }).select("externalAccountId").lean().exec();
+    if (!latestSelectedAccount || latestSelectedAccount.externalAccountId !== selectedAccount.externalAccountId) {
+      return sendError(res, 409, "The provider media was uploaded to the originally selected account, but the active account changed during upload. Reload the draft and refresh its account resources before attaching the asset.");
+    }
+
+    const updatedProviderDraft = appendUploadedAssetOption(currentProviderDraft, fieldPath, option);
+    const updatedDraft = {
+      ...savedDraft,
+      providerDrafts: {
+        ...savedDraft.providerDrafts,
+        providers: {
+          ...savedDraft.providerDrafts.providers,
+          [provider]: updatedProviderDraft,
+        },
+      },
+    };
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      { _id: runId, clerkUserId, updatedAt: run.updatedAt },
+      { $set: { aiCampaignDraft: updatedDraft } },
+      { new: true, runValidators: true },
+    ).exec();
+    if (!savedRun) {
+      return sendError(res, 409, "The provider asset was uploaded, but the campaign draft changed before it could be saved. Reload the draft and refresh the selected account assets.");
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      provider,
+      fieldPath,
+      uploadedResource: option,
+      draft: savedRun.aiCampaignDraft,
+      warning: syncWarning,
+      notice: "The selected private image was uploaded to the currently selected provider account and attached to this draft. No campaign, ad group, Ad Set, creative or ad was created.",
+    });
+  } catch (error) {
+    const statusCode = error && typeof error === "object" && typeof (error as Record<string, unknown>).statusCode === "number"
+      ? (error as { statusCode: number }).statusCode
+      : 500;
+    console.error("AI campaign provider asset upload failed:", error instanceof Error ? error.message : "unknown error");
+    return sendError(res, statusCode, error instanceof Error ? error.message : "Unable to upload this Asset Library image to the selected provider account.");
+  }
+});
+
 router.post("/runs/:runId/provider-draft/validation-request", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
@@ -1049,6 +1918,26 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
     }
 
     const providers = normalizeOnboardingProviderSelection(run.selectedProviders ?? []);
+    for (const provider of providers) {
+      const providerDraft = savedDraft.providerDrafts.providers[provider];
+      const boundAccountId = String(
+        providerDraft?.fields.find((field) => field.path === "campaign.providerAccountId")?.value ?? "",
+      );
+      const selectedAccount = await AdAccountModel.findOne({
+        userId: clerkUserId,
+        provider,
+        isSelected: true,
+        status: "active",
+      }).select("externalAccountId").lean().exec();
+      if (!selectedAccount || !boundAccountId || selectedAccount.externalAccountId !== boundAccountId) {
+        return sendError(
+          res,
+          409,
+          "The selected " + (provider === "googleAds" ? "Google Ads" : "Meta Ads") +
+            " account changed after this draft was generated. Reload the provider draft and resolve its account resources before preflight.",
+        );
+      }
+    }
     const validationRequest = buildProviderDraftValidationRequest({
       blueprint: savedDraft.blueprint,
       providerDrafts: savedDraft.providerDrafts,

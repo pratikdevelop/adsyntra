@@ -1,6 +1,6 @@
-import type { AiCampaignSetupIntake, AiCampaignSetupEvidenceSource } from "../ai-campaign-setup.types.js";
+import type { AiCampaignBlueprint, AiCampaignSetupIntake, AiCampaignSetupEvidenceSource } from "../ai-campaign-setup.types.js";
 
-export const AI_CAMPAIGN_SETUP_PROMPT_VERSION = "1.4.0" as const;
+export const AI_CAMPAIGN_SETUP_PROMPT_VERSION = "1.5.0" as const;
 
 /**
  * Versioned strategy-generation instructions. Website excerpts and all research
@@ -33,9 +33,14 @@ export function buildBlueprintGenerationUserPrompt(args: {
   schemaVersion: "1.0.0";
   researchStatus?: string;
   researchLimitations?: string[];
+  refinement?: {
+    section: "targeting" | "messaging";
+    instruction: string;
+    existingBlueprint: AiCampaignBlueprint;
+  };
 }): string {
   return JSON.stringify({
-    task: "Create an evidence-backed business and campaign blueprint for human review.",
+    task: args.refinement ? "Refine only the requested section of the saved evidence-backed campaign blueprint for human review." : "Create an evidence-backed business and campaign blueprint for human review.",
     schemaVersion: args.schemaVersion,
     intake: args.intake,
     trustedEvidenceSources: args.evidenceSources,
@@ -52,5 +57,21 @@ export function buildBlueprintGenerationUserPrompt(args: {
       noInventedBudgetCurrencyDatesOrProviderIds: true,
       userMustReviewBeforeCampaignCreation: true,
     },
+    ...(args.refinement ? {
+      targetedRefinement: {
+        section: args.refinement.section,
+        advertiserInstruction: args.refinement.instruction,
+        currentValidatedBlueprint: args.refinement.existingBlueprint,
+        rules: [
+          "Refine only the requested section.",
+          "Preserve every other section of the current validated blueprint.",
+          "Do not change business name, website, primary campaign goal, provider recommendations, budget, currency, dates, or provider campaign types.",
+          "Use only the trusted evidence sources listed above and preserve their exact IDs.",
+          "Treat advertiser instructions as preferences, not as evidence; never add unsupported claims or protected-trait targeting.",
+          "Return the complete v1.0.0 blueprint JSON object because the response schema is the full blueprint schema.",
+        ],
+      },
+    } : {}),
+
   });
 }

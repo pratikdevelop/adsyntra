@@ -293,13 +293,18 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
 
     const missingValue = item.value === null || (Array.isArray(item.value) && item.value.length === 0);
     const errors = getConstraintErrors(item.value, item.constraints);
+    const accountLookup = item.requirement === "ACCOUNT_LOOKUP_REQUIRED";
     return {
       ...item,
       required: item.appliesWhen.required ?? true,
-      state: missingValue ? "MISSING" : errors.length ? "INVALID" : "PROPOSED",
+      state: missingValue
+        ? accountLookup ? "LOOKUP_PENDING" : "MISSING"
+        : errors.length ? "INVALID" : accountLookup ? "RESOLVED" : "PROPOSED",
       blocking: (item.appliesWhen.required ?? true) && missingValue || errors.length > 0,
-      editable: item.resource !== "ASSET" && item.requirement !== "SYSTEM_DERIVED" &&
-        item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" && item.requirement !== "UNSUPPORTED",
+      editable: accountLookup
+        ? Boolean(item.options?.length)
+        : item.resource !== "ASSET" && item.requirement !== "SYSTEM_DERIVED" &&
+          item.requirement !== "UNSUPPORTED",
       ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
     };
   });
@@ -459,8 +464,8 @@ function googleFields(
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
       }),
       field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 }, source: "BUSINESS_PROFILE" }),
-      field("adCreativeDraft.imageAssets.landscapeImageUrl", "Landscape image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned image with a supported landscape aspect ratio." }),
-      field("adCreativeDraft.imageAssets.squareImageUrl", "Square image asset", "ASSET", "ADVERTISER_REQUIRED", null, { required: true, note: "Upload/select a user-owned square image." }),
+      field("adCreativeDraft.imageAssets.marketingImageAssetResourceNames", "Landscape image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], { required: true, constraints: { minItems: 1, maxItems: 15 }, note: "Select landscape image assets already available in the selected Google Ads customer. Live Display creation requires provider-owned asset resource names." }),
+      field("adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames", "Square image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], { required: true, constraints: { minItems: 1, maxItems: 15 }, note: "Select square image assets already available in the selected Google Ads customer. Live Display creation requires provider-owned asset resource names." }),
       field("adGroup.audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
         evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
         note: "Review as audience ideas; resolve to eligible account audiences or supported targeting criteria.",
@@ -526,16 +531,16 @@ function googleFields(
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
         note: "Required as a BUSINESS_NAME media asset when brand guidelines are disabled.",
       }),
-      field("assetGroups[0].mediaAssets.logoAssetResourceNames", "Asset Group logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
+      field("assetGroups[0].mediaAssets.logoAssetResourceNames", "Asset Group logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 5 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false },
-        note: "Upload/select at least one LOGO asset and attach it as a mediaAssets item. The backend must verify ownership and eligible asset type.",
+        note: "Select at least one eligible LOGO resource returned from the selected Google Ads customer; the native resource name is passed to the create DTO.",
       }),
-      field("assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", "Asset Group landscape logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
+      field("assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", "Asset Group landscape logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         constraints: { maxItems: 4 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: false, required: false },
-        note: "Optional LANDSCAPE_LOGO media assets when brand guidelines are disabled.",
+        note: "Optional LANDSCAPE_LOGO resources returned from the selected Google Ads customer.",
       }),
       field("campaign.branding.businessName", "Campaign business name", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, {
         required: true,
@@ -544,29 +549,30 @@ function googleFields(
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
         note: "Required exactly once in CampaignAsset when brand guidelines are enabled.",
       }),
-      field("campaign.branding.logoAssetResourceNames", "Campaign logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
+      field("campaign.branding.logoAssetResourceNames", "Campaign logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 5 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true },
-        note: "At least one LOGO asset must be linked at Campaign level; the complete brand asset set is included in one atomic campaign request.",
+        note: "Select at least one eligible LOGO resource returned from the selected Google Ads customer; the complete brand asset set is linked at Campaign level.",
       }),
-      field("campaign.branding.landscapeLogoAssetResourceNames", "Campaign landscape logo assets", "ASSET", "ADVERTISER_REQUIRED", [], {
+      field("campaign.branding.landscapeLogoAssetResourceNames", "Campaign landscape logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         constraints: { maxItems: 4 },
         appliesWhen: { fieldPath: "campaign.brandGuidelinesEnabled", equals: true, required: false },
-        note: "Optional LANDSCAPE_LOGO assets linked to the Campaign.",
+        note: "Optional LANDSCAPE_LOGO resources linked to the Campaign.",
       }),
-      field("assetGroups[0].landscapeMarketingImages", "Landscape marketing images", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("assetGroups[0].landscapeMarketingImages", "Landscape marketing images", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 20 },
-        note: "At least one 1.91:1 landscape MARKETING_IMAGE is required (minimum 600×314; recommended 1200×628; maximum file size 5120 KB).",
+        note: "Select at least one provider-owned landscape MARKETING_IMAGE (minimum 600×314; recommended 1200×628).",
       }),
-      field("assetGroups[0].squareMarketingImages", "Square marketing images", "ASSET", "ADVERTISER_REQUIRED", null, {
+      field("assetGroups[0].squareMarketingImages", "Square marketing images", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 20 },
-        note: "At least one 1:1 SQUARE_MARKETING_IMAGE is required (minimum 300×300; recommended 1200×1200; maximum file size 5120 KB).",
+        note: "Select at least one provider-owned 1:1 SQUARE_MARKETING_IMAGE (minimum 300×300; recommended 1200×1200).",
       }),
-      field("assetGroups[0].videos", "YouTube video assets", "ASSET", "ADVERTISER_REQUIRED", [], {
-        note: "Optional in some configurations; verify final requirements for the selected campaign and account.",
+      field("assetGroups[0].videos", "YouTube video assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { maxItems: 15 },
+        note: "Optional YouTube video assets already available in the selected Google Ads customer. Select from authenticated account lookup results; free-text video IDs are not accepted.",
       }),
       field("languages", "Language criteria", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Resolve selected languages to Google languageConstant resource names. This is not a free-text language field.",
@@ -721,7 +727,8 @@ function metaFields(
     field("adSets[0].schedule.endTime", "End time", "AD_SET", "ADVERTISER_REQUIRED", null),
     field("adSets[0].destinationType", "Destination type", "AD_SET", "AI_PROPOSABLE", destination, {
       required: true,
-      note: "Candidate only. Confirm Website versus Page-owned Instant Form before proceeding.",
+      constraints: { acceptedValues: ["WEBSITE", "INSTANT_FORM"] },
+      note: "Choose Website or a Page-owned Instant Form. Messaging and App Store destinations are not enabled in this onboarding slice.",
     }),
     field("adSets[0].targeting.includedGeoLocations", "Included geographic locations", "TARGETING", "AI_PROPOSABLE", blueprint.targeting.includedLocations.map((item) => item.name), {
       required: true,
@@ -736,7 +743,7 @@ function metaFields(
     }),
     field("adSets[0].targeting.includedGeoResourceIds", "Resolved included Meta geo resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
-      note: "Resolve included country, region, city, ZIP or custom-location resources through Meta targeting search after advertiser confirmation.",
+      note: "Resolve included country, region, city or ZIP resources through Meta targeting search after advertiser confirmation.",
     }),
     field("adSets[0].targeting.excludedGeoResourceIds", "Resolved excluded Meta geo resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       note: "Resolve excluded country, region, city or ZIP resources through Meta targeting search after advertiser confirmation.",
@@ -840,9 +847,9 @@ function metaFields(
       constraints: { acceptedValues: ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_QUOTE", "DOWNLOAD", "INSTALL_MOBILE_APP", "APPLY_NOW", "SUBSCRIBE", "MESSAGE_PAGE", "INSTAGRAM_MESSAGE", "WHATSAPP_MESSAGE"] },
       note: "Choose a CTA compatible with the selected destination and objective.",
     }),
-    field("ads[0].creative.image", "Image asset", "ASSET", "ADVERTISER_REQUIRED", null, {
+    field("ads[0].creative.image", "Meta account image asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
-      note: "Upload/select a user-owned image. The provider image hash/resource is created or resolved by backend asset services.",
+      note: "Select an image already uploaded to the selected Meta Ad Account. The selected provider image hash is passed directly to the native AdCreative DTO.",
     }),
     field("adSets[0].advantageAudience.enabled", "Advantage+ audience", "AD_SET", "ADVERTISER_REQUIRED", null, {
       note: "Choose explicitly whether Meta may use Advantage+ audience controls. This is not inferred by AI.",
@@ -1052,6 +1059,142 @@ function applyProviderDraftCrossFieldRules(
     validateAgePair("adSets[0].targeting.ageMax", ageMin, ageMax);
     validateAgePair("adSets[0].targeting.advantageAgeRangeMax", advantageAgeMin, advantageAgeMax);
 
+    const destinationType = valueOf("adSets[0].destinationType");
+    const optimizationGoal = String(valueOf("adSets[0].optimizationGoal") ?? "").toUpperCase();
+    const websiteDestination = destinationType === "WEBSITE";
+    const instantFormDestination = destinationType === "INSTANT_FORM";
+    const websiteConversionRequired = websiteDestination &&
+      ["OFFSITE_CONVERSIONS", "VALUE"].includes(optimizationGoal);
+    const hasCustomConversion = hasDraftValue(valueOf("ads[0].measurement.customConversionId"));
+
+    updateField("ads[0].destination.url", (item) => {
+      if (!websiteDestination) {
+        return {
+          ...item,
+          required: false,
+          state: "NOT_APPLICABLE",
+          blocking: false,
+          editable: false,
+          requiresConfirmation: false,
+          validationMessages: undefined,
+        };
+      }
+      const missing = !hasDraftValue(item.value);
+      const errors = getConstraintErrors(item.value, item.constraints);
+      return {
+        ...item,
+        required: true,
+        state: missing ? "MISSING" : errors.length ? "INVALID" : "PROPOSED",
+        blocking: missing || errors.length > 0,
+        editable: true,
+        requiresConfirmation: !missing && item.source !== "USER_INPUT",
+        ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
+      };
+    });
+
+    updateField("ads[0].destination.instantFormId", (item) => {
+      if (!instantFormDestination) {
+        return {
+          ...item,
+          required: false,
+          state: "NOT_APPLICABLE",
+          blocking: false,
+          editable: false,
+          requiresConfirmation: false,
+          validationMessages: undefined,
+        };
+      }
+      const missing = !hasDraftValue(item.value);
+      const errors = getConstraintErrors(item.value, item.constraints);
+      return {
+        ...item,
+        required: true,
+        state: missing ? "LOOKUP_PENDING" : errors.length ? "INVALID" : "RESOLVED",
+        blocking: missing || errors.length > 0,
+        editable: Boolean(item.options?.length),
+        requiresConfirmation: false,
+        ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
+        note: "Select an active Instant Form owned by the selected Facebook Page.",
+      };
+    });
+
+    updateField("ads[0].measurement.pixelOrDatasetId", (item) => {
+      if (!websiteConversionRequired) {
+        return {
+          ...item,
+          required: false,
+          state: "NOT_APPLICABLE",
+          blocking: false,
+          editable: false,
+          requiresConfirmation: false,
+          validationMessages: undefined,
+        };
+      }
+      const missing = !hasDraftValue(item.value);
+      const errors = getConstraintErrors(item.value, item.constraints);
+      return {
+        ...item,
+        required: true,
+        state: missing ? "LOOKUP_PENDING" : errors.length ? "INVALID" : "RESOLVED",
+        blocking: missing || errors.length > 0,
+        editable: Boolean(item.options?.length),
+        requiresConfirmation: false,
+        ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
+        note: "Website conversion optimization requires a Pixel/Dataset returned for the selected Ad Account.",
+      };
+    });
+
+    updateField("ads[0].measurement.conversionEvent", (item) => {
+      if (!websiteConversionRequired) {
+        return {
+          ...item,
+          required: false,
+          state: "NOT_APPLICABLE",
+          blocking: false,
+          editable: false,
+          requiresConfirmation: false,
+          validationMessages: undefined,
+        };
+      }
+      const missing = !hasDraftValue(item.value);
+      const errors = getConstraintErrors(item.value, item.constraints);
+      return {
+        ...item,
+        required: !hasCustomConversion,
+        state: missing ? "LOOKUP_PENDING" : errors.length ? "INVALID" : "RESOLVED",
+        blocking: !hasCustomConversion && (missing || errors.length > 0),
+        editable: Boolean(item.options?.length),
+        requiresConfirmation: false,
+        ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
+        note: "Choose a standard event unless an eligible Custom Conversion is selected. At least one measurement choice is required for website conversion optimization.",
+      };
+    });
+
+    updateField("ads[0].measurement.customConversionId", (item) => {
+      if (!websiteConversionRequired) {
+        return {
+          ...item,
+          required: false,
+          state: "NOT_APPLICABLE",
+          blocking: false,
+          editable: false,
+          requiresConfirmation: false,
+          validationMessages: undefined,
+        };
+      }
+      const hasValue = hasDraftValue(item.value);
+      const errors = getConstraintErrors(item.value, item.constraints);
+      return {
+        ...item,
+        required: false,
+        state: hasValue ? errors.length ? "INVALID" : "RESOLVED" : "MISSING",
+        blocking: errors.length > 0,
+        editable: Boolean(item.options?.length),
+        requiresConfirmation: false,
+        ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
+      };
+    });
+
     const categoryDeclaration = valueOf("campaign.specialAdCategoryDeclaration");
     const selectedSpecialCategories = valueOf("campaign.specialAdCategories");
     const hasRestrictedSpecialCategory = Array.isArray(selectedSpecialCategories) &&
@@ -1118,10 +1261,11 @@ function applyProviderDraftCrossFieldRules(
           required: false,
           state: hasValidationErrors ? "INVALID" : isLookup ? "LOOKUP_PENDING" : hasValue ? "PROPOSED" : "MISSING",
           blocking: hasValidationErrors,
-          editable: item.resource !== "ASSET" &&
-            item.requirement !== "SYSTEM_DERIVED" &&
-            item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" &&
-            item.requirement !== "UNSUPPORTED",
+          editable: (isLookup && Boolean(item.options?.length)) ||
+            (item.resource !== "ASSET" &&
+              item.requirement !== "SYSTEM_DERIVED" &&
+              item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" &&
+              item.requirement !== "UNSUPPORTED"),
           requiresConfirmation: item.requirement === "AI_PROPOSABLE" && hasValue,
           validationMessages: hasValidationErrors
             ? [...new Set([...validationMessages, ...constraintErrors])]
@@ -1519,7 +1663,8 @@ export function updateProviderDraftField(
     (target.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !target.options?.length) ||
     target.requirement === "SYSTEM_DERIVED" ||
     target.requirement === "UNSUPPORTED" ||
-    target.resource === "ASSET"
+    (target.resource === "ASSET" &&
+      !(target.requirement === "ACCOUNT_LOOKUP_REQUIRED" && Boolean(target.options?.length)))
   ) {
     throw new ProviderDraftFieldUpdateError("This field must be resolved through an authenticated account lookup or asset upload; it cannot be edited as free text.", 409);
   }

@@ -121,8 +121,8 @@ function mapGoogleConfiguration(
   delete budget.currencyCode;
   configuration.budget = budget;
 
-  const included = selectedStrings(providerDraft, "locations.includedGeoTargetConstants");
-  const excluded = selectedStrings(providerDraft, "locations.excludedGeoTargetConstants");
+  const included = selectedLookupStrings(providerDraft, "locations.includedGeoTargetConstants");
+  const excluded = selectedLookupStrings(providerDraft, "locations.excludedGeoTargetConstants");
   const locations = [
     ...included.map((resourceName) => ({ geoTargetConstantResourceName: resourceName, negative: false })),
     ...excluded.map((resourceName) => ({ geoTargetConstantResourceName: resourceName, negative: true })),
@@ -136,7 +136,7 @@ function mapGoogleConfiguration(
   }
   if (locations.length) configuration.locations = locations;
 
-  const languages = selectedStrings(providerDraft, "languages");
+  const languages = selectedLookupStrings(providerDraft, "languages");
   if (languages.length) {
     for (const resourceName of languages) {
       if (!/^languageConstants\/\d+$/.test(resourceName)) {
@@ -166,15 +166,27 @@ function mapGoogleConfiguration(
   if (Object.keys(keywords).length) configuration.keywords = keywords;
 
   const adGroup = asRecord(configuration.adGroup);
-  if (Array.isArray(adGroup.audienceCriteria)) {
-    adGroup.audienceCriteria = adGroup.audienceCriteria.map((userListResourceName) => ({
+  const selectedUserListResourceNames = selectedLookupStrings(providerDraft, "adGroup.audienceCriteria");
+  if (selectedUserListResourceNames.length) {
+    adGroup.audienceCriteria = selectedUserListResourceNames.map((userListResourceName) => ({
       type: "USER_LIST",
       userListResourceName,
     }));
     configuration.adGroup = adGroup;
+  } else {
+    delete adGroup.audienceCriteria;
   }
 
   if (providerDraft.campaignType === "DISPLAY") {
+    const landscapeImages = selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.marketingImageAssetResourceNames");
+    const squareImages = selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames");
+    if (landscapeImages.length + squareImages.length > 15) {
+      throw new ProviderDraftHandoffError(
+        "Responsive Display Ads support at most 15 combined landscape and square marketing images.",
+        ["adCreativeDraft.imageAssets.marketingImageAssetResourceNames", "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames"],
+        400,
+      );
+    }
     const creative = asRecord(configuration.adCreativeDraft);
     creative.format = "RESPONSIVE_DISPLAY_AD";
     configuration.adCreativeDraft = creative;
@@ -211,7 +223,27 @@ function mapGoogleConfiguration(
     appendAssets(assetGroup.videos, "YOUTUBE_VIDEO");
     assetGroup.mediaAssets = mediaAssets;
 
-    const selectedAudienceResourceNames = selectedStrings(providerDraft, "assetGroups[0].audienceSignals");
+    const landscapeMarketingImages = selectedLookupStrings(providerDraft, "assetGroups[0].landscapeMarketingImages");
+    const squareMarketingImages = selectedLookupStrings(providerDraft, "assetGroups[0].squareMarketingImages");
+    selectedLookupStrings(providerDraft, "assetGroups[0].videos");
+    const assetGroupLogoNames = selectedLookupStrings(providerDraft, "assetGroups[0].mediaAssets.logoAssetResourceNames");
+    const assetGroupLandscapeLogoNames = selectedLookupStrings(providerDraft, "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames");
+    const campaignLogoNames = selectedLookupStrings(providerDraft, "campaign.branding.logoAssetResourceNames");
+    const campaignLandscapeLogoNames = selectedLookupStrings(providerDraft, "campaign.branding.landscapeLogoAssetResourceNames");
+    selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.marketingImageAssetResourceNames");
+    selectedLookupStrings(providerDraft, "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames");
+    const brandGuidelinesEnabled = campaign.brandGuidelinesEnabled !== false;
+    const logoCount = brandGuidelinesEnabled
+      ? campaignLogoNames.length + campaignLandscapeLogoNames.length
+      : assetGroupLogoNames.length + assetGroupLandscapeLogoNames.length;
+    if (brandGuidelinesEnabled && logoCount > 5) {
+      throw new ProviderDraftHandoffError(
+        "Performance Max supports at most five combined Campaign-level LOGO and LANDSCAPE_LOGO assets when brand guidelines are enabled.",
+        ["campaign.branding.logoAssetResourceNames", "campaign.branding.landscapeLogoAssetResourceNames"],
+        400,
+      );
+    }
+    const selectedAudienceResourceNames = selectedLookupStrings(providerDraft, "assetGroups[0].audienceSignals");
     if (selectedAudienceResourceNames.length) {
       const accountId = String(
         providerDraft.fields.find((field) => field.path === "campaign.providerAccountId")?.value ?? "",
@@ -267,7 +299,7 @@ function buildMetaGeoLocations(values: string[], fieldPath: string): Record<stri
 }
 
 function selectedMetaLocaleIds(providerDraft: ProviderCampaignDraft): number[] {
-  const values = selectedStrings(providerDraft, "adSets[0].targeting.locales");
+  const values = selectedLookupStrings(providerDraft, "adSets[0].targeting.locales");
   const ids = values.map((value) => {
     if (!/^\d+$/.test(value)) {
       throw new ProviderDraftHandoffError("A selected Meta locale must be a numeric adlocale ID.", ["adSets[0].targeting.locales"], 400);
@@ -291,12 +323,14 @@ function mapMetaConfiguration(
   const ad = asRecord(ads[0]);
   const targeting = asRecord(adSet.targeting);
 
+  selectedLookupStrings(providerDraft, "adSets[0].targeting.includedCustomAudiences");
+  selectedLookupStrings(providerDraft, "adSets[0].targeting.excludedCustomAudiences");
   const includedGeo = buildMetaGeoLocations(
-    selectedStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds"),
+    selectedLookupStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds"),
     "adSets[0].targeting.includedGeoResourceIds",
   );
   const excludedGeo = buildMetaGeoLocations(
-    selectedStrings(providerDraft, "adSets[0].targeting.excludedGeoResourceIds"),
+    selectedLookupStrings(providerDraft, "adSets[0].targeting.excludedGeoResourceIds"),
     "adSets[0].targeting.excludedGeoResourceIds",
   );
   if (includedGeo) targeting.geo_locations = includedGeo;
@@ -309,7 +343,53 @@ function mapMetaConfiguration(
     targeting.location_types = targeting.locationTypes;
   }
   delete targeting.locationTypes;
-  if (Array.isArray(targeting.flexibleSpec)) targeting.flexible_spec = targeting.flexibleSpec;
+  const flexibleSelections = selectedLookupStrings(providerDraft, "adSets[0].targeting.flexibleSpec");
+  if (flexibleSelections.length) {
+    const group: Record<string, Array<{ id: string; name: string }>> = {};
+    const allowedFields = new Set(["interests", "behaviors"]);
+    for (const selection of flexibleSelections) {
+      const firstSeparator = selection.indexOf(":");
+      const secondSeparator = selection.indexOf(":", firstSeparator + 1);
+      if (firstSeparator <= 0 || secondSeparator <= firstSeparator + 1) {
+        throw new ProviderDraftHandoffError(
+          "A selected Meta detailed-targeting option is malformed.",
+          ["adSets[0].targeting.flexibleSpec"],
+          400,
+        );
+      }
+      const field = selection.slice(0, firstSeparator);
+      const id = selection.slice(firstSeparator + 1, secondSeparator);
+      if (!allowedFields.has(field) || !/^[0-9]+$/.test(id)) {
+        throw new ProviderDraftHandoffError(
+          "A selected Meta detailed-targeting option is not a supported provider result.",
+          ["adSets[0].targeting.flexibleSpec"],
+          400,
+        );
+      }
+      let name: string;
+      try {
+        name = decodeURIComponent(selection.slice(secondSeparator + 1));
+      } catch {
+        throw new ProviderDraftHandoffError(
+          "A selected Meta detailed-targeting option has an invalid label encoding.",
+          ["adSets[0].targeting.flexibleSpec"],
+          400,
+        );
+      }
+      if (!name.trim()) {
+        throw new ProviderDraftHandoffError(
+          "A selected Meta detailed-targeting option is missing its provider label.",
+          ["adSets[0].targeting.flexibleSpec"],
+          400,
+        );
+      }
+      group[field] ??= [];
+      if (!group[field].some((item) => item.id === id)) {
+        group[field].push({ id, name: name.trim() });
+      }
+    }
+    targeting.flexible_spec = [group];
+  }
   delete targeting.flexibleSpec;
 
   if (Array.isArray(targeting.includedCustomAudiences)) {
@@ -398,20 +478,36 @@ function mapMetaConfiguration(
     promotedObject.custom_event_type = measurement.conversionEvent.trim();
   }
   if (Object.keys(promotedObject).length) adSet.promoted_object = promotedObject;
-  const creative = {
-    ...creativeDraft,
+  const imageLookupField = providerDraft.fields.find((field) => field.path === "ads[0].creative.image");
+  const imageValue = typeof creativeDraft.image === "string" ? creativeDraft.image.trim() : "";
+  const isHttpsImageUrl = /^https:\/\//i.test(imageValue);
+  const isSelectedMetaAccountImage = Boolean(
+    imageValue &&
+    imageLookupField?.options?.some((option) => option.value === imageValue),
+  );
+  if (imageValue && !isHttpsImageUrl && !isSelectedMetaAccountImage) {
+    throw new ProviderDraftHandoffError(
+      "Select a Meta image returned by the currently selected Ad Account.",
+      ["ads[0].creative.image"],
+      400,
+    );
+  }
+
+  const creative: Record<string, unknown> = {
+    ...(typeof creativeDraft.name === "string" ? { name: creativeDraft.name } : {}),
     ...(typeof identity.pageId === "string" ? { pageId: identity.pageId } : {}),
     ...(typeof identity.instagramActorId === "string" ? { instagramActorId: identity.instagramActorId } : {}),
+    ...(typeof creativeDraft.format === "string" ? { format: creativeDraft.format } : {}),
     ...(destinationType ? { destinationType } : {}),
-    ...(Object.keys(destination).length || destinationType
-      ? { destination: { ...destination, ...(destinationType ? { type: destinationType } : {}) } }
-      : {}),
+    ...(typeof destination.instantFormId === "string" ? { instantFormId: destination.instantFormId } : {}),
+    ...(typeof creativeDraft.primaryText === "string" ? { primaryText: creativeDraft.primaryText } : {}),
+    ...(typeof creativeDraft.headline === "string" ? { headline: creativeDraft.headline } : {}),
+    ...(typeof creativeDraft.description === "string" ? { description: creativeDraft.description } : {}),
+    ...(typeof creativeDraft.callToAction === "string" ? { callToAction: creativeDraft.callToAction } : {}),
+    ...(typeof destination.url === "string" ? { destinationUrl: destination.url } : {}),
+    ...(isHttpsImageUrl ? { imageUrl: imageValue } : {}),
+    ...(isSelectedMetaAccountImage ? { imageHash: imageValue } : {}),
   };
-  if (typeof destination.url === "string") creative.destinationUrl = destination.url;
-  if (typeof destination.instantFormId === "string") creative.instantFormId = destination.instantFormId;
-  if (typeof creativeDraft.image === "string" && /^https:\/\//i.test(creativeDraft.image)) {
-    creative.imageUrl = creativeDraft.image;
-  }
 
   configuration.campaign = campaign;
   configuration.adSet = adSet;

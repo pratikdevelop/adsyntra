@@ -3691,9 +3691,7 @@ function CampaignBuilder({
 
     const loadMetaPixels = async () => {
       setMetaPixelOptions([]);
-      setMetaPixelId("");
       setMetaPixelEvents([]);
-      setMetaConversionEvent("PURCHASE");
       setMetaPixelsError("");
       setMetaPixelEventsError("");
 
@@ -3718,6 +3716,7 @@ function CampaignBuilder({
           : [];
 
         setMetaPixelOptions(pixels);
+        setMetaPixelId((current) => pixels.some((pixel) => pixel.id === current) ? current : "");
       } catch (err) {
         if (!cancelled) {
           setMetaPixelsError(
@@ -3746,7 +3745,7 @@ function CampaignBuilder({
     connections.metaAds.selectedAccountId,
   ]);
   useEffect(() => {
-    if (!metaPixelId || !isSignedIn) {
+    if (!metaPixelId || !metaPixelOptions.some((pixel) => pixel.id === metaPixelId) || !isSignedIn) {
       setMetaPixelEvents([]);
       setMetaPixelEventsError("");
       setMetaPixelEventsLoading(false);
@@ -3802,7 +3801,7 @@ function CampaignBuilder({
     return () => {
       cancelled = true;
     };
-  }, [getToken, isSignedIn, metaPixelId]);
+  }, [getToken, isSignedIn, metaPixelId, metaPixelOptions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3818,7 +3817,8 @@ function CampaignBuilder({
       !isSignedIn ||
       !connections.metaAds.connected ||
       !connections.metaAds.selectedAccountId ||
-      !metaPixelId.trim()
+      !metaPixelId.trim() ||
+      !metaPixelOptions.some((pixel) => pixel.id === metaPixelId.trim())
     ) {
       setMetaCustomConversionsLoading(false);
       return;
@@ -3924,7 +3924,8 @@ function CampaignBuilder({
       !isLoaded ||
       !isSignedIn ||
       metaDestinationType !== "INSTANT_FORM" ||
-      !metaPageId.trim()
+      !metaPageId.trim() ||
+      !metaPageOptions.some((page) => page.id === metaPageId.trim())
     ) {
       setMetaInstantFormsLoading(false);
       return;
@@ -3941,10 +3942,10 @@ function CampaignBuilder({
 
         if (cancelled) return;
 
-        setMetaInstantFormOptions(result.forms ?? []);
-        setMetaInstantFormsNextCursor(
-          result.pagination?.nextCursor ?? null,
-        );
+        const forms = result.forms ?? [];
+        setMetaInstantFormOptions(forms);
+        setMetaInstantFormsNextCursor(result.pagination?.nextCursor ?? null);
+        setMetaInstantFormId((current) => forms.some((form) => form.id === current) ? current : "");
       } catch (error) {
         if (cancelled) return;
 
@@ -5254,8 +5255,6 @@ function CampaignBuilder({
 
     const loadMetaPages = async () => {
       setMetaPageOptions([]);
-      setMetaPageId("");
-      setMetaInstagramActorId("");
       setMetaPagesNextCursor(null);
       setMetaPagesError("");
 
@@ -5273,8 +5272,15 @@ function CampaignBuilder({
         const payload = await requestMetaPageLookup(getToken);
         if (cancelled) return;
 
-        setMetaPageOptions(Array.isArray(payload.pages) ? payload.pages : []);
+        const pages = Array.isArray(payload.pages) ? payload.pages : [];
+        setMetaPageOptions(pages);
         setMetaPagesNextCursor(payload.pagination?.nextCursor ?? null);
+        setMetaPageId((current) => pages.some((page) => page.id === current) ? current : "");
+        setMetaInstagramActorId((current) => {
+          const selectedPage = pages.find((page) => page.id === metaPageId);
+          const linkedInstagramId = selectedPage?.instagram_business_account?.id ?? "";
+          return current && current === linkedInstagramId ? current : linkedInstagramId;
+        });
       } catch (err) {
         if (!cancelled) {
           setMetaPagesError(

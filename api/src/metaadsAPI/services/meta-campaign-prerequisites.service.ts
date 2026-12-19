@@ -4,7 +4,7 @@ import { listMetaMessagingDestinationsForPage } from "./meta-messaging-destinati
 import { listMetaAdvertisableApplications } from "./meta-advertisable-application-lookups.service.js";
 import { listMetaPixelsForAdAccount } from "./meta-pixel-resource-lookups.service.js";
 import { listMetaCustomConversionsForPixel } from "./meta-custom-conversion-lookups.service.js";
-import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
+import { META_RESTRICTED_AUDIENCE_CATEGORIES, META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -16,13 +16,6 @@ const META_SPECIAL_AD_CATEGORIES = new Set([
   "financial_products_services",
   "online_gambling_and_gaming",
   "none",
-]);
-
-const META_RESTRICTED_AUDIENCE_CATEGORIES = new Set([
-  "credit",
-  "employment",
-  "housing",
-  "financial_products_services",
 ]);
 
 const META_PLACEMENT_ALLOWLIST: Record<string, Set<string>> = {
@@ -363,7 +356,7 @@ function validateMetaSpecialCategoryAndTargeting(
   }
 
   const restrictedCategories = categories.filter((category) =>
-    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category),
+    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category.toUpperCase()),
   );
   if (restrictedCategories.length && targeting) {
     const restrictedAgeOrDemographicKeys = [

@@ -2528,6 +2528,7 @@ export async function createMetaAdsAdSet(
     "HOUSING",
     "EMPLOYMENT",
     "CREDIT",
+    "FINANCIAL_PRODUCTS_SERVICES",
   ];
 
   const hasRestrictedCategory = (

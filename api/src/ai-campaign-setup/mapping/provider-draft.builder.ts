@@ -3,6 +3,7 @@ import type {
   AiCampaignCapabilityResolution,
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup.types.js";
+import { isMetaGuardedLiveCreateCandidate } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 
 export const AI_PROVIDER_CAMPAIGN_DRAFT_VERSION = "1.0.0" as const;
 
@@ -450,9 +451,6 @@ function googleFields(
       }),
       field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
       field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
-      field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
-        note: "Complete when applicable to campaigns delivered in the EU; do not infer from website content.",
-      }),
       field("campaign.assetAutomation.finalUrlExpansionEnabled", "Final URL expansion", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
         note: "Optional automation control. Confirm the landing-page expansion behavior before enabling.",
       }),
@@ -572,19 +570,14 @@ function googleFields(
 }
 
 function isMetaGuardedLiveCandidate(blueprint: AiCampaignBlueprint, resolution: AiCampaignCapabilityResolution["providers"]["metaAds"]): boolean {
-  const objective = blueprint.providerRecommendations.metaAds.objective;
-  const optimization = resolution.selectedOptimizationIntent;
-  const destination = blueprint.providerRecommendations.metaAds.destination;
-  const creativeApproach = blueprint.providerRecommendations.metaAds.creativeApproach;
-  const supported = new Set([
-    "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
-    "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
-    "OUTCOME_TRAFFIC|LINK_CLICKS|WEBSITE",
-    "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
-    "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
-  ]);
-  return creativeApproach === "SINGLE_IMAGE" &&
-    supported.has(objective + "|" + (optimization ?? "") + "|" + destination);
+  const recommendation = blueprint.providerRecommendations.metaAds;
+  return isMetaGuardedLiveCreateCandidate({
+    objective: recommendation.objective,
+    optimizationGoal: resolution.selectedOptimizationIntent,
+    destinationType: recommendation.destination,
+    creativeFormat: recommendation.creativeApproach,
+    buyingType: "AUCTION",
+  });
 }
 
 function metaFields(
@@ -599,6 +592,19 @@ function metaFields(
     field("campaign.objective", "Meta campaign objective", "CAMPAIGN", "AI_PROPOSABLE", resolution.selectedObjective, {
       required: true,
       constraints: { acceptedValues: resolution.allowedObjectives.map((item) => item.value) },
+    }),
+    field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Ad Set").slice(0, 255), {
+      required: true,
+      constraints: { maxLength: 255 },
+      note: "Suggested name for the first Ad Set. Additional Ad Sets are not yet represented in this onboarding draft.",
+    }),
+    field("ads[0].name", "Ad name", "AD", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Ad").slice(0, 255), {
+      required: true,
+      constraints: { maxLength: 255 },
+    }),
+    field("ads[0].creative.name", "Ad Creative name", "CREATIVE", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Creative").slice(0, 100), {
+      required: true,
+      constraints: { maxLength: 100 },
     }),
     field("campaign.specialAdCategoryDeclaration", "Special Ad Category declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
@@ -701,6 +707,42 @@ function metaFields(
     field("adSets[0].targeting.audiences", "Eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       note: "Select only eligible custom/saved audiences returned for the chosen Ad Account.",
     }),
+    field("adSets[0].targeting.includedCustomAudiences", "Included Custom Audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Select only eligible account-owned Custom Audiences returned by authenticated Meta lookups.",
+    }),
+    field("adSets[0].targeting.excludedCustomAudiences", "Excluded Custom Audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Select only eligible account-owned Custom Audiences. The same audience cannot be both included and excluded.",
+    }),
+    field("adSets[0].targeting.locales", "Language / locale targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Resolve Meta locale IDs through authenticated targeting search. Do not pass language names or invent locale IDs.",
+    }),
+    field("adSets[0].targeting.flexibleSpec", "Detailed targeting options", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Resolve interests, behaviors and demographic options through Meta targeting search. Only provider-returned IDs may be used; category and policy restrictions must be applied.",
+    }),
+    field("adSets[0].targeting.educationStatuses", "Education status targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Optional provider-returned demographic IDs. Do not expose when restricted by Special Ad Category or current policy.",
+    }),
+    field("adSets[0].targeting.relationshipStatuses", "Relationship status targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Optional provider-returned demographic IDs. Do not expose when restricted by Special Ad Category or current policy.",
+    }),
+    field("adSets[0].targeting.collegeYears", "College year targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Optional provider-returned demographic IDs. Do not expose when restricted by Special Ad Category or current policy.",
+    }),
+    field("adSets[0].targeting.ageMin", "Minimum age", "TARGETING", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 18, maxValue: 65 },
+      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
+      note: "Optional explicit hard age restriction. Never infer age from the business profile; unavailable for Special Ad Category declarations.",
+    }),
+    field("adSets[0].targeting.ageMax", "Maximum age", "TARGETING", "ADVERTISER_REQUIRED", null, {
+      constraints: { minValue: 18, maxValue: 65 },
+      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
+      note: "Optional explicit hard age restriction. Never infer age from the business profile; unavailable for Special Ad Category declarations.",
+    }),
+    field("adSets[0].targeting.genders", "Gender restrictions", "TARGETING", "ADVERTISER_REQUIRED", [], {
+      constraints: { maxItems: 2, acceptedValues: ["1", "2"] },
+      appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "NONE", required: false },
+      note: "Optional explicit provider values (1=male, 2=female). Do not infer or recommend protected-trait targeting; unavailable for Special Ad Category declarations.",
+    }),
     field("ads[0].identity.pageId", "Facebook Page identity", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
       note: "Resolve a Page the authenticated user can advertise for.",
@@ -750,6 +792,24 @@ function metaFields(
     field("ads[0].creative.image", "Image asset", "ASSET", "ADVERTISER_REQUIRED", null, {
       required: true,
       note: "Upload/select a user-owned image. The provider image hash/resource is created or resolved by backend asset services.",
+    }),
+    field("adSets[0].advantageAudience.enabled", "Advantage+ audience", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      note: "Choose explicitly whether Meta may use Advantage+ audience controls. This is not inferred by AI.",
+    }),
+    field("adSets[0].advantageAudience.ageAsSuggestion", "Treat age as a suggestion", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
+    }),
+    field("adSets[0].advantageAudience.genderAsSuggestion", "Treat gender as a suggestion", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
+    }),
+    field("adSets[0].advantageAudience.customAudienceExpansion", "Custom Audience expansion", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
+    }),
+    field("adSets[0].advantageAudience.lookalikeExpansion", "Lookalike expansion", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
+    }),
+    field("adSets[0].placements.deviceExpansion", "Placement device expansion", "AD_SET", "ADVERTISER_REQUIRED", null, {
+      note: "Optional provider-supported placement expansion. Confirm it explicitly.",
     }),
     field("adSets[0].placements.mode", "Placement mode", "AD_SET", "ADVERTISER_REQUIRED", null, {
       required: true,
@@ -849,7 +909,61 @@ function applyProviderDraftCrossFieldRules(
     }
   }
 
+  const schedulePairs = provider === "googleAds"
+    ? [["campaign.schedule.startDate", "campaign.schedule.endDate"] as const]
+    : [["adSets[0].schedule.startTime", "adSets[0].schedule.endTime"] as const];
+  for (const [startPath, endPath] of schedulePairs) {
+    const startValue = valueOf(startPath);
+    const endValue = valueOf(endPath);
+    const startTime = typeof startValue === "string" ? Date.parse(startValue) : Number.NaN;
+    const endTime = typeof endValue === "string" ? Date.parse(endValue) : Number.NaN;
+    const invalidOrder = Number.isFinite(startTime) && Number.isFinite(endTime) && endTime <= startTime;
+    updateField(endPath, (item) => {
+      const existingMessages = item.validationMessages?.filter((message) =>
+        !message.includes("must be later than the start"),
+      ) ?? [];
+      if (!invalidOrder) {
+        return {
+          ...item,
+          validationMessages: existingMessages.length ? existingMessages : undefined,
+          state: item.state === "INVALID" && item.validationMessages?.some((message) =>
+            message.includes("must be later than the start"),
+          ) ? (hasDraftValue(item.value) ? "PROPOSED" : "MISSING") : item.state,
+          blocking: item.state === "INVALID" && item.validationMessages?.some((message) =>
+            message.includes("must be later than the start"),
+          ) ? false : item.blocking,
+        };
+      }
+      return {
+        ...item,
+        state: "INVALID",
+        blocking: true,
+        validationMessages: [...existingMessages, "End date/time must be later than the start date/time."],
+      };
+    });
+  }
+
   if (provider === "metaAds") {
+    const categoryDeclaration = valueOf("campaign.specialAdCategoryDeclaration");
+    if (categoryDeclaration === "CATEGORIES_APPLY") {
+      for (const restrictedPath of [
+        "adSets[0].targeting.ageMin",
+        "adSets[0].targeting.ageMax",
+        "adSets[0].targeting.genders",
+      ]) {
+        updateField(restrictedPath, (item) => ({
+          ...item,
+          required: false,
+          state: "NOT_APPLICABLE",
+          blocking: false,
+          editable: false,
+          requiresConfirmation: false,
+          validationMessages: undefined,
+          note: "This field is not available when a Special Ad Category is declared.",
+        }));
+      }
+    }
+
     const strategy = valueOf("adSets[0].bidStrategy");
     const rules = [
       {
@@ -966,10 +1080,24 @@ function buildProviderDraft(
     reasons.push("Only the guarded Meta Single Image Website Sales/Traffic and Page-owned Instant Form Leads combinations may proceed to live preflight.");
   }
 
-  const allFields = applyProviderDraftCrossFieldRules(
+  const candidateFields = applyProviderDraftCrossFieldRules(
     provider,
     resolveConditionalDraftFields([...baseFields(blueprint, provider), ...fields]),
   );
+  const seenFieldPaths = new Set<string>();
+  const duplicateFieldPaths = new Set<string>();
+  const allFields = candidateFields.filter((item) => {
+    if (seenFieldPaths.has(item.path)) {
+      duplicateFieldPaths.add(item.path);
+      return false;
+    }
+    seenFieldPaths.add(item.path);
+    return true;
+  });
+  if (duplicateFieldPaths.size > 0) {
+    status = "BLOCKED";
+    reasons.push("The provider draft contains duplicate field paths and cannot be reviewed safely: " + [...duplicateFieldPaths].join(", ") + ".");
+  }
   if (allFields.some((item) => item.requirement === "UNSUPPORTED") &&
       status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED") {
     status = "PREVIEW_ONLY";
@@ -1014,7 +1142,7 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
 
   if (field.path === "campaign.brandGuidelinesEnabled" || field.path.endsWith(".deviceExpansion")) return "boolean";
   if (
-    /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor)$/.test(field.path)
+    /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax)$/.test(field.path)
   ) return "number";
   if (
     /(?:headlines|longHeadlines|descriptions|keywords|negativeKeywordThemes|keywordThemes|audienceThemes|audienceSignals|locations|geoLocations|finalUrls|videos|languages)$/.test(field.path)

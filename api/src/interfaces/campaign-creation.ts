@@ -1,6 +1,10 @@
 import { type BiddingOptions } from "../utils/bidding.js";
 import type { GoogleAdsCampaignType, DemandGenAdField, PerformanceMaxAssetFieldType, GoogleAdsKeywordMatchType, GoogleAdsMutateOperation, GoogleAdsTextAssetType } from "../types/campaign-creation.types.js";
 
+export type GoogleEuPoliticalAdvertisingStatus =
+    | "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+    | "CONTAINS_EU_POLITICAL_ADVERTISING";
+
 export interface BuildGoogleAdsSearchRSAOperationInput {
     adGroupResourceName: string;
 
@@ -392,6 +396,8 @@ export interface CreateGoogleAdsSearchCampaignFlowInput {
         name: string;
         biddingStrategy: string;
         biddingOptions?: BiddingOptions;
+        /** Explicit advertiser declaration. Never infer or silently default this value. */
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     };
 
     adGroup: {
@@ -648,6 +654,7 @@ export interface BuildGoogleAdsSearchCampaignOperationInput {
 
     biddingStrategy: string;
     biddingOptions?: BiddingOptions;
+    containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
 }
 
 export interface GoogleAdsMutateResponse {

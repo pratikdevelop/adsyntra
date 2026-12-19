@@ -340,7 +340,7 @@ async function enrichSelectedAccountDraft(
   next = applyProviderDraftLookupOptions(next, [
     { fieldPath: "ads[0].destination.instantFormId", options: formOptions, defaultValue: soleOption(formOptions), note: "Active lead forms owned by the selected Facebook Page." },
     { fieldPath: "ads[0].measurement.conversionEvent", options: eventOptions, defaultValue: eventOptions.some((item) => item.value === preferredEvent) ? preferredEvent : undefined, note: "Standard events and custom-conversion event types returned by Meta. Pixel existence does not prove event delivery." },
-    { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: soleOption(customConversionOptions), note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
+    { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: undefined, autoSelectSingle: false, note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
   return applyMetaDraftRecommendations(next, blueprint, dailyBudget);

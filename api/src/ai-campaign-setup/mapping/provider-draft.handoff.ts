@@ -25,6 +25,8 @@ export function normalizeOnboardingProviderSelection(values: readonly string[]):
 const NON_CONFIGURATION_PATHS = new Set([
   "campaign.providerAccountId",
   "campaign.accountTimeZone",
+  "campaign.status",
+  "campaign.conversionAction",
   "campaign.targeting.locations",
   "locations.geoTargetConstants",
   "locations.includedGeoTargetConstants",
@@ -104,6 +106,12 @@ function mapGoogleConfiguration(
   const campaignBudget = asRecord(campaign.budget);
   if (campaignBudget.period !== undefined) budget.period = campaignBudget.period;
   delete campaign.budget;
+  const networkSettings = asRecord(campaign.networkSettings);
+  delete networkSettings.targetGoogleSearch;
+  if (Object.keys(networkSettings).length) campaign.networkSettings = networkSettings;
+  else delete campaign.networkSettings;
+  delete campaign.status;
+  delete campaign.conversionAction;
   delete campaign.channelType;
   delete campaign.optimizationIntent;
 
@@ -164,6 +172,48 @@ function mapGoogleConfiguration(
       userListResourceName,
     }));
     configuration.adGroup = adGroup;
+  }
+
+  if (providerDraft.campaignType === "DISPLAY") {
+    const creative = asRecord(configuration.adCreativeDraft);
+    creative.format = "RESPONSIVE_DISPLAY_AD";
+    configuration.adCreativeDraft = creative;
+  }
+
+  if (providerDraft.campaignType === "PERFORMANCE_MAX") {
+    const assetGroups = Array.isArray(configuration.assetGroups) ? configuration.assetGroups : [];
+    const assetGroup = asRecord(assetGroups[0]);
+    const groupMedia = asRecord(assetGroup.mediaAssets);
+    const branding = asRecord(campaign.branding);
+    const groupLogoNames = Array.isArray(groupMedia.logoAssetResourceNames) ? groupMedia.logoAssetResourceNames : [];
+    const groupLandscapeLogoNames = Array.isArray(groupMedia.landscapeLogoAssetResourceNames) ? groupMedia.landscapeLogoAssetResourceNames : [];
+    branding.businessName = branding.businessName ?? assetGroup.businessName;
+    branding.logoAssetResourceNames = branding.logoAssetResourceNames ?? groupLogoNames;
+    branding.landscapeLogoAssetResourceNames = branding.landscapeLogoAssetResourceNames ?? groupLandscapeLogoNames;
+    campaign.branding = branding;
+    delete assetGroup.businessName;
+
+    const mediaAssets: Array<{ assetResourceName: string; fieldType: string }> = [];
+    const appendAssets = (values: unknown, fieldType: string) => {
+      if (!Array.isArray(values)) return;
+      for (const value of values) {
+        if (typeof value === "string" && value.trim()) mediaAssets.push({ assetResourceName: value.trim(), fieldType });
+      }
+    };
+    appendAssets(assetGroup.landscapeMarketingImages, "MARKETING_IMAGE");
+    appendAssets(assetGroup.squareMarketingImages, "SQUARE_MARKETING_IMAGE");
+    appendAssets(assetGroup.videos, "YOUTUBE_VIDEO");
+    assetGroup.mediaAssets = mediaAssets;
+
+    if (Array.isArray(assetGroup.audienceSignals)) {
+      assetGroup.audienceSignals = assetGroup.audienceSignals.map((audienceResourceName) => ({
+        audienceResourceName: String(audienceResourceName),
+      }));
+    }
+    delete assetGroup.landscapeMarketingImages;
+    delete assetGroup.squareMarketingImages;
+    delete assetGroup.videos;
+    if (assetGroups.length) configuration.assetGroups = [assetGroup];
   }
   return configuration;
 }

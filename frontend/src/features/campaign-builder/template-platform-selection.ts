@@ -51,8 +51,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
   const field = (name: string) => params.get(name) ?? "";
   const googleField = (name: string) => google ? field(name) : "";
   const metaField = (name: string) => meta ? field(name) : "";
-  const parseList = (value: string) => value.split(/[\\n,]+/).map(item => item.trim()).filter(Boolean);
-  const googleList = (name: string) => google ? parseList(field(name)) : [];
+  const parseList = (value: string) => value.split(/[\r\n,]+/).map(item => item.trim()).filter(Boolean);
   const metaList = (name: string) => meta ? parseList(field(name)) : [];
   const businessName = field("businessName").trim();
   const websiteUrl = field("websiteUrl").trim();

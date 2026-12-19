@@ -566,6 +566,11 @@ export function buildGoogleAdsSearchCampaignOperation(
 
     // 3. Validate Search bidding strategy
 
+    const politicalStatus = input.containsEuPoliticalAdvertising;
+    if (!["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"].includes(politicalStatus)) {
+        throw new GoogleAdsCreationError("A valid EU political advertising declaration is required for Google Search campaigns.", 400);
+    }
+
     const biddingStrategy = input.biddingStrategy?.trim().toUpperCase();
 
     const supportedStrategies =
@@ -609,8 +614,7 @@ export function buildGoogleAdsSearchCampaignOperation(
 
                 campaignBudget: budgetResourceName,
 
-                containsEuPoliticalAdvertising:
-                    "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+                containsEuPoliticalAdvertising: politicalStatus,
 
                 ...biddingConfig,
             },
@@ -4488,6 +4492,7 @@ export async function createGoogleAdsCampaignFlow(
             biddingStrategy: input.campaign.biddingStrategy,
 
             biddingOptions: input.campaign.biddingOptions,
+            containsEuPoliticalAdvertising: input.campaign.containsEuPoliticalAdvertising,
         },
         getNextTemporaryId(),
     );

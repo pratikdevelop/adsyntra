@@ -252,7 +252,7 @@ function ProviderDraftFieldEditor({
 
   const canEditDraftField = field.editable &&
     !(field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length);
-  const privateUploadPanel = allowsPrivateUpload && field.requirement === "ACCOUNT_LOOKUP_REQUIRED" ? (
+  const privateUploadPanel = allowsPrivateUpload && field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !["CONDITIONAL", "NOT_APPLICABLE"].includes(field.state) ? (
     <div className="mt-3 rounded-md border border-sky-200 bg-sky-50 p-2">
       <p className="text-[10px] font-semibold text-slate-800">Upload from your private Asset Library</p>
       <p className="mt-1 text-[9px] leading-4 text-slate-600">Uploads this image to the connected provider account and attaches the returned resource to this draft. It does not create a campaign.</p>

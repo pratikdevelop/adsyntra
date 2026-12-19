@@ -48,7 +48,7 @@ The source already has a substantial selected-account enrichment step; this foll
 - Meta Ads: eligible Facebook Pages, Instagram identities, Pixel/Dataset resources, custom conversions, active Instant Forms, Custom Audiences and Saved Audiences are retrieved through the selected Ad Account/Page context. Billing-event options are derived from the server-side objective/optimization matrix.
 - Selected account ID, account currency and time zone are bound from the user's active AdSyntra account record rather than supplied by the model.
 
-The next lookup slice should close remaining onboarding-specific gaps, especially Google/Meta included and excluded geo-resource selection and language/locale options. It should reuse the existing authenticated lookup services (Google geo-target suggestions and Meta location search), preserve user selections on refresh, and never accept free-text provider resource IDs. The main Campaign Builder already has separate lookup flows; the remaining task is to bring the same safe account-scoped resolution into the AI draft review experience where the provider draft marks a field as lookup-required.
+The onboarding selected-account enrichment now calls the existing authenticated Google GeoTargetConstant suggestion service and Meta location search service for the blueprint's proposed included/excluded locations. Results are surfaced as provider-returned options, deduplicated by resource key, and are not auto-selected when ambiguous. User selections are retained only when they still match the latest lookup options. Google language constants and Meta locale lookup remain follow-up gaps; no locale IDs are generated or guessed. The main Campaign Builder's lookup flows remain separate.
 
 ## Known limitation
 

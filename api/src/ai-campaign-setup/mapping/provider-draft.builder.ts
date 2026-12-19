@@ -281,6 +281,11 @@ function googleFields(
   const recommendation = blueprint.providerRecommendations.googleAds;
   const fields: ProviderDraftField[] = [
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
+    field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+      required: true,
+      constraints: { acceptedValues: ["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"] },
+      note: "The advertiser must explicitly declare whether the campaign contains EU political advertising. Never infer this from the business profile or default to 'does not contain'.",
+    }),
     field("budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { minValue: 0.01 },
@@ -376,9 +381,6 @@ function googleFields(
     fields.push(
       field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
       field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
-      field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
-        note: "Complete when applicable to campaigns delivered in the EU; do not infer from website content.",
-      }),
       field("adGroup.defaultCpcBidAmount", "Default CPC bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
         constraints: { minValue: 0.01 },
         note: "Used only with supported Manual CPC bidding.",

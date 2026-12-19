@@ -1109,6 +1109,255 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
   }
 });
 
+router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  const runId = req.params.runId;
+  if (typeof runId !== "string" || !Types.ObjectId.isValid(runId)) {
+    return sendError(res, 400, "Invalid onboarding run ID.");
+  }
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set(["section", "instruction"]);
+  const unexpected = Object.keys(body).find((key) => !allowedKeys.has(key));
+  if (unexpected) return sendError(res, 400, "Unsupported field: " + unexpected + ".");
+  if (body.section !== "targeting" && body.section !== "messaging") {
+    return sendError(res, 400, "section must be targeting or messaging.");
+  }
+  if (typeof body.instruction !== "string") {
+    return sendError(res, 400, "instruction must be text.");
+  }
+  const instruction = body.instruction.trim();
+  if (instruction.length < 8 || instruction.length > 500) {
+    return sendError(res, 400, "instruction must contain between 8 and 500 characters.");
+  }
+  const section = body.section;
+
+  const generationRequestId = new Types.ObjectId().toString();
+  const generationStartedAt = new Date();
+  let generationClaimed = false;
+
+  try {
+    const initialRun = await OnboardingRunModel.findOne({
+      _id: runId,
+      clerkUserId,
+    }).lean().exec();
+    if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
+    if (initialRun.mode !== "beginner") {
+      return sendError(res, 409, "AI section refinement is available only in beginner onboarding.");
+    }
+    if (initialRun.status === "completed") {
+      return sendError(res, 409, "This onboarding session is already complete.");
+    }
+    if (!initialRun.aiCampaignDraft) {
+      return sendError(res, 409, "Generate and save the AI campaign draft before refining a section.");
+    }
+    if (initialRun.aiCampaignDraftGeneration?.status === "GENERATING" &&
+        !isAiCampaignDraftGenerationLeaseExpired(initialRun.aiCampaignDraftGeneration)) {
+      return sendError(res, 409, "Another AI campaign draft update is in progress. Wait for it to finish, then retry.");
+    }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!profile) return sendError(res, 409, "The saved Business Profile is required before refining a draft section.");
+
+    const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
+    const claimedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: runId,
+        clerkUserId,
+        mode: "beginner",
+        status: { $ne: "completed" },
+        aiCampaignDraft: { $exists: true, $ne: null },
+        $or: [
+          { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+          { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+          { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          aiCampaignDraftGeneration: {
+            status: "GENERATING",
+            requestId: generationRequestId,
+            startedAt: generationStartedAt,
+            completedAt: null,
+            lastError: null,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!claimedRun) {
+      return sendError(res, 409, "The saved draft changed or another AI update started. Reload the draft and try again.");
+    }
+    generationClaimed = true;
+
+    const savedDraft = claimedRun.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
+      capabilityResolution?: AiCampaignCapabilityResolution;
+      providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
+      [key: string]: unknown;
+    } | undefined);
+    if (!savedDraft?.blueprint || !savedDraft.providerDrafts?.providers) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved AI campaign draft is missing its provider configuration. Regenerate the full draft before refining a section.",
+        409,
+      );
+    }
+
+    const generated = await generateOnboardingAiCampaignDraft({
+      profile: profile as BusinessProfile,
+      primaryGoal: claimedRun.primaryGoal,
+      selectedProviders: claimedRun.selectedProviders,
+      refinement: {
+        section,
+        instruction,
+        existingBlueprint: savedDraft.blueprint,
+      },
+    });
+
+    const providers = { ...savedDraft.providerDrafts.providers };
+    for (const provider of ["googleAds", "metaAds"] as const) {
+      const currentProviderDraft = providers[provider];
+      if (!currentProviderDraft ||
+          currentProviderDraft.status === "NOT_SELECTED" ||
+          currentProviderDraft.status === "NOT_RECOMMENDED" ||
+          currentProviderDraft.status === "BLOCKED") {
+        continue;
+      }
+
+      let updatedProviderDraft = applyBlueprintSectionToProviderDraft(
+        provider,
+        currentProviderDraft,
+        generated.blueprint,
+        section,
+      );
+      const account = await AdAccountModel.findOne({
+        userId: clerkUserId,
+        provider,
+        isSelected: true,
+        status: "active",
+      }).select("externalAccountId name currency timezone providerData").lean().exec();
+      const boundAccountId = String(
+        currentProviderDraft.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "",
+      );
+      if (account && boundAccountId && account.externalAccountId === boundAccountId) {
+        updatedProviderDraft = await enrichSelectedAccountDraft(
+          clerkUserId,
+          provider,
+          {
+            externalAccountId: account.externalAccountId,
+            name: account.name,
+            currency: account.currency,
+            timezone: account.timezone,
+            providerData: account.providerData as Record<string, unknown> | undefined,
+          },
+          updatedProviderDraft,
+          generated.blueprint,
+          claimedRun.selectedProviders ?? [provider],
+          profile as BusinessProfile | null,
+        );
+      }
+      providers[provider] = updatedProviderDraft;
+    }
+
+    const updatedProviderDrafts: AiProviderCampaignDrafts = {
+      ...savedDraft.providerDrafts,
+      generatedAt: generated.metadata.generatedAt,
+      registryVersion: generated.capabilityResolution.registryVersion,
+      providers,
+    };
+    const updatedDraft = {
+      ...savedDraft,
+      blueprint: generated.blueprint,
+      capabilityResolution: generated.capabilityResolution,
+      providerDrafts: updatedProviderDrafts,
+      metadata: {
+        ...(savedDraft.metadata ?? {}),
+        ...generated.metadata,
+      },
+    };
+    const generatedAt = new Date(generated.metadata.generatedAt);
+    const safeGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
+    const completedAt = new Date();
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: runId,
+        clerkUserId,
+        updatedAt: claimedRun.updatedAt,
+        "aiCampaignDraftGeneration.requestId": generationRequestId,
+        "aiCampaignDraftGeneration.status": "GENERATING",
+        status: { $ne: "completed" },
+      },
+      {
+        $set: {
+          aiCampaignDraft: updatedDraft,
+          aiCampaignDraftGeneratedAt: safeGeneratedAt,
+          aiCampaignDraftGeneration: {
+            status: "SUCCEEDED",
+            requestId: generationRequestId,
+            startedAt: generationStartedAt,
+            completedAt,
+            lastError: null,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!savedRun) {
+      return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      section,
+      draft: savedRun.aiCampaignDraft,
+      notice: "Only the " + section + " section was refined. Other blueprint sections, advertiser-entered provider fields and selected account resources were preserved.",
+    });
+  } catch (error) {
+    const safeMessage = error instanceof AiCampaignDraftGenerationError
+      ? error.message
+      : "Unable to refine this AI campaign section right now.";
+    if (generationClaimed) {
+      try {
+        await OnboardingRunModel.findOneAndUpdate(
+          {
+            _id: runId,
+            clerkUserId,
+            "aiCampaignDraftGeneration.requestId": generationRequestId,
+            "aiCampaignDraftGeneration.status": "GENERATING",
+          },
+          {
+            $set: {
+              aiCampaignDraftGeneration: {
+                status: "FAILED",
+                requestId: generationRequestId,
+                startedAt: generationStartedAt,
+                completedAt: new Date(),
+                lastError: safeMessage.slice(0, 500),
+              },
+            },
+          },
+          { new: true, runValidators: true },
+        ).exec();
+      } catch (stateError) {
+        console.error("Failed to persist AI campaign section-refinement failure state:", stateError);
+      }
+    }
+    if (error instanceof AiCampaignDraftGenerationError) {
+      return sendError(res, error.statusCode, error.message);
+    }
+    console.error("AI campaign section refinement failed:", error instanceof Error ? error.message : "unknown error");
+    return sendError(res, 500, safeMessage);
+  }
+});
+
 router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");

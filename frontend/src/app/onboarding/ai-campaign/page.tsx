@@ -209,8 +209,6 @@ export default function OnboardingAiCampaignPage() {
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [resolvingAccounts, setResolvingAccounts] = useState(false);
-  const [savingField, setSavingField] = useState("");
-  const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
   const [templateError, setTemplateError] = useState("");
   const [pageError, setPageError] = useState("");
@@ -360,38 +358,6 @@ export default function OnboardingAiCampaignPage() {
     void load();
   }, [afterConnections, getToken, isLoaded, isSignedIn, loadTemplates, runId]);
 
-  const saveProviderField = async (
-    provider: string,
-    fieldPath: string,
-    value: string | number | boolean | string[] | null,
-  ) => {
-    const key = `${provider}:${fieldPath}`;
-    try {
-      setSavingField(key);
-      setProviderDraftSaveError("");
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in to save this campaign setting.");
-      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ provider, fieldPath, value }),
-      });
-      const payload = await response.json().catch(() => ({})) as DraftResponse;
-      if (!response.ok || !payload.draft) {
-        throw new Error(payload.message || `Could not save this campaign setting (HTTP ${response.status}).`);
-      }
-      setDraft(payload.draft);
-    } catch (error) {
-      setProviderDraftSaveError(error instanceof Error ? error.message : "Unable to save this campaign setting.");
-    } finally {
-      setSavingField("");
-    }
-  };
-
   const finishOnboarding = async () => {
     try {
       setContinuing(true);
@@ -405,7 +371,7 @@ export default function OnboardingAiCampaignPage() {
       });
       const payload = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(payload.message || "Unable to finish onboarding.");
-      router.push("/dashboard");
+      router.push("/dashboard/campaigns/start");
     } catch (error) {
       setPageError(error instanceof Error ? error.message : "Unable to finish onboarding.");
     } finally {
@@ -470,7 +436,7 @@ export default function OnboardingAiCampaignPage() {
             {" "}{afterConnections ? "Your selected active AdSyntra advertising accounts are being attached to the draft. Remaining Page, Pixel, Form, geography and audience resources still require their own authenticated lookups." : "No advertising account is connected or changed in this step."}
           </p>
           <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
-            This draft now includes a provider-specific field plan for the campaign types currently mapped by AdSyntra. It is not a launch-ready provider payload: connect an account to resolve account-owned resources, complete required advertiser inputs, review suggestions, and pass provider preflight before any campaign can be created. Unsupported campaign types remain preview-only.
+            This is a read-only preview of your saved AI campaign draft. Finish onboarding to open Campaign Creation, where you can continue with this draft or start a new campaign. Editing belongs in the main campaign builder, not this preview. Nothing is created or published here. Unsupported campaign types remain planning-only.
           </p>
         </header>
 
@@ -597,18 +563,6 @@ export default function OnboardingAiCampaignPage() {
                             <summary className="cursor-pointer text-xs font-semibold text-blue-700">View all {providerDraft.fields.length} provider fields</summary>
                             <div className="mt-2 space-y-2">
                               {providerDraft.fields.map((item) => {
-                                const fieldKey = `${provider}:${item.path}`;
-                                const isArray = Array.isArray(item.value);
-                                const isBoolean =
-                                  item.path === "campaign.brandGuidelinesEnabled" ||
-                                  item.path.endsWith(".deviceExpansion") ||
-                                  item.path.startsWith("adSets[0].advantageAudience.") ||
-                                  item.path === "campaign.networkSettings.targetSearchNetwork" ||
-                                  item.path === "campaign.networkSettings.targetContentNetwork";
-                                const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(item.path);
-                                const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
-                                const isDateTime = item.path.endsWith("startTime") || item.path.endsWith("endTime");
-                                const acceptedValues = item.constraints?.acceptedValues ?? [];
                                 const resourceOptions = item.options ?? [];
                                 const fieldValue = item.value === null
                                   ? ""
@@ -642,95 +596,6 @@ export default function OnboardingAiCampaignPage() {
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
                                       {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.map((value) => resourceOptions.find((option) => option.value === value)?.label ?? value).join(", ") : "No items yet") : resourceOptions.find((option) => option.value === String(item.value))?.label ?? String(item.value)}
                                     </p>
-                                    {item.editable && item.resource !== "ASSET" && (
-                                      <form
-                                        className="mt-2 flex flex-wrap items-start gap-2"
-                                        onSubmit={(event) => {
-                                          event.preventDefault();
-                                          const form = event.currentTarget;
-                                          const control = form.elements.namedItem("fieldValue") as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
-                                          if (!control) return;
-                                          let value: string | number | boolean | string[] | null;
-                                          if (isArray) {
-                                            value = control instanceof HTMLSelectElement && control.multiple
-                                              ? Array.from(control.selectedOptions).map((option) => option.value)
-                                              : control.value.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
-                                          } else if (isBoolean) {
-                                            value = control.value === "true";
-                                          } else if (isNumber) {
-                                            value = control.value.trim() === "" ? null : Number(control.value);
-                                          } else {
-                                            value = control.value;
-                                          }
-                                          void saveProviderField(provider, item.path, value);
-                                        }}
-                                      >
-                                        {isArray && (resourceOptions.length > 0 || acceptedValues.length > 0) ? (
-                                          <select
-                                            name="fieldValue"
-                                            multiple
-                                            size={Math.min(5, resourceOptions.length || acceptedValues.length)}
-                                            defaultValue={Array.isArray(item.value) ? item.value : []}
-                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                                          >
-                                            {(resourceOptions.length ? resourceOptions : acceptedValues.map((value) => ({ value, label: statusLabel(value) }))).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                                          </select>
-                                        ) : resourceOptions.length > 0 ? (
-                                          <select
-                                            name="fieldValue"
-                                            defaultValue={fieldValue}
-                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                                          >
-                                            <option value="">Choose an account resource</option>
-                                            {resourceOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                                          </select>
-                                        ) : acceptedValues.length > 0 ? (
-                                          <select
-                                            name="fieldValue"
-                                            defaultValue={fieldValue}
-                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                                          >
-                                            <option value="">Choose an option</option>
-                                            {acceptedValues.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
-                                          </select>
-                                        ) : isBoolean ? (
-                                          <select
-                                            name="fieldValue"
-                                            defaultValue={fieldValue}
-                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                                          >
-                                            <option value="">Choose enabled or disabled</option>
-                                            <option value="true">Enabled</option>
-                                            <option value="false">Disabled</option>
-                                          </select>
-                                        ) : isArray ? (
-                                          <textarea
-                                            name="fieldValue"
-                                            defaultValue={fieldValue}
-                                            rows={3}
-                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                                            placeholder="Enter one item per line"
-                                          />
-                                        ) : (
-                                          <input
-                                            name="fieldValue"
-                                            type={isNumber ? "number" : isDateTime ? "datetime-local" : isDate ? "date" : "text"}
-                                            min={isNumber ? String(item.constraints?.minValue ?? 0) : undefined}
-                                            max={isNumber && item.constraints?.maxValue !== undefined ? String(item.constraints.maxValue) : undefined}
-                                            step={isNumber ? "any" : undefined}
-                                            defaultValue={fieldValue}
-                                            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                                          />
-                                        )}
-                                        <button
-                                          type="submit"
-                                          disabled={savingField === fieldKey}
-                                          className="rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                                        >
-                                          {savingField === fieldKey ? "Saving…" : "Save"}
-                                        </button>
-                                      </form>
-                                    )}
                                     {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                     {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
                                   </div>
@@ -742,9 +607,8 @@ export default function OnboardingAiCampaignPage() {
                       );
                     })}
                   </div>
-                  {providerDraftSaveError && <p role="alert" className="mt-3 text-xs font-medium text-rose-700">{providerDraftSaveError}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
-                    AI recommendations remain editable draft values. Account IDs, currency and time zone are system-derived; Pages, Pixels/Datasets, conversion actions, forms and audience resources are selectable only from the authenticated connected account. Edits are stored with the draft and checked against the current account resource options.
+                    AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
                   </p>
                 </section>
               )}
@@ -825,11 +689,11 @@ export default function OnboardingAiCampaignPage() {
           >
             {afterConnections ? "Back to Connectivity" : "Back to Business Details"}
           </Link>
-          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts || generating || Boolean(savingField)} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-            {continuing ? (afterConnections ? "Finishing onboarding…" : "Opening account setup…") : afterConnections ? "Finish onboarding · Draft saved" : "Continue to account connections"}
+          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts || generating || false} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+            {continuing ? (afterConnections ? "Opening Campaign Creation…" : "Opening account setup…") : afterConnections ? "Finish onboarding · Go to Campaign Creation" : "Continue to account connections"}
           </button>
         </div>
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">{afterConnections ? "Your provider-specific settings remain a saved planning draft until every required lookup, advertiser confirmation and provider validation has passed. Nothing is created or published here." : "The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published."}</p>
+        <p className="mt-4 text-center text-xs leading-5 text-slate-500">{afterConnections ? "Your AI draft is saved. Campaign Creation will offer Continue with this draft or Start a new campaign. This preview never edits or publishes a provider campaign." : "The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published."}</p>
       </div>
     </main>
   );

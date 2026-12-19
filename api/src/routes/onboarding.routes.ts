@@ -33,6 +33,10 @@ import type {
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup/ai-campaign-setup.types.js";
 import type { AiProviderCampaignDrafts } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
+import {
+  AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS,
+  isAiCampaignDraftGenerationLeaseExpired,
+} from "../ai-campaign-setup/ai-campaign-draft-generation.js";
 
 const router = Router();
 
@@ -252,6 +256,11 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     return sendError(res, 400, "regenerate must be a boolean.");
   }
 
+  const regenerate = body.regenerate === true;
+  const generationRequestId = new Types.ObjectId().toString();
+  const generationStartedAt = new Date();
+  let generationClaimed = false;
+
   try {
     const run = await OnboardingRunModel.findOne({
       _id: req.params.runId,
@@ -261,7 +270,8 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     if (run.mode !== "beginner") {
       return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
     }
-    if (run.aiCampaignDraft && body.regenerate !== true) {
+
+    if (run.aiCampaignDraft && !regenerate) {
       const savedDraft = run.aiCampaignDraft as {
         blueprint?: AiCampaignBlueprint;
         capabilityResolution?: AiCampaignCapabilityResolution;
@@ -269,9 +279,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         metadata?: { generatedAt?: string };
       };
 
-      // Backfill older saved onboarding blueprints without another Groq request.
-      // Provider drafts are deterministic and use the same capability snapshot
-      // already persisted with that blueprint.
+      // Backfill older saved onboarding blueprints without another AI request.
       if (!savedDraft.providerDrafts && savedDraft.blueprint && savedDraft.capabilityResolution) {
         const generatedAt = typeof savedDraft.metadata?.generatedAt === "string"
           ? savedDraft.metadata.generatedAt
@@ -300,30 +308,136 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) return sendError(res, 409, "Save your business profile before generating an AI campaign draft.");
 
+    // Claim generation atomically. A second tab/process cannot trigger another
+    // model request while a fresh lease is held by the first request.
+    const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
+    const claimedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: req.params.runId,
+        clerkUserId,
+        mode: "beginner",
+        $or: [
+          { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+          { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+          { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          aiCampaignDraftGeneration: {
+            status: "GENERATING",
+            requestId: generationRequestId,
+            startedAt: generationStartedAt,
+            completedAt: null,
+            lastError: null,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!claimedRun) {
+      const latestRun = await OnboardingRunModel.findOne({
+        _id: req.params.runId,
+        clerkUserId,
+      }).lean().exec();
+
+      // A concurrent request may have completed after the initial read.
+      if (latestRun?.aiCampaignDraft && !regenerate) {
+        return res.status(200).json({
+          success: true,
+          draft: latestRun.aiCampaignDraft,
+          reused: true,
+        });
+      }
+
+      return res.status(409).json({
+        success: false,
+        code: "AI_CAMPAIGN_DRAFT_GENERATION_IN_PROGRESS",
+        message: "An AI campaign draft is already being generated for this onboarding session. Wait for it to finish, then reload the draft.",
+      });
+    }
+    generationClaimed = true;
+
     const generated = await generateOnboardingAiCampaignDraft({
       profile,
-      primaryGoal: run.primaryGoal,
-      selectedProviders: run.selectedProviders,
+      primaryGoal: claimedRun.primaryGoal,
+      selectedProviders: claimedRun.selectedProviders,
     });
     const generatedAt = new Date(generated.metadata.generatedAt);
-    run.businessProfileId = profile._id;
-    run.aiCampaignDraft = generated;
-    run.markModified("aiCampaignDraft");
-    run.aiCampaignDraftGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
-    run.status = "awaiting_connections";
-    run.currentStep = "ai_campaign_draft";
-    await run.save();
+    const safeGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
+    const completedAt = new Date();
 
-    return res.status(200).json({ success: true, draft: generated, reused: false });
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: req.params.runId,
+        clerkUserId,
+        "aiCampaignDraftGeneration.requestId": generationRequestId,
+        "aiCampaignDraftGeneration.status": "GENERATING",
+      },
+      {
+        $set: {
+          businessProfileId: profile._id,
+          aiCampaignDraft: generated,
+          aiCampaignDraftGeneratedAt: safeGeneratedAt,
+          status: "awaiting_connections",
+          currentStep: "ai_campaign_draft",
+          aiCampaignDraftGeneration: {
+            status: "SUCCEEDED",
+            requestId: generationRequestId,
+            startedAt: generationStartedAt,
+            completedAt,
+            lastError: null,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!savedRun) {
+      return sendError(res, 409, "This AI campaign generation lease expired or was replaced. Reload the onboarding session before trying again.");
+    }
+
+    return res.status(200).json({ success: true, draft: savedRun.aiCampaignDraft, reused: false });
   } catch (error) {
+    const safeMessage = error instanceof AiCampaignDraftGenerationError
+      ? error.message
+      : "Unable to generate your AI campaign draft right now.";
+
+    if (generationClaimed) {
+      try {
+        await OnboardingRunModel.findOneAndUpdate(
+          {
+            _id: req.params.runId,
+            clerkUserId,
+            "aiCampaignDraftGeneration.requestId": generationRequestId,
+            "aiCampaignDraftGeneration.status": "GENERATING",
+          },
+          {
+            $set: {
+              aiCampaignDraftGeneration: {
+                status: "FAILED",
+                requestId: generationRequestId,
+                startedAt: generationStartedAt,
+                completedAt: new Date(),
+                lastError: safeMessage.slice(0, 500),
+              },
+            },
+          },
+          { new: true, runValidators: true },
+        ).exec();
+      } catch (stateError) {
+        console.error("Failed to persist AI campaign draft generation failure state:", stateError);
+      }
+    }
+
     if (error instanceof AiCampaignDraftGenerationError) {
       return sendError(res, error.statusCode, error.message);
     }
     console.error("Failed to generate onboarding AI campaign draft:", error);
-    return sendError(res, 500, "Unable to generate your AI campaign draft right now.");
+    return sendError(res, 500, safeMessage);
   }
 });
-
 
 router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
@@ -566,6 +680,12 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
     if (run.mode !== "beginner") return sendError(res, 409, "Only beginner onboarding can be completed without provider connections.");
+    if (
+      run.aiCampaignDraftGeneration?.status === "GENERATING" &&
+      !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftGeneration)
+    ) {
+      return sendError(res, 409, "Your AI campaign draft is still being generated. Wait for it to finish before completing onboarding.");
+    }
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
     if (!profile) return sendError(res, 409, "Save your business profile before completing onboarding.");
     run.businessProfileId = profile._id;

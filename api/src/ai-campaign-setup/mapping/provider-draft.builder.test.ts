@@ -521,6 +521,49 @@ test("selected-account binding rejects provider mismatch and leaves invalid acco
   assert.equal(fieldByPath(bound, "adSets[0].budget.currencyCode").blocking, true);
 });
 
+test("changing the selected account invalidates previously resolved provider-owned resources", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Traffic is recommended.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  const firstAccount = bindSelectedAccountToProviderDraft(draft, {
+    provider: "metaAds",
+    accountId: "111111111111111",
+    accountName: "First Ad Account",
+    currency: "INR",
+    timezone: "Asia/Kolkata",
+  });
+  const withResolvedPage = {
+    ...firstAccount,
+    fields: firstAccount.fields.map((item) => item.path === "ads[0].identity.pageId"
+      ? { ...item, value: "222222222222222", state: "RESOLVED" as const, blocking: false, editable: false }
+      : item),
+  };
+  const secondAccount = bindSelectedAccountToProviderDraft(withResolvedPage, {
+    provider: "metaAds",
+    accountId: "333333333333333",
+    accountName: "Second Ad Account",
+    currency: "USD",
+    timezone: "America/Los_Angeles",
+  });
+
+  assert.equal(fieldByPath(secondAccount, "campaign.providerAccountId").value, "333333333333333");
+  assert.equal(fieldByPath(secondAccount, "adSets[0].budget.currencyCode").value, "USD");
+  assert.equal(fieldByPath(secondAccount, "campaign.accountTimeZone").value, "America/Los_Angeles");
+  assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").value, null);
+  assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").state, "LOOKUP_PENDING");
+  assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").blocking, true);
+});
+
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {
   const googleTypes = [
     { campaignType: "SEARCH", creativeApproach: "RESPONSIVE_SEARCH" },

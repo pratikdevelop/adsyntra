@@ -4,6 +4,7 @@ import type {
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup.types.js";
 import { isMetaGuardedLiveCreateCandidate } from "../../campaign-capabilities/campaign-capability.enforcement.js";
+import { META_RESTRICTED_AUDIENCE_CATEGORIES } from "../../metaadsAPI/services/meta-special-ad-category.constants.js";
 
 export const AI_PROVIDER_CAMPAIGN_DRAFT_VERSION = "1.0.0" as const;
 
@@ -1037,15 +1038,9 @@ function applyProviderDraftCrossFieldRules(
 
     const categoryDeclaration = valueOf("campaign.specialAdCategoryDeclaration");
     const selectedSpecialCategories = valueOf("campaign.specialAdCategories");
-    const restrictedSpecialCategories = new Set([
-      "HOUSING",
-      "EMPLOYMENT",
-      "CREDIT",
-      "FINANCIAL_PRODUCTS_SERVICES",
-    ]);
     const hasRestrictedSpecialCategory = Array.isArray(selectedSpecialCategories) &&
       selectedSpecialCategories.some((category) =>
-        typeof category === "string" && restrictedSpecialCategories.has(category.toUpperCase()),
+        typeof category === "string" && META_RESTRICTED_AUDIENCE_CATEGORIES.has(category.toUpperCase()),
       );
     const categoryDecisionPending =
       categoryDeclaration === null ||

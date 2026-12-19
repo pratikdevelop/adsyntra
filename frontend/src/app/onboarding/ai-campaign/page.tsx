@@ -352,6 +352,10 @@ export default function OnboardingAiCampaignPage() {
   const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
   const [providerDraftSavingPath, setProviderDraftSavingPath] = useState("");
   const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
+  const [providerDraftUploadingPath, setProviderDraftUploadingPath] = useState("");
+  const [providerDraftUploadError, setProviderDraftUploadError] = useState("");
+  const [providerDraftUploadNotice, setProviderDraftUploadNotice] = useState("");
+  const [privateImageAssets, setPrivateImageAssets] = useState<OnboardingPrivateImageAsset[]>([]);
   const [providerPreflightError, setProviderPreflightError] = useState("");
   const [providerPreflight, setProviderPreflight] = useState<{
     overallStatus?: string;

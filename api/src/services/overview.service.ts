@@ -262,7 +262,6 @@ async function searchGoogleAdsAllPages(
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
                 "Content-Type": "application/json",
-                ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),

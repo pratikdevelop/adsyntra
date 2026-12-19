@@ -55,8 +55,6 @@ export async function requestGoogleAdsJson<T>(
   input: {
     url: string;
     accessToken: string;
-    /** @deprecated Google Ads API developer tokens were sunset; ignored. */
-    developerToken?: string;
     /** Manager account context for operations performed under an MCC. */
     loginCustomerId?: string;
     method?: "GET" | "POST";
@@ -109,13 +107,11 @@ export async function requestGoogleAdsJson<T>(
 
 export async function listAccessibleGoogleAdsCustomers(
   accessToken: string,
-  developerToken?: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ resourceNames: string[] }> {
   const payload = await requestGoogleAdsJson<{ resourceNames?: unknown }>({
     url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
     accessToken,
-    // Legacy developerToken argument intentionally ignored after the September 2026 sunset.
     method: "GET",
     timeoutMs: 20_000,
   }, fetcher);

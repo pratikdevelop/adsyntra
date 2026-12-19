@@ -680,21 +680,27 @@ function metaFields(
       required: true,
       note: "Candidate only. Confirm Website versus Page-owned Instant Form before proceeding.",
     }),
-    field("adSets[0].targeting.geoLocations", "Geographic targeting", "TARGETING", "AI_PROPOSABLE", [
-      ...blueprint.targeting.includedLocations.map((item) => item.name),
-      ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
-    ], {
+    field("adSets[0].targeting.includedGeoLocations", "Included geographic locations", "TARGETING", "AI_PROPOSABLE", blueprint.targeting.includedLocations.map((item) => item.name), {
       required: true,
-      evidenceIds: [...new Set([
-        ...blueprint.targeting.includedLocations.flatMap((item) => item.evidenceIds),
-        ...blueprint.targeting.excludedLocations.flatMap((item) => item.evidenceIds),
-      ])],
+      evidenceIds: [...new Set(blueprint.targeting.includedLocations.flatMap((item) => item.evidenceIds))],
       requiresConfirmation: true,
-      note: "Must be advertiser-confirmed and resolved into Meta's targeting schema. Respect Special Ad Category restrictions.",
+      note: "Advertiser must confirm intended included locations. These are search terms, not Meta targeting keys.",
     }),
-    field("adSets[0].targeting.geoResourceIds", "Resolved Meta geo resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+    field("adSets[0].targeting.excludedGeoLocations", "Excluded geographic locations", "TARGETING", "AI_PROPOSABLE", blueprint.targeting.excludedLocations.map((item) => item.name), {
+      evidenceIds: [...new Set(blueprint.targeting.excludedLocations.flatMap((item) => item.evidenceIds))],
+      requiresConfirmation: true,
+      note: "Advertiser must confirm exclusions. These are search terms, not Meta targeting keys.",
+    }),
+    field("adSets[0].targeting.includedGeoResourceIds", "Resolved included Meta geo resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
-      note: "Resolve advertiser-confirmed location names and exclusions using Meta's targeting search. AI location names are not provider location keys.",
+      note: "Resolve included country, region, city, ZIP or custom-location resources through Meta targeting search after advertiser confirmation.",
+    }),
+    field("adSets[0].targeting.excludedGeoResourceIds", "Resolved excluded Meta geo resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Resolve excluded country, region, city or ZIP resources through Meta targeting search after advertiser confirmation.",
+    }),
+    field("adSets[0].targeting.locationTypes", "Location presence type", "TARGETING", "ADVERTISER_REQUIRED", [], {
+      constraints: { acceptedValues: ["home", "recent", "travel_in"] },
+      note: "Optional Meta location_types choice. Select the presence/recency behaviour the advertiser intends; do not infer it from the business address.",
     }),
     field("adSets[0].targeting.audienceThemes", "Audience themes", "TARGETING", "AI_PROPOSABLE", blueprint.strategy.audiences.map((item) => item.name), {
       evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
@@ -824,11 +830,11 @@ function metaFields(
     }),
     field("adSets[0].placements.publisherPlatforms", "Manual publisher platforms", "AD_SET", "ADVERTISER_REQUIRED", [], {
       required: true,
-      constraints: { minItems: 1, acceptedValues: ["facebook", "instagram", "audience_network", "messenger", "threads", "whatsapp"] },
+      constraints: { minItems: 1, acceptedValues: ["facebook", "instagram", "audience_network", "messenger"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL" },
     }),
     field("adSets[0].placements.facebookPositions", "Facebook placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["feed", "right_hand_column", "marketplace", "video_feeds", "story", "search", "instream_video", "facebook_reels", "facebook_reels_overlay", "profile_feed", "notification"] },
+      constraints: { acceptedValues: ["feed", "story", "video_feeds", "right_hand_column", "marketplace", "instream_video", "facebook_reels"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.instagramPositions", "Instagram placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
@@ -836,19 +842,11 @@ function metaFields(
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.audienceNetworkPositions", "Audience Network placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["classic", "rewarded_video"] },
+      constraints: { acceptedValues: ["classic", "instream_video", "rewarded_video"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.messengerPositions", "Messenger placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["messenger_home", "sponsored_messages", "story"] },
-      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
-    }),
-    field("adSets[0].placements.threadsPositions", "Threads placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["threads_stream"] },
-      appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
-    }),
-    field("adSets[0].placements.whatsappPositions", "WhatsApp placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["status"] },
+      constraints: { acceptedValues: ["messenger_home", "sponsored_messages"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.devicePlatforms", "Placement device platforms", "AD_SET", "ADVERTISER_REQUIRED", [], {

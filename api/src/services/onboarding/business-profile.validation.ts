@@ -121,7 +121,12 @@ function normalizeStringList(value: unknown, field: string, maxItems: number, ma
   if (!Array.isArray(value)) throw new Error(`${field} must be an array of strings.`);
   if (value.length > maxItems) throw new Error(`${field} must contain ${maxItems} items or fewer.`);
   const items = value.map((item, index) => requiredString(item, `${field}[${index}]`, maxLength));
-  return [...new Map(items.map((item) => [item.toLocaleLowerCase(), item])).values()];
+  const unique = new Map<string, string>();
+  for (const item of items) {
+    const key = item.toLocaleLowerCase();
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  return [...unique.values()];
 }
 
 function normalizeCompetitorWebsites(value: unknown): string[] {

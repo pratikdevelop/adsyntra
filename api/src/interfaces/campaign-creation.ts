@@ -51,6 +51,7 @@ export interface CreateGoogleAdsCampaignInput {
     budgetResourceName: string;
 
     biddingStrategy: string;
+    containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     biddingOptions?: BiddingOptions;
 
     validateOnly?: boolean;
@@ -187,7 +188,7 @@ export interface CreateGoogleAdsPerformanceMaxCampaignFlowInput {
         startDate?: string;
         /** Calendar date in YYYY-MM-DD format (customer account timezone). */
         endDate?: string;
-        containsEuPoliticalAdvertising?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
         /** Defaults to true for new standard PMax campaigns. */
         brandGuidelinesEnabled?: boolean;
         branding: GoogleAdsPerformanceMaxBrandingInput;
@@ -445,7 +446,7 @@ export interface CreateGoogleAdsDisplayCampaignFlowInput {
         startDate?: string;
         /** Calendar date in YYYY-MM-DD format (customer account timezone). */
         endDate?: string;
-        containsEuPoliticalAdvertising?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     };
 
     adGroup: {

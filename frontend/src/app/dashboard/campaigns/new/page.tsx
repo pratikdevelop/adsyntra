@@ -2298,6 +2298,114 @@ function CampaignNavigation() {
 
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
+
+type SavedAiDraftField = { path: string; value: unknown };
+type SavedAiProviderDraft = { status?: string; fields?: SavedAiDraftField[] };
+type SavedAiDraftRun = {
+  selectedProviders?: string[];
+  aiCampaignDraft?: {
+    blueprint?: Record<string, any>;
+    providerDrafts?: {
+      providers?: Partial<Record<"googleAds" | "metaAds", SavedAiProviderDraft>>;
+    };
+  };
+};
+type OnboardingRunResponse = { success?: boolean; message?: string; run?: SavedAiDraftRun };
+
+function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
+  return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
+}
+
+function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown): void {
+  if (typeof value === "string" && value.trim()) params.set(key, value.trim());
+  else if (typeof value === "number" && Number.isFinite(value)) params.set(key, String(value));
+  else if (typeof value === "boolean") params.set(key, String(value));
+  else if (Array.isArray(value) && value.every((item) => typeof item === "string") && value.length) {
+    params.set(key, value.join("\n"));
+  }
+}
+
+function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
+  const blueprint = run.aiCampaignDraft?.blueprint ?? {};
+  const params = new URLSearchParams();
+  params.set("fromTemplate", "1");
+  params.set("templateId", "saved-ai-campaign-draft");
+  const campaignName = String(blueprint.campaignDefaults?.campaignName ?? "").trim();
+  appendAiDraftParam(params, "templateName", campaignName || "AI campaign draft");
+  appendAiDraftParam(params, "campaignName", campaignName);
+  appendAiDraftParam(params, "businessName", blueprint.businessProfile?.businessName);
+  appendAiDraftParam(params, "websiteUrl", blueprint.businessProfile?.websiteUrl);
+  appendAiDraftParam(params, "businessDescription",
+    blueprint.businessProfile?.businessDescription ?? blueprint.businessProfile?.description ?? blueprint.businessProfile?.valueProposition);
+  appendAiDraftParam(params, "objective", blueprint.strategy?.primaryGoal);
+  appendAiDraftParam(params, "creativePrompt", blueprint.messaging?.primaryTexts?.[0] ?? blueprint.messaging?.angles?.[0]);
+
+  const requestedProviders = (run.selectedProviders ?? []).map((provider) =>
+    provider === "google" ? "googleAds" : provider === "meta" ? "metaAds" : provider,
+  ).filter((provider): provider is "googleAds" | "metaAds" => provider === "googleAds" || provider === "metaAds");
+  const providerDrafts = run.aiCampaignDraft?.providerDrafts?.providers ?? {};
+  const selectedProviders = requestedProviders.length
+    ? requestedProviders
+    : (["googleAds", "metaAds"] as const).filter((provider) => {
+        const status = providerDrafts[provider]?.status;
+        return Boolean(status && !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status));
+      });
+  params.set("providers", selectedProviders.join(","));
+
+  const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
+  const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
+
+  appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
+  appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
+  appendAiDraftParam(params, "googleDailyBudget", g("budget.amount"));
+  appendAiDraftParam(params, "googleCampaignTotalBudget", g("budget.amount"));
+  appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
+  appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
+  appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));
+  appendAiDraftParam(params, "googleTargetRoas", g("campaign.biddingOptions.targetRoas"));
+  appendAiDraftParam(params, "googleKeywordLines", g("keywords.positive"));
+  appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
+  appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
+  appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
+  appendAiDraftParam(params, "googleHeadlines",
+    g("ad.headlines") ?? g("adCreativeDraft.headlines") ?? g("assetGroups[0].headlines"));
+  appendAiDraftParam(params, "googleDescriptions",
+    g("ad.descriptions") ?? g("adCreativeDraft.descriptions") ?? g("assetGroups[0].descriptions"));
+  appendAiDraftParam(params, "googleBusinessName",
+    g("adCreativeDraft.businessName") ?? g("assetGroups[0].businessName"));
+  appendAiDraftParam(params, "pmaxHeadlines", g("assetGroups[0].headlines"));
+  appendAiDraftParam(params, "pmaxLongHeadline", g("assetGroups[0].longHeadlines"));
+  appendAiDraftParam(params, "pmaxDescriptions", g("assetGroups[0].descriptions"));
+  appendAiDraftParam(params, "pmaxSearchThemes", g("assetGroups[0].searchThemes"));
+
+  const budgetMode = String(m("campaign.budgetMode") ?? "");
+  appendAiDraftParam(params, "metaOptimizationGoal", m("adSets[0].optimizationGoal"));
+  appendAiDraftParam(params, "metaBillingEvent", m("adSets[0].billingEvent"));
+  appendAiDraftParam(params, "metaBidStrategy", m("adSets[0].bidStrategy"));
+  appendAiDraftParam(params, "metaBidAmount", m("adSets[0].bidAmountInput"));
+  appendAiDraftParam(params, "metaMinimumRoas", m("adSets[0].bidConstraints.roasAverageFloor"));
+  appendAiDraftParam(params, "metaStartTime", m("adSets[0].schedule.startTime"));
+  appendAiDraftParam(params, "metaEndTime", m("adSets[0].schedule.endTime"));
+  appendAiDraftParam(params, "metaBudgetLevel", budgetMode.startsWith("AD_SET_") ? "AD_SET" : "CAMPAIGN");
+  appendAiDraftParam(params, "metaBudgetMode", budgetMode.endsWith("LIFETIME") ? "LIFETIME" : "DAILY");
+  appendAiDraftParam(params, "metaDailyBudget", m("campaign.dailyBudgetAmount") ?? m("adSets[0].dailyBudgetAmount"));
+  appendAiDraftParam(params, "metaLifetimeBudget", m("campaign.lifetimeBudgetAmount") ?? m("adSets[0].lifetimeBudgetAmount"));
+  appendAiDraftParam(params, "metaDestinationType", m("adSets[0].destinationType"));
+  appendAiDraftParam(params, "metaCreativeFormat", m("ads[0].creative.format"));
+  appendAiDraftParam(params, "metaCallToAction", m("ads[0].creative.callToAction"));
+  appendAiDraftParam(params, "metaPrimaryText", m("ads[0].creative.primaryText"));
+  appendAiDraftParam(params, "metaHeadline", m("ads[0].creative.headline"));
+  appendAiDraftParam(params, "metaDescription", m("ads[0].creative.description"));
+  appendAiDraftParam(params, "metaUrl", m("ads[0].destination.url"));
+  appendAiDraftParam(params, "metaAdSetName", m("adSets[0].name"));
+  appendAiDraftParam(params, "metaPageId", m("ads[0].identity.pageId"));
+  appendAiDraftParam(params, "metaInstagramActorId", m("ads[0].identity.instagramActorId"));
+  appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
+  appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
+  appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
+  return { kind: "legacy", params, creativeFormats: [] };
+}
+
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [start, setStart] = useState<CampaignStart | null>(null);
@@ -2309,12 +2417,39 @@ function CampaignEntry({ search }: { search: string }) {
 
   useEffect(() => {
     let active = true;
-    // Defer the storage read until after mount, including Strict Mode's setup replay.
-    queueMicrotask(() => {
-      if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
-    });
+    const loadCampaignStart = async () => {
+      const params = new URLSearchParams(search);
+      const aiDraftRunId = params.get("aiDraftRunId")?.trim();
+      if (!aiDraftRunId) {
+        queueMicrotask(() => {
+          if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
+        });
+        return;
+      }
+      if (!isLoaded) return;
+      if (!isSignedIn) {
+        setStart({ kind: "invalid", message: "Sign in to continue with your saved AI campaign draft." });
+        return;
+      }
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to retrieve your authentication token.");
+        const response = await fetch(API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(aiDraftRunId), {
+          headers: { Authorization: "Bearer " + token, Accept: "application/json" },
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({})) as OnboardingRunResponse;
+        if (!response.ok || !payload.run?.aiCampaignDraft?.blueprint || !payload.run.aiCampaignDraft.providerDrafts?.providers) {
+          throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
+        }
+        if (active) setStart(campaignStartFromSavedAiDraft(payload.run));
+      } catch (error) {
+        if (active) setStart({ kind: "invalid", message: error instanceof Error ? error.message : "Unable to load your saved AI campaign draft." });
+      }
+    };
+    void loadCampaignStart();
     return () => { active = false; };
-  }, [search]);
+  }, [getToken, isLoaded, isSignedIn, search]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;

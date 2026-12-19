@@ -380,11 +380,16 @@ function applyBlueprintSectionToProviderDraft(
         ...blueprint.targeting.includedLocations.map((item) => item.name),
         ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
       ];
+      const keywordThemes = blueprint.targeting.keywordThemes.length
+        ? blueprint.targeting.keywordThemes
+        : blueprint.strategy.keywordThemes;
       if (hasField("campaign.targeting.locations")) defaults["campaign.targeting.locations"] = locationProposals;
-      if (hasField("keywords.themes")) defaults["keywords.themes"] = blueprint.strategy.keywordThemes;
+      if (hasField("keywords.themes")) defaults["keywords.themes"] = keywordThemes;
       if (hasField("keywords.negativeThemes")) defaults["keywords.negativeThemes"] = blueprint.strategy.negativeKeywordThemes;
-      if (hasField("adGroup.audienceThemes")) defaults["adGroup.audienceThemes"] = blueprint.strategy.audiences.map((item) => item.name);
-      if (hasField("assetGroups[0].searchThemes")) defaults["assetGroups[0].searchThemes"] = blueprint.strategy.keywordThemes;
+      if (hasField("adGroup.audienceThemes")) defaults["adGroup.audienceThemes"] = blueprint.targeting.audienceThemes.length
+        ? blueprint.targeting.audienceThemes
+        : blueprint.strategy.audiences.map((item) => item.name);
+      if (hasField("assetGroups[0].searchThemes")) defaults["assetGroups[0].searchThemes"] = keywordThemes;
     } else {
       if (hasField("adSets[0].targeting.includedGeoLocations")) {
         defaults["adSets[0].targeting.includedGeoLocations"] = blueprint.targeting.includedLocations.map((item) => item.name);

@@ -85,11 +85,11 @@ export default function AiCreativeStudio({
       if (!token) throw new Error("Please sign in to generate your ad creative.");
 
       const response = await fetch(
-        \`\${API_BASE_URL}/api/onboarding/runs/\${encodeURIComponent(runId)}/ai-creative\`,
+        `${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-creative`,
         {
           method: "POST",
           headers: {
-            Authorization: \`Bearer \${token}\`,
+            Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -99,7 +99,7 @@ export default function AiCreativeStudio({
       );
       const payload = await response.json().catch(() => ({})) as ApiResponse;
       if (!response.ok || !payload.draft || !payload.creative) {
-        throw new Error(payload.message || \`AI creative generation failed (HTTP \${response.status}).\`);
+        throw new Error(payload.message || `AI creative generation failed (HTTP ${response.status}).`);
       }
 
       setCreative(payload.creative);
@@ -130,9 +130,9 @@ export default function AiCreativeStudio({
         if (!token) throw new Error("Please sign in to view this creative.");
         const url = /^https?:\/\//i.test(creative.imageContentUrl)
           ? creative.imageContentUrl
-          : \`\${API_BASE_URL}\${creative.imageContentUrl.startsWith("/") ? "" : "/"}\${creative.imageContentUrl}\`;
+          : `${API_BASE_URL}${creative.imageContentUrl.startsWith("/") ? "" : "/"}${creative.imageContentUrl}`;
         const response = await fetch(url, {
-          headers: { Authorization: \`Bearer \${token}\` },
+          headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
           signal: controller.signal,
         });
@@ -160,11 +160,11 @@ export default function AiCreativeStudio({
       const token = await getToken();
       if (!token) throw new Error("Please sign in to save your ad creative.");
       const response = await fetch(
-        \`\${API_BASE_URL}/api/onboarding/runs/\${encodeURIComponent(runId)}/ai-creative\`,
+        `${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-creative`,
         {
           method: "PATCH",
           headers: {
-            Authorization: \`Bearer \${token}\`,
+            Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -173,7 +173,7 @@ export default function AiCreativeStudio({
       );
       const payload = await response.json().catch(() => ({})) as ApiResponse;
       if (!response.ok || !payload.draft || !payload.creative) {
-        throw new Error(payload.message || \`Could not save this creative (HTTP \${response.status}).\`);
+        throw new Error(payload.message || `Could not save this creative (HTTP ${response.status}).`);
       }
       setCreative(payload.creative);
       setForm(creativeForm(payload.creative));

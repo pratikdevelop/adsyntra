@@ -347,6 +347,14 @@ setProvidersManuallySelected(savedProviders.length > 0);
         }),
       });
 
+      // Mark the saved run as ready for provider connectivity before routing
+      // to the next step. Previously the AI page performed this transition.
+      await authenticatedApiRequest(
+        `/api/onboarding/runs/${encodeURIComponent(runId)}/advance-to-connections`,
+        token,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+
       setNotice("Your business profile is saved. Next, connect your advertising platforms.");
       router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {

@@ -97,7 +97,6 @@ async function searchGoogleAds(
         method: "POST",
         headers: {
             Authorization: `Bearer ${context.accessToken}`,
-            ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             "Content-Type": "application/json",
         },
         body: JSON.stringify(body),
@@ -185,7 +184,6 @@ export async function searchGoogleAdsLocations(
         method: "POST",
         headers: {
             Authorization: `Bearer ${context.accessToken}`,
-            ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             "Content-Type": "application/json",
         },
         body: JSON.stringify(requestBody),

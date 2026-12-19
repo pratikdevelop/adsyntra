@@ -1489,6 +1489,16 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       }
     }
 
+    const latestSelectedAccount = await AdAccountModel.findOne({
+      userId: clerkUserId,
+      provider,
+      isSelected: true,
+      status: "active",
+    }).select("externalAccountId").lean().exec();
+    if (!latestSelectedAccount || latestSelectedAccount.externalAccountId !== selectedAccount.externalAccountId) {
+      return sendError(res, 409, "The provider media was uploaded to the originally selected account, but the active account changed during upload. Reload the draft and refresh its account resources before attaching the asset.");
+    }
+
     const updatedProviderDraft = appendUploadedAssetOption(currentProviderDraft, fieldPath, option);
     const updatedDraft = {
       ...savedDraft,

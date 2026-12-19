@@ -175,6 +175,7 @@ export default function OnboardingAiCampaignPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [runId, setRunId] = useState("");
+  const [afterConnections, setAfterConnections] = useState(false);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<DraftEnvelope | null>(null);
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
@@ -183,6 +184,7 @@ export default function OnboardingAiCampaignPage() {
   const [generating, setGenerating] = useState(false);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [continuing, setContinuing] = useState(false);
+  const [resolvingAccounts, setResolvingAccounts] = useState(false);
   const [savingField, setSavingField] = useState("");
   const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
@@ -191,7 +193,9 @@ export default function OnboardingAiCampaignPage() {
   const mounted = useRef(false);
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("onboardingRunId") ?? "";
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("onboardingRunId") ?? "";
+    setAfterConnections(params.get("afterConnections") === "1");
     if (!id) {
       setPageError("Your onboarding session is missing. Return to Business Details and start again.");
       setLoading(false);
@@ -298,7 +302,30 @@ export default function OnboardingAiCampaignPage() {
         });
         const payload = await response.json().catch(() => ({})) as DraftResponse;
         if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
-        setDraft(payload.draft);
+        let activeDraft = payload.draft;
+
+        if (afterConnections) {
+          setResolvingAccounts(true);
+          try {
+            const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {
+              method: "POST",
+              headers: { ...headers, "Content-Type": "application/json" },
+              body: JSON.stringify({}),
+              cache: "no-store",
+            });
+            const resolvePayload = await resolveResponse.json().catch(() => ({})) as DraftResponse;
+            if (!resolveResponse.ok || !resolvePayload.draft) {
+              throw new Error(resolvePayload.message || "Selected advertising accounts could not be attached to the campaign draft.");
+            }
+            activeDraft = resolvePayload.draft;
+          } catch (resolveError) {
+            setProviderDraftSaveError(resolveError instanceof Error ? resolveError.message : "Unable to resolve selected advertising accounts.");
+          } finally {
+            setResolvingAccounts(false);
+          }
+        }
+
+        setDraft(activeDraft);
       } catch (error) {
         setDraftError(error instanceof Error ? error.message : "Unable to prepare your AI campaign draft.");
       } finally {
@@ -307,7 +334,7 @@ export default function OnboardingAiCampaignPage() {
     };
 
     void load();
-  }, [getToken, isLoaded, isSignedIn, loadTemplates, runId]);
+  }, [afterConnections, getToken, isLoaded, isSignedIn, loadTemplates, runId]);
 
   const saveProviderField = async (
     provider: string,
@@ -338,6 +365,27 @@ export default function OnboardingAiCampaignPage() {
       setProviderDraftSaveError(error instanceof Error ? error.message : "Unable to save this campaign setting.");
     } finally {
       setSavingField("");
+    }
+  };
+
+  const finishOnboarding = async () => {
+    try {
+      setContinuing(true);
+      setPageError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to finish onboarding.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/complete`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(payload.message || "Unable to finish onboarding.");
+      router.push("/dashboard");
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : "Unable to finish onboarding.");
+    } finally {
+      setContinuing(false);
     }
   };
 
@@ -384,15 +432,15 @@ export default function OnboardingAiCampaignPage() {
           <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="text-sm font-medium text-slate-500 hover:text-slate-900">
             ← Back to Business Details
           </Link>
-          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">Step 2 of 3 · AI campaign draft</span>
+          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">{afterConnections ? "Step 4 · Account-specific draft review" : "Step 2 of 3 · AI campaign draft"}</span>
         </div>
 
         <header className="mb-8">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">AI-assisted campaign planning</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">Your first campaign draft</h1>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{afterConnections ? "Review your connected-account campaign settings" : "Your first campaign draft"}</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
             {profile ? `We used the saved Business Profile for ${profile.businessName} to prepare a planning draft.` : "We use your saved Business Profile to prepare a planning draft."}
-            {" "}No advertising account is connected or changed in this step.
+            {" "}{afterConnections ? "Your selected active AdSyntra advertising accounts are being attached to the draft. Remaining Page, Pixel, Form, geography and audience resources still require their own authenticated lookups." : "No advertising account is connected or changed in this step."}
           </p>
           <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
             This draft now includes a provider-specific field plan for the campaign types currently mapped by AdSyntra. It is not a launch-ready provider payload: connect an account to resolve account-owned resources, complete required advertiser inputs, review suggestions, and pass provider preflight before any campaign can be created. Unsupported campaign types remain preview-only.
@@ -712,11 +760,11 @@ export default function OnboardingAiCampaignPage() {
           <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">
             Back to Business Details
           </Link>
-          <button type="button" onClick={() => void continueToConnections()} disabled={continuing} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-            {continuing ? "Opening account setup…" : "Continue to account connections"}
+          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+            {continuing ? (afterConnections ? "Finishing onboarding…" : "Opening account setup…") : afterConnections ? "Save draft and finish onboarding" : "Continue to account connections"}
           </button>
         </div>
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published.</p>
+        <p className="mt-4 text-center text-xs leading-5 text-slate-500">{afterConnections ? "Your provider-specific settings remain a saved planning draft until every required lookup, advertiser confirmation and provider validation has passed. Nothing is created or published here." : "The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published."}</p>
       </div>
     </main>
   );

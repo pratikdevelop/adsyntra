@@ -9831,7 +9831,6 @@ function CampaignBuilder({
               proximities: googleProximityTargets,
               languageResourceNames: languageResources,
             },
-            contains_eu_political_advertising: googleEuPoliticalStatus,
           },
           assetGroup: {
             name: pmaxAssetGroupName.trim(),

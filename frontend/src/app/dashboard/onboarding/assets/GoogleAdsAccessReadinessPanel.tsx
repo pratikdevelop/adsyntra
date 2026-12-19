@@ -26,6 +26,13 @@ interface GoogleAccessResponse {
     readiness: ReadinessStatus;
     message: string;
   };
+  undeclaredCampaigns: {
+    status: ReadinessStatus;
+    undeclaredCampaignCount: number | null;
+    sampleCampaigns: Array<{ id: string; name: string | null }>;
+    possiblyTruncated: boolean;
+    message: string;
+  };
   userAccessRoster: {
     status: ReadinessStatus;
     totalUsers: number | null;
@@ -133,7 +140,7 @@ export default function GoogleAdsAccessReadinessPanel({ enabled }: { enabled: bo
         <div role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           {error}
           <p className="mt-1 text-xs leading-5 text-amber-800">
-            Check that Google Ads is connected, an account is selected and the Google Ads developer token is configured.
+            Check that Google Ads is connected, an account is selected, and the Google Cloud project that owns your OAuth client has the required Google Ads API access level.
           </p>
         </div>
       )}
@@ -163,6 +170,37 @@ export default function GoogleAdsAccessReadinessPanel({ enabled }: { enabled: bo
                 <p className="mt-1 break-all font-mono text-[11px] text-slate-500">{result.account.id}</p>
                 <p className="mt-2 text-xs leading-5 text-slate-600">Provider status: {result.account.providerStatusLabel}. {result.account.message}</p>
               </>
+            )}
+          </div>
+
+          <div className="mt-4 rounded-xl border border-slate-200 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Existing campaign EU declarations</h3>
+              <StatusPill status={result.undeclaredCampaigns.status} />
+            </div>
+            <p className="mt-2 text-xs leading-5 text-slate-600">{result.undeclaredCampaigns.message}</p>
+            {result.undeclaredCampaigns.sampleCampaigns.length > 0 && (
+              <ul className="mt-3 space-y-1">
+                {result.undeclaredCampaigns.sampleCampaigns.map((campaign) => (
+                  <li key={campaign.id} className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <strong>{campaign.name || "Campaign"}</strong>
+                    <span className="ml-2 font-mono text-[10px]">ID {campaign.id}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {result.undeclaredCampaigns.possiblyTruncated && (
+              <p className="mt-2 text-[11px] text-amber-800">Only the first sample campaigns are shown; additional undeclared campaigns may exist.</p>
+            )}
+            {result.undeclaredCampaigns.status === "action_required" && (
+              <a
+                href="https://ads.google.com/aw/campaigns"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex rounded-lg bg-amber-700 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-800"
+              >
+                Review declarations in Google Ads
+              </a>
             )}
           </div>
 

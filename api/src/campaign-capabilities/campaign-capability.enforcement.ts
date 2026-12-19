@@ -42,6 +42,42 @@ function optionContains(
   ));
 }
 
+export interface MetaGuardedLiveCreateCandidateInput {
+  objective: string | null | undefined;
+  optimizationGoal: string | null | undefined;
+  destinationType: string | null | undefined;
+  creativeFormat: string | null | undefined;
+  buyingType?: string | null;
+}
+
+/**
+ * Shared, fail-closed objective/optimization/destination/format policy for the
+ * only Meta Single Image create combinations connected end-to-end in AdSyntra.
+ * Draft planning and the provider create gate must use this same function.
+ */
+export function isMetaGuardedLiveCreateCandidate(
+  input: MetaGuardedLiveCreateCandidateInput,
+): boolean {
+  const supportedCombinations = new Set([
+    "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
+    "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
+    "OUTCOME_TRAFFIC|LINK_CLICKS|WEBSITE",
+    "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
+    "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
+  ]);
+  const buyingType = input.buyingType?.trim().toUpperCase() || "AUCTION";
+  const creativeFormat = input.creativeFormat?.trim().toUpperCase() || "";
+  const combination = [
+    input.objective?.trim().toUpperCase() ?? "",
+    input.optimizationGoal?.trim().toUpperCase() ?? "",
+    input.destinationType?.trim().toUpperCase() ?? "",
+  ].join("|");
+
+  return buyingType === "AUCTION" &&
+    creativeFormat === "SINGLE_IMAGE" &&
+    supportedCombinations.has(combination);
+}
+
 export interface MetaLiveCreationSupportResult {
   allowed: boolean;
   reason: string | null;
@@ -111,16 +147,14 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
     return result(false, "Catalog campaigns must use the separately gated Meta Catalog Dynamic Product Ads workflow.");
   }
 
-  const supportedCombinations = new Set([
-    "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
-    "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
-    "OUTCOME_TRAFFIC|LINK_CLICKS|WEBSITE",
-    "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
-    "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
-  ]);
-  const combination = `${objective ?? ""}|${optimizationGoal ?? ""}|${destinationType ?? ""}`;
-  if (!supportedCombinations.has(combination)) {
-    return result(false, "This Meta objective, optimization goal and destination combination is not enabled for live template launch. Use a supported Website traffic/sales setup or a Page-owned Instant Form lead setup.");
+  if (!isMetaGuardedLiveCreateCandidate({
+    objective,
+    optimizationGoal,
+    destinationType,
+    creativeFormat,
+    buyingType,
+  })) {
+    return result(false, "This Meta objective, optimization goal, destination, creative format or buying type is not enabled for live template launch. Use a supported Auction Single Image Website or Page-owned Instant Form setup.");
   }
 
   const pageId = readString(creative, "pageId", "page_id");

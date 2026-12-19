@@ -749,9 +749,6 @@ function metaFields(
       evidenceIds: [...new Set(blueprint.strategy.audiences.flatMap((item) => item.evidenceIds))],
       note: "Suggestions for review only; do not translate themes directly into sensitive or protected-trait targeting.",
     }),
-    field("adSets[0].targeting.audiences", "Eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      note: "Select only eligible custom/saved audiences returned for the chosen Ad Account.",
-    }),
     field("adSets[0].targeting.includedCustomAudiences", "Included Custom Audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       note: "Select only eligible account-owned Custom Audiences returned by authenticated Meta lookups.",
     }),
@@ -806,9 +803,11 @@ function metaFields(
       required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
       note: "Resolve an eligible account-owned Pixel/Dataset for website conversion use cases. The provider mapper places it in Ad Set promoted_object.pixel_id; existence does not prove event health.",
     }),
-    field("ads[0].measurement.conversionEvent", "Conversion event", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
-      note: "Resolve an event or Custom Conversion supported by the selected account and objective. The provider mapper places the chosen event in Ad Set promoted_object.custom_event_type where required.",
+    field("ads[0].measurement.conversionEvent", "Standard conversion event", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Optional alternative to a selected Meta Custom Conversion. When website conversion optimization is used, preflight requires one of these two measurement choices and an eligible Pixel/Dataset.",
+    }),
+    field("ads[0].measurement.customConversionId", "Meta Custom Conversion", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Optional alternative to a standard conversion event. Choose an active Custom Conversion belonging to the selected Pixel/Dataset and Ad Account.",
     }),
     field("ads[0].destination.url", "Website destination URL", "AD", "ADVERTISER_REQUIRED", destination === "WEBSITE" ? blueprint.businessProfile.websiteUrl : null, {
       required: destination === "WEBSITE",

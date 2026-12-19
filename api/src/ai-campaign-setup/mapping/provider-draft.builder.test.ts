@@ -196,6 +196,30 @@ test("switches Performance Max brand assets to the correct campaign-level config
   assert.equal(fieldByPath(disabled, "campaign.branding.businessName").state, "NOT_APPLICABLE");
 });
 
+test("Google provider draft has one authoritative declaration and schedule field per configuration slot", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "PERFORMANCE_MAX",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  for (const path of [
+    "campaign.containsEuPoliticalAdvertising",
+    "campaign.schedule.startDate",
+    "campaign.schedule.endDate",
+  ]) {
+    assert.equal(draft.fields.filter((field) => field.path === path).length, 1, `${path} must be unique`);
+  }
+  assert.equal(fieldByPath(draft, "campaign.containsEuPoliticalAdvertising").required, true);
+  assert.equal(fieldByPath(draft, "campaign.containsEuPoliticalAdvertising").value, null);
+});
+
 test("creates only the guarded Meta Single Image candidate and marks account-owned resources as lookups", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

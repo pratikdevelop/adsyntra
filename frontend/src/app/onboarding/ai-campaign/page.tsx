@@ -379,6 +379,39 @@ export default function OnboardingAiCampaignPage() {
     setRunId(id);
   }, []);
 
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    const loadPrivateImages = async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const [images, logos] = await Promise.all([
+          listAssets(token, { kind: "IMAGE", page: 1, pageSize: 100 }).catch(() => null),
+          listAssets(token, { kind: "LOGO", page: 1, pageSize: 100 }).catch(() => null),
+        ]);
+        const assets = [...(images?.assets ?? []), ...(logos?.assets ?? [])]
+          .filter((asset) => Boolean(asset.contentUrl))
+          .filter((asset, index, all) => all.findIndex((candidate) => candidate.id === asset.id) === index)
+          .map((asset) => ({
+            id: asset.id,
+            name: asset.name,
+            kind: asset.kind,
+            mimeType: asset.mimeType,
+            width: asset.width,
+            height: asset.height,
+            aspectRatio: asset.aspectRatio,
+            contentUrl: asset.contentUrl,
+          }));
+        if (!cancelled) setPrivateImageAssets(assets);
+      } catch {
+        if (!cancelled) setPrivateImageAssets([]);
+      }
+    };
+    void loadPrivateImages();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn]);
+
   const loadTemplates = useCallback(async (business: BusinessProfile, primaryGoal?: string) => {
     setLoadingTemplates(true);
     setTemplateError("");

@@ -1345,6 +1345,9 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
     if (!currentProviderDraft || currentProviderDraft.status === "NOT_SELECTED" || currentProviderDraft.status === "NOT_RECOMMENDED") {
       return sendError(res, 409, "This provider is not selected for the current campaign draft.");
     }
+    if (provider === "googleAds" && ["PREVIEW_ONLY", "BLOCKED"].includes(currentProviderDraft.status)) {
+      return sendError(res, 409, "Provider media upload is unavailable for a preview-only or blocked Google campaign draft.");
+    }
     if (provider === "metaAds") {
       const metaCreativeFormat = String(currentProviderDraft.fields.find((item) => item.path === "ads[0].creative.format")?.value ?? "").toUpperCase();
       if (currentProviderDraft.liveCreateScope !== "GUARDED_META_SINGLE_IMAGE" || metaCreativeFormat !== "SINGLE_IMAGE") {
@@ -1360,6 +1363,9 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
     const targetField = currentProviderDraft.fields.find((item) => item.path === fieldPath);
     if (!targetField || targetField.resource !== "ASSET" || targetField.requirement !== "ACCOUNT_LOOKUP_REQUIRED") {
       return sendError(res, 409, "The selected field is not an account-owned media slot in the current provider draft.");
+    }
+    if (targetField.state === "CONDITIONAL" || targetField.state === "NOT_APPLICABLE") {
+      return sendError(res, 409, "Resolve the dependent campaign choice before uploading an asset to this slot.");
     }
 
     const selectedAccount = await AdAccountModel.findOne({

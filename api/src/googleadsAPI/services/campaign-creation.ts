@@ -2216,8 +2216,7 @@ export async function createGoogleAdsPerformanceMaxCampaignFlow(
     });
 
     // Campaign and mandatory CampaignAsset resources must be in the same request.
-    const politicalStatus = input.campaign.containsEuPoliticalAdvertising ??
-        "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING";
+    const politicalStatus = input.campaign.containsEuPoliticalAdvertising;
 
     if (!["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"].includes(politicalStatus)) {
         throw new GoogleAdsCreationError("Invalid EU political advertising declaration.", 400);
@@ -3171,7 +3170,7 @@ export async function createGoogleAdsCampaign(
 
         campaignBudget: budgetResourceName,
 
-        containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+        containsEuPoliticalAdvertising: input.containsEuPoliticalAdvertising,
         brandGuidelinesEnabled:
             campaignType === "PERFORMANCE_MAX" ? false : undefined,
         ...biddingConfig,
@@ -4945,9 +4944,7 @@ export async function createGoogleAdsDisplayCampaignFlow(
         "CONTAINS_EU_POLITICAL_ADVERTISING",
     ];
 
-    const politicalStatus =
-        input.campaign.containsEuPoliticalAdvertising ??
-        "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING";
+    const politicalStatus = input.campaign.containsEuPoliticalAdvertising;
 
     if (!allowedPoliticalStatuses.includes(politicalStatus)) {
         throw new GoogleAdsCreationError(

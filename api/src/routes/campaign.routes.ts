@@ -2807,6 +2807,35 @@ router.post("/", async (req: Request, res: Response) => {
                     confirm: execution.confirm,
                 };
 
+                // Normalize legacy snake_case Search form payloads into the current
+                // typed service contract. Do not default the advertiser declaration
+                // or the Search network choices when the client omits them.
+                if (campaignType === "SEARCH") {
+                    const campaignConfig = isRecord(flowInput.campaign)
+                        ? { ...flowInput.campaign }
+                        : {};
+                    const networkConfig = isRecord(campaignConfig.networkSettings)
+                        ? campaignConfig.networkSettings
+                        : isRecord(campaignConfig.network_settings)
+                            ? campaignConfig.network_settings
+                            : {};
+                    const politicalDeclaration =
+                        campaignConfig.containsEuPoliticalAdvertising ??
+                        campaignConfig.contains_eu_political_advertising;
+                    flowInput.campaign = {
+                        ...campaignConfig,
+                        containsEuPoliticalAdvertising: politicalDeclaration,
+                        networkSettings: {
+                            targetSearchNetwork:
+                                networkConfig.targetSearchNetwork ??
+                                networkConfig.target_search_network,
+                            targetContentNetwork:
+                                networkConfig.targetContentNetwork ??
+                                networkConfig.target_content_network,
+                        },
+                    };
+                }
+
                 // Validate Search/Display radius targets before any provider image
                 // uploads, so invalid targeting cannot leave avoidable orphan assets.
                 if (campaignType === "SEARCH" || campaignType === "DISPLAY") {

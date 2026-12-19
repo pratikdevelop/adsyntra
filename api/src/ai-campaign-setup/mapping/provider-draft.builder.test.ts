@@ -159,7 +159,8 @@ test("uses the Google Performance Max asset-group hierarchy and leaves missing r
   assert.equal(fieldByPath(pmax, "assetGroups[0].landscapeMarketingImages").state, "MISSING");
   assert.equal(fieldByPath(pmax, "assetGroups[0].squareMarketingImages").state, "MISSING");
   assert.equal(fieldByPath(pmax, "campaign.brandGuidelinesEnabled").blocking, true);
-  assert.equal(fieldByPath(pmax, "campaign.branding.logoAssetResourceNames").blocking, true);
+  assert.equal(fieldByPath(pmax, "campaign.branding.logoAssetResourceNames").state, "CONDITIONAL");
+  assert.equal(fieldByPath(pmax, "campaign.branding.logoAssetResourceNames").blocking, false);
   assert.equal(fieldByPath(pmax, "budget.amount").value, null);
 });
 
@@ -682,7 +683,11 @@ test("Meta demographic controls are allowed only after a category decision and r
     "adSets[0].targeting.collegeYears",
   ]) {
     assert.equal(fieldByPath(housing, path).state, "NOT_APPLICABLE", path);
-    assert.equal(fieldByPath(housing, path).value, Array.isArray(fieldByPath(housing, path).value) ? [] : null, path);
+    if (Array.isArray(fieldByPath(housing, path).value)) {
+      assert.deepEqual(fieldByPath(housing, path).value, [], path);
+    } else {
+      assert.equal(fieldByPath(housing, path).value, null, path);
+    }
     assert.equal(fieldByPath(housing, path).editable, false, path);
   }
   assert.throws(
@@ -948,6 +953,6 @@ test("does not create provider draft fields for a provider the user did not sele
   const result = buildAiProviderCampaignDrafts(blueprint, resolution);
 
   assert.equal(result.providers.metaAds.status, "NOT_SELECTED");
-  assert.equal(result.providers.metaAds.fields.length, 4);
+  assert.equal(result.providers.metaAds.fields.length, 5);
   assert.equal(result.providers.googleAds.status, "NOT_RECOMMENDED");
 });

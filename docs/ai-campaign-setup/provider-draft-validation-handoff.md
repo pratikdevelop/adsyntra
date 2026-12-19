@@ -12,7 +12,7 @@ The AI onboarding draft is persisted as a provider-neutral blueprint plus provid
 - Available only for beginner AI campaign onboarding.
 - Accepts an empty request body; client-supplied provider IDs or configuration overrides are rejected.
 - Uses the provider selection saved on the onboarding run and the saved provider draft.
-- Requires a selected authenticated account and a provider draft whose readiness is `READY_FOR_PROVIDER_PREFLIGHT`.
+- Requires the currently selected active provider account to still match the account bound to each saved provider draft, and a provider draft whose readiness is `READY_FOR_PROVIDER_PREFLIGHT`. If the user switches accounts after draft generation, preflight is rejected until the draft is refreshed.
 - Rejects blocking, invalid, unsupported, missing-required or unconfirmed fields.
 - Returns a request compatible with the existing `POST /api/campaign-capabilities/preflight` endpoint.
 

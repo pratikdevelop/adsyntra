@@ -30,6 +30,9 @@ export interface CampaignCapabilityPreflightInput {
   pagesManageAdsPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
   pagesReadEngagementPermission?: "granted" | "declined" | "expired" | "not_granted" | "unknown";
   prerequisiteError?: string | null;
+  googleUndeclaredCampaignsStatus?: "ready" | "action_required" | "unable_to_verify" | "not_selected";
+  googleUndeclaredCampaignsMessage?: string | null;
+  googleUndeclaredCampaignsCount?: number | null;
   warnings?: string[];
 }
 
@@ -159,6 +162,34 @@ export function evaluateCampaignCapabilityPreflight(
         label: "Provider account status",
         status: "unverified",
         message: input.accountMessage || "The provider account status could not be verified.",
+      });
+    }
+  }
+
+  if (input.provider === "googleAds") {
+    if (input.googleUndeclaredCampaignsStatus === "ready") {
+      checks.push({
+        id: "google-eu-political-declarations",
+        label: "Existing campaign EU political-advertising declarations",
+        status: "passed",
+        message: input.googleUndeclaredCampaignsMessage ||
+          "No existing campaigns missing the required EU political-advertising declaration were found.",
+      });
+    } else if (input.googleUndeclaredCampaignsStatus === "action_required") {
+      checks.push({
+        id: "google-eu-political-declarations",
+        label: "Existing campaign EU political-advertising declarations",
+        status: "blocked",
+        message: input.googleUndeclaredCampaignsMessage ||
+          `Google Ads reports ${input.googleUndeclaredCampaignsCount ?? "one or more"} existing campaigns without an EU political-advertising declaration. Declare them in Google Ads before using campaign management mutations.`,
+      });
+    } else {
+      checks.push({
+        id: "google-eu-political-declarations",
+        label: "Existing campaign EU political-advertising declarations",
+        status: "unverified",
+        message: input.googleUndeclaredCampaignsMessage ||
+          "AdSyntra could not verify the selected account's existing campaign declarations. Resolve this check before campaign creation.",
       });
     }
   }

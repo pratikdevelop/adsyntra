@@ -10,6 +10,9 @@ on:
       - "api/src/campaign-templates/**"
       - "api/src/models/onboarding-run.model.ts"
       - "api/src/routes/onboarding.routes.ts"
+      - "api/src/routes/onboarding-ai-creative.routes.ts"
+      - "api/src/server.ts"
+      - "frontend/src/app/onboarding/ai-campaign/**"
       - "api/src/services/onboarding/**"
       - "api/src/googleadsAPI/services/campaign-creation*"
       - "api/src/metaadsAPI/services/campaign-creation*"
@@ -30,6 +33,9 @@ on:
       - "api/src/campaign-templates/**"
       - "api/src/models/onboarding-run.model.ts"
       - "api/src/routes/onboarding.routes.ts"
+      - "api/src/routes/onboarding-ai-creative.routes.ts"
+      - "api/src/server.ts"
+      - "frontend/src/app/onboarding/ai-campaign/**"
       - "api/src/services/onboarding/**"
       - "api/src/googleadsAPI/services/campaign-creation*"
       - "api/src/metaadsAPI/services/campaign-creation*"
@@ -88,3 +94,4 @@ jobs:
           npx eslint
           src/app/dashboard/campaigns/ai-draft/page.tsx
           src/app/dashboard/campaigns/drafts/page.tsx
+          src/app/onboarding/ai-campaign/ai-creative-studio.tsx

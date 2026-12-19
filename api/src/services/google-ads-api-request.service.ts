@@ -55,6 +55,7 @@ export async function requestGoogleAdsJson<T>(
   input: {
     url: string;
     accessToken: string;
+    /** @deprecated Google Ads API developer tokens were sunset; ignored. */
     developerToken?: string;
     /** Manager account context for operations performed under an MCC. */
     loginCustomerId?: string;
@@ -65,7 +66,6 @@ export async function requestGoogleAdsJson<T>(
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
   const accessToken = normalizeGoogleOAuthAccessToken(input.accessToken);
-  const developerToken = input.developerToken?.trim() ?? "";
 
   if (!accessToken) {
     throw new Error("Google Ads OAuth access token is empty. Reconnect Google Ads.");
@@ -74,7 +74,6 @@ export async function requestGoogleAdsJson<T>(
     method: input.method ?? "GET",
     headers: {
       Authorization: "Bearer " + accessToken,
-      ...(developerToken ? { "developer-token": developerToken } : {}),
       ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -116,7 +115,7 @@ export async function listAccessibleGoogleAdsCustomers(
   const payload = await requestGoogleAdsJson<{ resourceNames?: unknown }>({
     url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
     accessToken,
-    developerToken,
+    // Legacy developerToken argument intentionally ignored after the September 2026 sunset.
     method: "GET",
     timeoutMs: 20_000,
   }, fetcher);

@@ -256,18 +256,23 @@ async function enrichSelectedAccountDraft(
           value: String(item.resourceName),
           label: [item.name || "Google Ads image", dimensions, item.aspectRatio].filter(Boolean).join(" · "),
           ratio,
+          width: item.width,
+          height: item.height,
         };
       })
       .filter((item) => item.ratio !== null)
       .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     const googleLandscapeImageOptions = googleImageOptions
-      .filter((item) => item.ratio !== null && item.ratio >= 1.35)
+      .filter((item) => item.ratio !== null && item.ratio >= 1.75 && item.ratio <= 2.1 && (item.width ?? 0) >= 600 && (item.height ?? 0) >= 314)
       .map(({ value, label }) => ({ value, label }));
     const googleSquareImageOptions = googleImageOptions
-      .filter((item) => item.ratio !== null && item.ratio >= 0.85 && item.ratio <= 1.2)
+      .filter((item) => item.ratio !== null && item.ratio >= 0.9 && item.ratio <= 1.1 && (item.width ?? 0) >= 300 && (item.height ?? 0) >= 300)
+      .map(({ value, label }) => ({ value, label }));
+    const googleLogoOptions = googleImageOptions
+      .filter((item) => item.ratio !== null && item.ratio >= 0.9 && item.ratio <= 1.1 && (item.width ?? 0) >= 128 && (item.height ?? 0) >= 128)
       .map(({ value, label }) => ({ value, label }));
     const googleLandscapeLogoOptions = googleImageOptions
-      .filter((item) => item.ratio !== null && item.ratio >= 2.5)
+      .filter((item) => item.ratio !== null && item.ratio >= 2.5 && item.ratio <= 5 && (item.width ?? 0) >= 512 && (item.height ?? 0) >= 128)
       .map(({ value, label }) => ({ value, label }));
     const googleVideoOptions = googleVideoAssets
       .filter((item) => item.kind === "VIDEO" && item.resourceName && item.videoId)
@@ -283,10 +288,10 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "adCreativeDraft.imageAssets.squareMarketingImageAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Square Image assets owned by this Google Ads customer. Select at least one for a Responsive Display Ad." },
       { fieldPath: "assetGroups[0].landscapeMarketingImages", options: googleLandscapeImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape MARKETING_IMAGE assets for the selected Google Ads customer." },
       { fieldPath: "assetGroups[0].squareMarketingImages", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square SQUARE_MARKETING_IMAGE assets for the selected Google Ads customer." },
-      { fieldPath: "assetGroups[0].mediaAssets.logoAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets. The selected customer and resource type are verified by Google Ads preflight." },
+      { fieldPath: "assetGroups[0].mediaAssets.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets. The selected customer and resource type are verified by Google Ads preflight." },
       { fieldPath: "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets for the selected Google Ads customer." },
       { fieldPath: "assetGroups[0].videos", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "YouTube videos available in the selected Google Ads customer. The selected resource name is passed as a YOUTUBE_VIDEO asset group attachment." },
-      { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
+      { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },

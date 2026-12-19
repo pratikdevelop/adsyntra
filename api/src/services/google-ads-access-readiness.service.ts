@@ -328,7 +328,7 @@ export async function discoverGoogleAdsUndeclaredCampaigns(
         undeclaredCampaignCount: possiblyTruncated ? 100 : rows.length,
         sampleCampaigns: samples,
         possiblyTruncated,
-        message: `Google Ads found ${countLabel} existing campaign(s) without an EU political-advertising declaration. Declare those campaigns in Google Ads before creating or managing campaigns from AdSyntra.`,
+        message: `Google Ads found ${countLabel} existing campaign(s) without an EU political-advertising declaration. Declare those campaigns in Google Ads before changing their geographic targeting from AdSyntra.`,
       };
     }
 

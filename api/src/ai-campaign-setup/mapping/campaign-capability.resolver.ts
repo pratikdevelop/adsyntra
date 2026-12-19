@@ -103,6 +103,29 @@ function resolveGoogle(
   };
 }
 
+function recommendMetaOptimizationGoal(input: {
+  objective: string;
+  destination: string | null;
+  modelIntent: string;
+  allowed: string[];
+}): string | null {
+  const { objective, destination, modelIntent, allowed } = input;
+  if (allowed.includes(modelIntent)) return modelIntent;
+  const preferred = objective === "OUTCOME_SALES"
+    ? modelIntent === "VALUE" || modelIntent === "CONVERSION_VALUE"
+      ? ["VALUE", "OFFSITE_CONVERSIONS"] : ["OFFSITE_CONVERSIONS", "VALUE"]
+    : objective === "OUTCOME_LEADS"
+      ? destination === "INSTANT_FORM" ? ["LEAD_GENERATION", "OFFSITE_CONVERSIONS"] : ["OFFSITE_CONVERSIONS", "LEAD_GENERATION"]
+      : objective === "OUTCOME_TRAFFIC"
+        ? modelIntent === "LANDING_PAGE_VIEWS" ? ["LANDING_PAGE_VIEWS", "LINK_CLICKS"] : ["LINK_CLICKS", "LANDING_PAGE_VIEWS"]
+        : objective === "OUTCOME_AWARENESS"
+          ? modelIntent === "IMPRESSIONS" ? ["IMPRESSIONS", "REACH"] : ["REACH", "IMPRESSIONS"]
+          : objective === "OUTCOME_ENGAGEMENT"
+            ? destination === "MESSAGING" ? ["CONVERSATIONS", "POST_ENGAGEMENT"] : ["POST_ENGAGEMENT", "CONVERSATIONS", "PAGE_LIKES"]
+            : objective === "OUTCOME_APP_PROMOTION" ? ["APP_INSTALLS", "OFFSITE_CONVERSIONS"] : [];
+  return preferred.find((value) => allowed.includes(value)) ?? null;
+}
+
 function resolveMeta(
   blueprint: AiCampaignBlueprint,
   intake: AiCampaignSetupIntake,
@@ -141,12 +164,21 @@ function resolveMeta(
   const allowedOptimizationOptions = toOptionList(capability.options?.optimizationGoalsByObjective?.[recommendation.objective]);
   const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
   const objectiveSupported = allowedObjectives.some((option) => option.value === recommendation.objective);
-  const optimizationSupported = allowedOptimizationOptions.some((option) => option.value === recommendation.optimizationIntent);
+  const selectedOptimizationIntent = recommendMetaOptimizationGoal({
+    objective: recommendation.objective,
+    destination: recommendation.destination,
+    modelIntent: recommendation.optimizationIntent,
+    allowed: allowedOptimizationOptions.map((option) => option.value),
+  });
+  const optimizationSupported = Boolean(selectedOptimizationIntent);
   const reasons: string[] = [];
   if (!objectiveSupported) reasons.push(`Objective '${recommendation.objective}' is not listed in the current Meta capability registry.`);
   if (!optimizationSupported) reasons.push(recommendation.optimizationIntent === "UNKNOWN"
-    ? `The AI did not identify a supported v${apiVersion} optimization goal for ${recommendation.objective}; choose from the returned provider options.`
-    : `Optimization intent '${recommendation.optimizationIntent}' is not an exact v${apiVersion} optimization goal for ${recommendation.objective}. Select from the returned provider options; AdSyntra will not silently translate it.`);
+    ? `The AI did not identify a compatible v${apiVersion} optimization goal for ${recommendation.objective}; no safe registry default was available.`
+    : `No compatible v${apiVersion} optimization goal could be resolved from intent '${recommendation.optimizationIntent}' for ${recommendation.objective} and destination ${recommendation.destination}.`);
+  else if (selectedOptimizationIntent !== recommendation.optimizationIntent) {
+    reasons.push(`AI intent '${recommendation.optimizationIntent}' was mapped to provider-supported Meta goal '${selectedOptimizationIntent}' for ${recommendation.objective} / ${recommendation.destination}.`);
+  }
   if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") reasons.push(capability.operations.create.summary);
 
   let status: CampaignCapabilityResolutionStatus = "READY";
@@ -165,7 +197,7 @@ function resolveMeta(
     builderCampaignType: capability.builderCampaignType,
     providerCampaignType: capability.providerCampaignType,
     selectedObjective: objectiveSupported ? recommendation.objective : null,
-    selectedOptimizationIntent: optimizationSupported ? recommendation.optimizationIntent : null,
+    selectedOptimizationIntent: objectiveSupported ? selectedOptimizationIntent : null,
     allowedObjectives,
     allowedOptimizationOptions,
     allowedBiddingStrategies,

@@ -9614,6 +9614,7 @@ function CampaignBuilder({
             marketingObjective: googleMarketingObjective,
             startDate,
             endDate,
+            containsEuPoliticalAdvertising: googleEuPoliticalStatus as Exclude<GoogleEuPoliticalStatus, "">,
           },
 
           adGroup: {
@@ -9820,6 +9821,7 @@ function CampaignBuilder({
             marketingObjective: googleMarketingObjective,
             ...(startDate ? { startDate } : {}),
             ...(endDate ? { endDate } : {}),
+            contains_eu_political_advertising: googleEuPoliticalStatus,
             ...(targetCpaAmount !== undefined ? { targetCpaAmount } : {}),
             ...(targetRoas !== undefined ? { targetRoas } : {}),
             campaignBudget: budget,

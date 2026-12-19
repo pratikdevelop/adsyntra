@@ -2298,6 +2298,135 @@ function CampaignNavigation() {
 
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
+
+type SavedAiDraftField = { path: string; value: unknown };
+type SavedAiProviderDraft = { status?: string; fields?: SavedAiDraftField[] };
+type SavedAiDraftRun = {
+  selectedProviders?: string[];
+  aiCampaignDraft?: {
+    blueprint?: Record<string, any>;
+    providerDrafts?: {
+      providers?: Partial<Record<"googleAds" | "metaAds", SavedAiProviderDraft>>;
+    };
+  };
+};
+type OnboardingRunResponse = { success?: boolean; message?: string; run?: SavedAiDraftRun };
+
+function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
+  return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
+}
+
+function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown): void {
+  if (typeof value === "string" && value.trim()) params.set(key, value.trim());
+  else if (typeof value === "number" && Number.isFinite(value)) params.set(key, String(value));
+  else if (typeof value === "boolean") params.set(key, String(value));
+  else if (Array.isArray(value) && value.every((item) => typeof item === "string") && value.length) {
+    params.set(key, value.join("\n"));
+  }
+}
+
+function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
+  const blueprint = run.aiCampaignDraft?.blueprint ?? {};
+  const params = new URLSearchParams();
+  params.set("fromTemplate", "1");
+  params.set("templateId", "saved-ai-campaign-draft");
+  const campaignName = String(blueprint.campaignDefaults?.campaignName ?? "").trim();
+  appendAiDraftParam(params, "templateName", campaignName || "AI campaign draft");
+  appendAiDraftParam(params, "campaignName", campaignName);
+  appendAiDraftParam(params, "businessName", blueprint.businessProfile?.businessName);
+  appendAiDraftParam(params, "websiteUrl", blueprint.businessProfile?.websiteUrl);
+  appendAiDraftParam(params, "businessDescription",
+    blueprint.businessProfile?.businessDescription ?? blueprint.businessProfile?.description ?? blueprint.businessProfile?.valueProposition);
+  appendAiDraftParam(params, "objective", blueprint.strategy?.primaryGoal);
+  appendAiDraftParam(params, "creativePrompt", blueprint.messaging?.primaryTexts?.[0] ?? blueprint.messaging?.angles?.[0]);
+
+  const requestedProviders = (run.selectedProviders ?? []).map((provider) =>
+    provider === "google" ? "googleAds" : provider === "meta" ? "metaAds" : provider,
+  ).filter((provider): provider is "googleAds" | "metaAds" => provider === "googleAds" || provider === "metaAds");
+  const providerDrafts = run.aiCampaignDraft?.providerDrafts?.providers ?? {};
+  const selectedProviders = requestedProviders.length
+    ? requestedProviders
+    : (["googleAds", "metaAds"] as const).filter((provider) => {
+        const status = providerDrafts[provider]?.status;
+        return Boolean(status && !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status));
+      });
+  params.set("providers", selectedProviders.join(","));
+
+  const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
+  const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
+
+  appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
+  appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
+  const googleBudgetPeriod = String(g("campaign.budget.period") ?? "DAILY");
+  const usesCustomGoogleBudget = googleBudgetPeriod === "CUSTOM_PERIOD";
+  appendAiDraftParam(params, "googleBudgetMode", usesCustomGoogleBudget ? "CAMPAIGN_TOTAL" : "DAILY");
+  const googleBiddingStrategy = String(g("campaign.biddingStrategy") ?? "");
+  appendAiDraftParam(params, "googleBiddingMode", googleBiddingStrategy === "MANUAL_CPC" ? "MANUAL_CPC" : googleBiddingStrategy === "MANUAL_CPM" ? "MANUAL_CPM" : "AUTOMATED");
+  appendAiDraftParam(params, "googleDefaultCpcBid", g("campaign.biddingOptions.cpcBidCeiling") ?? g("adGroup.defaultCpcBidAmount"));
+  appendAiDraftParam(params, "googleSearchPartners", g("campaign.networkSettings.targetSearchNetwork"));
+  appendAiDraftParam(params, "googleDisplayExpansion", g("campaign.networkSettings.targetContentNetwork"));
+  appendAiDraftParam(params, "googleDailyBudget", usesCustomGoogleBudget ? null : g("budget.amount"));
+  appendAiDraftParam(params, "googleCampaignTotalBudget", usesCustomGoogleBudget ? g("budget.amount") : null);
+  appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
+  appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
+  appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));
+  appendAiDraftParam(params, "googleTargetRoas", g("campaign.biddingOptions.targetRoas"));
+  appendAiDraftParam(params, "googleKeywordLines", g("keywords.positive"));
+  appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
+  appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
+  appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
+  appendAiDraftParam(params, "googleAdGroupUserLists", g("adGroup.audienceCriteria"));
+  appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl"));
+  appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
+  appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
+  appendAiDraftParam(params, "pmaxBusinessName", g("assetGroups[0].businessName"));
+  appendAiDraftParam(params, "googleHeadlines",
+    g("ad.headlines") ?? g("adCreativeDraft.headlines") ?? g("assetGroups[0].headlines"));
+  appendAiDraftParam(params, "googleDescriptions",
+    g("ad.descriptions") ?? g("adCreativeDraft.descriptions") ?? g("assetGroups[0].descriptions"));
+  appendAiDraftParam(params, "googleBusinessName",
+    g("adCreativeDraft.businessName") ?? g("assetGroups[0].businessName"));
+  appendAiDraftParam(params, "pmaxHeadlines", g("assetGroups[0].headlines"));
+  appendAiDraftParam(params, "pmaxLongHeadline", g("assetGroups[0].longHeadlines"));
+  appendAiDraftParam(params, "pmaxDescriptions", g("assetGroups[0].descriptions"));
+  appendAiDraftParam(params, "pmaxSearchThemes", g("assetGroups[0].searchThemes"));
+
+  const budgetMode = String(m("campaign.budgetMode") ?? "");
+  appendAiDraftParam(params, "metaOptimizationGoal", m("adSets[0].optimizationGoal"));
+  appendAiDraftParam(params, "metaBillingEvent", m("adSets[0].billingEvent"));
+  appendAiDraftParam(params, "metaBidStrategy", m("adSets[0].bidStrategy"));
+  appendAiDraftParam(params, "metaBidAmount", m("adSets[0].bidAmountInput"));
+  appendAiDraftParam(params, "metaMinimumRoas", m("adSets[0].bidConstraints.roasAverageFloor"));
+  appendAiDraftParam(params, "metaStartTime", m("adSets[0].schedule.startTime"));
+  appendAiDraftParam(params, "metaEndTime", m("adSets[0].schedule.endTime"));
+  appendAiDraftParam(params, "metaBudgetLevel", budgetMode.startsWith("AD_SET_") ? "AD_SET" : "CAMPAIGN");
+  appendAiDraftParam(params, "metaBudgetMode", budgetMode.endsWith("LIFETIME") ? "LIFETIME" : "DAILY");
+  appendAiDraftParam(params, "metaDailyBudget", m("campaign.dailyBudgetAmount") ?? m("adSets[0].dailyBudgetAmount"));
+  appendAiDraftParam(params, "metaLifetimeBudget", m("campaign.lifetimeBudgetAmount") ?? m("adSets[0].lifetimeBudgetAmount"));
+  appendAiDraftParam(params, "metaDestinationType", m("adSets[0].destinationType"));
+  appendAiDraftParam(params, "metaCreativeFormat", m("ads[0].creative.format"));
+  appendAiDraftParam(params, "metaCallToAction", m("ads[0].creative.callToAction"));
+  appendAiDraftParam(params, "metaPrimaryText", m("ads[0].creative.primaryText"));
+  appendAiDraftParam(params, "metaHeadline", m("ads[0].creative.headline"));
+  appendAiDraftParam(params, "metaDescription", m("ads[0].creative.description"));
+  appendAiDraftParam(params, "metaUrl", m("ads[0].destination.url"));
+  appendAiDraftParam(params, "metaAdSetName", m("adSets[0].name"));
+  appendAiDraftParam(params, "metaPageId", m("ads[0].identity.pageId"));
+  appendAiDraftParam(params, "metaInstagramActorId", m("ads[0].identity.instagramActorId"));
+  appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
+  appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
+  appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
+  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", m("adSets[0].targeting.includedCustomAudiences"));
+  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", m("adSets[0].targeting.excludedCustomAudiences"));
+  appendAiDraftParam(params, "metaPlacementMode", m("adSets[0].placements.mode"));
+  appendAiDraftParam(params, "metaPublisherPlatforms", m("adSets[0].placements.publisherPlatforms"));
+  appendAiDraftParam(params, "metaFacebookPositions", m("adSets[0].placements.facebookPositions"));
+  appendAiDraftParam(params, "metaInstagramPositions", m("adSets[0].placements.instagramPositions"));
+  appendAiDraftParam(params, "metaAudienceNetworkPositions", m("adSets[0].placements.audienceNetworkPositions"));
+  appendAiDraftParam(params, "metaMessengerPositions", m("adSets[0].placements.messengerPositions"));
+  return { kind: "legacy", params, creativeFormats: [] };
+}
+
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [start, setStart] = useState<CampaignStart | null>(null);
@@ -2309,12 +2438,39 @@ function CampaignEntry({ search }: { search: string }) {
 
   useEffect(() => {
     let active = true;
-    // Defer the storage read until after mount, including Strict Mode's setup replay.
-    queueMicrotask(() => {
-      if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
-    });
+    const loadCampaignStart = async () => {
+      const params = new URLSearchParams(search);
+      const aiDraftRunId = params.get("aiDraftRunId")?.trim();
+      if (!aiDraftRunId) {
+        queueMicrotask(() => {
+          if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
+        });
+        return;
+      }
+      if (!isLoaded) return;
+      if (!isSignedIn) {
+        setStart({ kind: "invalid", message: "Sign in to continue with your saved AI campaign draft." });
+        return;
+      }
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to retrieve your authentication token.");
+        const response = await fetch(API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(aiDraftRunId), {
+          headers: { Authorization: "Bearer " + token, Accept: "application/json" },
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({})) as OnboardingRunResponse;
+        if (!response.ok || !payload.run?.aiCampaignDraft?.blueprint || !payload.run.aiCampaignDraft.providerDrafts?.providers) {
+          throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
+        }
+        if (active) setStart(campaignStartFromSavedAiDraft(payload.run));
+      } catch (error) {
+        if (active) setStart({ kind: "invalid", message: error instanceof Error ? error.message : "Unable to load your saved AI campaign draft." });
+      }
+    };
+    void loadCampaignStart();
     return () => { active = false; };
-  }, [search]);
+  }, [getToken, isLoaded, isSignedIn, search]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -2550,22 +2706,22 @@ function CampaignBuilder({
   const [googleEuPoliticalStatus, setGoogleEuPoliticalStatus] =
     useState<GoogleEuPoliticalStatus>("");
   const [googleBiddingMode, setGoogleBiddingMode] =
-    useState<GoogleBiddingMode>("AUTOMATED");
+    useState<GoogleBiddingMode>(prefill.googleBiddingMode);
   const [googlePerformanceGoal, setGooglePerformanceGoal] =
     useState<GooglePerformanceGoal>(prefill.googlePerformanceGoal);
   const [googleBudgetMode, setGoogleBudgetMode] =
-    useState<GoogleBudgetMode>("DAILY");
-  const [googleDailyBudget, setGoogleDailyBudget] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDailyBudget);
+    useState<GoogleBudgetMode>(prefill.googleBudgetMode);
+  const [googleDailyBudget, setGoogleDailyBudget] = useState(prefill.googleDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDailyBudget);
   const [googleCampaignTotalBudget, setGoogleCampaignTotalBudget] =
-    useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleCampaignTotalBudget);
+    useState(prefill.googleCampaignTotalBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleCampaignTotalBudget);
   const [googleBiddingScope, setGoogleBiddingScope] =
     useState<GoogleBiddingScope>("STANDARD");
   const [
     googlePortfolioStrategyResourceName,
     setGooglePortfolioStrategyResourceName,
   ] = useState("");
-  const [googleStartDate, setGoogleStartDate] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
-  const [googleEndDate, setGoogleEndDate] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
+  const [googleStartDate, setGoogleStartDate] = useState(prefill.googleStartDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
+  const [googleEndDate, setGoogleEndDate] = useState(prefill.googleEndDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
   const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState("");
   const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState("");
   const [googleLocationTargetMode, setGoogleLocationTargetMode] =
@@ -2605,17 +2761,17 @@ function CampaignBuilder({
     setGoogleCustomConversionGoalResourceName,
   ] = useState("");
   const [googleLanguageResources, setGoogleLanguageResources] = useState<GoogleAdsLookupOption[]>([]);
-  const [googleTargetCpa, setGoogleTargetCpa] = useState("");
-  const [googleTargetRoas, setGoogleTargetRoas] = useState("");
-  const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState("");
+  const [googleTargetCpa, setGoogleTargetCpa] = useState(prefill.googleTargetCpa);
+  const [googleTargetRoas, setGoogleTargetRoas] = useState(prefill.googleTargetRoas);
+  const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState(prefill.googleAdGroupUserLists);
   const [googleImpressionSharePercent, setGoogleImpressionSharePercent] =
     useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleImpressionSharePercent);
   const [googleImpressionShareLocation, setGoogleImpressionShareLocation] =
     useState("TOP_OF_PAGE");
   const [googleImpressionShareMaxCpc, setGoogleImpressionShareMaxCpc] =
     useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleImpressionShareMaxCpc);
-  const [googleSearchPartners, setGoogleSearchPartners] = useState(false);
-  const [googleDisplayExpansion, setGoogleDisplayExpansion] = useState(false);
+  const [googleSearchPartners, setGoogleSearchPartners] = useState(prefill.googleSearchPartners);
+  const [googleDisplayExpansion, setGoogleDisplayExpansion] = useState(prefill.googleDisplayExpansion);
   const [googleHotelCenterId, setGoogleHotelCenterId] = useState("");
   const [googleHotelBidStrategy, setGoogleHotelBidStrategy] =
     useState<GoogleHotelBidStrategy>("PERCENT_CPC");
@@ -2672,28 +2828,26 @@ function CampaignBuilder({
   const [metaBuyingType, setMetaBuyingType] =
     useState<MetaBuyingType>("AUCTION");
   const [metaBudgetLevel, setMetaBudgetLevel] =
-    useState<MetaBudgetLevel>("CAMPAIGN");
+    useState<MetaBudgetLevel>(prefill.metaBudgetLevel);
   // Meta requires an explicit boolean when the Campaign does not own the budget.
   // Keep this opt-in and default it to false.
   const [metaIsAdsetBudgetSharingEnabled, setMetaIsAdsetBudgetSharingEnabled] =
     useState(false);
-  const [metaBudgetMode, setMetaBudgetMode] = useState<"DAILY" | "LIFETIME">(
-    "DAILY",
-  );
-  const [metaDailyBudget, setMetaDailyBudget] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaDailyBudget);
-  const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
-  const [metaStartTime, setMetaStartTime] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
-  const [metaEndTime, setMetaEndTime] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
+  const [metaBudgetMode, setMetaBudgetMode] = useState<"DAILY" | "LIFETIME">(prefill.metaBudgetMode);
+  const [metaDailyBudget, setMetaDailyBudget] = useState(prefill.metaDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaDailyBudget);
+  const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(prefill.metaLifetimeBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
+  const [metaStartTime, setMetaStartTime] = useState(prefill.metaStartTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
+  const [metaEndTime, setMetaEndTime] = useState(prefill.metaEndTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
   const [metaOptimizationGoal, setMetaOptimizationGoal] = useState(prefill.metaOptimizationGoal);
-  const [metaBillingEvent, setMetaBillingEvent] = useState("IMPRESSIONS");
+  const [metaBillingEvent, setMetaBillingEvent] = useState(prefill.metaBillingEvent);
   const [metaBillingLookupState, setMetaBillingLookupState] =
     useState<MetaBillingLookupState | null>(null);
   const [metaBillingLookupRetry, setMetaBillingLookupRetry] = useState(0);
   const [metaBidStrategy, setMetaBidStrategy] = useState<MetaBidStrategy>(
-    "LOWEST_COST_WITHOUT_CAP",
+    prefill.metaBidStrategy,
   );
-  const [metaBidAmount, setMetaBidAmount] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
-  const [metaMinimumRoas, setMetaMinimumRoas] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
+  const [metaBidAmount, setMetaBidAmount] = useState(prefill.metaBidAmount || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
+  const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
   const [metaCountries, setMetaCountries] = useState("");
   const [metaRegionKeys, setMetaRegionKeys] = useState("");
   const [metaCityKeys, setMetaCityKeys] = useState("");
@@ -2725,36 +2879,34 @@ function CampaignBuilder({
   );
   const [metaPlacementMode, setMetaPlacementMode] = useState<
     "AUTOMATIC" | "MANUAL"
-  >("AUTOMATIC");
+  >(prefill.metaPlacementMode);
   const [metaPublisherPlatforms, setMetaPublisherPlatforms] = useState<
     string[]
-  >(["facebook", "instagram", "messenger", "audience_network"]);
-  const [metaFacebookPositions, setMetaFacebookPositions] = useState<string[]>([
-    "feed",
-    "story",
-    "facebook_reels",
-  ]);
+  >(prefill.metaPublisherPlatforms.length ? prefill.metaPublisherPlatforms : ["facebook", "instagram", "messenger", "audience_network"]);
+  const [metaFacebookPositions, setMetaFacebookPositions] = useState<string[]>(
+    prefill.metaFacebookPositions.length ? prefill.metaFacebookPositions : ["feed", "story", "facebook_reels"],
+  );
   const [metaInstagramPositions, setMetaInstagramPositions] = useState<
     string[]
-  >(["stream", "story", "reels"]);
+  >(prefill.metaInstagramPositions.length ? prefill.metaInstagramPositions : ["stream", "story", "reels"]);
   const [metaMessengerPositions, setMetaMessengerPositions] = useState<
     string[]
-  >(["messenger_home", "sponsored_messages"]);
+  >(prefill.metaMessengerPositions.length ? prefill.metaMessengerPositions : ["messenger_home", "sponsored_messages"]);
   const [metaAudienceNetworkPositions, setMetaAudienceNetworkPositions] =
-    useState<string[]>(["classic", "rewarded_video"]);
+    useState<string[]>(prefill.metaAudienceNetworkPositions.length ? prefill.metaAudienceNetworkPositions : ["classic", "rewarded_video"]);
   const [metaAudienceInterestIds, setMetaAudienceInterestIds] =
     useState("");
   const [metaIncludedCustomAudienceIds, setMetaIncludedCustomAudienceIds] =
-    useState("");
+    useState(prefill.metaIncludedCustomAudienceIds);
   const [metaExcludedCustomAudienceIds, setMetaExcludedCustomAudienceIds] =
-    useState("");
+    useState(prefill.metaExcludedCustomAudienceIds);
 
   // Google child structure: standard Ad Group or Performance Max Asset Group.
   const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName);
-  const [googleKeywordLines, setGoogleKeywordLines] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
-  const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
+  const [googleKeywordLines, setGoogleKeywordLines] = useState(prefill.googleKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
+  const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(prefill.googleNegativeKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
   const [googleKeywordMatchType, setGoogleKeywordMatchType] =
-    useState("PHRASE");
+    useState(prefill.googleKeywordMatchType || "PHRASE");
   const [keywordAiSuggestions, setKeywordAiSuggestions] = useState<Array<{
     keyword: string;
     reason: string;
@@ -2764,14 +2916,14 @@ function CampaignBuilder({
   const [keywordAiLoading, setKeywordAiLoading] = useState(false);
   const [keywordAiError, setKeywordAiError] = useState("");
   const [keywordAiNotice, setKeywordAiNotice] = useState("");
-  const [googleDefaultCpcBid, setGoogleDefaultCpcBid] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDefaultCpcBid);
+  const [googleDefaultCpcBid, setGoogleDefaultCpcBid] = useState(prefill.googleDefaultCpcBid || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDefaultCpcBid);
   const [pmaxAssetGroupName, setPmaxAssetGroupName] =
-    useState(prefill.pmax?.name ?? "");
-  const [pmaxFinalUrl, setPmaxFinalUrl] = useState(prefill.googleUrl);
-  const [pmaxHeadlines, setPmaxHeadlines] = useState(prefill.pmax?.headlines.join("\n") ?? "");
-  const [pmaxLongHeadline, setPmaxLongHeadline] = useState(prefill.pmax?.longHeadlines.join("\n") ?? "");
-  const [pmaxDescriptions, setPmaxDescriptions] = useState(prefill.pmax?.descriptions.join("\n") ?? "");
-  const [pmaxBusinessName, setPmaxBusinessName] = useState(prefill.pmax?.businessName ?? "");
+    useState(prefill.pmaxAssetGroupName || prefill.pmax?.name || "");
+  const [pmaxFinalUrl, setPmaxFinalUrl] = useState(prefill.pmaxFinalUrl || prefill.googleUrl);
+  const [pmaxHeadlines, setPmaxHeadlines] = useState(prefill.pmaxHeadlines || prefill.pmax?.headlines.join("\n") || "");
+  const [pmaxLongHeadline, setPmaxLongHeadline] = useState(prefill.pmaxLongHeadline || prefill.pmax?.longHeadlines.join("\n") || "");
+  const [pmaxDescriptions, setPmaxDescriptions] = useState(prefill.pmaxDescriptions || prefill.pmax?.descriptions.join("\n") || "");
+  const [pmaxBusinessName, setPmaxBusinessName] = useState(prefill.pmaxBusinessName || prefill.pmax?.businessName || prefill.businessName);
   // Google locks this setting when the PMax campaign is created. Default to enabled.
   const [pmaxBrandGuidelinesEnabled, setPmaxBrandGuidelinesEnabled] =
     useState(true);
@@ -2780,7 +2932,7 @@ function CampaignBuilder({
   const [pmaxLogoUrl, setPmaxLogoUrl] = useState("");
   const [pmaxLandscapeImageUrl, setPmaxLandscapeImageUrl] = useState("");
   const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState("");
-  const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmax?.searchThemes.join("\n") ?? "");
+  const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmaxSearchThemes || prefill.pmax?.searchThemes.join("\n") || "");
   const [pmaxAudienceResourceNames, setPmaxAudienceResourceNames] =
     useState("");
   const [
@@ -2794,10 +2946,10 @@ function CampaignBuilder({
   const [metaPagesLoading, setMetaPagesLoading] = useState(false);
   const [metaPagesError, setMetaPagesError] = useState("");
   const [metaPagesNextCursor, setMetaPagesNextCursor] = useState<string | null>(null);
-  const [metaPageId, setMetaPageId] = useState("");
-  const [metaInstagramActorId, setMetaInstagramActorId] = useState("");
-  const [metaPixelId, setMetaPixelId] = useState("");
-  const [metaConversionEvent, setMetaConversionEvent] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
+  const [metaPageId, setMetaPageId] = useState(prefill.metaPageId);
+  const [metaInstagramActorId, setMetaInstagramActorId] = useState(prefill.metaInstagramActorId);
+  const [metaPixelId, setMetaPixelId] = useState(prefill.metaPixelId);
+  const [metaConversionEvent, setMetaConversionEvent] = useState(prefill.metaConversionEvent || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
 
   const [metaPixelOptions, setMetaPixelOptions] = useState<
     MetaPixelResource[]
@@ -2832,7 +2984,7 @@ function CampaignBuilder({
     "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP"
   >(prefill.metaDestinationType);
   const [metaInstantFormId, setMetaInstantFormId] =
-    useState("");
+    useState(prefill.metaInstantFormId);
 
   const [metaInstantFormOptions, setMetaInstantFormOptions] =
     useState<MetaInstantFormResource[]>([]);
@@ -2896,12 +3048,12 @@ function CampaignBuilder({
   const [metaCallToAction, setMetaCallToAction] = useState<string>(prefill.metaCallToAction);
 
   // Google ad drafts are collected after the campaign's Ad Group / Asset Group.
-  const [googleSearchFinalUrl, setGoogleSearchFinalUrl] = useState(prefill.googleUrl);
+  const [googleSearchFinalUrl, setGoogleSearchFinalUrl] = useState(prefill.googleFinalUrl || prefill.googleUrl);
   const [googleSearchHeadlines, setGoogleSearchHeadlines] = useState(prefill.googleHeadlines);
   const [googleSearchDescriptions, setGoogleSearchDescriptions] = useState(prefill.googleDescriptions);
   const [googleSearchPath1, setGoogleSearchPath1] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleSearchPath1);
   const [googleSearchPath2, setGoogleSearchPath2] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleSearchPath2);
-  const [googleDisplayFinalUrl, setGoogleDisplayFinalUrl] = useState(prefill.googleUrl);
+  const [googleDisplayFinalUrl, setGoogleDisplayFinalUrl] = useState(prefill.googleFinalUrl || prefill.googleUrl);
   const [googleDisplayHeadlines, setGoogleDisplayHeadlines] = useState(prefill.googleHeadlines);
   const [googleDisplayDescriptions, setGoogleDisplayDescriptions] = useState(prefill.googleDescriptions);
   const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);
@@ -3558,9 +3710,7 @@ function CampaignBuilder({
 
     const loadMetaPixels = async () => {
       setMetaPixelOptions([]);
-      setMetaPixelId("");
       setMetaPixelEvents([]);
-      setMetaConversionEvent("PURCHASE");
       setMetaPixelsError("");
       setMetaPixelEventsError("");
 
@@ -3585,6 +3735,7 @@ function CampaignBuilder({
           : [];
 
         setMetaPixelOptions(pixels);
+        setMetaPixelId((current) => pixels.some((pixel) => pixel.id === current && !pixel.isUnavailable) ? current : "");
       } catch (err) {
         if (!cancelled) {
           setMetaPixelsError(
@@ -3613,7 +3764,7 @@ function CampaignBuilder({
     connections.metaAds.selectedAccountId,
   ]);
   useEffect(() => {
-    if (!metaPixelId || !isSignedIn) {
+    if (!metaPixelId || !metaPixelOptions.some((pixel) => pixel.id === metaPixelId) || !isSignedIn) {
       setMetaPixelEvents([]);
       setMetaPixelEventsError("");
       setMetaPixelEventsLoading(false);
@@ -3669,7 +3820,7 @@ function CampaignBuilder({
     return () => {
       cancelled = true;
     };
-  }, [getToken, isSignedIn, metaPixelId]);
+  }, [getToken, isSignedIn, metaPixelId, metaPixelOptions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3685,7 +3836,8 @@ function CampaignBuilder({
       !isSignedIn ||
       !connections.metaAds.connected ||
       !connections.metaAds.selectedAccountId ||
-      !metaPixelId.trim()
+      !metaPixelId.trim() ||
+      !metaPixelOptions.some((pixel) => pixel.id === metaPixelId.trim())
     ) {
       setMetaCustomConversionsLoading(false);
       return;
@@ -3728,6 +3880,7 @@ function CampaignBuilder({
     };
   }, [
     metaPixelId,
+    metaPixelOptions,
     connections.metaAds.connected,
     connections.metaAds.selectedAccountId,
     isLoaded,
@@ -3782,7 +3935,6 @@ function CampaignBuilder({
 
     // A form belongs to a specific Page. Clear the previous
     // selection whenever the Page or destination changes.
-    setMetaInstantFormId("");
     setMetaInstantFormOptions([]);
     setMetaInstantFormsNextCursor(null);
     setMetaInstantFormsError("");
@@ -3791,7 +3943,8 @@ function CampaignBuilder({
       !isLoaded ||
       !isSignedIn ||
       metaDestinationType !== "INSTANT_FORM" ||
-      !metaPageId.trim()
+      !metaPageId.trim() ||
+      !metaPageOptions.some((page) => page.id === metaPageId.trim())
     ) {
       setMetaInstantFormsLoading(false);
       return;
@@ -3808,10 +3961,10 @@ function CampaignBuilder({
 
         if (cancelled) return;
 
-        setMetaInstantFormOptions(result.forms ?? []);
-        setMetaInstantFormsNextCursor(
-          result.pagination?.nextCursor ?? null,
-        );
+        const forms = result.forms ?? [];
+        setMetaInstantFormOptions(forms);
+        setMetaInstantFormsNextCursor(result.pagination?.nextCursor ?? null);
+        setMetaInstantFormId((current) => forms.some((form) => form.id === current) ? current : "");
       } catch (error) {
         if (cancelled) return;
 
@@ -3841,6 +3994,7 @@ function CampaignBuilder({
     isSignedIn,
     metaDestinationType,
     metaPageId,
+    metaPageOptions,
   ]);
 
   useEffect(() => {
@@ -5121,8 +5275,6 @@ function CampaignBuilder({
 
     const loadMetaPages = async () => {
       setMetaPageOptions([]);
-      setMetaPageId("");
-      setMetaInstagramActorId("");
       setMetaPagesNextCursor(null);
       setMetaPagesError("");
 
@@ -5140,8 +5292,15 @@ function CampaignBuilder({
         const payload = await requestMetaPageLookup(getToken);
         if (cancelled) return;
 
-        setMetaPageOptions(Array.isArray(payload.pages) ? payload.pages : []);
+        const pages = Array.isArray(payload.pages) ? payload.pages : [];
+        setMetaPageOptions(pages);
         setMetaPagesNextCursor(payload.pagination?.nextCursor ?? null);
+        setMetaPageId((current) => pages.some((page) => page.id === current) ? current : "");
+        setMetaInstagramActorId((current) => {
+          const selectedPage = pages.find((page) => page.id === metaPageId);
+          const linkedInstagramId = selectedPage?.instagram_business_account?.id ?? "";
+          return current && current === linkedInstagramId ? current : linkedInstagramId;
+        });
       } catch (err) {
         if (!cancelled) {
           setMetaPagesError(

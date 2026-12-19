@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
+import { useEffect, useState } from "react";
 import {
   ArrowForwardRounded,
   AutoAwesomeRounded,
@@ -18,6 +20,23 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+
+type LatestAiCampaignDraft = {
+  runId: string;
+  status?: string;
+  aiCampaignDraft?: {
+    blueprint?: {
+      businessProfile?: { businessName?: string };
+      strategy?: { primaryGoal?: string; summary?: string };
+      campaignDefaults?: { campaignName?: string };
+    };
+    providerDrafts?: { providers?: Record<string, { status?: string; label?: string | null; readiness?: { state?: string } }> };
+  };
+};
+
+type LatestAiCampaignDraftResponse = { success?: boolean; message?: string; run?: LatestAiCampaignDraft | null };
 
 const startOptions = [
   {
@@ -56,6 +75,47 @@ const startOptions = [
 
 export default function CampaignStartPage() {
   const router = useRouter();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const [latestDraft, setLatestDraft] = useState<LatestAiCampaignDraft | null>(null);
+  const [latestDraftLoading, setLatestDraftLoading] = useState(true);
+  const [latestDraftError, setLatestDraftError] = useState("");
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    let active = true;
+    const loadLatestDraft = async () => {
+      if (!isSignedIn) {
+        setLatestDraftLoading(false);
+        return;
+      }
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again to load your saved AI campaign draft.");
+        const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/latest-ai-campaign-draft`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({})) as LatestAiCampaignDraftResponse;
+        if (!response.ok || !payload.success) throw new Error(payload.message || "Unable to load the saved AI campaign draft.");
+        if (active) setLatestDraft(payload.run ?? null);
+      } catch (error) {
+        if (active) setLatestDraftError(error instanceof Error ? error.message : "Unable to load the saved AI campaign draft.");
+      } finally {
+        if (active) setLatestDraftLoading(false);
+      }
+    };
+    void loadLatestDraft();
+    return () => { active = false; };
+  }, [getToken, isLoaded, isSignedIn]);
+
+  const aiDraft = latestDraft?.aiCampaignDraft;
+  const aiBlueprint = aiDraft?.blueprint;
+  const providerDrafts = Object.entries(aiDraft?.providerDrafts?.providers ?? {})
+    .filter(([provider, draft]) => draft && draft.status !== "NOT_SELECTED" && draft.status !== "NOT_RECOMMENDED" && draft.status !== "BLOCKED");
+  const continueWithAiDraft = () => {
+    if (!latestDraft?.runId) return;
+    router.push(`/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(latestDraft.runId)}`);
+  };
 
   return (
     <Box
@@ -120,6 +180,43 @@ export default function CampaignStartPage() {
             </Typography>
           </Box>
         </Box>
+
+        {!latestDraftLoading && latestDraft && (
+          <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
+            <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "primary.light", bgcolor: "background.paper", boxShadow: "0 6px 22px rgba(37,99,235,0.08)" }}>
+              <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
+                <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" gap={2}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Chip size="small" icon={<AutoAwesomeRounded />} color="primary" label="Saved AI campaign draft" sx={{ mb: 1 }} />
+                    <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                      {aiBlueprint?.campaignDefaults?.campaignName || aiBlueprint?.businessProfile?.businessName || "Your AI campaign plan"}
+                    </Typography>
+                    <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 13, lineHeight: 1.6 }}>
+                      {aiBlueprint?.businessProfile?.businessName || "Your business"} · {aiBlueprint?.strategy?.primaryGoal?.replaceAll("_", " ") || "Campaign objective not specified"}
+                      {providerDrafts.length ? ` · ${providerDrafts.map(([provider]) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(" + ")}` : ""}
+                    </Typography>
+                    <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: 12 }}>
+                      {aiBlueprint?.strategy?.summary || "Continue with your saved AI planning draft, or start a separate campaign from scratch."}
+                    </Typography>
+                  </Box>
+                  <Stack direction={{ xs: "column", sm: "row" }} gap={1} sx={{ flexShrink: 0 }}>
+                    <Button variant="contained" onClick={continueWithAiDraft} endIcon={<ArrowForwardRounded />} sx={{ textTransform: "none", fontWeight: 750, borderRadius: 2 }}>
+                      Continue with AI draft
+                    </Button>
+                    <Button variant="outlined" color="inherit" onClick={() => router.push("/dashboard/campaigns/new")} sx={{ textTransform: "none", fontWeight: 700, borderRadius: 2 }}>
+                      Start a new campaign
+                    </Button>
+                  </Stack>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Box>
+        )}
+        {latestDraftError && (
+          <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
+            <Typography color="text.secondary" sx={{ fontSize: 12 }}>{latestDraftError}</Typography>
+          </Box>
+        )}
 
         <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
           <Box sx={{ mb: 2.5 }}>

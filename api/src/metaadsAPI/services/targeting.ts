@@ -332,6 +332,7 @@ export interface MetaDetailedTargetingOption {
 
 interface MetaDetailedTargetingApiItem {
     id?: string | number;
+    key?: string | number;
     name?: string;
     type?: string;
     path?: string[];
@@ -700,7 +701,94 @@ export async function listMetaSavedAudiences(
     };
 }
 /*
-// export async function searchMetaDetailedTargeting(
+// export interface MetaLocaleOption {
+    id: string;
+    name: string;
+}
+
+export async function searchMetaLocales(
+    userId: string,
+    input: { query?: string; limit?: number; after?: string } = {},
+) {
+    if (!userId?.trim()) {
+        throw new MetaTargetingSearchError("Authenticated user ID is required.", 401);
+    }
+
+    const query = input.query?.trim();
+    if (query && (query.length < 2 || query.length > 100)) {
+        throw new MetaTargetingSearchError("Locale search query must contain between 2 and 100 characters.", 400);
+    }
+
+    const limit = input.limit ?? 100;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new MetaTargetingSearchError("Locale lookup limit must be between 1 and 100.", 400);
+    }
+
+    const after = input.after?.trim();
+    if (after && after.length > 1000) {
+        throw new MetaTargetingSearchError("Invalid Meta locale pagination cursor.", 400);
+    }
+
+    const accessToken = await getProviderAccessToken(userId, "metaAds");
+    const url = new URL(`https://graph.facebook.com/${getMetaTargetingApiVersion()}/search`);
+    url.searchParams.set("type", "adlocale");
+    url.searchParams.set("limit", String(limit));
+    if (query) url.searchParams.set("q", query);
+    if (after) url.searchParams.set("after", after);
+
+    let response: Response;
+    let body: MetaDetailedTargetingApiResponse;
+    try {
+        response = await fetch(url, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+            signal: AbortSignal.timeout(30_000),
+        });
+        body = await response.json() as MetaDetailedTargetingApiResponse;
+    } catch (error) {
+        throw new MetaTargetingSearchError(
+            error instanceof Error ? `Meta locale lookup failed: ${error.message}` : "Could not reach Meta Graph API for locale lookup.",
+            502,
+        );
+    }
+
+    if (!response.ok || body.error) {
+        throw new MetaTargetingSearchError(
+            body.error?.message || `Meta locale lookup failed with HTTP ${response.status}.`,
+            response.status,
+            body.error ?? body,
+        );
+    }
+
+    const rawItems = body.data;
+    const items = Array.isArray(rawItems)
+        ? rawItems
+        : rawItems && typeof rawItems === "object"
+            ? Object.values(rawItems)
+            : [];
+    const locales: MetaLocaleOption[] = items
+        .filter((item) => (typeof item.key === "string" || typeof item.key === "number" ||
+            typeof item.id === "string" || typeof item.id === "number") &&
+            typeof item.name === "string" && item.name.trim().length > 0)
+        .map((item) => ({
+            id: String(item.key ?? item.id).trim(),
+            name: item.name!.trim(),
+        }))
+        .filter((item) => /^\\d+$/.test(item.id))
+        .filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
+
+    return {
+        query: query ?? null,
+        count: locales.length,
+        locales,
+        pagination: {
+            hasMore: Boolean(body.paging?.next),
+            nextCursor: getMetaDetailedTargetingCursor(body.paging),
+        },
+    };
+}
+
+export async function searchMetaDetailedTargeting(
 //     userId: string,
 //     input: SearchMetaDetailedTargetingInput,
 // ) {
@@ -904,6 +992,91 @@ export async function listMetaSavedAudiences(
 //     | "family_status"
 //     | "income";
 */
+export interface MetaLocaleOption {
+    id: string;
+    name: string;
+}
+
+export async function searchMetaLocales(
+    userId: string,
+    input: { query?: string; limit?: number; after?: string } = {},
+) {
+    if (!userId?.trim()) {
+        throw new MetaTargetingSearchError("Authenticated user ID is required.", 401);
+    }
+
+    const query = input.query?.trim();
+    if (query && (query.length < 2 || query.length > 100)) {
+        throw new MetaTargetingSearchError("Locale search query must contain between 2 and 100 characters.", 400);
+    }
+    const limit = input.limit ?? 100;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new MetaTargetingSearchError("Locale lookup limit must be between 1 and 100.", 400);
+    }
+    const after = input.after?.trim();
+    if (after && after.length > 1000) {
+        throw new MetaTargetingSearchError("Invalid Meta locale pagination cursor.", 400);
+    }
+
+    const accessToken = await getProviderAccessToken(userId, "metaAds");
+    const url = new URL(`https://graph.facebook.com/${getMetaTargetingApiVersion()}/search`);
+    url.searchParams.set("type", "adlocale");
+    url.searchParams.set("limit", String(limit));
+    if (query) url.searchParams.set("q", query);
+    if (after) url.searchParams.set("after", after);
+
+    let response: Response;
+    let body: MetaDetailedTargetingApiResponse;
+    try {
+        response = await fetch(url, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+            signal: AbortSignal.timeout(30_000),
+        });
+        body = await response.json() as MetaDetailedTargetingApiResponse;
+    } catch (error) {
+        throw new MetaTargetingSearchError(
+            error instanceof Error ? `Meta locale lookup failed: ${error.message}` : "Could not reach Meta Graph API for locale lookup.",
+            502,
+        );
+    }
+
+    if (!response.ok || body.error) {
+        throw new MetaTargetingSearchError(
+            body.error?.message || `Meta locale lookup failed with HTTP ${response.status}.`,
+            response.status,
+            body.error ?? body,
+        );
+    }
+
+    const rawItems = body.data;
+    const items: MetaDetailedTargetingApiItem[] = Array.isArray(rawItems)
+        ? rawItems
+        : rawItems && typeof rawItems === "object"
+            ? Object.values(rawItems)
+            : [];
+    const locales: MetaLocaleOption[] = items
+        .filter((item) => (typeof item.key === "string" || typeof item.key === "number" ||
+            typeof item.id === "string" || typeof item.id === "number") &&
+            typeof item.name === "string" && item.name.trim().length > 0)
+        .map((item) => ({
+            id: String(item.key ?? item.id).trim(),
+            name: item.name!.trim(),
+        }))
+        .filter((item) => /^\d+$/.test(item.id))
+        .filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
+
+    return {
+        query: query ?? null,
+        count: locales.length,
+        locales,
+        pagination: {
+            hasMore: Boolean(body.paging?.next),
+            nextCursor: getMetaDetailedTargetingCursor(body.paging),
+        },
+    };
+}
+
 export interface SearchMetaDetailedTargetingInput {
     kind: MetaDetailedTargetingKind;
     query?: string;

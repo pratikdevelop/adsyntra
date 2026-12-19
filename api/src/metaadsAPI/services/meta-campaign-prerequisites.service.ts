@@ -554,7 +554,6 @@ export async function validateMetaCampaignPrerequisites(
   if (!/^\d+$/.test(accountId)) {
     throw new MetaCampaignPrerequisiteError("A valid Meta Ad Account must be selected.");
   }
-  console.log("Select an eligible messaging destination for the selected Facebook Page.", configurationValue[`ad`])
 
   const configuration = asRecord(configurationValue);
   const campaign = readRecord(configuration, "campaign");
@@ -565,10 +564,31 @@ export async function validateMetaCampaignPrerequisites(
   const ad = readRecord(configuration, "ad");
   const creative = readRecord(configuration, "creative") ?? readRecord(ad, "creativeDraft", "creative_draft");
   const destination = readRecord(creative, "destination");
-  const destinationType = readString(destination, "type").toUpperCase();
-  const messagingType = readString(destination, "messagingType", "messaging_type").toUpperCase();
+  const destinationType = (
+    readString(destination, "type") ||
+    readString(creative, "destinationType", "destination_type") ||
+    readString(adSet, "destinationType", "destination_type")
+  ).toUpperCase();
+  const messagingType = (
+    readString(destination, "messagingType", "messaging_type") ||
+    readString(creative, "messagingDestinationType", "messaging_destination_type")
+  ).toUpperCase();
+  const placements = readRecord(adSet, "placements");
+  const placementValidationTargeting: JsonRecord = { ...(targeting ?? {}) };
+  if (readString(placements, "mode").toUpperCase() === "MANUAL") {
+    const placementFields: Array<[string, string]> = [
+      ["publisherPlatforms", "publisherPlatforms"],
+      ["facebookPositions", "facebookPositions"],
+      ["instagramPositions", "instagramPositions"],
+      ["audienceNetworkPositions", "audienceNetworkPositions"],
+      ["messengerPositions", "messengerPositions"],
+    ];
+    for (const [source, target] of placementFields) {
+      if (placements && hasOwn(placements, source)) placementValidationTargeting[target] = placements[source];
+    }
+  }
   validateMetaManualPlacements(
-    targeting,
+    placementValidationTargeting,
     campaignObjective,
     readString(adSet, "optimization_goal", "optimizationGoal").toUpperCase(),
     destinationType,
@@ -590,7 +610,7 @@ export async function validateMetaCampaignPrerequisites(
   );
 
   const publisherPlatforms = readStringArray(targeting, "publisher_platforms", "publisherPlatforms");
-  const messagingDestinationId = readString(destination, "messagingDestinationId", "messaging_destination_id");
+  const messagingDestinationId = readString(destination, "messagingDestinationId", "messaging_destination_id") || readString(creative, "messagingDestinationId", "messaging_destination_id");
   const instagramActorId = readString(creative, "instagramActorId", "instagram_actor_id");
 
   // Special-category audience validation was applied before resource lookups;
@@ -616,7 +636,8 @@ export async function validateMetaCampaignPrerequisites(
 
   if (destinationType === "INSTANT_FORM") {
     const formId = requireNumericId(
-      readString(destination, "instantFormId", "instant_form_id"),
+      readString(destination, "instantFormId", "instant_form_id") ||
+        readString(creative, "instantFormId", "instant_form_id"),
       "Meta Instant Form ID",
     );
     await runMetaLookup(

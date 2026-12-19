@@ -84,7 +84,7 @@ function buildCreativeSaveRecord(input: {
     description: getCreativeDescription(input.variation, input.blueprint),
     callToAction: nonEmptyString(input.variation.callToAction, "LEARN_MORE").slice(0, 80),
     imageAssetId: input.asset.id,
-    imageContentUrl: input.asset.contentUrl || \`/api/assets/\${input.asset.id}/content\`,
+    imageContentUrl: input.asset.contentUrl || `/api/assets/${input.asset.id}/content`,
     imageMimeType: media.mimeType,
     imageWidth: media.width,
     imageHeight: media.height,
@@ -111,7 +111,7 @@ router.post("/runs/:runId/ai-creative", async (req: Request, res: Response) => {
     ? req.body as Record<string, unknown>
     : {};
   const unexpected = Object.keys(body).find((key) => key !== "regenerate");
-  if (unexpected) return sendError(res, 400, \`Unsupported field: \${unexpected}.\`);
+  if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
   if (body.regenerate !== undefined && typeof body.regenerate !== "boolean") {
     return sendError(res, 400, "regenerate must be a boolean.");
   }
@@ -283,9 +283,9 @@ router.post("/runs/:runId/ai-creative", async (req: Request, res: Response) => {
 
     const asset = await createUploadedAsset({
       ownerUserId: clerkUserId,
-      name: \`\${profile.businessName} — AI campaign creative\`.slice(0, 150),
+      name: `${profile.businessName} — AI campaign creative`.slice(0, 150),
       kind: "IMAGE",
-      originalFileName: \`adsyntra-ai-creative-\${variation.id}. \${expectedType}\`.replace(" ", ""),
+      originalFileName: `adsyntra-ai-creative-${variation.id}.${expectedType}`,
       mimeType: parsedImage.mimeType,
       buffer: parsedImage.buffer,
       width: dimensions.width,
@@ -402,7 +402,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
     : {};
   const allowed = new Set(["headline", "primaryText", "description", "callToAction", "status"]);
   const unexpected = Object.keys(body).find((key) => !allowed.has(key));
-  if (unexpected) return sendError(res, 400, \`Unsupported field: \${unexpected}.\`);
+  if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
   if (Object.keys(body).length === 0) return sendError(res, 400, "Provide at least one creative field to update.");
 
   const textLimits: Record<string, number> = {
@@ -415,7 +415,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
   for (const [field, limit] of Object.entries(textLimits)) {
     if (body[field] === undefined) continue;
     if (typeof body[field] !== "string" || !body[field].trim() || body[field].trim().length > limit) {
-      return sendError(res, 400, \`\${field} must be a non-empty string of at most \${limit} characters.\`);
+      return sendError(res, 400, `${field} must be a non-empty string of at most ${limit} characters.`);
     }
     edits[field] = (body[field] as string).trim();
   }
@@ -451,7 +451,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
     if (body.status === "APPROVED") {
       for (const field of ["headline", "primaryText", "description", "callToAction"] as const) {
         if (!nonEmptyString(updatedCreative[field])) {
-          return sendError(res, 400, \`Approve the creative only after \${field} has content.\`);
+          return sendError(res, 400, `Approve the creative only after ${field} has content.`);
         }
       }
     }

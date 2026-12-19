@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listAssets, type LibraryAsset } from "@/lib/asset-library-api";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import type {
   CampaignStarterTemplate,
@@ -292,6 +293,39 @@ export default function OnboardingAiCampaignPage() {
     }
     setRunId(id);
   }, []);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    const loadPrivateImages = async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const [images, logos] = await Promise.all([
+          listAssets(token, { kind: "IMAGE", page: 1, pageSize: 100 }).catch(() => null),
+          listAssets(token, { kind: "LOGO", page: 1, pageSize: 100 }).catch(() => null),
+        ]);
+        const assets = [...(images?.assets ?? []), ...(logos?.assets ?? [])]
+          .filter((asset) => Boolean(asset.contentUrl))
+          .filter((asset, index, all) => all.findIndex((candidate) => candidate.id === asset.id) === index)
+          .map((asset) => ({
+            id: asset.id,
+            name: asset.name,
+            kind: asset.kind,
+            mimeType: asset.mimeType,
+            width: asset.width,
+            height: asset.height,
+            aspectRatio: asset.aspectRatio,
+            contentUrl: asset.contentUrl,
+          }));
+        if (!cancelled) setPrivateImageAssets(assets);
+      } catch {
+        if (!cancelled) setPrivateImageAssets([]);
+      }
+    };
+    void loadPrivateImages();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn]);
 
   const loadTemplates = useCallback(async (business: BusinessProfile, primaryGoal?: string) => {
     setLoadingTemplates(true);
@@ -638,6 +672,29 @@ export default function OnboardingAiCampaignPage() {
                     </ul>
                   ) : <p className="mt-2 text-xs text-slate-500">Audience details need further confirmation.</p>}
                   <p className="mt-3 text-xs leading-5 text-slate-600">{blueprint.targeting.notes?.join(" ") || "No target locations are assumed from your registered business address."}</p>
+                  <div className="mt-4 border-t border-slate-200 pt-3">
+                    <label htmlFor="refine-targeting-instruction" className="block text-[11px] font-semibold text-slate-800">Refine targeting with AI</label>
+                    <textarea
+                      id="refine-targeting-instruction"
+                      value={sectionRefinementInstructions.targeting}
+                      onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, targeting: event.currentTarget.value }))}
+                      maxLength={500}
+                      rows={2}
+                      placeholder="Example: focus the proposal on the cities where our service team can respond quickly."
+                      className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-500">Only targeting is updated. Geo resources must still be confirmed and resolved.</span>
+                      <button
+                        type="button"
+                        onClick={() => void refineBlueprintSection("targeting")}
+                        disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.targeting.trim().length < 8}
+                        className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {sectionRefinementLoading === "targeting" ? "Refining…" : "Refine targeting"}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -804,15 +861,38 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
-                            {((blueprint.messaging.headlines ?? []).length > 0 || (blueprint.messaging.primaryTexts ?? []).length > 0) && (
-                <div className="rounded-xl border border-slate-200 p-4">
-                  <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
-                  <div className="mt-3 grid gap-3 md:grid-cols-2">
-                    {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                    {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+              <div className="rounded-xl border border-slate-200 p-4">
+                <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
+                </div>
+                <div className="mt-4 border-t border-slate-200 pt-3">
+                  <label htmlFor="refine-messaging-instruction" className="block text-[11px] font-semibold text-slate-800">Refine messaging with AI</label>
+                  <textarea
+                    id="refine-messaging-instruction"
+                    value={sectionRefinementInstructions.messaging}
+                    onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, messaging: event.currentTarget.value }))}
+                    maxLength={500}
+                    rows={2}
+                    placeholder="Example: make the copy clearer and more direct while keeping every claim supported by our business details."
+                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] text-slate-500">Only messaging is updated. Provider-specific fields still need advertiser review.</span>
+                    <button
+                      type="button"
+                      onClick={() => void refineBlueprintSection("messaging")}
+                      disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.messaging.trim().length < 8}
+                      className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {sectionRefinementLoading === "messaging" ? "Refining…" : "Refine messaging"}
+                    </button>
                   </div>
                 </div>
-              )}
+              </div>
+
 
               {profile && (
                 <AiCreativeStudio

@@ -92,6 +92,21 @@ function selectedStrings(providerDraft: ProviderCampaignDraft, path: string): st
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
+function selectedLookupStrings(providerDraft: ProviderCampaignDraft, path: string): string[] {
+  const field = providerDraft.fields.find((item) => item.path === path);
+  const values = selectedStrings(providerDraft, path);
+  if (!values.length) return [];
+  const allowed = new Set((field?.options ?? []).map((option) => option.value));
+  if (!allowed.size || values.some((value) => !allowed.has(value))) {
+    throw new ProviderDraftHandoffError(
+      "A selected account resource is no longer available in the latest lookup results. Reload the draft and select an available resource.",
+      [path],
+      409,
+    );
+  }
+  return values;
+}
+
 
 function mapGoogleConfiguration(
   configuration: Record<string, unknown>,

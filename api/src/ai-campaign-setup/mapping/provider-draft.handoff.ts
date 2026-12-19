@@ -116,7 +116,6 @@ export function buildProviderDraftValidationRequest(input: {
       throw new ProviderDraftHandoffError(`Select an authenticated ${provider} account before validation.`, ["campaign.providerAccountId"]);
     }
 
-    const recommendation = input.blueprint.providerRecommendations[provider];
     const providerObjective = provider === "googleAds"
       ? input.blueprint.providerRecommendations.googleAds.businessObjective
       : input.blueprint.providerRecommendations.metaAds.objective;

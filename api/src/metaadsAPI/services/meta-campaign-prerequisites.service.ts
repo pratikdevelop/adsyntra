@@ -587,20 +587,6 @@ export async function validateMetaCampaignPrerequisites(
       if (placements && hasOwn(placements, source)) placementValidationTargeting[target] = placements[source];
     }
   }
-  const placements = readRecord(adSet, "placements");
-  const placementValidationTargeting: JsonRecord = { ...(targeting ?? {}) };
-  if (readString(placements, "mode").toUpperCase() === "MANUAL") {
-    const placementFields: Array<[string, string]> = [
-      ["publisherPlatforms", "publisherPlatforms"],
-      ["facebookPositions", "facebookPositions"],
-      ["instagramPositions", "instagramPositions"],
-      ["audienceNetworkPositions", "audienceNetworkPositions"],
-      ["messengerPositions", "messengerPositions"],
-    ];
-    for (const [source, target] of placementFields) {
-      if (placements && hasOwn(placements, source)) placementValidationTargeting[target] = placements[source];
-    }
-  }
   validateMetaManualPlacements(
     placementValidationTargeting,
     campaignObjective,

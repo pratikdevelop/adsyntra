@@ -38,7 +38,7 @@ export default function AiCreativeStudio({
 }: Props) {
   const { getToken } = useAuth();
   const [creative, setCreative] = useState<AiCampaignCreativeDraft | undefined>(initialCreative);
-  const [generating, setGenerating] = useState(initialGeneration?.status === "GENERATING");
+  const [generating, setGenerating] = useState(!initialCreative && initialGeneration?.status === "GENERATING");
   const [error, setError] = useState("");
   const [imageSrc, setImageSrc] = useState("");
   const [imageError, setImageError] = useState("");
@@ -131,19 +131,20 @@ export default function AiCreativeStudio({
     : creative?.campaignType.replaceAll("_", " ") || "Campaign";
 
   return (
-    <section className="mb-7 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-7">
-      <div>
-        <p className="text-xs font-bold uppercase tracking-wide text-blue-700">AI Campaign Draft</p>
-        <h2 className="mt-1 text-xl font-bold text-slate-950">Your AI-generated campaign creative</h2>
-        <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
-          AdSyntra creates one image and its matching ad copy for {businessName}. The campaign and creative are saved as a draft. Nothing is published.
+    <section className="ai-campaign-preview mb-7 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-100 bg-gradient-to-r from-blue-50/80 via-white to-violet-50/60 px-5 py-5 sm:px-7">
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-700">AI Campaign Draft</p>
+        <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-950">Campaign creative preview</h2>
+        <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-600">
+          One generated image and matching ad copy for {businessName}. This is a preview only; nothing is published.
         </p>
       </div>
 
+      <div className="p-5 sm:p-7">
       {generating && (
         <div className="mt-4 flex items-center gap-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-900">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-700" />
-          Creating your campaign draft and its single AI creative…
+          Preparing your saved campaign creative preview…
         </div>
       )}
       {error && (
@@ -152,8 +153,15 @@ export default function AiCreativeStudio({
           <p className="mt-1">No campaign was published. This one-time generation will not be restarted from this flow.</p>
         </div>
       )}
-      {!creative && !generating && !error && (
-        <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Preparing your campaign draft…</p>
+      {!creative && !generating && !error && initialGeneration?.status === "SUCCEEDED" && (
+        <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+          The campaign draft was generated, but the saved creative preview is not currently available.
+        </p>
+      )}
+      {!creative && !generating && !error && initialGeneration?.status === "FAILED" && (
+        <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          {initialGeneration.lastError || "The campaign draft creative could not be generated."}
+        </p>
       )}
 
       {creative && (
@@ -174,12 +182,17 @@ export default function AiCreativeStudio({
                 ))}
               </div>
             </div>
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <div className="border-b border-slate-100 px-3 py-2">
-                <p className="text-xs font-bold text-slate-900">{businessName}</p>
-                <p className="text-[10px] text-slate-500">
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_34px_-22px_rgba(30,41,59,.28)]">
+              <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white">
+                  {businessName.slice(0, 1).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-slate-900">{businessName}</p>
+                  <p className="mt-0.5 text-[10px] text-slate-500">
                   {isGoogleSearch ? "Sponsored · Google Search" : activePlatform === "metaAds" ? `Sponsored · Facebook / Instagram · ${previewFormat}` : `Sponsored · Google ${previewFormat}`}
-                </p>
+                  </p>
+                </div>
               </div>
               {isGoogleSearch ? (
                 <div className="space-y-2 border-b border-slate-100 p-4">
@@ -263,6 +276,7 @@ export default function AiCreativeStudio({
           </aside>
         </div>
       )}
+      </div>
     </section>
   );
 }

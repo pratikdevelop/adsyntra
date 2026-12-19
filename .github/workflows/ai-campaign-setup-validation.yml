@@ -15,6 +15,11 @@ on:
       - "api/src/metaadsAPI/services/campaign-creation*"
       - "api/package.json"
       - "api/package-lock.json"
+      - "frontend/src/app/onboarding/ai-campaign/page.tsx"
+      - "frontend/src/app/dashboard/campaigns/ai-draft/**"
+      - "frontend/src/app/dashboard/campaigns/drafts/page.tsx"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
       - ".github/workflows/ai-campaign-setup-validation.yml"
   pull_request:
     branches:
@@ -60,3 +65,27 @@ jobs:
       - name: Run focused AI campaign setup regression suite
         working-directory: api
         run: npm run test:ai-campaign-setup
+
+  frontend:
+    name: Saved AI draft page lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Lint AI onboarding and saved-draft pages
+        working-directory: frontend
+        run: >-
+          npx eslint
+          src/app/onboarding/ai-campaign/page.tsx
+          src/app/dashboard/campaigns/ai-draft/page.tsx
+          src/app/dashboard/campaigns/drafts/page.tsx

@@ -1262,6 +1262,229 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
   }
 });
 
+router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploadLimiter, async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  const runId = req.params.runId;
+  if (typeof runId !== "string" || !Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set(["provider", "fieldPath", "assetId", "confirm"]);
+  const unexpected = Object.keys(body).find((key) => !allowedKeys.has(key));
+  if (unexpected) return sendError(res, 400, "Unsupported field: " + unexpected + ".");
+  if (body.provider !== "googleAds" && body.provider !== "metaAds") {
+    return sendError(res, 400, "provider must be googleAds or metaAds.");
+  }
+  if (typeof body.fieldPath !== "string" || body.fieldPath.length > 160 || !body.fieldPath.trim()) {
+    return sendError(res, 400, "fieldPath must identify a supported provider image field.");
+  }
+  if (typeof body.assetId !== "string" || !Types.ObjectId.isValid(body.assetId)) {
+    return sendError(res, 400, "assetId must be a valid private Asset Library ID.");
+  }
+  if (body.confirm !== true) {
+    return sendError(res, 400, "Explicit confirmation is required before uploading a private Asset Library image to a provider account.");
+  }
+
+  const provider = body.provider as AiCampaignSetupProvider;
+  const fieldPath = body.fieldPath.trim();
+  const googleFieldType = provider === "googleAds" ? ONBOARDING_GOOGLE_IMAGE_FIELDS[fieldPath] : undefined;
+  if (provider === "googleAds" && !googleFieldType) {
+    return sendError(res, 400, "This Google provider draft field does not support private image uploads.");
+  }
+  if (provider === "metaAds" && fieldPath !== "ads[0].creative.image") {
+    return sendError(res, 400, "This Meta provider draft field does not support private image uploads.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") return sendError(res, 409, "Provider draft asset uploads are available only in beginner onboarding.");
+
+    const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
+      providerDrafts?: AiProviderCampaignDrafts;
+      [key: string]: unknown;
+    } | undefined);
+    if (!savedDraft?.blueprint || !savedDraft.providerDrafts?.providers) {
+      return sendError(res, 409, "Generate and save the AI campaign draft before uploading provider assets.");
+    }
+    const currentProviderDraft = savedDraft.providerDrafts.providers[provider];
+    if (!currentProviderDraft || currentProviderDraft.status === "NOT_SELECTED" || currentProviderDraft.status === "NOT_RECOMMENDED") {
+      return sendError(res, 409, "This provider is not selected for the current campaign draft.");
+    }
+    if (provider === "googleAds" && googleFieldType &&
+        !((currentProviderDraft.campaignType === "DISPLAY" && googleFieldType.startsWith("DISPLAY_")) ||
+          (currentProviderDraft.campaignType === "PERFORMANCE_MAX" && !googleFieldType.startsWith("DISPLAY_")))) {
+      return sendError(res, 409, "This image slot is not supported by the current Google campaign type.");
+    }
+
+    const targetField = currentProviderDraft.fields.find((item) => item.path === fieldPath);
+    if (!targetField || targetField.resource !== "ASSET" || targetField.requirement !== "ACCOUNT_LOOKUP_REQUIRED") {
+      return sendError(res, 409, "The selected field is not an account-owned media slot in the current provider draft.");
+    }
+
+    const selectedAccount = await AdAccountModel.findOne({
+      userId: clerkUserId,
+      provider,
+      isSelected: true,
+      status: "active",
+    }).select("externalAccountId name currency timezone providerData").lean().exec();
+    const boundAccountId = String(currentProviderDraft.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "");
+    if (!selectedAccount || selectedAccount.externalAccountId !== boundAccountId) {
+      return sendError(res, 409, "The selected advertising account changed. Reload the draft before uploading provider media.");
+    }
+
+    const storedAsset = await getAssetContent(clerkUserId, body.assetId);
+    const sourceAsset = storedAsset.asset;
+    if (!["IMAGE", "LOGO"].includes(sourceAsset.kind) || !storedAsset.mimeType.toLowerCase().startsWith("image/")) {
+      return sendError(res, 400, "Choose an image or logo stored in your private Asset Library.");
+    }
+    if (sourceAsset.kind === "LOGO" && sourceAsset.origin === "AI_STUDIO" && sourceAsset.reviewStatus !== "APPROVED") {
+      return sendError(res, 409, "Approve this AI-generated logo in the Asset Library before uploading it to an advertising account.");
+    }
+    const expectsLogo = googleFieldType === "LOGO" || googleFieldType === "LANDSCAPE_LOGO";
+    if (provider === "googleAds" && expectsLogo !== (sourceAsset.kind === "LOGO")) {
+      return sendError(res, 400, expectsLogo ? "Choose a LOGO asset for this provider slot." : "Choose an IMAGE asset for this provider slot.");
+    }
+
+    const originalBuffer = await readFile(storedAsset.absolutePath);
+    if (!originalBuffer.length) return sendError(res, 400, "The selected Asset Library image is empty.");
+
+    let option: { value: string; label: string };
+    let syncWarning: string | null = null;
+
+    if (provider === "googleAds" && googleFieldType) {
+      const normalized = await normalizeOnboardingGoogleImage(
+        originalBuffer,
+        sourceAsset.originalFileName || sourceAsset.name,
+        googleFieldType,
+      );
+      const context = await getGoogleAdsCreationContext(clerkUserId, selectedAccount.externalAccountId);
+      const uploaded = await createGoogleAdsImageAsset(context, {
+        buffer: normalized.buffer,
+        name: sourceAsset.name + " - " + googleFieldType,
+        originalName: normalized.fileName,
+        validateOnly: false,
+        confirm: true,
+      });
+      if (!uploaded.resourceName) {
+        throw new Error("Google Ads accepted the image upload but did not return an Asset resource name.");
+      }
+      option = {
+        value: uploaded.resourceName,
+        label: [sourceAsset.name, normalized.width + "×" + normalized.height, googleFieldType].join(" · "),
+      };
+      try {
+        await syncProviderAsset({
+          ownerUserId: clerkUserId,
+          name: sourceAsset.name,
+          kind: expectsLogo ? "LOGO" : "IMAGE",
+          provider: "googleAds",
+          accountId: selectedAccount.externalAccountId,
+          accountName: selectedAccount.name,
+          assetId: uploaded.resourceId || uploaded.resourceName.split("/").pop() || uploaded.resourceName,
+          assetType: "IMAGE",
+          resourceName: uploaded.resourceName,
+          mimeType: normalized.mimeType,
+          sizeBytes: normalized.sizeBytes,
+          width: normalized.width,
+          height: normalized.height,
+          aspectRatio: (normalized.width / normalized.height).toFixed(3),
+          imageHash: null,
+          videoId: null,
+          mediaUrl: null,
+          thumbnailUrl: null,
+          textContent: null,
+          providerCreative: null,
+          providerExtension: null,
+          platformTargets: ["googleAds"],
+        });
+      } catch (error) {
+        syncWarning = error instanceof Error ? error.message : "The provider asset was uploaded but could not be synchronized into the Asset Library.";
+      }
+    } else {
+      const normalized = await normalizeOnboardingMetaImage(originalBuffer, sourceAsset.originalFileName || sourceAsset.name);
+      const context = await getMetaAdsCreationContext(clerkUserId, selectedAccount.externalAccountId);
+      const uploaded = await uploadMetaAdsImageAsset(context, {
+        buffer: normalized.buffer,
+        fileName: normalized.fileName,
+        mimeType: normalized.mimeType,
+      });
+      option = {
+        value: uploaded.imageHash,
+        label: [sourceAsset.name, "Meta image", normalized.mimeType].join(" · "),
+      };
+      try {
+        await syncProviderAsset({
+          ownerUserId: clerkUserId,
+          name: sourceAsset.name,
+          kind: "IMAGE",
+          provider: "metaAds",
+          accountId: selectedAccount.externalAccountId,
+          accountName: selectedAccount.name,
+          assetId: uploaded.imageHash,
+          assetType: "IMAGE",
+          resourceName: null,
+          imageHash: uploaded.imageHash,
+          videoId: null,
+          mediaUrl: uploaded.imageUrl,
+          thumbnailUrl: uploaded.thumbnailUrl,
+          mimeType: normalized.mimeType,
+          sizeBytes: normalized.sizeBytes,
+          width: null,
+          height: null,
+          aspectRatio: null,
+          textContent: null,
+          providerCreative: null,
+          providerExtension: null,
+          platformTargets: ["metaAds"],
+        });
+      } catch (error) {
+        syncWarning = error instanceof Error ? error.message : "The Meta image was uploaded but could not be synchronized into the Asset Library.";
+      }
+    }
+
+    const updatedProviderDraft = appendUploadedAssetOption(currentProviderDraft, fieldPath, option);
+    const updatedDraft = {
+      ...savedDraft,
+      providerDrafts: {
+        ...savedDraft.providerDrafts,
+        providers: {
+          ...savedDraft.providerDrafts.providers,
+          [provider]: updatedProviderDraft,
+        },
+      },
+    };
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      { _id: runId, clerkUserId, updatedAt: run.updatedAt },
+      { $set: { aiCampaignDraft: updatedDraft } },
+      { new: true, runValidators: true },
+    ).exec();
+    if (!savedRun) {
+      return sendError(res, 409, "The provider asset was uploaded, but the campaign draft changed before it could be saved. Reload the draft and refresh the selected account assets.");
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      provider,
+      fieldPath,
+      uploadedResource: option,
+      draft: savedRun.aiCampaignDraft,
+      warning: syncWarning,
+      notice: "The selected private image was uploaded to the currently selected provider account and attached to this draft. No campaign, ad group, Ad Set, creative or ad was created.",
+    });
+  } catch (error) {
+    const statusCode = error && typeof error === "object" && typeof (error as Record<string, unknown>).statusCode === "number"
+      ? (error as { statusCode: number }).statusCode
+      : 500;
+    console.error("AI campaign provider asset upload failed:", error instanceof Error ? error.message : "unknown error");
+    return sendError(res, statusCode, error instanceof Error ? error.message : "Unable to upload this Asset Library image to the selected provider account.");
+  }
+});
+
 router.post("/runs/:runId/provider-draft/validation-request", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");

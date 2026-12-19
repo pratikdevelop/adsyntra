@@ -424,7 +424,7 @@ export default function OnboardingAiCampaignPage() {
         success?: boolean;
         overallStatus?: string;
         checkedAt?: string;
-        providers?: Array<{ provider?: string; status?: string; message?: string; accountMessage?: string; warnings?: string[] }>;
+        providers?: Array<{ provider?: string; status?: string; message?: string; accountMessage?: string; warnings?: string[]; checks?: Array<{ id?: string; label?: string; status?: string; message?: string }> }>;
         message?: string;
       };
       if (!preflightResponse.ok || result.success !== true) {

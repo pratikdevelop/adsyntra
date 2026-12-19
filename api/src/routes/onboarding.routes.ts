@@ -1310,6 +1310,27 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
     ).exec();
 
     if (!savedRun) {
+      await OnboardingRunModel.findOneAndUpdate(
+        {
+          _id: runId,
+          clerkUserId,
+          "aiCampaignDraftGeneration.requestId": generationRequestId,
+          "aiCampaignDraftGeneration.status": "GENERATING",
+        },
+        {
+          $set: {
+            aiCampaignDraftGeneration: {
+              status: "FAILED",
+              requestId: generationRequestId,
+              startedAt: generationStartedAt,
+              completedAt: new Date(),
+              lastError: "The saved draft changed during section refinement; no section was overwritten.",
+            },
+          },
+        },
+        { new: true, runValidators: true },
+      ).exec();
+      generationClaimed = false;
       return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
     }
 

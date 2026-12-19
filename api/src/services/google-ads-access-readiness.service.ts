@@ -40,6 +40,13 @@ interface GoogleAdsCustomerRow {
   };
 }
 
+interface GoogleAdsCampaignDeclarationRow {
+  campaign?: {
+    id?: string | number;
+    name?: string;
+  };
+}
+
 interface GoogleAdsUserAccessRow {
   customerUserAccess?: {
     accessRole?: string;
@@ -56,6 +63,19 @@ export interface SelectedGoogleAdsAccount {
   name: string;
 }
 
+export interface GoogleAdsUndeclaredCampaign {
+  id: string;
+  name: string | null;
+}
+
+export interface GoogleAdsPoliticalDeclarationReadiness {
+  status: "ready" | "action_required" | "unable_to_verify" | "not_selected";
+  undeclaredCampaignCount: number | null;
+  sampleCampaigns: GoogleAdsUndeclaredCampaign[];
+  possiblyTruncated: boolean;
+  message: string;
+}
+
 export interface GoogleAdsAccessReadinessResult {
   success: true;
   apiVersion: string;
@@ -68,6 +88,7 @@ export interface GoogleAdsAccessReadinessResult {
     readiness: GoogleReadinessStatus;
     message: string;
   };
+  undeclaredCampaigns: GoogleAdsPoliticalDeclarationReadiness;
   userAccessRoster: {
     status: GoogleReadinessStatus;
     totalUsers: number | null;
@@ -255,6 +276,82 @@ async function searchAll<T>(
   return rows;
 }
 
+export async function discoverGoogleAdsUndeclaredCampaigns(
+  accessToken: string,
+  selectedAccount: SelectedGoogleAdsAccount | null,
+  fetcher: typeof fetch = fetch,
+): Promise<GoogleAdsPoliticalDeclarationReadiness> {
+  if (!selectedAccount) {
+    return {
+      status: "not_selected",
+      undeclaredCampaignCount: null,
+      sampleCampaigns: [],
+      possiblyTruncated: false,
+      message: "Select a Google Ads customer account before checking campaign political-advertising declarations.",
+    };
+  }
+
+  const customerId = normalizeGoogleAdsCustomerId(selectedAccount.externalAccountId);
+  if (!customerId) {
+    return {
+      status: "unable_to_verify",
+      undeclaredCampaignCount: null,
+      sampleCampaigns: [],
+      possiblyTruncated: false,
+      message: "The selected Google Ads customer ID is invalid; existing campaign declarations could not be checked.",
+    };
+  }
+
+  try {
+    const rows = await searchAll<GoogleAdsCampaignDeclarationRow>(
+      customerId,
+      accessToken,
+      "SELECT campaign.id, campaign.name FROM campaign WHERE campaign.missing_eu_political_advertising_declaration = TRUE LIMIT 101",
+      fetcher,
+    );
+    const possiblyTruncated = rows.length > 100;
+    const samples = rows.slice(0, 10).flatMap((row) => {
+      const id = row.campaign?.id;
+      if (id === undefined || id === null) return [];
+      return [{
+        id: String(id),
+        name: typeof row.campaign?.name === "string" && row.campaign.name.trim()
+          ? row.campaign.name.trim()
+          : null,
+      }];
+    });
+
+    if (rows.length > 0) {
+      const countLabel = possiblyTruncated ? "at least 100" : String(rows.length);
+      return {
+        status: "action_required",
+        undeclaredCampaignCount: possiblyTruncated ? 100 : rows.length,
+        sampleCampaigns: samples,
+        possiblyTruncated,
+        message: `Google Ads found ${countLabel} existing campaign(s) without an EU political-advertising declaration. Declare those campaigns in Google Ads before creating or managing campaigns from AdSyntra.`,
+      };
+    }
+
+    return {
+      status: "ready",
+      undeclaredCampaignCount: 0,
+      sampleCampaigns: [],
+      possiblyTruncated: false,
+      message: "No existing campaigns missing an EU political-advertising declaration were found in this account.",
+    };
+  } catch (error) {
+    return {
+      status: "unable_to_verify",
+      undeclaredCampaignCount: null,
+      sampleCampaigns: [],
+      possiblyTruncated: false,
+      message: error instanceof Error
+        ? `AdSyntra could not verify existing Google Ads campaign declarations: ${error.message}`
+        : "AdSyntra could not verify existing Google Ads campaign declarations.",
+    };
+  }
+}
+
 function emptyUserAccessRoster(
   status: GoogleReadinessStatus,
   message: string,
@@ -280,6 +377,13 @@ export async function discoverGoogleAdsAccessReadiness(
       apiVersion: GOOGLE_ADS_API_VERSION,
       checkedAt,
       account: null,
+      undeclaredCampaigns: {
+        status: "not_selected",
+        undeclaredCampaignCount: null,
+        sampleCampaigns: [],
+        possiblyTruncated: false,
+        message: "No Google Ads account is selected.",
+      },
       userAccessRoster: emptyUserAccessRoster(
         "not_selected",
         "Select a Google Ads customer account before checking its access details.",
@@ -306,6 +410,13 @@ export async function discoverGoogleAdsAccessReadiness(
         providerStatusLabel: "Invalid customer ID",
         readiness: "unable_to_verify",
         message: "The saved Google Ads customer ID is not in the expected customers/{id} format.",
+      },
+      undeclaredCampaigns: {
+        status: "unable_to_verify",
+        undeclaredCampaignCount: null,
+        sampleCampaigns: [],
+        possiblyTruncated: false,
+        message: "The selected Google Ads customer ID is invalid.",
       },
       userAccessRoster: emptyUserAccessRoster(
         "unable_to_verify",
@@ -398,11 +509,22 @@ export async function discoverGoogleAdsAccessReadiness(
     warnings.push("Google Ads user-access roster lookup failed.");
   }
 
+  const undeclaredCampaigns = await discoverGoogleAdsUndeclaredCampaigns(
+    accessToken,
+    selectedAccount,
+  );
+  if (undeclaredCampaigns.status === "action_required") {
+    warnings.push(undeclaredCampaigns.message);
+  } else if (undeclaredCampaigns.status === "unable_to_verify") {
+    warnings.push("Existing campaign EU political-advertising declarations could not be verified.");
+  }
+
   return {
     success: true,
     apiVersion: GOOGLE_ADS_API_VERSION,
     checkedAt,
     account,
+    undeclaredCampaigns,
     userAccessRoster,
     connectedIdentityRole: {
       status: "not_matched",

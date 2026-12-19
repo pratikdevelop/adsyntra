@@ -4,6 +4,7 @@ import exampleBlueprint from "../schemas/ai-campaign-blueprint.v1.example.json" 
 import type { AiCampaignBlueprint, AiCampaignSetupIntake } from "../ai-campaign-setup.types.js";
 import { resolveBlueprintCampaignCapabilities } from "./campaign-capability.resolver.js";
 import {
+  bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
   ProviderDraftFieldUpdateError,
   updateProviderDraftField,
@@ -450,6 +451,75 @@ test("keeps Meta combinations outside the guarded live-creation allowlist previe
   assert.equal(fieldByPath(meta, "provider.liveCreateGate").requirement, "UNSUPPORTED");
 });
 
+
+test("binds only an authenticated selected account and resolves read-only currency/timezone fields", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is recommended.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  assert.equal(draft.status, "NEEDS_ACCOUNT");
+  assert.equal(draft.accountConnectionRequired, true);
+
+  const bound = bindSelectedAccountToProviderDraft(draft, {
+    provider: "googleAds",
+    accountId: "1234567890",
+    accountName: "Acme Google Ads",
+    currency: "INR",
+    timezone: "Asia/Kolkata",
+  });
+
+  assert.equal(bound.status, "CONFIGURING");
+  assert.equal(bound.accountConnectionRequired, false);
+  assert.equal(fieldByPath(bound, "campaign.providerAccountId").value, "1234567890");
+  assert.equal(fieldByPath(bound, "campaign.providerAccountId").state, "RESOLVED");
+  assert.equal(fieldByPath(bound, "campaign.providerAccountId").editable, false);
+  assert.equal(fieldByPath(bound, "budget.currencyCode").value, "INR");
+  assert.equal(fieldByPath(bound, "budget.currencyCode").state, "RESOLVED");
+  assert.equal(fieldByPath(bound, "campaign.accountTimeZone").value, "Asia/Kolkata");
+  assert.equal(fieldByPath(bound, "campaign.accountTimeZone").state, "RESOLVED");
+  assert.equal(bound.providerMutationAllowed, false);
+  assert.equal(bound.readiness.canCreateCampaign, false);
+});
+
+test("selected-account binding rejects provider mismatch and leaves invalid account currency unresolved", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Traffic is recommended.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  assert.throws(() => bindSelectedAccountToProviderDraft(draft, {
+    provider: "googleAds",
+    accountId: "1234567890",
+    accountName: "Wrong provider",
+  }));
+
+  const bound = bindSelectedAccountToProviderDraft(draft, {
+    provider: "metaAds",
+    accountId: "123456789012345",
+    accountName: "Acme Meta Ads",
+    currency: "NOT_A_CURRENCY",
+    timezone: "Asia/Kolkata",
+  });
+  assert.equal(fieldByPath(bound, "campaign.providerAccountId").state, "RESOLVED");
+  assert.equal(fieldByPath(bound, "adSets[0].budget.currencyCode").state, "LOOKUP_PENDING");
+  assert.equal(fieldByPath(bound, "adSets[0].budget.currencyCode").blocking, true);
+});
 
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {
   const googleTypes = [

@@ -491,7 +491,7 @@ export default function OnboardingAssetReadinessPage() {
 
   const continueToDashboard = () => {
     if (isBeginnerJourney) {
-      void completeBeginnerSetup();
+      router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}&afterConnections=1`);
     } else {
       router.push("/dashboard");
     }
@@ -895,9 +895,9 @@ export default function OnboardingAssetReadinessPage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">Setup complete</p>
-                <h2 className="mt-1 text-lg font-bold text-emerald-950">Your advertising workspace is ready</h2>
+                <h2 className="mt-1 text-lg font-bold text-emerald-950">{isBeginnerJourney ? "Your advertising accounts are connected" : "Your advertising workspace is ready"}</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-emerald-900">
-                  {completedProviders.map((provider) => PROVIDER_DETAILS[provider].title).join(" and ")} {completedProviders.length === 1 ? "is" : "are"} connected, verified and selected. You can now continue to your AdSyntra dashboard.
+                  {completedProviders.map((provider) => PROVIDER_DETAILS[provider].title).join(" and ")} {completedProviders.length === 1 ? "is" : "are"} connected, verified and selected. {isBeginnerJourney ? "Review the account-specific AI campaign draft next. Remaining Page, Pixel, Form, location and audience resources still require authenticated lookups." : "You can now continue to your AdSyntra dashboard."}
                 </p>
               </div>
               <button
@@ -906,7 +906,7 @@ export default function OnboardingAssetReadinessPage() {
                 disabled={finishingSetup}
                 className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
               >
-                {finishingSetup ? "Finishing…" : "Continue to Dashboard"}
+                {finishingSetup ? "Opening…" : isBeginnerJourney ? "Review campaign configuration" : "Continue to Dashboard"}
               </button>
             </div>
           </section>

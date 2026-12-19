@@ -1094,17 +1094,22 @@ function applyProviderDraftCrossFieldRules(
 
         const hasValue = hasDraftValue(item.value);
         const isLookup = item.requirement === "ACCOUNT_LOOKUP_REQUIRED";
+        const validationMessages = item.validationMessages ?? [];
+        const constraintErrors = getConstraintErrors(item.value, item.constraints);
+        const hasValidationErrors = validationMessages.length > 0 || constraintErrors.length > 0;
         return {
           ...item,
           required: false,
-          state: isLookup ? "LOOKUP_PENDING" : hasValue ? "PROPOSED" : "MISSING",
-          blocking: false,
+          state: hasValidationErrors ? "INVALID" : isLookup ? "LOOKUP_PENDING" : hasValue ? "PROPOSED" : "MISSING",
+          blocking: hasValidationErrors,
           editable: item.resource !== "ASSET" &&
             item.requirement !== "SYSTEM_DERIVED" &&
             item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" &&
             item.requirement !== "UNSUPPORTED",
           requiresConfirmation: item.requirement === "AI_PROPOSABLE" && hasValue,
-          validationMessages: undefined,
+          validationMessages: hasValidationErrors
+            ? [...new Set([...validationMessages, ...constraintErrors])]
+            : undefined,
           note: "Optional only where permitted by the selected Meta objective, Special Ad Category and account policy.",
         };
       });
@@ -1308,7 +1313,7 @@ export function bindSelectedAccountToProviderDraft(
     if (
       accountChanged &&
       item.requirement === "ACCOUNT_LOOKUP_REQUIRED" &&
-      !["campaign.providerAccountId", "budget.currencyCode", "adSets[0].budget.currencyCode"].includes(item.path)
+      !["campaign.providerAccountId", "campaign.accountTimeZone", "budget.currencyCode", "adSets[0].budget.currencyCode"].includes(item.path)
     ) {
       return {
         ...item,
@@ -1409,6 +1414,7 @@ function expectedEditableValueKind(field: ProviderDraftField): "string" | "numbe
 
   if (
     field.path === "campaign.brandGuidelinesEnabled" ||
+    field.path.startsWith("campaign.assetAutomation.") ||
     field.path.endsWith(".deviceExpansion") ||
     field.path.startsWith("adSets[0].advantageAudience.")
   ) return "boolean";
@@ -1431,8 +1437,10 @@ function validateEditableValue(
   if (kind === "string" && typeof value !== "string") {
     throw new ProviderDraftFieldUpdateError(`${field.label} must be text.`);
   }
-  if (kind === "number" && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
-    throw new ProviderDraftFieldUpdateError(`${field.label} must be a valid positive number.`);
+  // Numeric bounds are handled by field constraints so zero/negative values
+  // remain visible as INVALID draft input instead of disappearing as API errors.
+  if (kind === "number" && (typeof value !== "number" || !Number.isFinite(value))) {
+    throw new ProviderDraftFieldUpdateError(`${field.label} must be a valid number.`);
   }
   if (kind === "boolean" && typeof value !== "boolean") {
     throw new ProviderDraftFieldUpdateError(`${field.label} must be enabled or disabled.`);
@@ -1443,6 +1451,14 @@ function validateEditableValue(
     value.some((item) => typeof item !== "string" || item.length > 500)
   )) {
     throw new ProviderDraftFieldUpdateError(`${field.label} must be a list of up to 100 text items (500 characters each).`);
+  }
+  if (kind === "string[]" && Array.isArray(value) && field.constraints?.acceptedValues?.length) {
+    const unsupported = value.filter((item) => !field.constraints?.acceptedValues?.includes(item));
+    if (unsupported.length) {
+      throw new ProviderDraftFieldUpdateError(
+        `${field.label} contains unsupported values: ${unsupported.join(", ")}.`,
+      );
+    }
   }
 
   if (typeof value === "string" && value.length > 2_000) {

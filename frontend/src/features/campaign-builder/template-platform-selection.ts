@@ -51,6 +51,9 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
   const field = (name: string) => params.get(name) ?? "";
   const googleField = (name: string) => google ? field(name) : "";
   const metaField = (name: string) => meta ? field(name) : "";
+  const parseList = (value: string) => value.split(/[\\n,]+/).map(item => item.trim()).filter(Boolean);
+  const googleList = (name: string) => google ? parseList(field(name)) : [];
+  const metaList = (name: string) => meta ? parseList(field(name)) : [];
   const businessName = field("businessName").trim();
   const websiteUrl = field("websiteUrl").trim();
   const templateName = start.kind === "manual" ? "" : field("templateName").trim() || "Campaign template";
@@ -96,6 +99,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
       ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"], "SEARCH"),
     googlePerformanceGoal: oneOf(googleField("googlePerformanceGoal"),
       ["CONVERSIONS", "CLICKS", "IMPRESSIONS", "IMPRESSION_SHARE", "CONVERSION_VALUE"], "CONVERSIONS"),
+    googleBiddingMode: oneOf(googleField("googleBiddingMode"), ["AUTOMATED", "MANUAL_CPC", "MANUAL_CPM"], "AUTOMATED"),
+    googleDefaultCpcBid: googleField("googleDefaultCpcBid"),
+    googleSearchPartners: googleField("googleSearchPartners") === "true",
+    googleDisplayExpansion: googleField("googleDisplayExpansion") === "true",
     googleHeadlines: googleField("googleHeadlines"),
     googleDescriptions: googleField("googleDescriptions"),
     googleDailyBudget: googleField("googleDailyBudget"),
@@ -108,7 +115,11 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleNegativeKeywordLines: googleField("googleNegativeKeywordLines"),
     googleKeywordMatchType: googleField("googleKeywordMatchType"),
     googleAdGroupUserLists: googleField("googleAdGroupUserLists"),
+    googleFinalUrl: googleField("googleFinalUrl") || websiteUrl,
     googleAdGroupName: googleField("googleAdGroupName") || (campaign?.googleAds?.adGroups[0]?.name ?? ""),
+    pmaxAssetGroupName: googleField("pmaxAssetGroupName") || pmax?.name || "",
+    pmaxFinalUrl: googleField("pmaxFinalUrl") || googleField("googleFinalUrl") || websiteUrl,
+    pmaxBusinessName: googleField("pmaxBusinessName") || pmax?.businessName || businessName,
     pmaxHeadlines: googleField("pmaxHeadlines"),
     pmaxLongHeadline: googleField("pmaxLongHeadline"),
     pmaxDescriptions: googleField("pmaxDescriptions"),
@@ -127,6 +138,14 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     metaBidStrategy: metaField("metaBidStrategy") || "LOWEST_COST_WITHOUT_CAP",
     metaBidAmount: metaField("metaBidAmount"),
     metaMinimumRoas: metaField("metaMinimumRoas"),
+    metaPlacementMode: oneOf(metaField("metaPlacementMode"), ["AUTOMATIC", "MANUAL"], "AUTOMATIC"),
+    metaPublisherPlatforms: metaList("metaPublisherPlatforms"),
+    metaFacebookPositions: metaList("metaFacebookPositions"),
+    metaInstagramPositions: metaList("metaInstagramPositions"),
+    metaAudienceNetworkPositions: metaList("metaAudienceNetworkPositions"),
+    metaMessengerPositions: metaList("metaMessengerPositions"),
+    metaIncludedCustomAudienceIds: metaField("metaIncludedCustomAudienceIds"),
+    metaExcludedCustomAudienceIds: metaField("metaExcludedCustomAudienceIds"),
     metaPageId: metaField("metaPageId"),
     metaInstagramActorId: metaField("metaInstagramActorId"),
     metaPixelId: metaField("metaPixelId"),

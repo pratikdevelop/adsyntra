@@ -3861,6 +3861,7 @@ function CampaignBuilder({
     };
   }, [
     metaPixelId,
+    metaPixelOptions,
     connections.metaAds.connected,
     connections.metaAds.selectedAccountId,
     isLoaded,
@@ -3915,7 +3916,6 @@ function CampaignBuilder({
 
     // A form belongs to a specific Page. Clear the previous
     // selection whenever the Page or destination changes.
-    setMetaInstantFormId("");
     setMetaInstantFormOptions([]);
     setMetaInstantFormsNextCursor(null);
     setMetaInstantFormsError("");

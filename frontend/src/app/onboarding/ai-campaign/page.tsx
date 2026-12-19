@@ -195,6 +195,82 @@ function profileDescription(profile: BusinessProfile): string {
   return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
 }
 
+type DraftEditorValue = string | number | boolean | string[];
+
+function ProviderDraftFieldEditor({
+  field,
+  saving,
+  onSave,
+}: {
+  field: ProviderDraftFieldView;
+  saving: boolean;
+  onSave: (value: ProviderDraftFieldView["value"]) => void;
+}) {
+  const arrayField = Array.isArray(field.value) || /(?:headlines|descriptions|keywords|positive|negative|themes|audiences|locations|geoLocations|GeoTargetConstants|ResourceIds|languages|locales|genders|Statuses|Years|finalUrls|videos|specialAdCategories|specialAdCategoryCountries|publisherPlatforms|Positions|devicePlatforms)$/i.test(field.path);
+  const booleanField = typeof field.value === "boolean" || field.path === "campaign.brandGuidelinesEnabled" || field.path.startsWith("campaign.assetAutomation.") || field.path.endsWith(".deviceExpansion") || field.path.startsWith("adSets[0].advantageAudience.");
+  const numberField = typeof field.value === "number" || /(?:budget\\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(field.path);
+  const choices = field.options?.length ? field.options : (field.constraints?.acceptedValues ?? []).map((value) => ({ value, label: value.replaceAll("_", " ") }));
+  const [value, setValue] = useState<DraftEditorValue>(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
+
+  useEffect(() => {
+    setValue(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
+  }, [field.path, field.value, arrayField]);
+
+  if (!field.editable || (field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length)) return null;
+
+  const save = () => {
+    if (arrayField) {
+      const values = Array.isArray(value) ? value : String(value).split(String.fromCharCode(10)).map((item) => item.trim()).filter(Boolean);
+      onSave(values);
+    } else if (booleanField) {
+      onSave(value === true || value === "true");
+    } else if (numberField) {
+      const parsed = typeof value === "number" ? value : Number(value);
+      onSave(String(value).trim() === "" || !Number.isFinite(parsed) ? null : parsed);
+    } else {
+      onSave(String(value));
+    }
+  };
+
+  return (
+    <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
+      {choices.length > 0 ? (
+        <select
+          multiple={arrayField}
+          size={arrayField ? Math.min(5, Math.max(2, choices.length)) : 1}
+          value={arrayField ? (Array.isArray(value) ? value : []) : String(value)}
+          onChange={(event) => setValue(arrayField ? Array.from(event.currentTarget.selectedOptions, (option) => option.value) : event.currentTarget.value)}
+          className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800"
+        >
+          {!arrayField && <option value="">Choose an option…</option>}
+          {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      ) : arrayField ? (
+        <textarea
+          rows={3}
+          value={Array.isArray(value) ? value.join(String.fromCharCode(10)) : String(value)}
+          onChange={(event) => setValue(event.currentTarget.value)}
+          placeholder="Enter one value per line"
+          className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800"
+        />
+      ) : booleanField ? (
+        <select value={String(value)} onChange={(event) => setValue(event.currentTarget.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800">
+          <option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option>
+        </select>
+      ) : numberField ? (
+        <input type="number" step="any" value={String(value)} onChange={(event) => setValue(event.currentTarget.value === "" ? "" : Number(event.currentTarget.value))} className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800" />
+      ) : (
+        <input type="text" value={String(value)} onChange={(event) => setValue(event.currentTarget.value)} className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800" />
+      )}
+      {arrayField && choices.length > 0 && <p className="mt-1 text-[9px] text-slate-500">Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.</p>}
+      <div className="mt-2 flex justify-end">
+        <button type="button" onClick={save} disabled={saving} className="rounded-md bg-blue-600 px-3 py-1.5 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+          {saving ? "Saving…" : field.requiresConfirmation ? "Confirm and save" : "Save field"}
+        </button>
+      </div>
+    </div>
+  );
+}
 export default function OnboardingAiCampaignPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
@@ -690,33 +766,11 @@ export default function OnboardingAiCampaignPage() {
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
                                       {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.map((value) => resourceOptions.find((option) => option.value === value)?.label ?? value).join(", ") : "No items yet") : resourceOptions.find((option) => option.value === String(item.value))?.label ?? String(item.value)}
                                     </p>
-                                    {item.editable && resourceOptions.length > 0 && (
-                                      <div className="mt-2">
-                                        <label className="mb-1 block text-[10px] font-semibold text-slate-600">
-                                          {Array.isArray(item.value) ? "Select one or more provider resources" : "Select a provider resource"}
-                                        </label>
-                                        <select
-                                          multiple={Array.isArray(item.value)}
-                                          size={Array.isArray(item.value) ? Math.min(5, Math.max(2, resourceOptions.length)) : 1}
-                                          value={Array.isArray(item.value) ? item.value : item.value === null ? "" : String(item.value)}
-                                          onChange={(event) => {
-                                            const nextValue = Array.isArray(item.value)
-                                              ? Array.from(event.currentTarget.selectedOptions, (option) => option.value)
-                                              : event.currentTarget.value || null;
-                                            void saveProviderDraftField(provider, item.path, nextValue);
-                                          }}
-                                          disabled={providerDraftSavingPath === item.path}
-                                          className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800 disabled:opacity-60"
-                                        >
-                                          {!Array.isArray(item.value) && <option value="">Choose a resource…</option>}
-                                          {resourceOptions.map((option) => (
-                                            <option key={option.value} value={option.value}>{option.label}</option>
-                                          ))}
-                                        </select>
-                                        {Array.isArray(item.value) && <p className="mt-1 text-[9px] text-slate-500">Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.</p>}
-                                        {providerDraftSavingPath === item.path && <p className="mt-1 text-[10px] text-blue-700">Saving selection…</p>}
-                                      </div>
-                                    )}
+                                    <ProviderDraftFieldEditor
+                                      field={item}
+                                      saving={providerDraftSavingPath === item.path}
+                                      onSave={(nextValue) => void saveProviderDraftField(provider, item.path, nextValue)}
+                                    />
                                     {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                     {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
                                   </div>

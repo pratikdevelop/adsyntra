@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/ai-campaign-setup
+      - feature/ai-campaign-setup-production-hardening
     paths:
       - "api/src/ai-campaign-setup/**"
       - "api/src/campaign-capabilities/**"
@@ -27,6 +28,7 @@ on:
   pull_request:
     branches:
       - main
+      - feature/ai-campaign-setup
     paths:
       - "api/src/ai-campaign-setup/**"
       - "api/src/campaign-capabilities/**"
@@ -71,6 +73,22 @@ jobs:
       - name: Run focused AI campaign setup regression suite
         working-directory: api
         run: npm run test:ai-campaign-setup
+      - name: Focused provider-draft handoff typecheck
+        working-directory: api
+        run: >-
+          npx tsc --ignoreConfig --noEmit --skipLibCheck --strict
+          --target ES2022 --module NodeNext --moduleResolution NodeNext
+          --types node
+          src/ai-campaign-setup/mapping/provider-draft.handoff.ts
+          src/ai-campaign-setup/mapping/provider-draft.handoff.test.ts
+      - name: Full API typecheck (existing repository diagnostics tracked)
+        working-directory: api
+        continue-on-error: true
+        run: npm run typecheck
+      - name: Full API production build (existing repository diagnostics tracked)
+        working-directory: api
+        continue-on-error: true
+        run: npm run build
 
   frontend:
     name: Saved AI draft page lint

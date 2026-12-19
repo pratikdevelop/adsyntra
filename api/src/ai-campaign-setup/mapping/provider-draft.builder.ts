@@ -1324,7 +1324,7 @@ export function bindSelectedAccountToProviderDraft(
   const nextStatus = draft.status === "PREVIEW_ONLY" ? "PREVIEW_ONLY" : "CONFIGURING";
 
   const previousAccountId = draft.fields.find((item) => item.path === "campaign.providerAccountId")?.value;
-  const accountChanged = hasDraftValue(previousAccountId) && previousAccountId !== account.accountId.trim();
+  const accountChanged = hasDraftValue(previousAccountId ?? null) && previousAccountId !== account.accountId.trim();
   const normalizedCurrency = account.currency?.trim().toUpperCase() ?? "";
   const validCurrency = /^[A-Z]{3}$/.test(normalizedCurrency);
   const normalizedTimezone = account.timezone?.trim() ?? "";

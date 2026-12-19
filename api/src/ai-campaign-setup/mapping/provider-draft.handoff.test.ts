@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildProviderDraftValidationRequest, ProviderDraftHandoffError } from "./provider-draft.handoff.js";
+import { buildProviderDraftValidationRequest, normalizeOnboardingProviderSelection, ProviderDraftHandoffError } from "./provider-draft.handoff.js";
 import type { AiCampaignBlueprint } from "../ai-campaign-setup.types.js";
 import type { AiProviderCampaignDrafts, ProviderCampaignDraft } from "./provider-draft.builder.js";
 
@@ -99,4 +99,9 @@ test("rejects provider draft that is not ready for provider preflight", () => {
     () => buildProviderDraftValidationRequest({ blueprint, providerDrafts: drafts(blocked), providers: ["googleAds"] }),
     (error: unknown) => error instanceof ProviderDraftHandoffError && error.fieldPaths.includes("campaign.conversionAction"),
   );
+});
+
+test("normalizes saved onboarding provider keys to campaign provider keys", () => {
+  assert.deepEqual(normalizeOnboardingProviderSelection(["google", "meta", "google"]), ["googleAds", "metaAds"]);
+  assert.deepEqual(normalizeOnboardingProviderSelection([]), []);
 });

@@ -252,7 +252,6 @@ async function enrichSelectedAccountDraft(
     metaLookup(context, `${context.adAccountId}/adspixels`, "id,name,last_fired_time,creation_time", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/customconversions`, "id,name,custom_event_type,event_source_id,event_source_type,is_archived,is_unavailable", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/customaudiences`, "id,name,subtype,operation_status,delivery_status", 200).catch(() => []),
-    metaLookup(context, `${context.adAccountId}/saved_audiences`, "id,name", 200).catch(() => []),
   ]);
   const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
   const metaExcludedValue = draftFieldValue(draft, "adSets[0].targeting.excludedGeoLocations");
@@ -291,14 +290,10 @@ async function enrichSelectedAccountDraft(
     .map((item) => ({ value: item.id, label: item.username ? `@${item.username}` : item.name || `Instagram ${item.id}` }));
   const customAudienceOptions = customAudiences.filter((item) => item.id && !["DELETED", "ARCHIVED"].includes(String(item.operation_status ?? "").toUpperCase()))
     .map((item) => ({ value: String(item.id), label: String(item.name ?? "Meta Custom Audience") }));
-  const savedAudienceOptions = savedAudiences.filter((item) => item.id)
-    .map((item) => ({ value: String(item.id), label: String(item.name ?? "Meta Saved Audience") }));
-  const audienceOptions = [...customAudienceOptions, ...savedAudienceOptions];
   let next = applyProviderDraftLookupOptions(draft, [
     { fieldPath: "ads[0].identity.pageId", options: pageOptions, defaultValue: preferredPage, note: discovery.pages.message },
     { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
     { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
-    { fieldPath: "adSets[0].targeting.audiences", options: audienceOptions, defaultValue: [], note: "Custom and Saved Audiences returned by the selected Meta Ad Account." },
     { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed included locations. Review exact geography before selection." },
     { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed exclusions. Review exact geography before selection." },
     { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: [], autoSelectSingle: false, note: "Locale IDs returned by Meta adlocale targeting search. Select intended languages; IDs are converted to numeric provider locale IDs for the Ad Set DTO." },
@@ -324,9 +319,11 @@ async function enrichSelectedAccountDraft(
     { value: "CONTACT", label: "Contact · Standard event" },
     { value: "SUBSCRIBE", label: "Subscribe · Standard event" },
     { value: "START_TRIAL", label: "Start trial · Standard event" },
-    ...pixelCustomConversions.filter((item) => item.custom_event_type && !item.is_archived && !item.is_unavailable)
-      .map((item) => ({ value: String(item.custom_event_type), label: `${String(item.name ?? "Custom conversion")} · Custom conversion` })),
   ].filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+  const customConversionOptions = pixelCustomConversions
+    .filter((item) => item.id && !item.is_archived && !item.is_unavailable)
+    .map((item) => ({ value: String(item.id), label: `${String(item.name ?? "Custom conversion")} · Custom Conversion` }))
+    .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   const objective = String(draftFieldValue(next, "campaign.objective") ?? "");
   const preferredEvent = objective === "OUTCOME_SALES" ? "PURCHASE" : objective === "OUTCOME_LEADS" ? "LEAD" : undefined;
   let billingOptions: DraftResourceOption[] = [];
@@ -343,6 +340,7 @@ async function enrichSelectedAccountDraft(
   next = applyProviderDraftLookupOptions(next, [
     { fieldPath: "ads[0].destination.instantFormId", options: formOptions, defaultValue: soleOption(formOptions), note: "Active lead forms owned by the selected Facebook Page." },
     { fieldPath: "ads[0].measurement.conversionEvent", options: eventOptions, defaultValue: eventOptions.some((item) => item.value === preferredEvent) ? preferredEvent : undefined, note: "Standard events and custom-conversion event types returned by Meta. Pixel existence does not prove event delivery." },
+    { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: soleOption(customConversionOptions), note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
   return applyMetaDraftRecommendations(next, blueprint, dailyBudget);

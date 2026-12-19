@@ -293,13 +293,18 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
 
     const missingValue = item.value === null || (Array.isArray(item.value) && item.value.length === 0);
     const errors = getConstraintErrors(item.value, item.constraints);
+    const accountLookup = item.requirement === "ACCOUNT_LOOKUP_REQUIRED";
     return {
       ...item,
       required: item.appliesWhen.required ?? true,
-      state: missingValue ? "MISSING" : errors.length ? "INVALID" : "PROPOSED",
+      state: missingValue
+        ? accountLookup ? "LOOKUP_PENDING" : "MISSING"
+        : errors.length ? "INVALID" : accountLookup ? "RESOLVED" : "PROPOSED",
       blocking: (item.appliesWhen.required ?? true) && missingValue || errors.length > 0,
-      editable: item.resource !== "ASSET" && item.requirement !== "SYSTEM_DERIVED" &&
-        item.requirement !== "ACCOUNT_LOOKUP_REQUIRED" && item.requirement !== "UNSUPPORTED",
+      editable: accountLookup
+        ? Boolean(item.options?.length)
+        : item.resource !== "ASSET" && item.requirement !== "SYSTEM_DERIVED" &&
+          item.requirement !== "UNSUPPORTED",
       ...(errors.length ? { validationMessages: errors } : { validationMessages: undefined }),
     };
   });

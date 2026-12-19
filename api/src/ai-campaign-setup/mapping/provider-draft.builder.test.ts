@@ -57,6 +57,15 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
+  const politicalDeclaration = fieldByPath(search, "campaign.containsEuPoliticalAdvertising");
+  assert.equal(politicalDeclaration.requirement, "ADVERTISER_REQUIRED");
+  assert.equal(politicalDeclaration.required, true);
+  assert.equal(politicalDeclaration.value, null);
+  assert.equal(politicalDeclaration.blocking, true);
+  assert.deepEqual(politicalDeclaration.constraints?.acceptedValues, [
+    "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    "CONTAINS_EU_POLITICAL_ADVERTISING",
+  ]);
   assert.equal(fieldByPath(search, "locations.geoTargetConstants").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.ok(fieldByPath(search, "campaign.biddingStrategy").constraints?.acceptedValues?.length);
   assert.equal(fieldByPath(search, "campaign.biddingOptions.targetCpa").required, false);
@@ -67,6 +76,32 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
 });
 
+
+test("requires an explicit Google political advertising declaration and records advertiser confirmation", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+
+  const declared = updateProviderDraftField(
+    draft,
+    "campaign.containsEuPoliticalAdvertising",
+    "CONTAINS_EU_POLITICAL_ADVERTISING",
+  );
+  const declaration = fieldByPath(declared, "campaign.containsEuPoliticalAdvertising");
+  assert.equal(declaration.value, "CONTAINS_EU_POLITICAL_ADVERTISING");
+  assert.equal(declaration.source, "USER_INPUT");
+  assert.equal(declaration.requiresConfirmation, false);
+  assert.equal(declaration.blocking, false);
+});
 
 test("marks provider copy invalid when provider character constraints are exceeded", () => {
   const blueprint = fixture();

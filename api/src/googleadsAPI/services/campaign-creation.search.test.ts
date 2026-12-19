@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildGoogleAdsSearchCampaignOperation,
   GoogleAdsCreationError,
+  validateGoogleEuPoliticalAdvertisingStatus,
 } from "./campaign-creation.js";
 import type { GoogleAdsCreationContext } from "../../interfaces/campaign-creation.js";
 
@@ -79,5 +80,26 @@ test("rejects an invalid Google Search political-advertising declaration", () =>
     }, -2),
     (error: unknown) => error instanceof GoogleAdsCreationError &&
       error.statusCode === 400,
+  );
+});
+
+test("Google Search, Display, Performance Max and generic flows share a strict EU declaration validator", () => {
+  assert.equal(
+    validateGoogleEuPoliticalAdvertisingStatus("DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "Search"),
+    "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+  );
+  assert.equal(
+    validateGoogleEuPoliticalAdvertisingStatus("CONTAINS_EU_POLITICAL_ADVERTISING", "Display"),
+    "CONTAINS_EU_POLITICAL_ADVERTISING",
+  );
+  assert.throws(
+    () => validateGoogleEuPoliticalAdvertisingStatus(undefined, "Performance Max"),
+    (error: unknown) => error instanceof GoogleAdsCreationError &&
+      error.statusCode === 400 &&
+      error.message.includes("declaration is required"),
+  );
+  assert.throws(
+    () => validateGoogleEuPoliticalAdvertisingStatus("UNKNOWN", "Search"),
+    GoogleAdsCreationError,
   );
 });

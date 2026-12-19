@@ -2742,7 +2742,7 @@ function CampaignBuilder({
   const [googleLanguageResources, setGoogleLanguageResources] = useState<GoogleAdsLookupOption[]>([]);
   const [googleTargetCpa, setGoogleTargetCpa] = useState(prefill.googleTargetCpa);
   const [googleTargetRoas, setGoogleTargetRoas] = useState(prefill.googleTargetRoas);
-  const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState("");
+  const [googleAdGroupUserLists, setGoogleAdGroupUserLists] = useState(prefill.googleAdGroupUserLists);
   const [googleImpressionSharePercent, setGoogleImpressionSharePercent] =
     useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleImpressionSharePercent);
   const [googleImpressionShareLocation, setGoogleImpressionShareLocation] =
@@ -2878,9 +2878,9 @@ function CampaignBuilder({
   const [metaAudienceInterestIds, setMetaAudienceInterestIds] =
     useState("");
   const [metaIncludedCustomAudienceIds, setMetaIncludedCustomAudienceIds] =
-    useState("");
+    useState(prefill.metaIncludedCustomAudienceIds);
   const [metaExcludedCustomAudienceIds, setMetaExcludedCustomAudienceIds] =
-    useState("");
+    useState(prefill.metaExcludedCustomAudienceIds);
 
   // Google child structure: standard Ad Group or Performance Max Asset Group.
   const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName);
@@ -3975,6 +3975,7 @@ function CampaignBuilder({
     isSignedIn,
     metaDestinationType,
     metaPageId,
+    metaPageOptions,
   ]);
 
   useEffect(() => {

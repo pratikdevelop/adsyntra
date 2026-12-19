@@ -179,17 +179,19 @@ export function evaluateCampaignCapabilityPreflight(
       checks.push({
         id: "google-eu-political-declarations",
         label: "Existing campaign EU political-advertising declarations",
-        status: "blocked",
-        message: input.googleUndeclaredCampaignsMessage ||
-          `Google Ads reports ${input.googleUndeclaredCampaignsCount ?? "one or more"} existing campaigns without an EU political-advertising declaration. Declare them in Google Ads before using campaign management mutations.`,
+        status: "warning",
+        message: (input.googleUndeclaredCampaignsMessage ||
+          `Google Ads reports ${input.googleUndeclaredCampaignsCount ?? "one or more"} existing campaigns without an EU political-advertising declaration.`) +
+          " This does not block creating a new campaign with its own declaration. It must be resolved before changing location or proximity targeting on the affected existing campaigns.",
       });
     } else {
       checks.push({
         id: "google-eu-political-declarations",
         label: "Existing campaign EU political-advertising declarations",
-        status: "unverified",
-        message: input.googleUndeclaredCampaignsMessage ||
-          "AdSyntra could not verify the selected account's existing campaign declarations. Resolve this check before campaign creation.",
+        status: "warning",
+        message: (input.googleUndeclaredCampaignsMessage ||
+          "AdSyntra could not verify the selected account's existing campaign declarations.") +
+          " New campaign creation is still checked against its own declaration; verify this inventory before editing geographic targeting on existing campaigns.",
       });
     }
   }

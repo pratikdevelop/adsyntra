@@ -125,7 +125,8 @@ function buildCreativeSaveRecord(input: {
 router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  const runId = typeof runId === "string" ? runId : "";
+  if (!runId || !Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
 
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
@@ -144,7 +145,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
 
   try {
     const run = await OnboardingRunModel.findOne({
-      _id: req.params.runId,
+      _id: runId,
       clerkUserId,
       mode: "beginner",
     }).exec();
@@ -171,7 +172,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const staleBefore = new Date(Date.now() - ONBOARDING_CREATIVE_GENERATION_LEASE_MS);
     const claimedRun = await OnboardingRunModel.findOneAndUpdate(
       {
-        _id: req.params.runId,
+        _id: runId,
         clerkUserId,
         mode: "beginner",
         "aiCampaignDraft": { $exists: true, $ne: null },
@@ -197,7 +198,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
 
     if (!claimedRun) {
       const latestRun = await OnboardingRunModel.findOne({
-        _id: req.params.runId,
+        _id: runId,
         clerkUserId,
       }).lean().exec();
       const latestDraft = asRecord(latestRun?.aiCampaignDraft);
@@ -348,7 +349,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     };
     const savedRun = await OnboardingRunModel.findOneAndUpdate(
       {
-        _id: req.params.runId,
+        _id: runId,
         clerkUserId,
         "aiCampaignDraft.creativeGeneration.requestId": requestId,
         "aiCampaignDraft.creativeGeneration.status": "GENERATING",
@@ -386,7 +387,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     if (generationClaimed) {
       await OnboardingRunModel.findOneAndUpdate(
         {
-          _id: req.params.runId,
+          _id: runId,
           clerkUserId,
           "aiCampaignDraft.creativeGeneration.requestId": requestId,
           "aiCampaignDraft.creativeGeneration.status": "GENERATING",
@@ -420,7 +421,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
 router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
 
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
@@ -450,7 +451,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
 
   try {
     const run = await OnboardingRunModel.findOne({
-      _id: req.params.runId,
+      _id: runId,
       clerkUserId,
       mode: "beginner",
     }).exec();
@@ -462,7 +463,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
       return sendError(res, 409, "Generate the AI creative before editing or approving it.");
     }
 
-    const updatedCreative = {
+    const updatedCreative: Record<string, unknown> = {
       ...existingCreative,
       ...edits,
       status: body.status === "APPROVED"
@@ -484,7 +485,7 @@ router.patch("/runs/:runId/ai-creative", async (req: Request, res: Response) => 
     const updatedDraft = { ...savedDraft, aiCreative: updatedCreative };
     const savedRun = await OnboardingRunModel.findOneAndUpdate(
       {
-        _id: req.params.runId,
+        _id: runId,
         clerkUserId,
         updatedAt: run.updatedAt,
       },

@@ -187,7 +187,7 @@ async function normalizeOnboardingGoogleImage(
       throw new Error(`The selected ${fieldType} is too small after cropping. At least ${target.minWidth}×${target.minHeight} retained pixels are required.`);
     }
   }
-  const baseName = fileName.replace(/\\.[^/.]+$/, "") || "campaign-image";
+  const baseName = fileName.replace(/\.[^/.]+$/, "") || "campaign-image";
   const extension = target.brandMark ? "png" : "jpg";
   const normalizedFileName = `${baseName}-${fieldType.toLowerCase()}-google.${extension}`;
   const pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 })
@@ -230,7 +230,7 @@ async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
   }
   return {
     buffer: normalized,
-    fileName: (fileName.replace(/\\.[^/.]+$/, "") || "campaign-image") + "-meta.jpg",
+    fileName: (fileName.replace(/\.[^/.]+$/, "") || "campaign-image") + "-meta.jpg",
     mimeType: "image/jpeg",
     sizeBytes: normalized.length,
   };

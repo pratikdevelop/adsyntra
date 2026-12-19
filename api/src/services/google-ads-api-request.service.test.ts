@@ -49,7 +49,7 @@ test("Google access token normalization strips an optional Bearer prefix", () =>
   assert.equal(normalizeGoogleOAuthAccessToken(null), "");
 });
 
-test("ListAccessibleCustomers sends an explicit OAuth Bearer header and developer token", async () => {
+test("ListAccessibleCustomers sends OAuth Bearer auth and omits the sunset developer-token header", async () => {
   let requestUrl = "";
   let requestHeaders: HeadersInit | undefined;
   const result = await listAccessibleGoogleAdsCustomers(
@@ -67,7 +67,7 @@ test("ListAccessibleCustomers sends an explicit OAuth Bearer header and develope
   const headers = new Headers(requestHeaders);
   assert.equal(requestUrl, "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers");
   assert.equal(headers.get("authorization"), "Bearer test-access-token");
-  assert.equal(headers.get("developer-token"), "test-developer-token");
+  assert.equal(headers.get("developer-token"), null);
   assert.deepEqual(result.resourceNames, ["customers/1234567890"]);
 });
 
@@ -116,7 +116,7 @@ test("Google Ads REST helper rejects an empty token before making a request", as
 });
 
 
-test("Google Ads REST helper omits the sunset developer-token header when not configured", async () => {
+test("Google Ads REST helper omits the sunset developer-token header even when a legacy value is supplied", async () => {
   let capturedHeaders: Headers | null = null;
   const result = await requestGoogleAdsJson<{ resourceNames?: string[] }>({
     url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",

@@ -609,7 +609,17 @@ function metaFields(
     }),
     field("campaign.specialAdCategories", "Applicable Special Ad Categories", "CAMPAIGN", "ADVERTISER_REQUIRED", [], {
       required: true,
-      constraints: { minItems: 1, acceptedValues: ["HOUSING", "EMPLOYMENT", "CREDIT", "ISSUES_ELECTIONS_POLITICS"] },
+      constraints: {
+        minItems: 1,
+        acceptedValues: [
+          "HOUSING",
+          "EMPLOYMENT",
+          "CREDIT",
+          "ISSUES_ELECTIONS_POLITICS",
+          "FINANCIAL_PRODUCTS_SERVICES",
+          "ONLINE_GAMBLING_AND_GAMING",
+        ],
+      },
       appliesWhen: { fieldPath: "campaign.specialAdCategoryDeclaration", equals: "CATEGORIES_APPLY" },
       note: "Choose only the categories that actually apply to the advertised offer. Category-specific targeting restrictions must be enforced.",
     }),

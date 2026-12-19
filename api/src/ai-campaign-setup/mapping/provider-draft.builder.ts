@@ -749,32 +749,20 @@ function metaFields(
       appliesWhen: { fieldPath: "adSets[0].advantageAudience.enabled", equals: true, required: false },
       note: "Optional Advantage+ age suggestion, not a hard targeting restriction. Must be an advertiser choice.",
     }),
-    field("adSets[0].promotedObject.pageId", "Promoted Page resource", "AD_SET", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: destination === "INSTANT_FORM",
-      note: "The provider Ad Set promoted_object requires the Page ID for Page-owned Instant Form lead generation. Resolve it from the selected Page; never use AI output.",
-    }),
-    field("adSets[0].promotedObject.pixelId", "Promoted Pixel / Dataset resource", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
-      note: "Resolve the selected account-owned Pixel/Dataset from the same verified measurement resource used by the campaign.",
-    }),
-    field("adSets[0].promotedObject.customEventType", "Promoted conversion event", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
-      note: "Resolve a provider-supported conversion event or Custom Conversion for this Ad Account and Pixel/Dataset.",
-    }),
     field("ads[0].identity.pageId", "Facebook Page identity", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
-      note: "Resolve a Page the authenticated user can advertise for.",
+      note: "Resolve a Page the authenticated user can advertise for. The selected Page also populates Ad Set promoted_object.page_id when the objective/destination requires it.",
     }),
     field("ads[0].identity.instagramActorId", "Instagram identity", "CREATIVE", "ACCOUNT_LOOKUP_REQUIRED", null, {
       note: "Resolve an eligible linked identity when required by the selected placement.",
     }),
     field("ads[0].measurement.pixelOrDatasetId", "Pixel / Dataset", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
-      note: "Resolve an eligible account-owned Pixel/Dataset for website conversion use cases. Existence does not prove event health.",
+      note: "Resolve an eligible account-owned Pixel/Dataset for website conversion use cases. The provider mapper places it in Ad Set promoted_object.pixel_id; existence does not prove event health.",
     }),
     field("ads[0].measurement.conversionEvent", "Conversion event", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: destination === "WEBSITE" && resolution.selectedOptimizationIntent === "OFFSITE_CONVERSIONS",
-      note: "Resolve an event or Custom Conversion supported by the selected account and objective.",
+      note: "Resolve an event or Custom Conversion supported by the selected account and objective. The provider mapper places the chosen event in Ad Set promoted_object.custom_event_type where required.",
     }),
     field("ads[0].destination.url", "Website destination URL", "AD", "ADVERTISER_REQUIRED", destination === "WEBSITE" ? blueprint.businessProfile.websiteUrl : null, {
       required: destination === "WEBSITE",
@@ -998,7 +986,7 @@ function applyProviderDraftCrossFieldRules(
     const ageMax = valueOf("adSets[0].targeting.ageMax");
     const advantageAgeMin = valueOf("adSets[0].targeting.advantageAgeRangeMin");
     const advantageAgeMax = valueOf("adSets[0].targeting.advantageAgeRangeMax");
-    const validateAgePair = (minPath: string, maxPath: string, min: ProviderDraftFieldValue, max: ProviderDraftFieldValue) => {
+    const validateAgePair = (maxPath: string, min: ProviderDraftFieldValue, max: ProviderDraftFieldValue) => {
       const invalid = typeof min === "number" && typeof max === "number" && min > max;
       updateField(maxPath, (item) => {
         const existingMessages = item.validationMessages?.filter((message) =>
@@ -1024,13 +1012,8 @@ function applyProviderDraftCrossFieldRules(
         };
       });
     };
-    validateAgePair("adSets[0].targeting.ageMin", "adSets[0].targeting.ageMax", ageMin, ageMax);
-    validateAgePair(
-      "adSets[0].targeting.advantageAgeRangeMin",
-      "adSets[0].targeting.advantageAgeRangeMax",
-      advantageAgeMin,
-      advantageAgeMax,
-    );
+    validateAgePair("adSets[0].targeting.ageMax", ageMin, ageMax);
+    validateAgePair("adSets[0].targeting.advantageAgeRangeMax", advantageAgeMin, advantageAgeMax);
 
     const categoryDeclaration = valueOf("campaign.specialAdCategoryDeclaration");
     if (categoryDeclaration === "CATEGORIES_APPLY") {

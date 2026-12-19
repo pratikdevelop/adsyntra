@@ -92,7 +92,7 @@ interface ProviderDraftFieldView {
   required: boolean;
   blocking: boolean;
   editable: boolean;
-  constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; acceptedValues?: string[]; note?: string };
+  constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; minValue?: number; maxValue?: number; acceptedValues?: string[]; note?: string };
   requiresConfirmation?: boolean;
   validationMessages?: string[];
   note?: string;
@@ -530,10 +530,12 @@ export default function OnboardingAiCampaignPage() {
                                 const isBoolean =
                                   item.path === "campaign.brandGuidelinesEnabled" ||
                                   item.path.endsWith(".deviceExpansion") ||
+                                  item.path.startsWith("adSets[0].advantageAudience.") ||
                                   item.path === "campaign.networkSettings.targetSearchNetwork" ||
                                   item.path === "campaign.networkSettings.targetContentNetwork";
-                                const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor)$/.test(item.path);
+                                const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax)$/.test(item.path);
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
+                                const isDateTime = item.path.endsWith("startTime") || item.path.endsWith("endTime");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];
                                 const fieldValue = item.value === null
                                   ? ""
@@ -612,8 +614,9 @@ export default function OnboardingAiCampaignPage() {
                                         ) : (
                                           <input
                                             name="fieldValue"
-                                            type={isNumber ? "number" : isDate ? "date" : "text"}
-                                            min={isNumber ? "0" : undefined}
+                                            type={isNumber ? "number" : isDateTime ? "datetime-local" : isDate ? "date" : "text"}
+                                            min={isNumber ? String(item.constraints?.minValue ?? 0) : undefined}
+                                            max={isNumber && item.constraints?.maxValue !== undefined ? String(item.constraints.maxValue) : undefined}
                                             step={isNumber ? "any" : undefined}
                                             defaultValue={fieldValue}
                                             className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"

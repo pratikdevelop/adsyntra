@@ -89,6 +89,51 @@ This allowlist is a source-code guard, not a claim that every connected Meta acc
 6. Existing onboarding runs with a saved pre-provider-draft blueprint are backfilled deterministically from their stored blueprint/capability snapshot on the next canonical draft request; this does not consume another LLM generation.
 6. The existing global create routes and provider-specific creation services remain the only path to provider resource creation. New campaigns stay paused and require the existing confirmation gates.
 
+## Implementation audit update — 2026-12-19
+
+This addendum records the current PR #26 provider-draft implementation review. It does not mark a provider path production-verified.
+
+### Official documentation updates checked on 2026-12-19
+
+- Google Ads v26 Search campaign guide: https://developers.google.com/google-ads/api/docs/campaigns/search-campaigns/getting-started
+- Google Ads Demand Gen creation and channel controls:
+  - https://developers.google.com/google-ads/api/docs/demand-gen/create-campaign
+  - https://developers.google.com/google-ads/api/docs/demand-gen/channel-controls
+- Google Ads Demand Gen overview: https://developers.google.com/google-ads/api/docs/demand-gen/overview
+- Meta Marketing API v27 Campaign reference: https://developers.facebook.com/docs/marketing-api/reference/adcampaigngroup/
+- Meta Marketing API v27 Ad Set reference: https://developers.facebook.com/docs/graph-api/reference/ad-campaign/
+- Meta Marketing API v27 Ad Creative reference: https://developers.facebook.com/docs/marketing-api/reference/adcreative/
+- Meta Graph API changelog / version lifecycle: https://developers.facebook.com/docs/graph-api/changelog/v27.0
+
+Meta's live public reference currently includes `ONLINE_GAMBLING_AND_GAMING` and `FINANCIAL_PRODUCTS_SERVICES` in the campaign `special_ad_categories` enum as well as the commonly listed housing/employment/credit/issues-election-politics values. The onboarding draft now exposes the full category set already accepted by AdSyntra's Meta prerequisite policy. Country/category eligibility still must be checked against the configured API version and the selected country.
+
+### PR #26 changes in this review slice
+
+- Provider-draft and provider-gateway Meta objective/optimization/destination/format/buying-type checks now share the same fail-closed candidate function. The supported live candidate set remains Auction + Single Image + the five exact allowlisted combinations listed above.
+- Duplicate provider field paths now fail closed as `BLOCKED`; a duplicate Performance Max EU political declaration field was removed.
+- Meta draft now separates included and excluded locations and their separate account-resolved geo resources. It also exposes optional `location_types` rather than treating all presence behaviours as interchangeable.
+- Meta manual publisher/position choices were aligned to the server prerequisite allowlist for the pinned v26.0 application baseline. Threads and WhatsApp placement controls were removed from the onboarding draft because the current prerequisite service rejects those platforms.
+- Meta draft coverage includes Ad Set/Ad/Creative names, account-owned audience/locale/detailed-targeting lookup requirements, policy-conditional demographic inputs, Advantage+ controls, and date/lifetime-budget cross-field checks.
+- Special Ad Category choices now include `FINANCIAL_PRODUCTS_SERVICES` and `ONLINE_GAMBLING_AND_GAMING`, consistent with the existing server prerequisite categories and the current official Meta Campaign reference.
+- Regression test cases were added for unique field paths across Google Search/Display/Performance Max and Meta; Meta name fields; Special Ad Category/demographic behavior; account-owned lookup fields; included/excluded geography; v26 placement options; date ordering; lifetime budget end time; Advantage+ age ranges; and the shared Meta live-create allowlist.
+
+### Production boundary that remains
+
+The current onboarding provider draft is still **planning/review data**: `providerMutationAllowed=false` and `canCreateCampaign=false`. The existing authenticated Campaign Capability Preflight route accepts a validated provider configuration and performs account/permission/prerequisite checks, but the onboarding field envelope does not yet have a complete, tested round-trip mapper into `CreateCampaignRequest.providers.*.configuration`. The onboarding UI also does not yet resolve all required account-owned options into those fields after account selection.
+
+Before enabling provider operations from AI drafts, implement and verify:
+
+1. A typed, provider-specific draft-to-create-configuration mapper for every live-enabled campaign type. It must round-trip every field without loss and convert display values to provider formats (e.g. Meta numeric gender IDs, location-resource objects and minor currency units).
+2. Authenticated account/resource resolution for selected Google customer / Meta Ad Account, Page, Instagram identity, Pixel/Dataset, event/Custom Conversion, Instant Form, geo resources, eligible audiences, locale IDs, account currency/timezone and other required resources. IDs must be verified as accessible to the authenticated user and selected account.
+3. A post-connection onboarding continuation that fills lookup-only fields, preserves the user-edited draft and shows unresolved inputs without allowing free-text resource IDs.
+4. A read-only local/registry preflight followed by actual Google `validate_only` for Google-supported campaign create operations. Keep the Meta validation/prerequisite gate read-only and fail closed when the API does not provide a non-mutating validation path for a particular resource operation.
+5. A separate, explicit approval flow for live creation. Campaign and every child resource must be PAUSED; creation retries must be idempotent and provider resource IDs must come only from provider responses.
+6. Authorised provider test-account verification for each live-enabled campaign type, plus tests for failure/partial failure, duplicate retry, missing resources, permissions, policy restrictions and no accidental live mutation.
+
+### Meta API version decision
+
+The public Meta documentation is now at v27.0, while AdSyntra's configured integration and objective/optimization/billing compatibility matrix are pinned to v26.0. Keep v26.0 for this PR until the v27 change log is mapped into the request types, billing matrix, placement prerequisites, provider error handling and contract tests. Do not advertise the v27 docs as evidence that the v26 implementation supports every v27 field.
+
 ## Verification still required before production
 
 - Run API typecheck and the targeted AI Campaign Setup / Capability Registry / Meta creation tests in CI or a local checkout.

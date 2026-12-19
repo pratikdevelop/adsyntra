@@ -9948,6 +9948,12 @@ function CampaignBuilder({
               name: campaignName.trim(),
               biddingStrategy,
               containsEuPoliticalAdvertising: googleEuPoliticalStatus as Exclude<GoogleEuPoliticalStatus, "">,
+              ...(googleStartDate ? { startDate: googleStartDate } : {}),
+              ...(googleEndDate ? { endDate: googleEndDate } : {}),
+              networkSettings: {
+                targetSearchNetwork: googleSearchPartners,
+                targetContentNetwork: googleDisplayExpansion,
+              },
               ...(Object.keys(biddingOptions).length > 0 && {
                 biddingOptions,
               }),

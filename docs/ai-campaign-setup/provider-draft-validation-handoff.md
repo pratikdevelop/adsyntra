@@ -40,6 +40,16 @@ The endpoint does not call a provider API, persist a Campaign, upload assets, or
 - Null optional values are omitted.
 - Prototype-polluting paths, duplicate leaves and conflicting parent/child paths are rejected.
 
+## Existing selected-account lookup coverage
+
+The source already has a substantial selected-account enrichment step; this follow-up does not replace it.
+
+- Google Ads: enabled conversion actions and account User Lists are retrieved through the selected Google customer context.
+- Meta Ads: eligible Facebook Pages, Instagram identities, Pixel/Dataset resources, custom conversions, active Instant Forms, Custom Audiences and Saved Audiences are retrieved through the selected Ad Account/Page context. Billing-event options are derived from the server-side objective/optimization matrix.
+- Selected account ID, account currency and time zone are bound from the user's active AdSyntra account record rather than supplied by the model.
+
+The next lookup slice should close remaining onboarding-specific gaps, especially Google/Meta included and excluded geo-resource selection and language/locale options. It should reuse the existing authenticated lookup services (Google geo-target suggestions and Meta location search), preserve user selections on refresh, and never accept free-text provider resource IDs. The main Campaign Builder already has separate lookup flows; the remaining task is to bring the same safe account-scoped resolution into the AI draft review experience where the provider draft marks a field as lookup-required.
+
 ## Known limitation
 
 This is the first handoff slice, not a declaration that every provider campaign type is production-ready. Each supported Google and Meta campaign type still needs a DTO-level round-trip fixture proving that every mapped field matches the actual create-service contract. Account-owned resource options must continue to come from authenticated, selected-account lookups. Provider validate-only testing requires authorised test accounts and must not be simulated with fabricated responses.

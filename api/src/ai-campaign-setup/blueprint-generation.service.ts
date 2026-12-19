@@ -9,6 +9,7 @@ import {
 import {
   AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
   AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
+  toGroqStrictJsonSchema,
 } from "./ai-campaign-setup.schema.js";
 import {
   type AiCampaignBlueprint,
@@ -27,11 +28,11 @@ import { buildAiProviderCampaignDrafts, type AiProviderCampaignDrafts } from "./
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
-const MAX_MODEL_EVIDENCE_SOURCES = 5;
+const MAX_MODEL_EVIDENCE_SOURCES = 3;
 const WEBSITE_RESEARCH_MAX_PAGES = 3;
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
 const GROQ_REQUEST_TIMEOUT_MS = 30_000;
-const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 2_500;
+const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 4_500;
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
@@ -103,25 +104,6 @@ function buildProfileEvidenceSummary(profile: BusinessProfile): string {
   return fields.filter(Boolean).join("\n").slice(0, 8_000);
 }
 
-
-function compactJsonSchema(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(compactJsonSchema);
-  if (!value || typeof value !== "object") return value;
-
-  const source = value as Record<string, unknown>;
-  const result: Record<string, unknown> = {};
-  for (const key of ["type", "enum", "required", "minimum", "maximum"] as const) {
-    if (source[key] !== undefined) result[key] = source[key];
-  }
-  if (source.properties && typeof source.properties === "object" && !Array.isArray(source.properties)) {
-    result.properties = Object.fromEntries(
-      Object.entries(source.properties as Record<string, unknown>)
-        .map(([key, child]) => [key, compactJsonSchema(child)]),
-    );
-  }
-  if (source.items !== undefined) result.items = compactJsonSchema(source.items);
-  return result;
-}
 
 function parseModelJson(raw: string): unknown {
   const trimmed = raw.trim()
@@ -202,9 +184,9 @@ export async function generateOnboardingAiCampaignDraft(
     .map((source) => ({
       ...source,
       title: source.title?.slice(0, 160) ?? null,
-      summary: source.summary.slice(0, 1_000),
+      summary: source.summary.slice(0, 600),
     }));
-  userInputSource.summary = profileSummary.slice(0, 2_800);
+  userInputSource.summary = profileSummary.slice(0, 1_800);
   const trustedEvidenceSources: AiCampaignSetupEvidenceSource[] = [
     userInputSource,
     ...websiteSources,
@@ -231,7 +213,7 @@ export async function generateOnboardingAiCampaignDraft(
     "Meta objective candidates use current outcome objectives: OUTCOME_SALES, OUTCOME_LEADS, OUTCOME_TRAFFIC, OUTCOME_AWARENESS, OUTCOME_ENGAGEMENT and OUTCOME_APP_PROMOTION. Select destination and optimization only when compatible; otherwise UNKNOWN. Meta creative formats are objective/placement dependent; single image, single video, carousel and catalog are distinct formats and must not be mixed as if interchangeable.",
     "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
     "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
-    JSON.stringify(compactJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA)),
+    "The strict JSON Schema supplied in response_format is authoritative. Return every required key and do not add properties.",
   ].join("\n\n");
 
   let raw: string;
@@ -251,7 +233,16 @@ export async function generateOnboardingAiCampaignDraft(
         ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
           ? { reasoning_format: "hidden", reasoning_effort: "low" }
           : {}),
-        response_format: { type: "json_object" },
+        response_format: /^openai\/gpt-oss-(20b|120b)$/.test(GROQ_TEXT_MODEL)
+          ? {
+              type: "json_schema",
+              json_schema: {
+                name: "ai_campaign_blueprint_v1",
+                strict: true,
+                schema: toGroqStrictJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA),
+              },
+            }
+          : { type: "json_object" },
       },
       {
         headers: {
@@ -261,7 +252,11 @@ export async function generateOnboardingAiCampaignDraft(
         timeout: GROQ_REQUEST_TIMEOUT_MS,
       },
     );
-    const content = response.data?.choices?.[0]?.message?.content;
+    const choice = response.data?.choices?.[0];
+    if (choice?.finish_reason === "length") {
+      throw new AiCampaignDraftGenerationError("The AI response reached its output-token limit before completing the blueprint. Reduce the supplied business context or increase the Groq project token allowance.", 502);
+    }
+    const content = choice?.message?.content;
     if (typeof content !== "string" || !content.trim()) {
       throw new AiCampaignDraftGenerationError("The AI provider returned an empty campaign draft.", 502);
     }
@@ -326,99 +321,23 @@ export async function generateOnboardingAiCampaignDraft(
   let blueprint: AiCampaignBlueprint;
   try {
     blueprint = validateAiCampaignBlueprint(parsed, validationContext);
-  } catch (firstError) {
-    const firstIssues = firstError && typeof firstError === "object" && "issues" in firstError
-      ? (firstError as { issues?: Array<{ path?: string; message?: string }> }).issues ?? []
+  } catch (validationError) {
+    const issues = validationError && typeof validationError === "object" && "issues" in validationError
+      ? (validationError as { issues?: Array<{ path?: string; message?: string }> }).issues ?? []
       : [];
-    console.warn("[AI Campaign Setup] Blueprint incomplete; requesting one bounded schema repair:", {
-      message: firstError instanceof Error ? firstError.message : "Validation failed",
-      issues: firstIssues.slice(0, 30),
+    console.error("[AI Campaign Setup] Strict blueprint output failed AdSyntra validation:", {
+      message: validationError instanceof Error ? validationError.message : "Validation failed",
+      issues: issues.slice(0, 30),
+      model: GROQ_TEXT_MODEL,
     });
-
-    // One bounded repair pass. Ask only for the missing/invalid top-level
-    // sections instead of regenerating the entire blueprint; this keeps the
-    // repair request within Groq's context/TPM budget.
-    if (firstIssues.length === 0) {
-      throw new AiCampaignDraftGenerationError("The AI campaign blueprint failed a business safety check. No campaign draft was saved.", 502);
-    }
-    const schemaRoot = AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA as unknown as {
-      properties?: Record<string, unknown>;
-    };
-    const repairSections = [...new Set(firstIssues.flatMap((issue) => {
-      const match = typeof issue.path === "string" ? /^\$\.([A-Za-z][A-Za-z0-9_]*)/.exec(issue.path) : null;
-      return match?.[1] ? [match[1]] : [];
-    }))].filter((key) => Boolean(schemaRoot.properties?.[key]));
-    if (repairSections.length === 0) {
-      throw new AiCampaignDraftGenerationError("The AI campaign blueprint could not be repaired safely. No campaign draft was saved.", 502);
-    }
-    const repairSchema = {
-      type: "object",
-      additionalProperties: false,
-      properties: Object.fromEntries(repairSections.map((key) => [key, schemaRoot.properties?.[key]])),
-      required: repairSections,
-    };
-    let repairedRaw: string;
-    try {
-      const repairResponse = await axios.post(
-        `${GROQ_BASE_URL.replace(/\\/+$/, "")}/chat/completions`,
-        {
-          model: GROQ_TEXT_MODEL,
-          messages: [
-            { role: "system", content: [
-              "You are AdSyntra's strict JSON blueprint repair function. Return only the requested missing/invalid sections as one JSON object. Include every required nested property in each requested section. Use UNKNOWN, null, false and [] when facts are unavailable. Preserve the supplied business facts and evidence references exactly. Never invent claims, prices, budgets, locations, evidence IDs or provider resources. Provider recommendations must be conservative and respect the supplied provider taxonomy.",
-              "The output must match this JSON Schema exactly:",
-              JSON.stringify(compactJsonSchema(repairSchema)),
-            ].join("\n\n") },
-            { role: "user", content: JSON.stringify({
-              task: "Return only these missing or invalid top-level sections so AdSyntra can merge them into the existing blueprint.",
-              sectionsToRepair: repairSections,
-              originalBlueprint: parsed,
-              validationIssues: firstIssues.slice(0, 40),
-              trustedIntake: intake,
-              trustedEvidenceSources,
-              researchStatus: research.status,
-              researchLimitations: research.limitations.slice(0, 4),
-            }) },
-          ],
-          temperature: 0,
-          max_completion_tokens: GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS,
-          ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
-            ? { reasoning_format: "hidden", reasoning_effort: "low" }
-            : {}),
-          response_format: { type: "json_object" },
-        },
-        {
-          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-          timeout: GROQ_REQUEST_TIMEOUT_MS,
-        },
-      );
-      const repairedContent = repairResponse.data?.choices?.[0]?.message?.content;
-      if (typeof repairedContent !== "string" || !repairedContent.trim()) {
-        throw new Error("The AI provider returned an empty schema-repair response.");
-      }
-      repairedRaw = repairedContent;
-    } catch (repairError) {
-      console.error("[AI Campaign Setup] Blueprint schema repair request failed:", repairError);
-      throw new AiCampaignDraftGenerationError("The AI could not complete the missing campaign blueprint sections. No campaign draft was saved.", 502);
-    }
-
-    try {
-      const repairedSections = parseModelJson(repairedRaw);
-      if (!repairedSections || typeof repairedSections !== "object" || Array.isArray(repairedSections)) {
-        throw new Error("The AI schema repair did not return a JSON object.");
-      }
-      const mergedBlueprint = { ...(parsed as Record<string, unknown>), ...(repairedSections as Record<string, unknown>) };
-      blueprint = validateAiCampaignBlueprint(mergedBlueprint, validationContext);
-    } catch (repairValidationError) {
-      const repairIssues = repairValidationError && typeof repairValidationError === "object" && "issues" in repairValidationError
-        ? (repairValidationError as { issues?: unknown }).issues
-        : undefined;
-      console.error("[AI Campaign Setup] Blueprint schema repair still failed validation:", {
-        message: repairValidationError instanceof Error ? repairValidationError.message : "Validation failed",
-        issues: repairIssues,
-      });
-      throw new AiCampaignDraftGenerationError("The AI campaign blueprint remained incomplete after one automatic repair. No campaign draft was saved.", 502);
-    }
+    // Do not issue a second Groq request here. A second completion in the same
+    // TPM window can fail with 429 after the primary response has consumed it.
+    // Strict Structured Outputs handles schema completeness in the primary call;
+    // business-rule failures are rejected instead of being guessed or repaired.
+    throw new AiCampaignDraftGenerationError(
+      "The AI campaign blueprint did not pass AdSyntra's business checks. No campaign draft was saved. Review the supplied business details and retry.",
+      502,
+    );
   }
 
   const capabilityResolution = resolveBlueprintCampaignCapabilities(blueprint, intake);

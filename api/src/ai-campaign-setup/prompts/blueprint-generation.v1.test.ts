@@ -5,10 +5,13 @@ import {
   AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
   AI_CAMPAIGN_SETUP_PROMPT_VERSION,
 } from "./blueprint-generation.v1.js";
-import { AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA } from "../ai-campaign-setup.schema.js";
+import {
+  AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
+  toGroqStrictJsonSchema,
+} from "../ai-campaign-setup.schema.js";
 
 test("blueprint prompt explicitly requires every schema section and both provider recommendations", () => {
-  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "1.3.0");
+  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "1.4.0");
   for (const key of [
     "schemaVersion",
     "status",
@@ -34,4 +37,28 @@ test("Google campaign type schema includes Display and keeps unknown/not-recomme
   assert.ok(google?.properties?.campaignType?.enum?.includes("DISPLAY"));
   assert.ok(google?.properties?.campaignType?.enum?.includes("UNKNOWN"));
   assert.ok(google?.properties?.campaignType?.enum?.includes("NOT_RECOMMENDED"));
+});
+
+
+test("Groq strict schema requires every blueprint property and disallows additional properties", () => {
+  const strictSchema = toGroqStrictJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA) as {
+    required?: string[];
+    properties?: Record<string, {
+      required?: string[];
+      properties?: Record<string, unknown>;
+      additionalProperties?: boolean;
+      anyOf?: Array<{ type?: string }>;
+    }>;
+    additionalProperties?: boolean;
+  };
+  assert.deepEqual(strictSchema.required, [
+    "schemaVersion", "status", "businessProfile", "research", "strategy",
+    "targeting", "messaging", "campaignDefaults", "providerRecommendations", "review",
+  ]);
+  assert.equal(strictSchema.additionalProperties, false);
+  const businessProfile = strictSchema.properties?.businessProfile;
+  assert.deepEqual(businessProfile?.required, Object.keys(businessProfile?.properties ?? {}));
+  assert.equal(businessProfile?.additionalProperties, false);
+  const websiteUrl = businessProfile?.properties?.websiteUrl as { anyOf?: Array<{ type?: string }> };
+  assert.deepEqual(websiteUrl.anyOf?.map((entry) => entry.type), ["string", "null"]);
 });

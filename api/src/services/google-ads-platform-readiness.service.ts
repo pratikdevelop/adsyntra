@@ -52,7 +52,6 @@ export async function validateGoogleAdsPlatformManager(
   const expectedResourceName = "customers/" + managerCustomerId;
   const accessible = await listAccessibleGoogleAdsCustomers(
     input.accessToken,
-    undefined,
     fetcher,
   );
 

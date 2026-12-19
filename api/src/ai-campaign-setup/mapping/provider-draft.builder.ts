@@ -565,8 +565,8 @@ function googleFields(
         constraints: { minItems: 1, maxItems: 20 },
         note: "Select at least one provider-owned 1:1 SQUARE_MARKETING_IMAGE (minimum 300×300; recommended 1200×1200).",
       }),
-      field("assetGroups[0].videos", "YouTube video assets", "ASSET", "ADVERTISER_REQUIRED", [], {
-        note: "Optional in some configurations; verify final requirements for the selected campaign and account.",
+      field("assetGroups[0].videos", "YouTube video assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Optional YouTube video assets already available in the selected Google Ads customer. Select from authenticated account lookup results; free-text video IDs are not accepted.",
       }),
       field("languages", "Language criteria", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Resolve selected languages to Google languageConstant resource names. This is not a free-text language field.",

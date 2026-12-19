@@ -34,6 +34,61 @@ test("normalizes a complete storefront business profile", () => {
   assert.equal(result.businessEmail, "hello@example.com");
 });
 
+test("normalizes optional campaign planning details", () => {
+  const result = parseBusinessProfile({
+    ...validProfile,
+    brandName: "  Example Home  ",
+    productPriceRange: "  ₹5,000–₹25,000  ",
+    monthlyAdBudget: 12500.5,
+    targetLocations: ["Indore", "Ujjain", " indore "],
+    landingPageUrl: "https://example.com/summer",
+    competitorWebsites: ["https://competitor.example", "https://other.example/"],
+  });
+
+  assert.equal(result.brandName, "Example Home");
+  assert.equal(result.productPriceRange, "₹5,000–₹25,000");
+  assert.equal(result.monthlyAdBudget, 12500.5);
+  assert.deepEqual(result.targetLocations, ["Indore", "Ujjain"]);
+  assert.equal(result.landingPageUrl, "https://example.com/summer");
+  assert.deepEqual(result.competitorWebsites, [
+    "https://competitor.example/",
+    "https://other.example/",
+  ]);
+});
+
+test("validates campaign planning budget and URLs", () => {
+  assert.throws(
+    () => parseBusinessProfile({ ...validProfile, monthlyAdBudget: -1 }),
+    /monthlyAdBudget must be a number between 0 and 1000000000/,
+  );
+  assert.throws(
+    () => parseBusinessProfile({ ...validProfile, landingPageUrl: "javascript:alert(1)" }),
+    /landingPageUrl must be a valid HTTP or HTTPS URL/,
+  );
+  assert.throws(
+    () => parseBusinessProfile({ ...validProfile, competitorWebsites: ["ftp://example.com"] }),
+    /competitorWebsites\[0\] must be a valid HTTP or HTTPS URL/,
+  );
+});
+
+test("preserves campaign planning details across partial profile updates", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    brandName: "Example Home",
+    productPriceRange: "₹5,000–₹25,000",
+    monthlyAdBudget: 12500,
+    targetLocations: ["Indore", "Ujjain"],
+    landingPageUrl: "https://example.com/summer",
+    competitorWebsites: ["https://competitor.example"],
+  });
+
+  const updated = parseBusinessProfile({ businessName: "Updated Retail" }, existing);
+  assert.equal(updated.brandName, "Example Home");
+  assert.equal(updated.monthlyAdBudget, 12500);
+  assert.deepEqual(updated.targetLocations, ["Indore", "Ujjain"]);
+  assert.deepEqual(updated.competitorWebsites, ["https://competitor.example/"]);
+});
+
 test("requires a valid business email", () => {
   assert.throws(
     () => parseBusinessProfile({ ...validProfile, businessEmail: "" }),

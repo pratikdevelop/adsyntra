@@ -29,7 +29,13 @@ interface BusinessProfileResponse {
     businessName?: string;
     industry?: { code?: string; label?: string };
     businessModel?: BusinessModel;
+    brandName?: string;
     websiteUrl?: string;
+    productPriceRange?: string;
+    monthlyAdBudget?: number;
+    targetLocations?: string[];
+    landingPageUrl?: string;
+    competitorWebsites?: string[];
     businessEmail?: string;
     phoneE164?: string;
     countryCode?: string;
@@ -98,7 +104,13 @@ export default function BeginnerOnboardingPage() {
   const [businessName, setBusinessName] = useState("");
   const [industry, setIndustry] = useState("");
   const [businessModel, setBusinessModel] = useState<BusinessModel | "">("");
+  const [brandName, setBrandName] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [productPriceRange, setProductPriceRange] = useState("");
+  const [monthlyAdBudget, setMonthlyAdBudget] = useState("");
+  const [targetLocationsText, setTargetLocationsText] = useState("");
+  const [landingPageUrl, setLandingPageUrl] = useState("");
+  const [competitorWebsitesText, setCompetitorWebsitesText] = useState("");
   const [businessEmail, setBusinessEmail] = useState("");
   const [phoneE164, setPhoneE164] = useState("");
   const [countryCode, setCountryCode] = useState("");
@@ -185,7 +197,13 @@ setProvidersManuallySelected(savedProviders.length > 0);
         setBusinessName(profile.businessName ?? "");
         setIndustry(profile.industry?.label ?? "");
         setBusinessModel(profile.businessModel ?? "");
+        setBrandName(profile.brandName ?? "");
         setWebsiteUrl(profile.websiteUrl ?? "");
+        setProductPriceRange(profile.productPriceRange ?? "");
+        setMonthlyAdBudget(profile.monthlyAdBudget === undefined ? "" : String(profile.monthlyAdBudget));
+        setTargetLocationsText((profile.targetLocations ?? []).join(", "));
+        setLandingPageUrl(profile.landingPageUrl ?? "");
+        setCompetitorWebsitesText((profile.competitorWebsites ?? []).join("\n"));
         setBusinessEmail(profile.businessEmail ?? "");
         setPhoneE164(profile.phoneE164 ?? "");
         setCountryCode(profile.countryCode ?? "");
@@ -262,10 +280,25 @@ setProvidersManuallySelected(savedProviders.length > 0);
       .map((item) => item.trim())
       .filter(Boolean);
 
+    const monthlyBudgetValue = monthlyAdBudget.trim() === "" ? null : Number(monthlyAdBudget);
+    if (monthlyBudgetValue !== null && (!Number.isFinite(monthlyBudgetValue) || monthlyBudgetValue < 0)) {
+      setError("Monthly advertising budget must be a valid amount of zero or more.");
+      return;
+    }
+    const splitListInput = (value: string) => [...new Set(
+      value.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean),
+    )];
+
     const profilePayload: Record<string, unknown> = {
       businessName: businessName.trim(),
       industry: { code: toIndustryCode(industryLabel), label: industryLabel },
       businessModel,
+      brandName: brandName.trim(),
+      productPriceRange: productPriceRange.trim(),
+      monthlyAdBudget: monthlyBudgetValue,
+      targetLocations: splitListInput(targetLocationsText),
+      landingPageUrl: landingPageUrl.trim(),
+      competitorWebsites: splitListInput(competitorWebsitesText),
       businessEmail: businessEmail.trim(),
       countryCode: country,
       serviceAreas,
@@ -314,8 +347,16 @@ setProvidersManuallySelected(savedProviders.length > 0);
         }),
       });
 
-      setNotice("Your business profile is saved. Let’s prepare your first AI campaign ideas.");
-      router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}`);
+      // Mark the saved run as ready for provider connectivity before routing
+      // to the next step. Previously the AI page performed this transition.
+      await authenticatedApiRequest(
+        `/api/onboarding/runs/${encodeURIComponent(runId)}/advance-to-connections`,
+        token,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+
+      setNotice("Your business profile is saved. Next, connect your advertising platforms.");
+      router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -499,6 +540,33 @@ setProvidersManuallySelected(savedProviders.length > 0);
                   </Field>
                 </div>
               )}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <div className="mb-5">
+              <h2 className="text-lg font-bold text-slate-900">Campaign planning details <span className="text-xs font-medium text-slate-400">Optional</span></h2>
+              <p className="mt-1 text-sm text-slate-500">These details help AdSyntra prepare a more relevant campaign preview. You can leave any field blank.</p>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Brand name" hint="If your public-facing brand differs from your registered business name.">
+                <input maxLength={160} value={brandName} onChange={(event) => setBrandName(event.target.value)} className={inputClass} placeholder="e.g. Acme Living" />
+              </Field>
+              <Field label="Product or service price range" hint="A factual range, e.g. ₹5,000–₹25,000.">
+                <input maxLength={120} value={productPriceRange} onChange={(event) => setProductPriceRange(event.target.value)} className={inputClass} placeholder="e.g. ₹5,000–₹25,000" />
+              </Field>
+              <Field label="Monthly advertising budget" hint={currency ? `Optional amount in ${currency}. This is a planning input, not a spend authorization.` : "Optional planning amount in your selected account currency."}>
+                <input type="number" min="0" max="1000000000" step="0.01" value={monthlyAdBudget} onChange={(event) => setMonthlyAdBudget(event.target.value)} className={inputClass} placeholder="e.g. 15000" />
+              </Field>
+              <Field label="Preferred campaign target locations" hint="Separate locations with commas or new lines. These are campaign preferences, not your registered address.">
+                <textarea rows={3} maxLength={2000} value={targetLocationsText} onChange={(event) => setTargetLocationsText(event.target.value)} className={inputClass} placeholder="e.g. Indore, Ujjain, Bhopal" />
+              </Field>
+              <Field label="Landing page URL" hint="Optional. Use the page you want people to visit from an ad.">
+                <input type="url" maxLength={2048} value={landingPageUrl} onChange={(event) => setLandingPageUrl(event.target.value)} className={inputClass} placeholder="https://example.com/offer" />
+              </Field>
+              <Field label="Competitor websites" hint="Optional. Add public website URLs, one per line. AdSyntra stores these as research references; it does not assume their claims are true.">
+                <textarea rows={3} maxLength={5000} value={competitorWebsitesText} onChange={(event) => setCompetitorWebsitesText(event.target.value)} className={inputClass} placeholder={"https://competitor-one.com\nhttps://competitor-two.com"} />
+              </Field>
             </div>
           </section>
 

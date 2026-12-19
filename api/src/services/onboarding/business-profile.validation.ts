@@ -10,7 +10,13 @@ export interface BusinessProfileInput {
   businessName: string;
   industry: BusinessIndustry;
   businessModel: BusinessModelType;
+  brandName?: string;
   websiteUrl?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations: string[];
+  landingPageUrl?: string;
+  competitorWebsites: string[];
   businessEmail: string;
   phoneE164?: string;
   countryCode: string;
@@ -29,7 +35,13 @@ const ALLOWED_KEYS = [
   "businessName",
   "industry",
   "businessModel",
+  "brandName",
   "websiteUrl",
+  "productPriceRange",
+  "monthlyAdBudget",
+  "targetLocations",
+  "landingPageUrl",
+  "competitorWebsites",
   "businessEmail",
   "phoneE164",
   "countryCode",
@@ -77,23 +89,56 @@ function assertOnlyKeys(value: JsonRecord, allowed: readonly string[], field: st
   if (unexpected) throw new Error(`Unsupported ${field} field: ${unexpected}.`);
 }
 
-function normalizeWebsite(value: unknown): string | undefined {
-  const candidate = optionalString(value, "websiteUrl", 2048);
+function normalizeWebsite(value: unknown, field = "websiteUrl"): string | undefined {
+  const candidate = optionalString(value, field, 2048);
   if (!candidate) return undefined;
 
   let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch {
-    throw new Error("websiteUrl must be a valid HTTP or HTTPS URL.");
+    throw new Error(`${field} must be a valid HTTP or HTTPS URL.`);
   }
 
   if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
       !parsed.hostname || parsed.username || parsed.password) {
-    throw new Error("websiteUrl must be a valid HTTP or HTTPS URL without embedded credentials.");
+    throw new Error(`${field} must be a valid HTTP or HTTPS URL without embedded credentials.`);
   }
 
   return parsed.toString();
+}
+
+function optionalNumber(value: unknown, field: string, maximum: number): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > maximum) {
+    throw new Error(`${field} must be a number between 0 and ${maximum}.`);
+  }
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeStringList(value: unknown, field: string, maxItems: number, maxLength: number): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${field} must be an array of strings.`);
+  if (value.length > maxItems) throw new Error(`${field} must contain ${maxItems} items or fewer.`);
+  const items = value.map((item, index) => requiredString(item, `${field}[${index}]`, maxLength));
+  const unique = new Map<string, string>();
+  for (const item of items) {
+    const key = item.toLocaleLowerCase();
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  return [...unique.values()];
+}
+
+function normalizeCompetitorWebsites(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error("competitorWebsites must be an array of URLs.");
+  if (value.length > 10) throw new Error("competitorWebsites must contain 10 URLs or fewer.");
+  const urls = value.map((item, index) => {
+    const url = normalizeWebsite(item, `competitorWebsites[${index}]`);
+    if (!url) throw new Error(`competitorWebsites[${index}] is required.`);
+    return url;
+  });
+  return [...new Set(urls)];
 }
 
 function normalizeIndustry(value: unknown): BusinessIndustry {
@@ -238,7 +283,13 @@ export function parseBusinessProfile(
     throw new Error("Add at least one service area for a service-area business.");
   }
 
+  const brandName = optionalString(merged.brandName, "brandName", 160);
   const websiteUrl = normalizeWebsite(merged.websiteUrl);
+  const productPriceRange = optionalString(merged.productPriceRange, "productPriceRange", 120);
+  const monthlyAdBudget = optionalNumber(merged.monthlyAdBudget, "monthlyAdBudget", 1_000_000_000);
+  const targetLocations = normalizeStringList(merged.targetLocations, "targetLocations", 30, 160);
+  const landingPageUrl = normalizeWebsite(merged.landingPageUrl, "landingPageUrl");
+  const competitorWebsites = normalizeCompetitorWebsites(merged.competitorWebsites);
   const businessEmail = validateBusinessEmail(merged.businessEmail);
   const phoneE164 = optionalString(merged.phoneE164, "phoneE164", 16);
   if (phoneE164 && !/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
@@ -251,6 +302,8 @@ export function parseBusinessProfile(
     businessName,
     industry,
     businessModel,
+    targetLocations,
+    competitorWebsites,
     businessEmail,
     countryCode,
     serviceAreas,
@@ -258,7 +311,11 @@ export function parseBusinessProfile(
     currency: validateCurrency(merged.currency),
   };
 
+  if (brandName) result.brandName = brandName;
   if (websiteUrl) result.websiteUrl = websiteUrl;
+  if (productPriceRange) result.productPriceRange = productPriceRange;
+  if (monthlyAdBudget !== undefined) result.monthlyAdBudget = monthlyAdBudget;
+  if (landingPageUrl) result.landingPageUrl = landingPageUrl;
   if (phoneE164) result.phoneE164 = phoneE164;
   if (description) result.description = description;
   if (address) result.address = address;

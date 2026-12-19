@@ -32,7 +32,13 @@ export interface BusinessProfileFields {
   businessName: string;
   industry: BusinessIndustry;
   businessModel: BusinessModelType;
+  brandName?: string;
   websiteUrl?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations?: string[];
+  landingPageUrl?: string;
+  competitorWebsites?: string[];
   businessEmail: string;
   phoneE164?: string;
   countryCode: string;

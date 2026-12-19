@@ -247,7 +247,7 @@ export default function GoogleAdsAccessReadinessPanel({ enabled }: { enabled: bo
       <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <p className="text-xs font-semibold text-slate-800">No Google Ads settings were changed</p>
         <p className="mt-1 text-xs leading-5 text-slate-600">
-          AdSyntra only reads customer status and the confirmed-user role roster. It does not change roles, send invitations, pause campaigns or modify billing.
+          AdSyntra only reads customer status, existing campaign declaration status and the confirmed-user role roster. It does not change roles, send invitations, pause campaigns or modify billing. Existing undeclared campaigns affect geographic-targeting edits to those campaigns; every new campaign must still include its own declaration.
         </p>
       </div>
     </section>

@@ -29,7 +29,6 @@ export type GoogleAdsPlatformManagerValidation =
 export interface ValidateGoogleAdsPlatformManagerInput {
   accessToken: string;
   managerCustomerId: string;
-  developerToken?: string;
 }
 
 /**
@@ -53,7 +52,7 @@ export async function validateGoogleAdsPlatformManager(
   const expectedResourceName = "customers/" + managerCustomerId;
   const accessible = await listAccessibleGoogleAdsCustomers(
     input.accessToken,
-    input.developerToken,
+    undefined,
     fetcher,
   );
 
@@ -70,7 +69,6 @@ export async function validateGoogleAdsPlatformManager(
   }>({
     url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${managerCustomerId}/googleAds:search`,
     accessToken: input.accessToken,
-    developerToken: input.developerToken,
     method: "POST",
     body: {
       query: "SELECT customer.id, customer.manager, customer.status FROM customer",

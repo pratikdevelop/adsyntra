@@ -25,6 +25,8 @@ export function normalizeOnboardingProviderSelection(values: readonly string[]):
 const NON_CONFIGURATION_PATHS = new Set([
   "campaign.providerAccountId",
   "campaign.accountTimeZone",
+  "campaign.status",
+  "campaign.conversionAction",
   "campaign.targeting.locations",
   "locations.geoTargetConstants",
   "locations.includedGeoTargetConstants",
@@ -104,6 +106,12 @@ function mapGoogleConfiguration(
   const campaignBudget = asRecord(campaign.budget);
   if (campaignBudget.period !== undefined) budget.period = campaignBudget.period;
   delete campaign.budget;
+  const networkSettings = asRecord(campaign.networkSettings);
+  delete networkSettings.targetGoogleSearch;
+  if (Object.keys(networkSettings).length) campaign.networkSettings = networkSettings;
+  else delete campaign.networkSettings;
+  delete campaign.status;
+  delete campaign.conversionAction;
   delete campaign.channelType;
   delete campaign.optimizationIntent;
 
@@ -164,6 +172,67 @@ function mapGoogleConfiguration(
       userListResourceName,
     }));
     configuration.adGroup = adGroup;
+  }
+
+  if (providerDraft.campaignType === "DISPLAY") {
+    const creative = asRecord(configuration.adCreativeDraft);
+    creative.format = "RESPONSIVE_DISPLAY_AD";
+    configuration.adCreativeDraft = creative;
+  }
+
+  if (providerDraft.campaignType === "PERFORMANCE_MAX") {
+    const assetGroups = Array.isArray(configuration.assetGroups) ? configuration.assetGroups : [];
+    const assetGroup = asRecord(assetGroups[0]);
+    const groupMedia = asRecord(assetGroup.mediaAssets);
+    const branding = asRecord(campaign.branding);
+    const groupLogoNames = Array.isArray(groupMedia.logoAssetResourceNames) ? groupMedia.logoAssetResourceNames : [];
+    const groupLandscapeLogoNames = Array.isArray(groupMedia.landscapeLogoAssetResourceNames) ? groupMedia.landscapeLogoAssetResourceNames : [];
+    branding.businessName = branding.businessName ?? assetGroup.businessName;
+    branding.logoAssetResourceNames = branding.logoAssetResourceNames ?? groupLogoNames;
+    branding.landscapeLogoAssetResourceNames = branding.landscapeLogoAssetResourceNames ?? groupLandscapeLogoNames;
+    campaign.branding = branding;
+    delete assetGroup.businessName;
+
+    const mediaAssets: Array<{
+      assetResourceName: string;
+      fieldType: "MARKETING_IMAGE" | "SQUARE_MARKETING_IMAGE" | "YOUTUBE_VIDEO";
+    }> = [];
+    const appendAssets = (
+      values: unknown,
+      fieldType: "MARKETING_IMAGE" | "SQUARE_MARKETING_IMAGE" | "YOUTUBE_VIDEO",
+    ) => {
+      if (!Array.isArray(values)) return;
+      for (const value of values) {
+        if (typeof value === "string" && value.trim()) mediaAssets.push({ assetResourceName: value.trim(), fieldType });
+      }
+    };
+    appendAssets(assetGroup.landscapeMarketingImages, "MARKETING_IMAGE");
+    appendAssets(assetGroup.squareMarketingImages, "SQUARE_MARKETING_IMAGE");
+    appendAssets(assetGroup.videos, "YOUTUBE_VIDEO");
+    assetGroup.mediaAssets = mediaAssets;
+
+    const selectedAudienceResourceNames = selectedStrings(providerDraft, "assetGroups[0].audienceSignals");
+    if (selectedAudienceResourceNames.length) {
+      const accountId = String(
+        providerDraft.fields.find((field) => field.path === "campaign.providerAccountId")?.value ?? "",
+      ).replace(/[^0-9]/g, "");
+      if (!accountId) {
+        throw new ProviderDraftHandoffError("The selected Google Ads customer is required to validate Performance Max audience resources.", ["campaign.providerAccountId"]);
+      }
+      const accountAudiencePattern = new RegExp("^customers/" + accountId + "/audiences/[0-9]+$");
+      if (selectedAudienceResourceNames.some((resourceName) => !accountAudiencePattern.test(resourceName))) {
+        throw new ProviderDraftHandoffError("A Performance Max audience signal does not belong to the selected Google Ads customer.", ["assetGroups[0].audienceSignals"], 400);
+      }
+      assetGroup.audienceSignals = selectedAudienceResourceNames.map((audienceResourceName) => ({
+        audienceResourceName,
+      }));
+    } else {
+      delete assetGroup.audienceSignals;
+    }
+    delete assetGroup.landscapeMarketingImages;
+    delete assetGroup.squareMarketingImages;
+    delete assetGroup.videos;
+    if (assetGroups.length) configuration.assetGroups = [assetGroup];
   }
   return configuration;
 }
@@ -240,6 +309,8 @@ function mapMetaConfiguration(
     targeting.location_types = targeting.locationTypes;
   }
   delete targeting.locationTypes;
+  if (Array.isArray(targeting.flexibleSpec)) targeting.flexible_spec = targeting.flexibleSpec;
+  delete targeting.flexibleSpec;
 
   if (Array.isArray(targeting.includedCustomAudiences)) {
     targeting.custom_audiences = targeting.includedCustomAudiences.map((id) => ({ id: String(id) }));
@@ -294,6 +365,7 @@ function mapMetaConfiguration(
   if (budgetMode.startsWith("CAMPAIGN_")) {
     campaign.budgetLevel = "CAMPAIGN";
     adSet.budgetLevel = "CAMPAIGN";
+    if (typeof adSet.budgetCurrency === "string") campaign.budgetCurrency = adSet.budgetCurrency;
   } else if (budgetMode.startsWith("AD_SET_")) {
     campaign.budgetLevel = "AD_SET";
     adSet.budgetLevel = "AD_SET";
@@ -315,7 +387,14 @@ function mapMetaConfiguration(
   if (typeof measurement.pixelOrDatasetId === "string" && measurement.pixelOrDatasetId.trim()) {
     promotedObject.pixel_id = measurement.pixelOrDatasetId.trim();
   }
-  if (typeof measurement.conversionEvent === "string" && measurement.conversionEvent.trim()) {
+  if (typeof measurement.customConversionId === "string" && measurement.customConversionId.trim()) {
+    if (!/^[0-9]+$/.test(measurement.customConversionId.trim())) {
+      throw new ProviderDraftHandoffError("The selected Meta Custom Conversion ID is invalid.", ["ads[0].measurement.customConversionId"], 400);
+    }
+    promotedObject.custom_conversion_id = measurement.customConversionId.trim();
+  }
+  if (typeof measurement.conversionEvent === "string" && measurement.conversionEvent.trim() &&
+      !(typeof measurement.customConversionId === "string" && measurement.customConversionId.trim())) {
     promotedObject.custom_event_type = measurement.conversionEvent.trim();
   }
   if (Object.keys(promotedObject).length) adSet.promoted_object = promotedObject;

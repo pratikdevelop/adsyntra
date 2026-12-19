@@ -527,7 +527,11 @@ export default function OnboardingAiCampaignPage() {
                               {providerDraft.fields.map((item) => {
                                 const fieldKey = `${provider}:${item.path}`;
                                 const isArray = Array.isArray(item.value);
-                                const isBoolean = item.path === "campaign.brandGuidelinesEnabled" || item.path.endsWith(".deviceExpansion");
+                                const isBoolean =
+                                  item.path === "campaign.brandGuidelinesEnabled" ||
+                                  item.path.endsWith(".deviceExpansion") ||
+                                  item.path === "campaign.networkSettings.targetSearchNetwork" ||
+                                  item.path === "campaign.networkSettings.targetContentNetwork";
                                 const isNumber = /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor)$/.test(item.path);
                                 const isDate = item.path.endsWith("startDate") || item.path.endsWith("endDate");
                                 const acceptedValues = item.constraints?.acceptedValues ?? [];

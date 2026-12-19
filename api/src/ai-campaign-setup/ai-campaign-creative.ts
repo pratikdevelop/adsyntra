@@ -15,7 +15,7 @@ export const ONBOARDING_CREATIVE_GENERATION_LEASE_MS = 5 * 60 * 1000;
 
 export function resolveOnboardingCreativePlatforms(
   selectedProviders: unknown,
-  blueprint: unknown,
+  draft: unknown,
 ): OnboardingCreativePlatform[] {
   const normalize = (value: unknown): OnboardingCreativePlatform | null => {
     if (value === "google" || value === "googleAds") return "googleAds";
@@ -28,21 +28,24 @@ export function resolveOnboardingCreativePlatforms(
     : [];
   if (selected.length > 0) return [...new Set(selected)];
 
-  if (!blueprint || typeof blueprint !== "object" || Array.isArray(blueprint)) return [];
-  const source = blueprint as Record<string, unknown>;
-  const strategy = source.strategy && typeof source.strategy === "object"
-    ? source.strategy as Record<string, unknown>
+  if (!draft || typeof draft !== "object" || Array.isArray(draft)) return [];
+  const source = draft as Record<string, unknown>;
+  const blueprint = source.blueprint && typeof source.blueprint === "object"
+    ? source.blueprint as Record<string, unknown>
+    : source;
+  const strategy = blueprint.strategy && typeof blueprint.strategy === "object"
+    ? blueprint.strategy as Record<string, unknown>
     : {};
   const channels = Array.isArray(strategy.recommendedChannels) ? strategy.recommendedChannels : [];
   const recommended = channels.flatMap((channel) => {
-    if (!channel || typeof channel !== "object') return [];
+    if (!channel || typeof channel !== "object") return [];
     const provider = normalize((channel as Record<string, unknown>).provider);
     return provider ? [provider] : [];
   });
   if (recommended.length > 0) return [...new Set(recommended)];
 
-  const recommendations = source.providerRecommendations && typeof source.providerRecommendations === "object"
-    ? source.providerRecommendations as Record<string, unknown>
+  const recommendations = blueprint.providerRecommendations && typeof blueprint.providerRecommendations === "object"
+    ? blueprint.providerRecommendations as Record<string, unknown>
     : {};
   return (["googleAds", "metaAds"] as const).filter((provider) => {
     const recommendation = recommendations[provider];
@@ -55,18 +58,18 @@ export function resolveOnboardingCreativePlatforms(
 }
 
 export function resolveOnboardingCreativeCampaignType(
-  blueprint: unknown,
+  draft: unknown,
   platforms: OnboardingCreativePlatform[],
 ): GoogleCampaignType {
-  if (blueprint && typeof blueprint === "object" && !Array.isArray(blueprint)) {
-    const source = blueprint as Record<string, unknown>;
+  if (draft && typeof draft === "object" && !Array.isArray(draft)) {
+    const source = draft as Record<string, unknown>;
     const providerDrafts = source.providerDrafts && typeof source.providerDrafts === "object"
       ? source.providerDrafts as Record<string, unknown>
       : {};
     const providers = providerDrafts.providers && typeof providerDrafts.providers === "object"
       ? providerDrafts.providers as Record<string, unknown>
       : {};
-    const googleDraft = providers.googleAds && typeof providers.googleAds === "object'
+    const googleDraft = providers.googleAds && typeof providers.googleAds === "object"
       ? providers.googleAds as Record<string, unknown>
       : {};
     const rawCampaignType = googleDraft.campaignType;
@@ -77,9 +80,12 @@ export function resolveOnboardingCreativeCampaignType(
       return rawCampaignType as GoogleCampaignType;
     }
 
-    const providerRecommendations = source.providerRecommendations &&
-      typeof source.providerRecommendations === "object"
-      ? source.providerRecommendations as Record<string, unknown>
+    const blueprint = source.blueprint && typeof source.blueprint === "object"
+      ? source.blueprint as Record<string, unknown>
+      : source;
+    const providerRecommendations = blueprint.providerRecommendations &&
+      typeof blueprint.providerRecommendations === "object"
+      ? blueprint.providerRecommendations as Record<string, unknown>
       : {};
     const googleRecommendation = providerRecommendations.googleAds;
     if (googleRecommendation && typeof googleRecommendation === "object") {
@@ -144,15 +150,15 @@ export function buildOnboardingCreativePrompt(input: {
   tone?: string | null;
 }): string {
   const details = [
-    `Business: ${input.businessName}`,
-    input.industry ? `Industry: ${input.industry}` : "",
-    input.businessDescription ? `Business context: ${input.businessDescription}` : "",
-    input.productOrService ? `Product or service: ${input.productOrService}` : "",
-    input.targetCustomer ? `Target customer: ${input.targetCustomer}` : "",
-    input.differentiator ? `Verified differentiator: ${input.differentiator}` : "",
-    input.campaignGoal ? `Campaign goal: ${input.campaignGoal}` : "",
-    input.campaignSummary ? `Campaign strategy: ${input.campaignSummary}` : "",
-    input.tone ? `Brand tone: ${input.tone}` : "",
+    \`Business: \${input.businessName}\`,
+    input.industry ? \`Industry: \${input.industry}\` : "",
+    input.businessDescription ? \`Business context: \${input.businessDescription}\` : "",
+    input.productOrService ? \`Product or service: \${input.productOrService}\` : "",
+    input.targetCustomer ? \`Target customer: \${input.targetCustomer}\` : "",
+    input.differentiator ? \`Verified differentiator: \${input.differentiator}\` : "",
+    input.campaignGoal ? \`Campaign goal: \${input.campaignGoal}\` : "",
+    input.campaignSummary ? \`Campaign strategy: \${input.campaignSummary}\` : "",
+    input.tone ? \`Brand tone: \${input.tone}\` : "",
   ].filter(Boolean);
 
   return [

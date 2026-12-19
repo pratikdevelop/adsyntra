@@ -1318,9 +1318,10 @@ export function bindSelectedAccountToProviderDraft(
   if (!account.accountId.trim() || !account.accountName.trim()) {
     throw new Error("The selected advertising account must have a valid ID and name.");
   }
-  if (draft.status !== "NEEDS_ACCOUNT" && draft.status !== "CONFIGURING") {
+  if (draft.status !== "NEEDS_ACCOUNT" && draft.status !== "CONFIGURING" && draft.status !== "PREVIEW_ONLY") {
     throw new Error("This provider draft is not eligible for selected-account binding.");
   }
+  const nextStatus = draft.status === "PREVIEW_ONLY" ? "PREVIEW_ONLY" : "CONFIGURING";
 
   const previousAccountId = draft.fields.find((item) => item.path === "campaign.providerAccountId")?.value;
   const accountChanged = hasDraftValue(previousAccountId) && previousAccountId !== account.accountId.trim();
@@ -1342,6 +1343,8 @@ export function bindSelectedAccountToProviderDraft(
         requiresConfirmation: false,
         editable: false,
         source: "ACCOUNT_LOOKUP" as const,
+        options: [],
+        constraints: { ...item.constraints, acceptedValues: undefined },
         validationMessages: undefined,
         note: "The selected advertising account changed. Re-resolve this resource under the newly selected account.",
       };
@@ -1407,9 +1410,9 @@ export function bindSelectedAccountToProviderDraft(
 
   return {
     ...draft,
-    status: "CONFIGURING",
+    status: nextStatus,
     fields,
-    readiness: buildProviderDraftReadiness("CONFIGURING", fields),
+    readiness: buildProviderDraftReadiness(nextStatus, fields),
     accountConnectionRequired: false,
     reasons: [
       ...draft.reasons.filter((reason) => !/connect|select .*account/i.test(reason)),
@@ -1580,7 +1583,7 @@ export function applyProviderDraftRecommendations(
       (!item.editable && !conditionWillApply) ||
       item.requirement === "ACCOUNT_LOOKUP_REQUIRED" ||
       item.requirement === "SYSTEM_DERIVED" || item.requirement === "UNSUPPORTED" ||
-      item.resource === "ASSET" || (item.source === "USER_INPUT" && hasDraftValue(item.value))
+      item.resource === "ASSET" || item.source === "USER_INPUT"
     ) return item;
     const value = validateEditableValue(item, defaults[item.path]);
     const validationMessages = getConstraintErrors(value, item.constraints);
@@ -1622,8 +1625,9 @@ export function applyProviderDraftLookupOptions(
     const allowed = new Set(options.map((option) => option.value));
     const previousValue = item.value;
     const previousIsValid = item.source === "USER_INPUT" && (
-      typeof previousValue === "string" ? allowed.has(previousValue) :
-      Array.isArray(previousValue) ? previousValue.every((value) => allowed.has(value)) : false
+      previousValue === null ||
+      typeof previousValue === "string" && allowed.has(previousValue) ||
+      Array.isArray(previousValue) && previousValue.every((value) => allowed.has(value))
     );
     const defaultValue = lookup.defaultValue !== undefined
       ? lookup.defaultValue
@@ -1640,7 +1644,7 @@ export function applyProviderDraftLookupOptions(
       ...item,
       value,
       options,
-      constraints: { ...item.constraints, ...(options.length ? { acceptedValues: options.map((option) => option.value) } : {}) },
+      constraints: { ...item.constraints, acceptedValues: options.length ? options.map((option) => option.value) : undefined },
       state: hasValue ? "RESOLVED" as const : item.required ? "LOOKUP_PENDING" as const : "MISSING" as const,
       blocking: validationMessages.length > 0 || (item.required && !hasValue),
       editable: options.length > 0,

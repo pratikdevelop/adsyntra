@@ -109,7 +109,8 @@ function recommendedDailyBudget(
   const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
   const currency = String(accountCurrency ?? "").trim().toUpperCase();
   if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
-  const count = Math.max(1, new Set(selectedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
+  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
+  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
   const amount = Math.round((monthly / count / 30.4) * 100) / 100;
   return amount >= 0.01 ? amount : undefined;
 }
@@ -136,7 +137,7 @@ async function metaLookup<T = Record<string, any>>(
   fields: string,
   limit = 100,
 ): Promise<T[]> {
-  const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${path.replace(/^\\/+/, "")}`);
+  const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${path}`);
   url.searchParams.set("fields", fields);
   url.searchParams.set("limit", String(limit));
   const response = await fetch(url, { method: "GET", headers: { Authorization: `Bearer ${context.accessToken}` }, signal: AbortSignal.timeout(25_000) });
@@ -237,8 +238,10 @@ async function enrichSelectedAccountDraft(
     }))
     .sort((a, b) => b.lastFired.localeCompare(a.lastFired))
     .map(({ value, label }) => ({ value, label }));
-  const pageOptions = discovery.pages.items.filter((item) => item.canAdvertise === true)
-    .map((item) => ({ value: item.id, label: `${item.name} · Facebook Page` }));
+  const eligiblePages = discovery.pages.items.filter((item) => item.canAdvertise === true);
+  const pageOptions = eligiblePages.map((item) => ({ value: item.id, label: `${item.name} · Facebook Page` }));
+  const promotedPages = eligiblePages.filter((item) => item.adAccountAssociation === "promoted_under_selected_account");
+  const preferredPage = promotedPages.length === 1 ? promotedPages[0].id : soleOption(pageOptions);
   const instagramOptions = discovery.instagramAccounts.items
     .map((item) => ({ value: item.id, label: item.username ? `@${item.username}` : item.name || `Instagram ${item.id}` }));
   const customAudienceOptions = customAudiences.filter((item) => item.id && !["DELETED", "ARCHIVED"].includes(String(item.operation_status ?? "").toUpperCase()))
@@ -247,9 +250,9 @@ async function enrichSelectedAccountDraft(
     .map((item) => ({ value: String(item.id), label: String(item.name ?? "Meta Saved Audience") }));
   const audienceOptions = [...customAudienceOptions, ...savedAudienceOptions];
   let next = applyProviderDraftLookupOptions(draft, [
-    { fieldPath: "ads[0].identity.pageId", options: pageOptions, defaultValue: soleOption(pageOptions), note: discovery.pages.message },
+    { fieldPath: "ads[0].identity.pageId", options: pageOptions, defaultValue: preferredPage, note: discovery.pages.message },
     { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
-    { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: soleOption(pixelOptions), note: discovery.pixels.message },
+    { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
     { fieldPath: "adSets[0].targeting.audiences", options: audienceOptions, defaultValue: [], note: "Custom and Saved Audiences returned by the selected Meta Ad Account." },
     { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },
     { fieldPath: "adSets[0].targeting.excludedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for exclusion." },
@@ -262,6 +265,8 @@ async function enrichSelectedAccountDraft(
     formOptions = forms.filter((item) => item.id && String(item.status ?? "ACTIVE").toUpperCase() === "ACTIVE")
       .map((item) => ({ value: String(item.id), label: String(item.name ?? "Instant Form") }));
   }
+  const selectedPixelId = String(draftFieldValue(next, "ads[0].measurement.pixelOrDatasetId") ?? "");
+  const pixelCustomConversions = customConversions.filter((item) => selectedPixelId && String(item.event_source_id ?? "") === selectedPixelId);
   const eventOptions = [
     { value: "PURCHASE", label: "Purchase · Standard event" },
     { value: "LEAD", label: "Lead · Standard event" },
@@ -271,7 +276,7 @@ async function enrichSelectedAccountDraft(
     { value: "CONTACT", label: "Contact · Standard event" },
     { value: "SUBSCRIBE", label: "Subscribe · Standard event" },
     { value: "START_TRIAL", label: "Start trial · Standard event" },
-    ...customConversions.filter((item) => item.custom_event_type && !item.is_archived && !item.is_unavailable)
+    ...pixelCustomConversions.filter((item) => item.custom_event_type && !item.is_archived && !item.is_unavailable)
       .map((item) => ({ value: String(item.custom_event_type), label: `${String(item.name ?? "Custom conversion")} · Custom conversion` })),
   ].filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   const objective = String(draftFieldValue(next, "campaign.objective") ?? "");
@@ -748,8 +753,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
     for (const provider of ["googleAds", "metaAds"] as const) {
       const providerDraft = nextProviders[provider];
       if (!providerDraft || providerDraft.status === "NOT_SELECTED" ||
-          providerDraft.status === "NOT_RECOMMENDED" || providerDraft.status === "PREVIEW_ONLY" ||
-          providerDraft.status === "BLOCKED") {
+          providerDraft.status === "NOT_RECOMMENDED" || providerDraft.status === "BLOCKED") {
         continue;
       }
 
@@ -888,11 +892,43 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       return sendError(res, 409, "This provider is not selected for the current campaign draft.");
     }
 
-    const updatedProviderDraft = updateProviderDraftField(
+    const selectedAccount = await AdAccountModel.findOne({
+      userId: clerkUserId,
+      provider,
+      isSelected: true,
+      status: "active",
+    }).select("externalAccountId name currency timezone providerData").lean().exec();
+    const boundAccountId = String(currentProviderDraft.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "");
+    if (!selectedAccount || selectedAccount.externalAccountId !== boundAccountId) {
+      return sendError(res, 409, "The selected advertising account changed. Reload the draft so its account-owned resources can be refreshed before editing.");
+    }
+
+    let updatedProviderDraft = updateProviderDraftField(
       currentProviderDraft,
       body.fieldPath.trim(),
       body.value,
     );
+    if (provider === "metaAds" && [
+      "ads[0].identity.pageId",
+      "ads[0].measurement.pixelOrDatasetId",
+    ].includes(body.fieldPath.trim())) {
+      const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+      updatedProviderDraft = await enrichSelectedAccountDraft(
+        clerkUserId,
+        "metaAds",
+        {
+          externalAccountId: selectedAccount.externalAccountId,
+          name: selectedAccount.name,
+          currency: selectedAccount.currency,
+          timezone: selectedAccount.timezone,
+          providerData: selectedAccount.providerData as Record<string, unknown> | undefined,
+        },
+        updatedProviderDraft,
+        (savedDraft as { blueprint: AiCampaignBlueprint }).blueprint,
+        run.selectedProviders ?? ["metaAds"],
+        profile as BusinessProfile | null,
+      );
+    }
     const updatedDraft = {
       ...savedDraft,
       providerDrafts: {

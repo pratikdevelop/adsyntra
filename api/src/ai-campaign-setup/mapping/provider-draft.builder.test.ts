@@ -111,6 +111,29 @@ test("requires an explicit Google political advertising declaration and records 
   assert.equal(declaration.blocking, false);
 });
 
+test("resolves selected-account resources for preview-only campaign types without enabling creation", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_AWARENESS",
+    destination: "WEBSITE",
+    optimizationIntent: "REACH",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Awareness is a planning candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const base = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const previewOnly = { ...base, status: "PREVIEW_ONLY" as const };
+  const bound = bindSelectedAccountToProviderDraft(previewOnly, {
+    provider: "metaAds", accountId: "act_123", accountName: "Connected Meta Account", currency: "INR", timezone: "Asia/Kolkata",
+  });
+  assert.equal(fieldByPath(bound, "campaign.providerAccountId").value, "act_123");
+  assert.equal(bound.status, "PREVIEW_ONLY");
+  assert.equal(bound.providerMutationAllowed, false);
+  assert.equal(bound.readiness.canCreateCampaign, false);
+});
+
 test("allows users to change a resource field only to options returned by the selected account", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

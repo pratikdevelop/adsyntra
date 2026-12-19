@@ -214,21 +214,25 @@ router.post("/runs/:runId/ai-creative", async (req: Request, res: Response) => {
     const marketing = asRecord(profile.marketingContext);
     const strategy = asRecord(blueprint.strategy);
     const messaging = asRecord(blueprint.messaging);
+    const businessContext = asRecord(blueprint.businessProfile);
+    const offerings = Array.isArray(businessContext.offerings) ? businessContext.offerings : [];
+    const audiences = Array.isArray(strategy.audiences) ? strategy.audiences : [];
+    const differentiators = Array.isArray(businessContext.differentiators)
+      ? businessContext.differentiators
+      : [];
+    const productOrService = nonEmptyString(marketing.productOrService) ||
+      nonEmptyString(asRecord(offerings[0]).name);
+    const targetCustomer = nonEmptyString(marketing.targetCustomer) ||
+      nonEmptyString(asRecord(audiences[0]).description);
+    const differentiator = nonEmptyString(marketing.differentiator) ||
+      nonEmptyString(differentiators[0]);
     const prompt = buildOnboardingCreativePrompt({
       businessName: profile.businessName,
       industry: profile.industry?.label ?? profile.industry?.code ?? null,
       businessDescription: profile.description ?? null,
-      productOrService: marketing.productOrService as string | undefined ??
-        (Array.isArray(blueprint.businessProfile && asRecord(blueprint.businessProfile).offerings)
-          ? (asRecord(asRecord(blueprint.businessProfile).offerings[0]).name as string | undefined)
-          : undefined),
-      targetCustomer: marketing.targetCustomer ?? (Array.isArray(strategy.audiences)
-        ? asRecord(strategy.audiences[0]).description as string | undefined
-        : undefined),
-      differentiator: marketing.differentiator ??
-        (Array.isArray(asRecord(blueprint.businessProfile).differentiators)
-          ? (asRecord(blueprint.businessProfile).differentiators as string[])[0]
-          : undefined),
+      productOrService: productOrService || undefined,
+      targetCustomer: targetCustomer || undefined,
+      differentiator: differentiator || undefined,
       campaignGoal: nonEmptyString(strategy.primaryGoal, "Not specified"),
       campaignSummary: nonEmptyString(strategy.summary),
       tone: nonEmptyString(messaging.tone),

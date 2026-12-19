@@ -34,7 +34,6 @@ const NON_CONFIGURATION_PATHS = new Set([
   "adGroup.audienceThemes",
   "keywords.themes",
   "keywords.negativeThemes",
-  "assetGroups[0].audienceSignals",
   "adSets[0].targeting.includedGeoLocations",
   "adSets[0].targeting.excludedGeoLocations",
   "adSets[0].targeting.includedGeoResourceIds",
@@ -369,7 +368,14 @@ function mapMetaConfiguration(
   if (typeof measurement.pixelOrDatasetId === "string" && measurement.pixelOrDatasetId.trim()) {
     promotedObject.pixel_id = measurement.pixelOrDatasetId.trim();
   }
-  if (typeof measurement.conversionEvent === "string" && measurement.conversionEvent.trim()) {
+  if (typeof measurement.customConversionId === "string" && measurement.customConversionId.trim()) {
+    if (!/^[0-9]+$/.test(measurement.customConversionId.trim())) {
+      throw new ProviderDraftHandoffError("The selected Meta Custom Conversion ID is invalid.", ["ads[0].measurement.customConversionId"], 400);
+    }
+    promotedObject.custom_conversion_id = measurement.customConversionId.trim();
+  }
+  if (typeof measurement.conversionEvent === "string" && measurement.conversionEvent.trim() &&
+      typeof measurement.customConversionId !== "string") {
     promotedObject.custom_event_type = measurement.conversionEvent.trim();
   }
   if (Object.keys(promotedObject).length) adSet.promoted_object = promotedObject;

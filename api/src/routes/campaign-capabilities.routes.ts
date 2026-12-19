@@ -89,7 +89,6 @@ router.post("/preflight", async (req: Request, res: Response) => {
           if (provider === "googleAds") {
             const readiness = await discoverGoogleAdsAccessReadiness(
               accessToken,
-              process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined,
               {
                 externalAccountId: account.externalAccountId,
                 name: account.name,

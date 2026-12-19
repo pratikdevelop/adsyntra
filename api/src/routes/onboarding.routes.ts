@@ -4,6 +4,7 @@ import { getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
+import AdAccountModel from "../models/ad-account.model.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
 import {
   parseBusinessProfile,
@@ -21,6 +22,7 @@ import {
   generateOnboardingAiCampaignDraft,
 } from "../ai-campaign-setup/blueprint-generation.service.js";
 import {
+  bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
   ProviderDraftFieldUpdateError,
   updateProviderDraftField,
@@ -322,6 +324,111 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
   }
 });
 
+
+router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (req.body && Object.keys(req.body).length > 0) {
+    return sendError(res, 400, "This endpoint resolves only the currently selected accounts and does not accept account IDs.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") {
+      return sendError(res, 409, "Selected-account binding is available only for beginner AI campaign setup.");
+    }
+
+    const savedDraft = run.aiCampaignDraft as ({
+      providerDrafts?: AiProviderCampaignDrafts;
+      [key: string]: unknown;
+    } | undefined);
+    const providerDrafts = savedDraft?.providerDrafts;
+    if (!providerDrafts?.providers) {
+      return sendError(res, 409, "Generate the AI campaign draft before resolving connected accounts.");
+    }
+
+    const resolvedProviders: string[] = [];
+    const pendingProviders: Array<{ provider: string; reason: string }> = [];
+    const nextProviders = { ...providerDrafts.providers };
+
+    for (const provider of ["googleAds", "metaAds"] as const) {
+      const providerDraft = nextProviders[provider];
+      if (!providerDraft || providerDraft.status === "NOT_SELECTED" ||
+          providerDraft.status === "NOT_RECOMMENDED" || providerDraft.status === "PREVIEW_ONLY" ||
+          providerDraft.status === "BLOCKED") {
+        continue;
+      }
+
+      const account = await AdAccountModel.findOne({
+        userId: clerkUserId,
+        provider,
+        isSelected: true,
+        status: "active",
+      })
+        .select("externalAccountId name currency timezone status")
+        .lean()
+        .exec();
+
+      if (!account) {
+        pendingProviders.push({
+          provider,
+          reason: "Connect the provider and select an active advertising account in Provider Setup.",
+        });
+        continue;
+      }
+
+      nextProviders[provider] = bindSelectedAccountToProviderDraft(providerDraft, {
+        provider,
+        accountId: account.externalAccountId,
+        accountName: account.name,
+        currency: account.currency,
+        timezone: account.timezone,
+      });
+      resolvedProviders.push(provider);
+    }
+
+    const updatedDraft = {
+      ...savedDraft,
+      providerDrafts: {
+        ...providerDrafts,
+        providers: nextProviders,
+      },
+    };
+    run.aiCampaignDraft = updatedDraft;
+    run.markModified("aiCampaignDraft");
+
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: req.params.runId,
+        clerkUserId,
+        updatedAt: run.updatedAt,
+      },
+      { $set: { aiCampaignDraft: updatedDraft } },
+      { new: true, runValidators: true },
+    ).exec();
+
+    if (!savedRun) {
+      return sendError(res, 409, "The campaign draft changed while selected accounts were being resolved. Reload the latest draft and retry.");
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      resolvedProviders,
+      pendingProviders,
+      draft: savedRun.aiCampaignDraft,
+      notice: "Only the authenticated user's currently selected active AdSyntra accounts were used. Account currency and time zone are read-only. Remaining Page, Pixel, form, geo, audience and other resource lookups must still be completed before provider validation.",
+    });
+  } catch (error) {
+    console.error("Failed to resolve selected provider accounts for onboarding draft:", error);
+    return sendError(res, 500, "Unable to resolve the selected advertising accounts for this campaign draft.");
+  }
+});
 
 router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);

@@ -67,7 +67,16 @@ function buildProfileUpdate(
   const body = input !== null && typeof input === "object" && !Array.isArray(input)
     ? input as Record<string, unknown>
     : {};
-  const clearable = ["websiteUrl", "phoneE164", "description", "address"] as const;
+  const clearable = [
+    "brandName",
+    "websiteUrl",
+    "productPriceRange",
+    "monthlyAdBudget",
+    "landingPageUrl",
+    "phoneE164",
+    "description",
+    "address",
+  ] as const;
   const unset: Record<string, 1> = {};
 
   for (const key of clearable) {
@@ -275,13 +284,8 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
     : {};
-  const unexpected = Object.keys(body).find((key) => key !== "regenerate");
+  const unexpected = Object.keys(body)[0];
   if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
-  if (body.regenerate !== undefined && typeof body.regenerate !== "boolean") {
-    return sendError(res, 400, "regenerate must be a boolean.");
-  }
-
-  const regenerate = body.regenerate === true;
   const generationRequestId = new Types.ObjectId().toString();
   const generationStartedAt = new Date();
   let generationClaimed = false;
@@ -296,7 +300,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
     }
 
-    if (run.aiCampaignDraft && !regenerate) {
+    if (run.aiCampaignDraft) {
       const savedDraft = run.aiCampaignDraft as {
         blueprint?: AiCampaignBlueprint;
         capabilityResolution?: AiCampaignCapabilityResolution;
@@ -377,7 +381,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       }
 
       // A concurrent request may have completed after the initial read.
-      if (latestRun?.aiCampaignDraft && !regenerate) {
+      if (latestRun?.aiCampaignDraft) {
         return res.status(200).json({
           success: true,
           draft: latestRun.aiCampaignDraft,

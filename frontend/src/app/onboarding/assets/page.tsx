@@ -550,8 +550,11 @@ export default function OnboardingAssetReadinessPage() {
     <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:py-12">
       <div className="mx-auto max-w-5xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
-          <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
-            ← Back to Get Started
+          <Link
+            href={isBeginnerJourney ? `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}` : "/onboarding"}
+            className="text-sm font-medium text-slate-500 hover:text-slate-900"
+          >
+            {isBeginnerJourney ? "← Back to Business Details" : "← Back to Get Started"}
           </Link>
           <button
             type="button"
@@ -564,7 +567,7 @@ export default function OnboardingAssetReadinessPage() {
         </div>
 
         <header className="mb-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">{isBeginnerJourney ? "Step 3 of 3 · Provider connections" : "Provider connections and account setup"}</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">{isBeginnerJourney ? "Step 2 of 3 · Connectivity" : "Provider connections and account setup"}</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">
             {isBeginnerJourney ? "Let’s connect your advertising platforms" : "Connect your advertising accounts"}
           </h1>

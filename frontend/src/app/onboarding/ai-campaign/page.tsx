@@ -22,6 +22,13 @@ interface BusinessProfile {
   industry?: { code?: string; label?: string };
   businessModel?: string;
   websiteUrl?: string;
+  currency?: string;
+  brandName?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations?: string[];
+  landingPageUrl?: string;
+  competitorWebsites?: string[];
   description?: string;
   marketingContext?: {
     productOrService?: string;
@@ -170,6 +177,12 @@ function profileDescription(profile: BusinessProfile): string {
   const marketing = profile.marketingContext;
   const value = [
     profile.description,
+    profile.brandName ? `Brand name: ${profile.brandName}` : "",
+    profile.productPriceRange ? `Product/service price range: ${profile.productPriceRange}` : "",
+    profile.monthlyAdBudget !== undefined ? `Monthly advertising budget: ${profile.monthlyAdBudget} ${profile.currency ?? ""}` : "",
+    profile.targetLocations?.length ? `Preferred campaign target locations: ${profile.targetLocations.join(", ")}` : "",
+    profile.landingPageUrl ? `Preferred landing page: ${profile.landingPageUrl}` : "",
+    profile.competitorWebsites?.length ? `Competitor website references supplied by the user: ${profile.competitorWebsites.join(", ")}` : "",
     marketing?.productOrService ? `Products or services: ${marketing.productOrService}` : "",
     marketing?.targetCustomer ? `Target customer: ${marketing.targetCustomer}` : "",
     marketing?.differentiator ? `Differentiator: ${marketing.differentiator}` : "",
@@ -245,7 +258,7 @@ export default function OnboardingAiCampaignPage() {
     }
   }, []);
 
-  const requestDraft = useCallback(async (regenerate = false) => {
+  const requestDraft = useCallback(async () => {
     if (!runId) return;
     try {
       setGenerating(true);
@@ -259,7 +272,7 @@ export default function OnboardingAiCampaignPage() {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify(regenerate ? { regenerate: true } : {}),
+        body: JSON.stringify({}),
         cache: "no-store",
       });
       const payload = await response.json().catch(() => ({})) as DraftResponse;
@@ -438,15 +451,18 @@ export default function OnboardingAiCampaignPage() {
     <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:py-12">
       <div className="mx-auto max-w-6xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
-          <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="text-sm font-medium text-slate-500 hover:text-slate-900">
-            ← Back to Business Details
+          <Link
+            href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
+            className="text-sm font-medium text-slate-500 hover:text-slate-900"
+          >
+            {afterConnections ? "← Back to Connectivity" : "← Back to Business Details"}
           </Link>
-          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">{afterConnections ? "Step 4 · Account-specific draft review" : "Step 2 of 3 · AI campaign draft"}</span>
+          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">{afterConnections ? "Step 3 of 3 · Campaign preview" : "Campaign preview"}</span>
         </div>
 
         <header className="mb-8">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">AI-assisted campaign planning</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{afterConnections ? "Review your connected-account campaign settings" : "Your first campaign draft"}</h1>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{afterConnections ? "Your campaign preview" : "Your first campaign draft"}</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
             {profile ? `We used the saved Business Profile for ${profile.businessName} to prepare a planning draft.` : "We use your saved Business Profile to prepare a planning draft."}
             {" "}{afterConnections ? "Your selected active AdSyntra advertising accounts are being attached to the draft. Remaining Page, Pixel, Form, geography and audience resources still require their own authenticated lookups." : "No advertising account is connected or changed in this step."}
@@ -465,9 +481,6 @@ export default function OnboardingAiCampaignPage() {
               <h2 className="mt-1 text-xl font-bold text-slate-950">New AI campaign idea</h2>
               <p className="mt-1 text-xs leading-5 text-slate-500">Generated from your Business Profile and any accessible public website evidence.</p>
             </div>
-            <button type="button" onClick={() => void requestDraft(true)} disabled={generating} className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50">
-              {generating ? "Generating…" : "Regenerate AI draft"}
-            </button>
           </div>
 
           {generating && (
@@ -478,9 +491,8 @@ export default function OnboardingAiCampaignPage() {
           {draftError && !generating && (
             <div role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
               {draftError}
-              <p className="mt-2 text-xs">You can retry generation or continue with the existing campaign-template suggestions below.</p>
-              {draft && <p className="mt-2 text-xs text-amber-900">Your previous saved draft is preserved. Retrying will generate a replacement; it only replaces the saved draft after validation succeeds.</p>}
-              <button type="button" onClick={() => void requestDraft(Boolean(draft))} disabled={generating} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">Retry AI generation</button>
+              <p className="mt-2 text-xs">Your business details and connected accounts remain saved. The onboarding flow does not restart or replace an AI generation.</p>
+              {draft && <p className="mt-2 text-xs text-amber-900">Your previously saved campaign draft is preserved and will remain unchanged.</p>}
             </div>
           )}
 
@@ -795,11 +807,14 @@ export default function OnboardingAiCampaignPage() {
         </section>
 
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            Back to Business Details
+          <Link
+            href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
+            className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {afterConnections ? "Back to Connectivity" : "Back to Business Details"}
           </Link>
           <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts || generating || Boolean(savingField)} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-            {continuing ? (afterConnections ? "Finishing onboarding…" : "Opening account setup…") : afterConnections ? "Save draft and finish onboarding" : "Continue to account connections"}
+            {continuing ? (afterConnections ? "Finishing onboarding…" : "Opening account setup…") : afterConnections ? "Finish onboarding · Draft saved" : "Continue to account connections"}
           </button>
         </div>
         <p className="mt-4 text-center text-xs leading-5 text-slate-500">{afterConnections ? "Your provider-specific settings remain a saved planning draft until every required lookup, advertiser confirmation and provider validation has passed. Nothing is created or published here." : "The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published."}</p>

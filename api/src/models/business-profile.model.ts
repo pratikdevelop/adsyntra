@@ -71,10 +71,38 @@ const businessProfileSchema = new Schema<BusinessProfile>(
       enum: BUSINESS_MODELS,
       required: true,
     },
+    brandName: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+    },
     websiteUrl: {
       type: String,
       trim: true,
       maxlength: 2048,
+    },
+    productPriceRange: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+    },
+    monthlyAdBudget: {
+      type: Number,
+      min: 0,
+      max: 1_000_000_000,
+    },
+    targetLocations: {
+      type: [{ type: String, trim: true, maxlength: 160 }],
+      default: [],
+    },
+    landingPageUrl: {
+      type: String,
+      trim: true,
+      maxlength: 2048,
+    },
+    competitorWebsites: {
+      type: [{ type: String, trim: true, maxlength: 2048 }],
+      default: [],
     },
     businessEmail: {
       type: String,

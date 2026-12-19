@@ -567,8 +567,22 @@ export async function validateMetaCampaignPrerequisites(
   const destination = readRecord(creative, "destination");
   const destinationType = readString(destination, "type").toUpperCase();
   const messagingType = readString(destination, "messagingType", "messaging_type").toUpperCase();
+  const placements = readRecord(adSet, "placements");
+  const placementValidationTargeting: JsonRecord = { ...(targeting ?? {}) };
+  if (readString(placements, "mode").toUpperCase() === "MANUAL") {
+    const placementFields: Array<[string, string]> = [
+      ["publisherPlatforms", "publisherPlatforms"],
+      ["facebookPositions", "facebookPositions"],
+      ["instagramPositions", "instagramPositions"],
+      ["audienceNetworkPositions", "audienceNetworkPositions"],
+      ["messengerPositions", "messengerPositions"],
+    ];
+    for (const [source, target] of placementFields) {
+      if (placements && hasOwn(placements, source)) placementValidationTargeting[target] = placements[source];
+    }
+  }
   validateMetaManualPlacements(
-    targeting,
+    placementValidationTargeting,
     campaignObjective,
     readString(adSet, "optimization_goal", "optimizationGoal").toUpperCase(),
     destinationType,

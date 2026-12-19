@@ -608,6 +608,39 @@ test("Meta Ad Set schedule requires an end later than the start", () => {
   assert.equal(fieldByPath(corrected, "adSets[0].schedule.endTime").blocking, false);
 });
 
+test("Meta lifetime budgets require an end time and enforce Advantage+ age ranges", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LANDING_PAGE_VIEWS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is a candidate.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+
+  const lifetime = updateProviderDraftField(draft, "campaign.budgetMode", "AD_SET_LIFETIME");
+  assert.equal(fieldByPath(lifetime, "adSets[0].schedule.endTime").required, true);
+  assert.equal(fieldByPath(lifetime, "adSets[0].schedule.endTime").blocking, true);
+
+  const withEnd = updateProviderDraftField(lifetime, "adSets[0].schedule.endTime", "2026-12-31T23:00");
+  assert.equal(fieldByPath(withEnd, "adSets[0].schedule.endTime").blocking, false);
+
+  const specialCategoryNone = updateProviderDraftField(withEnd, "campaign.specialAdCategoryDeclaration", "NONE");
+  const advantageEnabled = updateProviderDraftField(specialCategoryNone, "adSets[0].advantageAudience.enabled", true);
+  const min = updateProviderDraftField(advantageEnabled, "adSets[0].targeting.advantageAgeRangeMin", 25);
+  const invalidMax = updateProviderDraftField(min, "adSets[0].targeting.advantageAgeRangeMax", 20);
+  assert.equal(fieldByPath(invalidMax, "adSets[0].targeting.advantageAgeRangeMax").state, "INVALID");
+  assert.equal(fieldByPath(invalidMax, "adSets[0].targeting.advantageAgeRangeMax").blocking, true);
+
+  const fixedMax = updateProviderDraftField(invalidMax, "adSets[0].targeting.advantageAgeRangeMax", 45);
+  assert.equal(fieldByPath(fixedMax, "adSets[0].targeting.advantageAgeRangeMax").state, "PROPOSED");
+  assert.equal(fieldByPath(fixedMax, "adSets[0].targeting.advantageAgeRangeMax").blocking, false);
+});
+
 test("persists advertiser edits and clears AI confirmation for the edited field", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

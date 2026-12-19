@@ -345,13 +345,20 @@ export function evaluateCampaignCapabilityPreflight(
     }
   }
 
-  if (input.provider === "metaAds" && !liveGate.allowed) {
-    checks.push({
-      id: "meta-live-creation-configuration",
-      label: "Meta live-creation configuration",
-      status: "warning",
-      message: liveGate.reason ?? "This Meta objective, destination and creative combination is not enabled for live creation.",
-    });
+  if (input.provider === "metaAds") {
+    checks.push(liveGate.allowed
+      ? {
+          id: "meta-live-creation-configuration",
+          label: "Meta live-creation configuration",
+          status: "passed",
+          message: "This configuration matches the guarded Meta live-creation subset. Account permissions, ownership, resource prerequisites and fresh provider validation remain separate checks.",
+        }
+      : {
+          id: "meta-live-creation-configuration",
+          label: "Meta live-creation configuration",
+          status: "warning",
+          message: liveGate.reason ?? "This Meta objective, destination and creative combination is not enabled for live creation.",
+        });
   }
 
   for (const warning of input.warnings ?? []) {

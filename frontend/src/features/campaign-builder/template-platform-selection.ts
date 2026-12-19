@@ -159,7 +159,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     metaSupportedCreativeFormats,
     metaPreviewOnlyCreativeFormats,
     metaCallToAction: oneOf(metaField("metaCallToAction"),
-      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP", "CONTACT_US", "DOWNLOAD", "SUBSCRIBE"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
+      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP", "CONTACT_US", "DOWNLOAD", "SUBSCRIBE", "APPLY_NOW"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
     metaUrl: meta ? websiteUrl : "",
     metaPrimaryText: metaField("metaPrimaryText"),
     metaHeadline: metaField("metaHeadline"),

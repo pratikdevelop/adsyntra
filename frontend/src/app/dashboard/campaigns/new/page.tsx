@@ -2548,9 +2548,7 @@ function CampaignBuilder({
   const [googleMarketingObjective, setGoogleMarketingObjective] =
     useState<GoogleMarketingObjective>(prefill.googleObjective ? googleObjectiveFromShared[prefill.googleObjective] : "SALES");
   const [googleEuPoliticalStatus, setGoogleEuPoliticalStatus] =
-    useState<GoogleEuPoliticalStatus>(
-      "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
-    );
+    useState<GoogleEuPoliticalStatus>("");
   const [googleBiddingMode, setGoogleBiddingMode] =
     useState<GoogleBiddingMode>("AUTOMATED");
   const [googlePerformanceGoal, setGooglePerformanceGoal] =
@@ -9949,6 +9947,7 @@ function CampaignBuilder({
             campaign: {
               name: campaignName.trim(),
               biddingStrategy,
+              containsEuPoliticalAdvertising: googleEuPoliticalStatus as Exclude<GoogleEuPoliticalStatus, "">,
               ...(Object.keys(biddingOptions).length > 0 && {
                 biddingOptions,
               }),

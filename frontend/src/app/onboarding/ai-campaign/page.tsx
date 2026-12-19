@@ -472,7 +472,8 @@ export default function OnboardingAiCampaignPage() {
             <div role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
               {draftError}
               <p className="mt-2 text-xs">You can retry generation or continue with the existing campaign-template suggestions below.</p>
-              <button type="button" onClick={() => void requestDraft(false)} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100">Retry AI generation</button>
+              {draft && <p className="mt-2 text-xs text-amber-900">Your previous saved draft is preserved. Retrying will generate a replacement; it only replaces the saved draft after validation succeeds.</p>}
+              <button type="button" onClick={() => void requestDraft(Boolean(draft))} disabled={generating} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">Retry AI generation</button>
             </div>
           )}
 
@@ -780,7 +781,7 @@ export default function OnboardingAiCampaignPage() {
           <Link href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">
             Back to Business Details
           </Link>
-          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" onClick={() => void (afterConnections ? finishOnboarding() : continueToConnections())} disabled={continuing || resolvingAccounts || generating || Boolean(savingField)} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
             {continuing ? (afterConnections ? "Finishing onboarding…" : "Opening account setup…") : afterConnections ? "Save draft and finish onboarding" : "Continue to account connections"}
           </button>
         </div>

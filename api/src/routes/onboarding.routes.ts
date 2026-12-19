@@ -205,14 +205,20 @@ async function enrichSelectedAccountDraft(
       googleLookupRows(context, `SELECT conversion_action.resource_name, conversion_action.name, conversion_action.status, conversion_action.category, conversion_action.primary_for_goal, conversion_action.type FROM conversion_action WHERE conversion_action.status = 'ENABLED' ORDER BY conversion_action.primary_for_goal DESC, conversion_action.name LIMIT 200`).catch(() => []),
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
     ]);
+    const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
+    const googleLocationNames = Array.isArray(proposedGoogleLocations)
+      ? proposedGoogleLocations.filter((item): item is string => typeof item === "string")
+      : [...blueprint.targeting.includedLocations.map((item) => item.name), ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name)];
+    const includedGoogleNames = googleLocationNames.filter((item) => !item.toLowerCase().startsWith("exclude:")).map((item) => item.trim()).filter(Boolean);
+    const excludedGoogleNames = googleLocationNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim()).filter(Boolean);
     const resolveGoogleGeoOptions = async (names: string[]) => {
-      const normalized = names.map((item) => item.trim()).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
+      const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
       const results = await Promise.all(normalized.map((query) => searchGoogleAdsLocations(context, { query, locale: "en" }).catch(() => null)));
       return results.flatMap((result) => result?.locations ?? []).filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.canonicalName || item.name, item.countryCode, item.targetType].filter(Boolean).join(" · ") })).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     };
     const [includedGeoOptions, excludedGeoOptions, languageOptions] = await Promise.all([
-      resolveGoogleGeoOptions(blueprint.targeting.includedLocations.map((item) => item.name)),
-      resolveGoogleGeoOptions(blueprint.targeting.excludedLocations.map((item) => item.name)),
+      resolveGoogleGeoOptions(includedGoogleNames),
+      resolveGoogleGeoOptions(excludedGoogleNames),
       draft.fields.some((item) => item.path === "languages")
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),

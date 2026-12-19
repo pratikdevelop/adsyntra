@@ -39,6 +39,7 @@ import type {
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup/ai-campaign-setup.types.js";
 import type { AiProviderCampaignDrafts } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
+import { buildProviderDraftValidationRequest, ProviderDraftHandoffError } from "../ai-campaign-setup/mapping/provider-draft.handoff.js";
 import {
   AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS,
   isAiCampaignDraftGenerationLeaseExpired,
@@ -966,6 +967,61 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
     }
     console.error("Failed to update onboarding provider draft field:", error);
     return sendError(res, 500, "Unable to save this campaign configuration field right now.");
+  }
+});
+
+router.post("/runs/:runId/provider-draft/validation-request", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (req.body && Object.keys(req.body).length > 0) {
+    return sendError(res, 400, "This endpoint uses the saved provider draft and does not accept configuration overrides.");
+  }
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).lean().exec();
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") {
+      return sendError(res, 409, "AI provider-draft validation is available only in beginner onboarding.");
+    }
+
+    const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
+      providerDrafts?: AiProviderCampaignDrafts;
+    } | undefined);
+    if (!savedDraft?.blueprint || !savedDraft.providerDrafts) {
+      return sendError(res, 409, "Generate and save the AI campaign draft before requesting provider validation.");
+    }
+
+    const providers = (run.selectedProviders ?? []).filter(
+      (provider): provider is AiCampaignSetupProvider => provider === "googleAds" || provider === "metaAds",
+    );
+    const validationRequest = buildProviderDraftValidationRequest({
+      blueprint: savedDraft.blueprint,
+      providerDrafts: savedDraft.providerDrafts,
+      providers,
+    });
+
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      validationOnly: true,
+      request: validationRequest,
+      notice: "This request is prepared from the saved, account-bound provider draft and is forced to validateOnly=true and confirm=false. Send it only to the read-only campaign capability preflight endpoint; it cannot authorise live campaign creation.",
+    });
+  } catch (error) {
+    if (error instanceof ProviderDraftHandoffError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        fieldPaths: error.fieldPaths,
+      });
+    }
+    console.error("Failed to prepare AI provider draft validation request:", error);
+    return sendError(res, 500, "Unable to prepare provider validation from this AI campaign draft.");
   }
 });
 

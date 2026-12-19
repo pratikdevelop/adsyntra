@@ -109,7 +109,8 @@ function recommendedDailyBudget(
   const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
   const currency = String(accountCurrency ?? "").trim().toUpperCase();
   if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
-  const count = Math.max(1, new Set(selectedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
+  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
+  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
   const amount = Math.round((monthly / count / 30.4) * 100) / 100;
   return amount >= 0.01 ? amount : undefined;
 }
@@ -752,8 +753,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
     for (const provider of ["googleAds", "metaAds"] as const) {
       const providerDraft = nextProviders[provider];
       if (!providerDraft || providerDraft.status === "NOT_SELECTED" ||
-          providerDraft.status === "NOT_RECOMMENDED" || providerDraft.status === "PREVIEW_ONLY" ||
-          providerDraft.status === "BLOCKED") {
+          providerDraft.status === "NOT_RECOMMENDED" || providerDraft.status === "BLOCKED") {
         continue;
       }
 

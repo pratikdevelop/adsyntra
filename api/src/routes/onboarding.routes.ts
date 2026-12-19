@@ -247,12 +247,19 @@ async function enrichSelectedAccountDraft(
     metaLookup(context, `${context.adAccountId}/saved_audiences`, "id,name", 200).catch(() => []),
   ]);
   const searchMetaGeoOptions = async (names: string[]) => {
-    const results = await Promise.all(names.map(async (query) => Promise.all(["country", "region", "city", "zip"].map((type) => searchMetaLocations(userId, { query, type, limit: 25 }).catch(() => null)))));
-    return results.flat(2).flatMap((result) => result?.locations ?? []).filter((item) => item.key).map((item) => ({ value: String(item.key), label: [item.name, item.type, item.countryCode].filter(Boolean).join(" · ") })).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    const normalized = names.map((item) => item.trim()).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
+    const results = await Promise.all(normalized.map(async (query) => Promise.all(["country", "region", "city", "zip"].map((type) => searchMetaLocations(userId, { query, type, limit: 25 }).catch(() => null)))));
+    return results.flat(2).flatMap((result) => result?.locations ?? []).filter((item) => item.key).map((item) => {
+      const locationType = String(item.type ?? "").toLowerCase();
+      return { value: locationType + ":" + String(item.key), label: [item.name, locationType, item.countryCode].filter(Boolean).join(" · ") };
+    }).filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   };
-  const [includedGeoOptions, excludedGeoOptions] = await Promise.all([
+  const [includedGeoOptions, excludedGeoOptions, localeOptions] = await Promise.all([
     searchMetaGeoOptions(blueprint.targeting.includedLocations.map((item) => item.name)),
     searchMetaGeoOptions(blueprint.targeting.excludedLocations.map((item) => item.name)),
+    draft.fields.some((item) => item.path === "adSets[0].targeting.locales")
+      ? searchMetaLocales(userId, { limit: 100 }).then((result) => result.locales.map((item) => ({ value: item.id, label: item.name }))).catch(() => [])
+      : Promise.resolve([]),
   ]);
   const pixelById = new Map(pixels.filter((item) => item.id).map((item) => [String(item.id), item]));
   const pixelOptions = discovery.pixels.items
@@ -282,6 +289,7 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "adSets[0].targeting.audiences", options: audienceOptions, defaultValue: [], note: "Custom and Saved Audiences returned by the selected Meta Ad Account." },
     { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed included locations. Review exact geography before selection." },
     { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed exclusions. Review exact geography before selection." },
+    { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: [], autoSelectSingle: false, note: "Locale IDs returned by Meta adlocale targeting search. Select intended languages; IDs are converted to numeric provider locale IDs for the Ad Set DTO." },
     { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },
     { fieldPath: "adSets[0].targeting.excludedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for exclusion." },
   ]);

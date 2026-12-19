@@ -53,6 +53,15 @@ import {
   isAiCampaignDraftGenerationLeaseExpired,
 } from "../ai-campaign-setup/ai-campaign-draft-generation.js";
 
+class ProviderAssetUploadError extends Error {
+  readonly statusCode = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderAssetUploadError";
+  }
+}
+
 const router = Router();
 
 const aiCampaignDraftLimiter = rateLimit({
@@ -63,6 +72,17 @@ const aiCampaignDraftLimiter = rateLimit({
   message: {
     success: false,
     message: "Too many AI campaign draft requests. Please wait a moment and try again.",
+  },
+});
+
+const providerDraftAssetUploadLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many provider asset uploads. Please wait before trying again.",
   },
 });
 
@@ -167,24 +187,24 @@ async function normalizeOnboardingGoogleImage(
   try {
     metadata = await sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).metadata();
   } catch {
-    throw new Error("The selected Asset Library file is not a valid readable image.");
+    throw new ProviderAssetUploadError("The selected Asset Library file is not a valid readable image.");
   }
   if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif"].includes(metadata.format ?? "")) {
-    throw new Error("Provider image upload supports valid JPEG, PNG, WebP or GIF source images.");
+    throw new ProviderAssetUploadError("Provider image upload supports valid JPEG, PNG, WebP or GIF source images.");
   }
   const swaps = [5, 6, 7, 8].includes(metadata.orientation ?? 1);
   const sourceWidth = swaps ? metadata.height! : metadata.width;
   const sourceHeight = swaps ? metadata.width! : metadata.height;
   if (target.brandMark) {
     if (sourceWidth < target.minWidth || sourceHeight < target.minHeight) {
-      throw new Error(`The selected ${fieldType} is too small. At least ${target.minWidth}×${target.minHeight} source pixels are required.`);
+      throw new ProviderAssetUploadError(`The selected ${fieldType} is too small. At least ${target.minWidth}×${target.minHeight} source pixels are required.`);
     }
   } else {
     const ratio = target.width / target.height;
     const cropWidth = Math.min(sourceWidth, sourceHeight * ratio);
     const cropHeight = Math.min(sourceHeight, sourceWidth / ratio);
     if (cropWidth < target.minWidth || cropHeight < target.minHeight) {
-      throw new Error(`The selected ${fieldType} is too small after cropping. At least ${target.minWidth}×${target.minHeight} retained pixels are required.`);
+      throw new ProviderAssetUploadError(`The selected ${fieldType} is too small after cropping. At least ${target.minWidth}×${target.minHeight} retained pixels are required.`);
     }
   }
   const baseName = fileName.replace(/\.[^/.]+$/, "") || "campaign-image";
@@ -201,7 +221,7 @@ async function normalizeOnboardingGoogleImage(
     ? await pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer()
     : await pipeline.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
   if (!normalized.length || normalized.length > 5 * 1024 * 1024) {
-    throw new Error("The normalized Google Ads image must not exceed 5 MB.");
+    throw new ProviderAssetUploadError("The normalized Google Ads image must not exceed 5 MB.");
   }
   return {
     buffer: normalized,
@@ -219,14 +239,14 @@ async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
     pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).rotate();
     const metadata = await pipeline.metadata();
     if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif"].includes(metadata.format ?? "")) {
-      throw new Error("The selected Asset Library file is not a supported image.");
+      throw new ProviderAssetUploadError("The selected Asset Library file is not a supported image.");
     }
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : "The selected Asset Library image is invalid.");
   }
   const normalized = await pipeline.jpeg({ quality: 90, mozjpeg: true }).toBuffer();
   if (!normalized.length || normalized.length > 20 * 1024 * 1024) {
-    throw new Error("The normalized Meta Ads image must not exceed 20 MB.");
+    throw new ProviderAssetUploadError("The normalized Meta Ads image must not exceed 20 MB.");
   }
   return {
     buffer: normalized,

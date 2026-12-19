@@ -238,7 +238,7 @@ export function evaluateCampaignCreateGate(
       const creative = asRecord(configuration?.creative) ??
         asRecord(ad?.creativeDraft) ??
         asRecord(ad?.creative_draft);
-      const creativeFormat = readString(creative, "format", "creativeFormat").toUpperCase();
+      const creativeFormat = (readString(creative, "format", "creativeFormat") ?? "").toUpperCase();
       if (
         creativeFormat === "CATALOG_TEMPLATE" &&
         process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() === "true"

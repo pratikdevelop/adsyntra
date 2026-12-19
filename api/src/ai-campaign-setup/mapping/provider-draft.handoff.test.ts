@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildProviderDraftValidationRequest, normalizeOnboardingProviderSelection, ProviderDraftHandoffError } from "./provider-draft.handoff.js";
+import type { AiCampaignBlueprint } from "../ai-campaign-setup.types.js";
+import type { AiProviderCampaignDrafts, ProviderCampaignDraft } from "./provider-draft.builder.js";
+
+const blueprint = {
+  businessProfile: { businessName: "Example Co", websiteUrl: "https://example.com" },
+  campaignDefaults: { campaignName: "Example campaign" },
+  strategy: { summary: "Generate qualified enquiries", primaryGoal: "LEADS" },
+  providerRecommendations: {
+    googleAds: { businessObjective: "LEADS" },
+    metaAds: { objective: "OUTCOME_LEADS" },
+  },
+} as unknown as AiCampaignBlueprint;
+
+function draft(overrides: Partial<ProviderCampaignDraft> = {}): ProviderCampaignDraft {
+  return {
+    provider: "googleAds",
+    status: "CONFIGURING",
+    capabilityId: "google.search",
+    campaignType: "SEARCH",
+    label: "Search",
+    apiVersion: "v26",
+    registryVersion: "test",
+    resourceHierarchy: ["Campaign", "Ad Group", "Ad"],
+    fields: [
+      { path: "campaign.providerAccountId", value: "123", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "campaign.name", value: "Example campaign", required: true, blocking: false, state: "PROPOSED", requiresConfirmation: false },
+      { path: "adGroups[0].name", value: "Core", required: true, blocking: false, state: "PROPOSED", requiresConfirmation: false },
+      { path: "adGroups[0].keywords", value: ["service near me"], required: false, blocking: false, state: "PROPOSED", requiresConfirmation: false },
+      { path: "adSyntra.businessObjective", value: "LEADS", required: false, blocking: false, state: "PROPOSED", requiresConfirmation: false },
+    ] as ProviderCampaignDraft["fields"],
+    readiness: {
+      state: "READY_FOR_PROVIDER_PREFLIGHT",
+      canRunProviderValidation: true,
+      canCreateCampaign: false,
+      blockingFieldPaths: [],
+      lookupPendingFieldPaths: [],
+      confirmationFieldPaths: [],
+    },
+    reasons: [],
+    liveCreateScope: "REGISTRY_IMPLEMENTED",
+    accountConnectionRequired: true,
+    providerMutationAllowed: false,
+    ...overrides,
+  } as ProviderCampaignDraft;
+}
+
+function drafts(providerDraft: ProviderCampaignDraft): AiProviderCampaignDrafts {
+  return {
+    contractVersion: "1.0.0",
+    generatedAt: new Date(0).toISOString(),
+    registryVersion: "test",
+    providers: { googleAds: providerDraft, metaAds: { ...providerDraft, provider: "metaAds" } },
+  };
+}
+
+test("builds a validation-only request and preserves nested provider field paths", () => {
+  const request = buildProviderDraftValidationRequest({
+    blueprint,
+    providerDrafts: drafts(draft()),
+    providers: ["googleAds"],
+  });
+  assert.equal(request.execution.validateOnly, true);
+  assert.equal(request.execution.confirm, false);
+  assert.equal(request.providers.googleAds?.accountId, "123");
+  assert.deepEqual(request.providers.googleAds?.configuration, {
+    campaign: { name: "Example campaign" },
+    adGroups: [{ name: "Core", keywords: ["service near me"] }],
+  });
+});
+
+test("rejects a draft with unconfirmed or blocking fields", () => {
+  const invalid = draft({
+    fields: [
+      ...draft().fields,
+      { path: "campaign.dailyBudget", value: 500, required: true, blocking: false, state: "PROPOSED", requiresConfirmation: true } as ProviderCampaignDraft["fields"][number],
+    ],
+  });
+  assert.throws(
+    () => buildProviderDraftValidationRequest({ blueprint, providerDrafts: drafts(invalid), providers: ["googleAds"] }),
+    (error: unknown) => error instanceof ProviderDraftHandoffError && error.fieldPaths.includes("campaign.dailyBudget"),
+  );
+});
+
+test("rejects provider draft that is not ready for provider preflight", () => {
+  const blocked = draft({
+    readiness: {
+      state: "WAITING_FOR_RESOURCES",
+      canRunProviderValidation: false,
+      canCreateCampaign: false,
+      blockingFieldPaths: ["campaign.conversionAction"],
+      lookupPendingFieldPaths: ["campaign.conversionAction"],
+      confirmationFieldPaths: [],
+    },
+  });
+  assert.throws(
+    () => buildProviderDraftValidationRequest({ blueprint, providerDrafts: drafts(blocked), providers: ["googleAds"] }),
+    (error: unknown) => error instanceof ProviderDraftHandoffError && error.fieldPaths.includes("campaign.conversionAction"),
+  );
+});
+
+test("normalizes saved onboarding provider keys to campaign provider keys", () => {
+  assert.deepEqual(normalizeOnboardingProviderSelection(["google", "meta", "google"]), ["googleAds", "metaAds"]);
+  assert.deepEqual(normalizeOnboardingProviderSelection([]), []);
+});
+
+test("preserves Meta indexed ad-set and ad configuration fields", () => {
+  const meta = {
+    ...draft(),
+    provider: "metaAds",
+    campaignType: "OUTCOME_LEADS",
+    fields: [
+      { path: "campaign.providerAccountId", value: "act_456", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "campaign.objective", value: "OUTCOME_LEADS", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "adSets[0].targeting.includedGeoResourceIds", value: ["geo-1"], required: false, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "ads[0].creative.primaryText", value: "Request a consultation", required: true, blocking: false, state: "PROPOSED", requiresConfirmation: false },
+    ] as ProviderCampaignDraft["fields"],
+  } as ProviderCampaignDraft;
+  const request = buildProviderDraftValidationRequest({
+    blueprint,
+    providerDrafts: drafts(meta),
+    providers: ["metaAds"],
+  });
+  assert.equal(request.providers.metaAds?.accountId, "act_456");
+  assert.deepEqual(request.providers.metaAds?.configuration, {
+    campaign: { objective: "OUTCOME_LEADS" },
+    adSets: [{ targeting: { includedGeoResourceIds: ["geo-1"] } }],
+    ads: [{ creative: { primaryText: "Request a consultation" } }],
+  });
+});
+
+test("rejects prototype-polluting provider field paths", () => {
+  const unsafe = draft({
+    fields: [
+      ...draft().fields,
+      { path: "campaign.__proto__.polluted", value: true, required: false, blocking: false, state: "PROPOSED", requiresConfirmation: false } as ProviderCampaignDraft["fields"][number],
+    ],
+  });
+  assert.throws(
+    () => buildProviderDraftValidationRequest({ blueprint, providerDrafts: drafts(unsafe), providers: ["googleAds"] }),
+    (error: unknown) => error instanceof ProviderDraftHandoffError && error.statusCode === 400,
+  );
+});

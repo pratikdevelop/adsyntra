@@ -209,6 +209,13 @@ export default function OnboardingAiCampaignPage() {
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [resolvingAccounts, setResolvingAccounts] = useState(false);
+  const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
+  const [providerPreflightError, setProviderPreflightError] = useState("");
+  const [providerPreflight, setProviderPreflight] = useState<{
+    overallStatus?: string;
+    checkedAt?: string;
+    providers?: Array<{ provider?: string; status?: string; message?: string; accountMessage?: string; warnings?: string[]; checks?: Array<{ id?: string; label?: string; status?: string; message?: string }> }>;
+  } | null>(null);
   const [draftError, setDraftError] = useState("");
   const [templateError, setTemplateError] = useState("");
   const [pageError, setPageError] = useState("");
@@ -376,6 +383,58 @@ export default function OnboardingAiCampaignPage() {
       setPageError(error instanceof Error ? error.message : "Unable to finish onboarding.");
     } finally {
       setContinuing(false);
+    }
+  };
+
+  const runProviderPreflight = async () => {
+    try {
+      setProviderPreflightLoading(true);
+      setProviderPreflightError("");
+      setProviderPreflight(null);
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to validate the saved provider draft.");
+
+      const handoffResponse = await fetch(
+        `${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/validation-request`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+          cache: "no-store",
+        },
+      );
+      const handoff = await handoffResponse.json().catch(() => ({})) as {
+        success?: boolean;
+        request?: unknown;
+        message?: string;
+        fieldPaths?: string[];
+      };
+      if (!handoffResponse.ok || !handoff.request) {
+        const details = handoff.fieldPaths?.length ? ` Missing or unconfirmed: ${handoff.fieldPaths.join(", ")}.` : "";
+        throw new Error((handoff.message || "The provider draft is not ready for validation.") + details);
+      }
+
+      const preflightResponse = await fetch(`${API_BASE_URL}/api/campaign-capabilities/preflight`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(handoff.request),
+        cache: "no-store",
+      });
+      const result = await preflightResponse.json().catch(() => ({})) as {
+        success?: boolean;
+        overallStatus?: string;
+        checkedAt?: string;
+        providers?: Array<{ provider?: string; status?: string; message?: string; accountMessage?: string; warnings?: string[]; checks?: Array<{ id?: string; label?: string; status?: string; message?: string }> }>;
+        message?: string;
+      };
+      if (!preflightResponse.ok || result.success !== true) {
+        throw new Error(result.message || "Provider preflight could not be completed.");
+      }
+      setProviderPreflight(result);
+    } catch (error) {
+      setProviderPreflightError(error instanceof Error ? error.message : "Provider preflight could not be completed.");
+    } finally {
+      setProviderPreflightLoading(false);
     }
   };
 
@@ -610,6 +669,39 @@ export default function OnboardingAiCampaignPage() {
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
                     AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
                   </p>
+                  <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900">Read-only provider preflight</h4>
+                        <p className="mt-1 text-[11px] leading-5 text-slate-600">Checks the saved provider configuration and account prerequisites. This does not create or modify campaigns.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void runProviderPreflight()}
+                        disabled={providerPreflightLoading || resolvingAccounts}
+                        className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {providerPreflightLoading ? "Checking providers…" : "Run provider preflight"}
+                      </button>
+                    </div>
+                    {providerPreflightError && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerPreflightError}</p>}
+                    {providerPreflight && (
+                      <div className="mt-3">
+                        <p className="text-xs font-semibold text-slate-900">Overall status: {statusLabel(providerPreflight.overallStatus)}</p>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {(providerPreflight.providers ?? []).map((item, index) => (
+                            <div key={item.provider ?? index} className="rounded-md border border-slate-200 bg-white p-2">
+                              <p className="text-[11px] font-semibold text-slate-900">{labelProvider(item.provider ?? "Provider")} · {statusLabel(item.status)}</p>
+                              {(item.message || item.accountMessage) && <p className="mt-1 text-[10px] leading-4 text-slate-600">{item.message || item.accountMessage}</p>}
+                              {item.checks?.length ? <ul className="mt-2 space-y-1 text-[10px] leading-4 text-slate-600">{item.checks.map((check, checkIndex) => <li key={check.id ?? checkIndex}><span className="font-semibold">{check.label}: {statusLabel(check.status)}</span> — {check.message}</li>)}</ul> : null}
+                              {item.warnings?.length ? <ul className="mt-1 list-disc pl-4 text-[10px] leading-4 text-amber-800">{item.warnings.slice(0, 3).map((warning, warningIndex) => <li key={warningIndex}>{warning}</li>)}</ul> : null}
+                            </div>
+                          ))}
+                        </div>
+                        <p className="mt-2 text-[10px] text-slate-500">Checked {providerPreflight.checkedAt ? new Date(providerPreflight.checkedAt).toLocaleString() : "just now"}. No provider campaign was created.</p>
+                      </div>
+                    )}
+                  </div>
                 </section>
               )}
 

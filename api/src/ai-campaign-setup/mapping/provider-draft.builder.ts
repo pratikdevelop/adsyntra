@@ -399,8 +399,6 @@ function googleFields(
     );
   } else if (campaignType === "DISPLAY") {
     fields.push(
-      field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
-      field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
       field("adGroup.defaultCpcBidAmount", "Default CPC bid", "AD_GROUP", "ADVERTISER_REQUIRED", null, {
         constraints: { minValue: 0.01 },
         note: "Used only with supported Manual CPC bidding.",
@@ -449,8 +447,6 @@ function googleFields(
         requiresConfirmation: true,
         note: "Confirm daily versus custom-period budget behavior before setting the budget amount.",
       }),
-      field("campaign.schedule.startDate", "Start date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.startDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
-      field("campaign.schedule.endDate", "End date", "CAMPAIGN", "ADVERTISER_REQUIRED", blueprint.campaignDefaults.endDate, { note: "Customer account calendar date (YYYY-MM-DD)." }),
       field("campaign.assetAutomation.finalUrlExpansionEnabled", "Final URL expansion", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
         note: "Optional automation control. Confirm the landing-page expansion behavior before enabling.",
       }),

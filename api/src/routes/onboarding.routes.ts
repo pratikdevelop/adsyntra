@@ -242,6 +242,31 @@ router.get("/runs/current", async (req: Request, res: Response) => {
   }
 });
 
+router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+  try {
+    const run = await OnboardingRunModel.findOne({
+      clerkUserId,
+      mode: "beginner",
+      aiCampaignDraft: { $exists: true, $ne: null },
+    })
+      .select("_id status currentStep aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration updatedAt")
+      .sort({ updatedAt: -1 })
+      .lean()
+      .exec();
+
+    return res.status(200).json({
+      success: true,
+      run: run ? { ...run, runId: String(run._id) } : null,
+    });
+  } catch (error) {
+    console.error("Failed to retrieve latest saved AI campaign draft:", error);
+    return sendError(res, 500, "Unable to load the saved AI campaign draft right now.");
+  }
+});
+
 router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");

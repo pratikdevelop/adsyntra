@@ -92,6 +92,8 @@ interface ProviderDraftFieldView {
   required: boolean;
   blocking: boolean;
   editable: boolean;
+  source?: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
+  evidenceIds?: string[];
   constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; minValue?: number; maxValue?: number; acceptedValues?: string[]; note?: string };
   requiresConfirmation?: boolean;
   validationMessages?: string[];
@@ -595,6 +597,24 @@ export default function OnboardingAiCampaignPage() {
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <p className="text-[11px] font-semibold text-slate-800">{item.label}{item.required ? " *" : ""}</p>
                                       <span className="text-[10px] font-medium text-slate-500">{statusLabel(item.state)} · {statusLabel(item.requirement)}{item.requiresConfirmation ? " · Confirm" : ""}</span>
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600">
+                                      <span className="rounded bg-white px-1.5 py-0.5">
+                                        Source: {({
+                                          AI_BLUEPRINT: "AI-generated",
+                                          BUSINESS_PROFILE: "Business Profile",
+                                          USER_INPUT: "You",
+                                          PROVIDER_REGISTRY: "AdSyntra rules",
+                                          ACCOUNT_LOOKUP: "Connected account",
+                                          NONE: "Not supplied",
+                                        } as Record<string, string>)[item.source ?? "NONE"]}
+                                      </span>
+                                      {item.requiresConfirmation && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Needs your confirmation</span>}
+                                      {item.evidenceIds?.map((evidenceId) => (
+                                        <span key={evidenceId} className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-blue-800" title="Trusted evidence reference">
+                                          Evidence: {evidenceId}
+                                        </span>
+                                      ))}
                                     </div>
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
                                       {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.join(", ") : "No items yet") : String(item.value)}

@@ -2,9 +2,7 @@ declare global {
     namespace NodeJS {
         interface ProcessEnv {
             TOKEN_ENCRYPTION_KEY: any;
-            NODE_ENV: 'development' | 'production' | 'test';
-            GOOGLE_ADS_DEVELOPER_TOKEN?: string;
-            GOOGLE_ADS_PLATFORM_PROVISIONING_ENABLED?: string;
+            NODE_ENV: 'development' | 'production' | 'test';            GOOGLE_ADS_PLATFORM_PROVISIONING_ENABLED?: string;
             GOOGLE_ADS_PLATFORM_MCC_CUSTOMER_ID?: string;
             GOOGLE_ADS_PLATFORM_CLIENT_ID?: string;
             GOOGLE_ADS_PLATFORM_CLIENT_SECRET?: string;

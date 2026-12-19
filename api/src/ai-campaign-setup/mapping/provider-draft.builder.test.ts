@@ -527,6 +527,18 @@ test("Meta demographic controls require an explicit non-Special-Ad-Category decl
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
 
+  const supportedCategories = fieldByPath(draft, "campaign.specialAdCategories").constraints?.acceptedValues ?? [];
+  for (const category of [
+    "HOUSING",
+    "EMPLOYMENT",
+    "CREDIT",
+    "ISSUES_ELECTIONS_POLITICS",
+    "FINANCIAL_PRODUCTS_SERVICES",
+    "ONLINE_GAMBLING_AND_GAMING",
+  ]) {
+    assert.ok(supportedCategories.includes(category), `Missing supported Special Ad Category ${category}`);
+  }
+
   for (const path of [
     "adSets[0].targeting.ageMin",
     "adSets[0].targeting.ageMax",

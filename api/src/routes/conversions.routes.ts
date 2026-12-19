@@ -140,7 +140,6 @@ async function googleSearch<T = JsonRecord>(
       method: "POST",
       headers: {
         Authorization: `Bearer ${context.accessToken}`,
-        ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
         "Content-Type": "application/json",
       },
       // Google Ads API v19+ uses a fixed page size. Sending pageSize now
@@ -191,7 +190,6 @@ async function googleMutate(
     method: "POST",
     headers: {
       Authorization: `Bearer ${context.accessToken}`,
-      ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),

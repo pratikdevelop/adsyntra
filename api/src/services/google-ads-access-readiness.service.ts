@@ -197,8 +197,8 @@ function apiErrorMessage(value: unknown, fallback: string): string {
 async function searchAll<T>(
   customerId: string,
   accessToken: string,
-  _legacyDeveloperToken: string | undefined,
   query: string,
+  fetcher: typeof fetch = fetch,
 ): Promise<T[]> {
   const rows: T[] = [];
   let pageToken: string | undefined;
@@ -206,7 +206,7 @@ async function searchAll<T>(
 
   while (true) {
     pageCount += 1;
-    const response = await fetch(
+    const response = await fetcher(
       GOOGLE_ADS_SEARCH_URL + "/" + GOOGLE_ADS_API_VERSION + "/customers/" + customerId + "/googleAds:search",
       {
         method: "POST",
@@ -269,7 +269,6 @@ function emptyUserAccessRoster(
 
 export async function discoverGoogleAdsAccessReadiness(
   accessToken: string,
-  _legacyDeveloperToken: string | undefined,
   selectedAccount: SelectedGoogleAdsAccount | null,
 ): Promise<GoogleAdsAccessReadinessResult> {
   const warnings: string[] = [];
@@ -334,7 +333,6 @@ export async function discoverGoogleAdsAccessReadiness(
     const rows = await searchAll<GoogleAdsCustomerRow>(
       customerId,
       accessToken,
-      undefined,
       "SELECT customer.id, customer.descriptive_name, customer.status FROM customer",
     );
     const customer = rows[0]?.customer;
@@ -368,7 +366,6 @@ export async function discoverGoogleAdsAccessReadiness(
     const rows = await searchAll<GoogleAdsUserAccessRow>(
       customerId,
       accessToken,
-      developerToken,
       "SELECT customer_user_access.user_id, customer_user_access.access_role FROM customer_user_access",
     );
     if (rows.length === 0) {

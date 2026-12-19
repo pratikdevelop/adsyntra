@@ -9,7 +9,7 @@ import type {
   AiCampaignCreativePlatform,
 } from "./ai-creative-studio.types";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000").replace(/\\/+$/, "");
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000").replace(/\/+$/, "");
 
 interface Props {
   runId: string;
@@ -97,7 +97,7 @@ export default function AiCreativeStudio({
       try {
         const token = await getToken();
         if (!token) throw new Error("Please sign in to view this creative.");
-        const url = /^https?:\\/\\//i.test(creative.imageContentUrl)
+        const url = /^https?:\/\//i.test(creative.imageContentUrl)
           ? creative.imageContentUrl
           : `${API_BASE_URL}${creative.imageContentUrl.startsWith("/") ? "" : "/"}${creative.imageContentUrl}`;
         const response = await fetch(url, {

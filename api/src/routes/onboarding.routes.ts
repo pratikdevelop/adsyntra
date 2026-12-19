@@ -973,14 +973,15 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
 router.post("/runs/:runId/provider-draft/validation-request", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  const runId = req.params.runId;
+  if (typeof runId !== "string" || !Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
   if (req.body && Object.keys(req.body).length > 0) {
     return sendError(res, 400, "This endpoint uses the saved provider draft and does not accept configuration overrides.");
   }
 
   try {
     const run = await OnboardingRunModel.findOne({
-      _id: req.params.runId,
+      _id: runId,
       clerkUserId,
     }).lean().exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
@@ -996,11 +997,13 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       return sendError(res, 409, "Generate and save the AI campaign draft before requesting provider validation.");
     }
 
-    const providers = [...new Set((run.selectedProviders ?? []).flatMap((provider) => {
-      if (provider === "google" || provider === "googleAds") return ["googleAds" as const];
-      if (provider === "meta" || provider === "metaAds") return ["metaAds" as const];
-      return [];
-    }))];
+    const providers: AiCampaignSetupProvider[] = [...new Set(
+      (run.selectedProviders ?? []).flatMap((provider): AiCampaignSetupProvider[] => {
+        if (provider === "google") return ["googleAds"];
+        if (provider === "meta") return ["metaAds"];
+        return [];
+      }),
+    )];
     const validationRequest = buildProviderDraftValidationRequest({
       blueprint: savedDraft.blueprint,
       providerDrafts: savedDraft.providerDrafts,

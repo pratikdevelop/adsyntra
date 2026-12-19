@@ -92,7 +92,7 @@ function comparableWebsiteUrl(value: string | null | undefined): string | null {
   try {
     const url = new URL(value.trim());
     url.hash = "";
-    return url.toString().replace(/\\/$/, "");
+    return url.toString().replace(/\/$/, "");
   } catch {
     return value.trim();
   }

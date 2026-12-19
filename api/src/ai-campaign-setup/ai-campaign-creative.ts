@@ -150,15 +150,15 @@ export function buildOnboardingCreativePrompt(input: {
   tone?: string | null;
 }): string {
   const details = [
-    \`Business: \${input.businessName}\`,
-    input.industry ? \`Industry: \${input.industry}\` : "",
-    input.businessDescription ? \`Business context: \${input.businessDescription}\` : "",
-    input.productOrService ? \`Product or service: \${input.productOrService}\` : "",
-    input.targetCustomer ? \`Target customer: \${input.targetCustomer}\` : "",
-    input.differentiator ? \`Verified differentiator: \${input.differentiator}\` : "",
-    input.campaignGoal ? \`Campaign goal: \${input.campaignGoal}\` : "",
-    input.campaignSummary ? \`Campaign strategy: \${input.campaignSummary}\` : "",
-    input.tone ? \`Brand tone: \${input.tone}\` : "",
+    `Business: ${input.businessName}`,
+    input.industry ? `Industry: ${input.industry}` : "",
+    input.businessDescription ? `Business context: ${input.businessDescription}` : "",
+    input.productOrService ? `Product or service: ${input.productOrService}` : "",
+    input.targetCustomer ? `Target customer: ${input.targetCustomer}` : "",
+    input.differentiator ? `Verified differentiator: ${input.differentiator}` : "",
+    input.campaignGoal ? `Campaign goal: ${input.campaignGoal}` : "",
+    input.campaignSummary ? `Campaign strategy: ${input.campaignSummary}` : "",
+    input.tone ? `Brand tone: ${input.tone}` : "",
   ].filter(Boolean);
 
   return [

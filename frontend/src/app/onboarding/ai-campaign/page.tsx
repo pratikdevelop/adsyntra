@@ -195,6 +195,82 @@ function profileDescription(profile: BusinessProfile): string {
   return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
 }
 
+type DraftEditorValue = string | number | boolean | string[];
+
+function ProviderDraftFieldEditor({
+  field,
+  saving,
+  onSave,
+}: {
+  field: ProviderDraftFieldView;
+  saving: boolean;
+  onSave: (value: ProviderDraftFieldView["value"]) => void;
+}) {
+  const arrayField = Array.isArray(field.value) || /(?:headlines|descriptions|keywords|positive|negative|themes|audiences|locations|geoLocations|GeoTargetConstants|ResourceIds|languages|locales|genders|Statuses|Years|finalUrls|videos|specialAdCategories|specialAdCategoryCountries|publisherPlatforms|Positions|devicePlatforms|audienceSignals|flexibleSpec)$/i.test(field.path);
+  const booleanField = typeof field.value === "boolean" || field.path === "campaign.brandGuidelinesEnabled" || field.path.startsWith("campaign.assetAutomation.") || field.path.endsWith(".deviceExpansion") || field.path.startsWith("adSets[0].advantageAudience.");
+  const numberField = typeof field.value === "number" || /(?:budget\.amount|dailyBudgetAmount|lifetimeBudgetAmount|targetCpa|targetRoas|cpcBidCeiling|targetCpc|defaultCpc|defaultCpmBidAmount|bidAmountInput|roasAverageFloor|ageMin|ageMax|advantageAgeRangeMin|advantageAgeRangeMax)$/.test(field.path);
+  const choices = field.options?.length ? field.options : (field.constraints?.acceptedValues ?? []).map((value) => ({ value, label: value.replaceAll("_", " ") }));
+  const [value, setValue] = useState<DraftEditorValue>(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
+
+  useEffect(() => {
+    setValue(Array.isArray(field.value) ? field.value : field.value === null ? arrayField ? [] : "" : field.value);
+  }, [field.path, field.value, arrayField]);
+
+  if (!field.editable || (field.requirement === "ACCOUNT_LOOKUP_REQUIRED" && !field.options?.length)) return null;
+
+  const save = () => {
+    if (arrayField) {
+      const values = Array.isArray(value) ? value : String(value).split(String.fromCharCode(10)).map((item) => item.trim()).filter(Boolean);
+      onSave(values);
+    } else if (booleanField) {
+      onSave(value === true || value === "true");
+    } else if (numberField) {
+      const parsed = typeof value === "number" ? value : Number(value);
+      onSave(String(value).trim() === "" || !Number.isFinite(parsed) ? null : parsed);
+    } else {
+      onSave(String(value).trim() || null);
+    }
+  };
+
+  return (
+    <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
+      {choices.length > 0 ? (
+        <select
+          multiple={arrayField}
+          size={arrayField ? Math.min(5, Math.max(2, choices.length)) : 1}
+          value={arrayField ? (Array.isArray(value) ? value : []) : String(value)}
+          onChange={(event) => setValue(arrayField ? Array.from(event.currentTarget.selectedOptions, (option) => option.value) : event.currentTarget.value)}
+          className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800"
+        >
+          {!arrayField && <option value="">Choose an option…</option>}
+          {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      ) : arrayField ? (
+        <textarea
+          rows={3}
+          value={Array.isArray(value) ? value.join(String.fromCharCode(10)) : String(value)}
+          onChange={(event) => setValue(event.currentTarget.value)}
+          placeholder="Enter one value per line"
+          className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800"
+        />
+      ) : booleanField ? (
+        <select value={String(value)} onChange={(event) => setValue(event.currentTarget.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-[11px] text-slate-800">
+          <option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option>
+        </select>
+      ) : numberField ? (
+        <input type="number" step="any" value={String(value)} onChange={(event) => setValue(event.currentTarget.value === "" ? "" : Number(event.currentTarget.value))} className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800" />
+      ) : (
+        <input type="text" value={String(value)} onChange={(event) => setValue(event.currentTarget.value)} className="w-full rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-800" />
+      )}
+      {arrayField && choices.length > 0 && <p className="mt-1 text-[9px] text-slate-500">Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.</p>}
+      <div className="mt-2 flex justify-end">
+        <button type="button" onClick={save} disabled={saving} className="rounded-md bg-blue-600 px-3 py-1.5 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+          {saving ? "Saving…" : field.requiresConfirmation ? "Confirm and save" : "Save field"}
+        </button>
+      </div>
+    </div>
+  );
+}
 export default function OnboardingAiCampaignPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
@@ -210,6 +286,8 @@ export default function OnboardingAiCampaignPage() {
   const [continuing, setContinuing] = useState(false);
   const [resolvingAccounts, setResolvingAccounts] = useState(false);
   const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
+  const [providerDraftSavingPath, setProviderDraftSavingPath] = useState("");
+  const [providerDraftSaveError, setProviderDraftSaveError] = useState("");
   const [providerPreflightError, setProviderPreflightError] = useState("");
   const [providerPreflight, setProviderPreflight] = useState<{
     overallStatus?: string;
@@ -386,6 +464,39 @@ export default function OnboardingAiCampaignPage() {
     }
   };
 
+  const saveProviderDraftField = async (
+    provider: string,
+    fieldPath: string,
+    value: string | number | boolean | string[] | null,
+  ) => {
+    if (provider !== "googleAds" && provider !== "metaAds") return;
+    try {
+      setProviderDraftSavingPath(fieldPath);
+      setProviderDraftSaveError("");
+      setProviderPreflight(null);
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to save provider configuration.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ provider, fieldPath, value }),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || `Unable to save ${fieldPath} (HTTP ${response.status}).`);
+      }
+      setDraft(payload.draft);
+    } catch (error) {
+      setProviderDraftSaveError(error instanceof Error ? error.message : "Unable to save this provider selection.");
+    } finally {
+      setProviderDraftSavingPath("");
+    }
+  };
   const runProviderPreflight = async () => {
     try {
       setProviderPreflightLoading(true);
@@ -655,6 +766,11 @@ export default function OnboardingAiCampaignPage() {
                                     <p className="mt-1 break-words text-[10px] text-slate-600">
                                       {item.value === null ? "Not provided" : Array.isArray(item.value) ? (item.value.length ? item.value.map((value) => resourceOptions.find((option) => option.value === value)?.label ?? value).join(", ") : "No items yet") : resourceOptions.find((option) => option.value === String(item.value))?.label ?? String(item.value)}
                                     </p>
+                                    <ProviderDraftFieldEditor
+                                      field={item}
+                                      saving={providerDraftSavingPath === item.path}
+                                      onSave={(nextValue) => void saveProviderDraftField(provider, item.path, nextValue)}
+                                    />
                                     {item.validationMessages?.map((message, index) => <p key={index} className="mt-1 text-[10px] font-medium leading-4 text-rose-700">{message}</p>)}
                                     {item.note && <p className="mt-1 text-[10px] leading-4 text-slate-500">{item.note}</p>}
                                   </div>
@@ -666,6 +782,7 @@ export default function OnboardingAiCampaignPage() {
                       );
                     })}
                   </div>
+                  {providerDraftSaveError && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-[11px] leading-5 text-rose-800">{providerDraftSaveError}</p>}
                   <p className="mt-3 text-[11px] leading-5 text-slate-500">
                     AI recommendations and connected-account resources are shown here for preview only. Continue with this draft from Campaign Creation to review and edit supported fields in the main campaign builder. Account IDs, currency, time zone and provider-owned resource IDs are resolved from authenticated connected accounts; values requiring advertiser input remain clearly marked.
                   </p>

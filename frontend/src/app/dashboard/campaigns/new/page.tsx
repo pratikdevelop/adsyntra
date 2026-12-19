@@ -2357,6 +2357,11 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
   appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
   appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
+  const googleBiddingStrategy = String(g("campaign.biddingStrategy") ?? "");
+  appendAiDraftParam(params, "googleBiddingMode", googleBiddingStrategy === "MANUAL_CPC" ? "MANUAL_CPC" : googleBiddingStrategy === "MANUAL_CPM" ? "MANUAL_CPM" : "AUTOMATED");
+  appendAiDraftParam(params, "googleDefaultCpcBid", g("campaign.biddingOptions.cpcBidCeiling") ?? g("adGroup.defaultCpcBidAmount"));
+  appendAiDraftParam(params, "googleSearchPartners", g("campaign.networkSettings.targetSearchNetwork"));
+  appendAiDraftParam(params, "googleDisplayExpansion", g("campaign.networkSettings.targetContentNetwork"));
   appendAiDraftParam(params, "googleDailyBudget", g("budget.amount"));
   appendAiDraftParam(params, "googleCampaignTotalBudget", g("budget.amount"));
   appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
@@ -2367,6 +2372,11 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
+  appendAiDraftParam(params, "googleAdGroupUserLists", g("adGroup.audienceCriteria"));
+  appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl"));
+  appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
+  appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
+  appendAiDraftParam(params, "pmaxBusinessName", g("assetGroups[0].businessName"));
   appendAiDraftParam(params, "googleHeadlines",
     g("ad.headlines") ?? g("adCreativeDraft.headlines") ?? g("assetGroups[0].headlines"));
   appendAiDraftParam(params, "googleDescriptions",
@@ -2403,6 +2413,14 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
   appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
   appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
+  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", m("adSets[0].targeting.includedCustomAudiences"));
+  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", m("adSets[0].targeting.excludedCustomAudiences"));
+  appendAiDraftParam(params, "metaPlacementMode", m("adSets[0].placements.mode"));
+  appendAiDraftParam(params, "metaPublisherPlatforms", m("adSets[0].placements.publisherPlatforms"));
+  appendAiDraftParam(params, "metaFacebookPositions", m("adSets[0].placements.facebookPositions"));
+  appendAiDraftParam(params, "metaInstagramPositions", m("adSets[0].placements.instagramPositions"));
+  appendAiDraftParam(params, "metaAudienceNetworkPositions", m("adSets[0].placements.audienceNetworkPositions"));
+  appendAiDraftParam(params, "metaMessengerPositions", m("adSets[0].placements.messengerPositions"));
   return { kind: "legacy", params, creativeFormats: [] };
 }
 

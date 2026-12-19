@@ -372,9 +372,12 @@ function googleFields(
       requiresConfirmation: true,
       note: "Location proposals require advertiser confirmation and must be resolved to Google geo-target resources.",
     }),
-    field("locations.geoTargetConstants", "Resolved Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+    field("locations.includedGeoTargetConstants", "Resolved included Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
-      note: "Resolve advertiser-confirmed location/exclusion names to current Google Ads GeoTargetConstant resources before creating location criteria.",
+      note: "Select provider-returned Google GeoTargetConstant resources matching the advertiser-confirmed included locations. The selected resources are converted into positive CampaignCriterion locations.",
+    }),
+    field("locations.excludedGeoTargetConstants", "Resolved excluded Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      note: "Select provider-returned Google GeoTargetConstant resources matching the advertiser-confirmed excluded locations. The selected resources are converted into negative CampaignCriterion locations.",
     }),
     field("proximities", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
       editable: false,

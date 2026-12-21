@@ -63,13 +63,20 @@ test("evidence-backed suggestions get server-owned status and source metadata", 
     offer: { field: "offer", suggestedValue: "Free shipping above 999 rupees", explanation: "Website promotion.", basis: "EVIDENCE", evidence: [{ sourceId: "website-1", quote: "Free shipping on orders above 999 rupees" }] },
     locationOverride: { field: "locationOverride", suggestedValue: "Indore", explanation: "Registered address.", basis: "EVIDENCE", evidence: [{ sourceId: "profile-registered-address", quote: "Indore, Madhya Pradesh" }] },
   }), evidence);
-  const byField = Object.fromEntries(result.map((item) => [item.field, item]));
-  assert.equal(byField.productOrService.status, "PROFILE_INFORMATION");
-  assert.equal(byField.differentiator.status, "WEBSITE_EVIDENCE");
-  assert.equal(byField.differentiator.sources[0]?.url, "https://example.com/");
-  assert.equal(byField.offer.status, "CONFIRMATION_REQUIRED");
-  assert.equal(byField.locationOverride.status, "CONFIRMATION_REQUIRED");
-  assert.equal(byField.offer.requiresConfirmation, true);
+  const product = result.find((item) => item.field === "productOrService");
+  const differentiator = result.find((item) => item.field === "differentiator");
+  const offer = result.find((item) => item.field === "offer");
+  const location = result.find((item) => item.field === "locationOverride");
+  assert.ok(product);
+  assert.ok(differentiator);
+  assert.ok(offer);
+  assert.ok(location);
+  assert.equal(product.status, "PROFILE_INFORMATION");
+  assert.equal(differentiator.status, "WEBSITE_EVIDENCE");
+  assert.equal(differentiator.sources[0]?.url, "https://example.com/");
+  assert.equal(offer.status, "CONFIRMATION_REQUIRED");
+  assert.equal(location.status, "CONFIRMATION_REQUIRED");
+  assert.equal(offer.requiresConfirmation, true);
 });
 
 test("targetCustomer and workflow may be clearly-labelled hypotheses without evidence", () => {
@@ -85,6 +92,33 @@ test("rejects invented sources and quotes that are not verbatim in the cited sou
   rejects(payload({ productOrService: { field: "productOrService", suggestedValue: "Wallets", explanation: "x", basis: "EVIDENCE", evidence: [{ sourceId: "invented-source", quote: "handmade leather wallets" }] } }), /did not provide/);
   rejects(payload({ productOrService: { field: "productOrService", suggestedValue: "Wallets", explanation: "x", basis: "EVIDENCE", evidence: [{ sourceId: "profile-description", quote: "premium luxury briefcases" }] } }), /could not be verified/);
   rejects(payload({ productOrService: { field: "productOrService", suggestedValue: "Wallets", explanation: "x", basis: "EVIDENCE", evidence: [{ sourceId: "profile-description", quote: "wall" }] } }), /six characters/);
+});
+
+test("rejects factual claims that exceed the cited quote", () => {
+  rejects(payload({
+    productOrService: {
+      field: "productOrService",
+      suggestedValue: "Handmade leather wallets with free lifetime shipping",
+      explanation: "The source supports this.",
+      basis: "EVIDENCE",
+      evidence: [{ sourceId: "profile-description", quote: "We sell handmade leather wallets" }],
+    },
+  }), /factual terms that are not present/);
+});
+
+test("rejects trusted source types that conflict with their server-owned source classification", () => {
+  const invalidTypeEvidence = evidence.map((source) => source.id === "profile-registered-address"
+    ? { ...source, type: "WEBSITE" as const }
+    : source);
+  assert.throws(() => validateModelPersonalizationSuggestions(payload({
+    locationOverride: {
+      field: "locationOverride",
+      suggestedValue: "Indore",
+      explanation: "Registered address.",
+      basis: "EVIDENCE",
+      evidence: [{ sourceId: "profile-registered-address", quote: "Indore, Madhya Pradesh, IN" }],
+    },
+  }), invalidTypeEvidence), /invalid source type/);
 });
 
 test("rejects EVIDENCE without evidence, NOT_FOUND with evidence or a value, and duplicate sources", () => {

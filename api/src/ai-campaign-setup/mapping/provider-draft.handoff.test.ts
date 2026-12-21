@@ -151,14 +151,24 @@ test("rejects selected provider resources when current lookup results are empty 
       resource: "geoTargetConstants/101",
     },
     {
+      provider: "googleAds" as const,
+      path: "locations.excludedGeoTargetConstants",
+      resource: "geoTargetConstants/101",
+    },
+    {
       provider: "metaAds" as const,
       path: "adSets[0].targeting.includedGeoResourceIds",
+      resource: "country:US",
+    },
+    {
+      provider: "metaAds" as const,
+      path: "adSets[0].targeting.excludedGeoResourceIds",
       resource: "country:US",
     },
   ];
 
   for (const resourceCase of cases) {
-    for (const options of [[], [{ value: "other-resource", label: "Other resource" }]]) {
+    for (const options of [undefined, [], [{ value: "other-resource", label: "Other resource" }]]) {
       const providerDraft = {
         ...draft(),
         provider: resourceCase.provider,
@@ -189,6 +199,49 @@ test("rejects selected provider resources when current lookup results are empty 
       );
     }
   }
+});
+
+test("maps verified Meta included and excluded geographic resources to provider-native targeting", () => {
+  const meta = {
+    ...draft(),
+    provider: "metaAds",
+    campaignType: "OUTCOME_LEADS",
+    fields: [
+      { path: "campaign.providerAccountId", value: "act_456", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "campaign.objective", value: "OUTCOME_LEADS", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      {
+        path: "adSets[0].targeting.includedGeoResourceIds",
+        value: ["country:US"],
+        options: [{ value: "country:US", label: "United States" }],
+        required: false,
+        blocking: false,
+        state: "RESOLVED",
+        requiresConfirmation: false,
+      },
+      {
+        path: "adSets[0].targeting.excludedGeoResourceIds",
+        value: ["city:123"],
+        options: [{ value: "city:123", label: "Example City" }],
+        required: false,
+        blocking: false,
+        state: "RESOLVED",
+        requiresConfirmation: false,
+      },
+    ] as ProviderCampaignDraft["fields"],
+  } as ProviderCampaignDraft;
+  const request = buildProviderDraftValidationRequest({
+    blueprint,
+    providerDrafts: drafts(meta),
+    providers: ["metaAds"],
+  });
+
+  assert.deepEqual(request.providers.metaAds?.configuration.adSet, {
+    targeting: {
+      geo_locations: { countries: ["US"] },
+      excluded_geo_locations: { cities: [{ key: "123" }] },
+    },
+    campaignObjective: "OUTCOME_LEADS",
+  });
 });
 
 test("rejects prototype-polluting provider field paths", () => {

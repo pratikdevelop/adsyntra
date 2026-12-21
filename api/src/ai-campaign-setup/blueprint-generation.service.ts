@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import axios from "axios";
 import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
@@ -66,7 +67,23 @@ export interface GeneratedOnboardingAiCampaignDraft {
     generatedAt: string;
     researchStatus: WebsiteResearchResult["status"];
     researchLimitations: string[];
+    refinementContext?: {
+      schemaVersion: 1;
+      section: "targeting" | "messaging";
+      fingerprint: string;
+      evidenceSourceId: string;
+      websiteUrl: string | null;
+    };
   };
+}
+
+export interface PreparedAiCampaignSectionRefinementContext {
+  blueprint: AiCampaignBlueprint;
+  trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
+  activeEvidenceSourceIds: string[];
+  researchStatus: WebsiteResearchResult["status"];
+  researchLimitations: string[];
+  metadata: NonNullable<GeneratedOnboardingAiCampaignDraft["metadata"]["refinementContext"]>;
 }
 
 function toGoal(value?: string): AiCampaignSetupGoal | undefined {
@@ -126,6 +143,267 @@ function buildProfileEvidenceSummary(profile: BusinessProfile): string {
   return fields.filter(Boolean).join("\n").slice(0, 8_000);
 }
 
+function normalizedText(value: string | null | undefined): string {
+  return value?.trim().replace(/\s+/g, " ") ?? "";
+}
+
+function hash(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function profileContextForSection(
+  profile: BusinessProfile,
+  section: "targeting" | "messaging",
+): Record<string, string | string[]> {
+  const marketing = profile.marketingContext;
+  if (section === "targeting") {
+    return {
+      businessName: normalizedText(profile.businessName),
+      industryCode: normalizedText(profile.industry?.code),
+      industryLabel: normalizedText(profile.industry?.label),
+      businessModel: normalizedText(profile.businessModel),
+      businessDescription: normalizedText(profile.description),
+      productOrService: normalizedText(marketing?.productOrService),
+      targetCustomer: normalizedText(marketing?.targetCustomer),
+      differentiator: normalizedText(marketing?.differentiator),
+      workflow: normalizedText(marketing?.workflow),
+      explicitlySelectedCampaignTargetLocations: [...(profile.targetLocations ?? [])]
+        .map((location) => normalizedText(location))
+        .filter(Boolean)
+        .sort((left, right) => left.localeCompare(right)),
+      websiteUrl: comparableWebsiteUrl(profile.websiteUrl ?? null) ?? "",
+    };
+  }
+  return {
+    businessName: normalizedText(profile.businessName),
+    brandName: normalizedText(profile.brandName),
+    industryCode: normalizedText(profile.industry?.code),
+    industryLabel: normalizedText(profile.industry?.label),
+    businessModel: normalizedText(profile.businessModel),
+    businessDescription: normalizedText(profile.description),
+    productOrService: normalizedText(marketing?.productOrService),
+    targetCustomer: normalizedText(marketing?.targetCustomer),
+    differentiator: normalizedText(marketing?.differentiator),
+    workflow: normalizedText(marketing?.workflow),
+    landingPageUrl: normalizedText(profile.landingPageUrl),
+    websiteUrl: comparableWebsiteUrl(profile.websiteUrl ?? null) ?? "",
+  };
+}
+
+function contextSummary(
+  section: "targeting" | "messaging",
+  context: Record<string, string | string[]>,
+): string {
+  const lines = Object.entries(context).map(([key, value]) => {
+    const label = key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+    const rendered = Array.isArray(value) ? value.join(", ") : value;
+    return `${label}: ${rendered || "Not provided"}`;
+  });
+  return `Server-verified current ${section} context (user-provided fields; not independent verification):\n${lines.join("\n")}`;
+}
+
+export function aiCampaignSectionContextFingerprint(
+  profile: BusinessProfile,
+  section: "targeting" | "messaging",
+): string {
+  return hash(JSON.stringify({
+    schemaVersion: 1,
+    section,
+    context: profileContextForSection(profile, section),
+  }));
+}
+
+function isWebsiteEvidence(source: AiCampaignSetupEvidenceSource): boolean {
+  return source.kind.startsWith("WEBSITE_") || source.kind === "STRUCTURED_DATA";
+}
+
+function websiteEvidenceMatchesUrl(
+  source: AiCampaignSetupEvidenceSource,
+  websiteUrl: string | null,
+): boolean {
+  if (!websiteUrl || !source.url || !isWebsiteEvidence(source)) return false;
+  try {
+    const sourceUrl = new URL(source.url);
+    const currentUrl = new URL(websiteUrl);
+    return sourceUrl.protocol === currentUrl.protocol && sourceUrl.hostname === currentUrl.hostname;
+  } catch {
+    return false;
+  }
+}
+
+function eligibleWebsiteSources(research: WebsiteResearchResult): AiCampaignSetupEvidenceSource[] {
+  return research.evidenceSources
+    .filter((source) =>
+      source.kind === "WEBSITE_HOME" ||
+      source.kind === "WEBSITE_ABOUT" ||
+      source.kind === "WEBSITE_PRODUCT" ||
+      source.kind === "WEBSITE_SERVICE" ||
+      source.kind === "WEBSITE_PRICING" ||
+      source.kind === "WEBSITE_FAQ" ||
+      source.kind === "WEBSITE_CONTACT" ||
+      source.kind === "OTHER",
+    )
+    .slice(0, MAX_MODEL_EVIDENCE_SOURCES - 1)
+    .map((source) => ({
+      ...source,
+      title: source.title?.slice(0, 160) ?? null,
+      summary: source.summary.slice(0, 600),
+    }));
+}
+
+export async function prepareAiCampaignSectionRefinementContext(
+  profile: BusinessProfile,
+  existingBlueprint: AiCampaignBlueprint,
+  section: "targeting" | "messaging",
+  options: {
+    research?: (url: string | null) => Promise<WebsiteResearchResult>;
+    now?: () => Date;
+  } = {},
+): Promise<PreparedAiCampaignSectionRefinementContext> {
+  if (existingBlueprint.businessProfile.businessName.trim() !== profile.businessName.trim()) {
+    throw new AiCampaignDraftGenerationError(
+      "The saved Business Profile has a different business name from this draft. Reconcile the profile and draft before refining a section.",
+      409,
+    );
+  }
+  const priorSources = existingBlueprint.research?.sources;
+  if (!Array.isArray(priorSources) || !priorSources.some((source) => source.kind === "USER_INPUT")) {
+    throw new AiCampaignDraftGenerationError(
+      "The saved blueprint is missing its trusted evidence history and cannot be safely refined.",
+      409,
+    );
+  }
+  const priorSourceIds = new Set<string>();
+  for (const source of priorSources) {
+    if (!source.id || priorSourceIds.has(source.id)) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved blueprint has invalid or duplicate evidence records and cannot be safely refined.",
+        409,
+      );
+    }
+    priorSourceIds.add(source.id);
+  }
+
+  const currentWebsiteUrl = profile.websiteUrl ?? null;
+  const websiteChanged = comparableWebsiteUrl(existingBlueprint.businessProfile.websiteUrl) !==
+    comparableWebsiteUrl(currentWebsiteUrl);
+  let researchStatus = existingBlueprint.research.status as WebsiteResearchResult["status"];
+  let researchLimitations = [...existingBlueprint.research.limitations];
+  let trustedEvidenceSources = [...priorSources];
+  let currentWebsiteSources: AiCampaignSetupEvidenceSource[] = [];
+
+  if (websiteChanged) {
+    let research: WebsiteResearchResult;
+    try {
+      research = await (options.research ?? ((url) => researchBusinessWebsite(url, {
+        maxPages: WEBSITE_RESEARCH_MAX_PAGES,
+        maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
+      })))(currentWebsiteUrl);
+    } catch (error) {
+      research = {
+        status: currentWebsiteUrl ? "UNAVAILABLE" : "NOT_PROVIDED",
+        websiteUrl: currentWebsiteUrl,
+        retrievedAt: (options.now?.() ?? new Date()).toISOString(),
+        robots: {
+          status: "UNAVAILABLE",
+          url: currentWebsiteUrl,
+          message: "Website research could not be completed safely.",
+          sitemapUrls: [],
+        },
+        pages: [],
+        evidenceSources: [],
+        limitations: [
+          error instanceof Error ? error.message : "Website research was unavailable.",
+          "The refinement uses current user-provided business details and does not rely on evidence from the previous website.",
+        ],
+      };
+    }
+    researchStatus = research.status;
+    researchLimitations = research.limitations;
+    const websiteVersion = hash(`${comparableWebsiteUrl(currentWebsiteUrl) ?? "no-website"}|${research.retrievedAt}`).slice(0, 16);
+    currentWebsiteSources = eligibleWebsiteSources(research).map((source) => ({
+      ...source,
+      id: `website-${websiteVersion}-${source.id}`,
+    }));
+    trustedEvidenceSources = [...trustedEvidenceSources, ...currentWebsiteSources];
+  } else {
+    currentWebsiteSources = priorSources.filter((source) => websiteEvidenceMatchesUrl(source, currentWebsiteUrl));
+  }
+
+  const context = profileContextForSection(profile, section);
+  const fingerprint = aiCampaignSectionContextFingerprint(profile, section);
+  const evidenceSourceId = `profile-context-v1-${section}-${fingerprint}`;
+  const expectedSummary = contextSummary(section, context);
+  const existingContextSource = trustedEvidenceSources.find((source) => source.id === evidenceSourceId);
+  let contextSource: AiCampaignSetupEvidenceSource;
+  if (existingContextSource) {
+    if (
+      existingContextSource.kind !== "USER_INPUT" ||
+      existingContextSource.url !== null ||
+      existingContextSource.title !== `Current ${section} business context` ||
+      existingContextSource.summary !== expectedSummary ||
+      existingContextSource.trustLevel !== "HIGH"
+    ) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved evidence history contains a modified context record and cannot be safely refined.",
+        409,
+      );
+    }
+    contextSource = existingContextSource;
+  } else {
+    contextSource = {
+      id: evidenceSourceId,
+      kind: "USER_INPUT",
+      url: null,
+      title: `Current ${section} business context`,
+      retrievedAt: (options.now?.() ?? new Date()).toISOString(),
+      summary: expectedSummary,
+      trustLevel: "HIGH",
+    };
+    trustedEvidenceSources.push(contextSource);
+  }
+
+  const activeEvidenceSourceIds = [
+    contextSource.id,
+    ...currentWebsiteSources.map((source) => source.id),
+  ];
+  const blueprint = structuredClone(existingBlueprint);
+  if (websiteChanged) {
+    blueprint.businessProfile.websiteUrl = currentWebsiteUrl;
+    blueprint.research.status = researchStatus === "COMPLETE" || researchStatus === "PARTIAL"
+      ? researchStatus
+      : "UNAVAILABLE";
+    blueprint.research.limitations = researchLimitations;
+    blueprint.research.sources = trustedEvidenceSources;
+  }
+
+  return {
+    blueprint,
+    trustedEvidenceSources,
+    activeEvidenceSourceIds,
+    researchStatus,
+    researchLimitations,
+    metadata: {
+      schemaVersion: 1,
+      section,
+      fingerprint,
+      evidenceSourceId,
+      websiteUrl: currentWebsiteUrl,
+    },
+  };
+}
+
+export function mergeAiCampaignBlueprintSection(
+  existingBlueprint: AiCampaignBlueprint,
+  section: "targeting" | "messaging",
+  refinedSection: unknown,
+): unknown {
+  return {
+    ...existingBlueprint,
+    [section]: structuredClone(refinedSection),
+  };
+}
+
 
 function parseModelJson(raw: string): unknown {
   const trimmed = raw.trim()
@@ -165,39 +443,17 @@ export async function generateOnboardingAiCampaignDraft(
   let researchStatus: WebsiteResearchResult["status"];
   let researchLimitations: string[];
   let trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
+  let refinementContext: PreparedAiCampaignSectionRefinementContext | undefined;
 
   if (input.refinement) {
-    const existingBlueprint = input.refinement.existingBlueprint;
-    if (
-      existingBlueprint.businessProfile.businessName.trim() !== profile.businessName.trim() ||
-      comparableWebsiteUrl(existingBlueprint.businessProfile.websiteUrl) !== comparableWebsiteUrl(profile.websiteUrl ?? null)
-    ) {
-      throw new AiCampaignDraftGenerationError(
-        "The saved Business Profile has changed since this blueprint was generated. Regenerate the full AI draft before refining a section.",
-        409,
-      );
-    }
-    if (
-      !Array.isArray(existingBlueprint.research.sources) ||
-      !existingBlueprint.research.sources.some((source) => source.kind === "USER_INPUT")
-    ) {
-      throw new AiCampaignDraftGenerationError(
-        "The saved blueprint no longer has a trusted evidence bundle. Regenerate the full AI draft before refining a section.",
-        409,
-      );
-    }
-    const existingUserEvidence = existingBlueprint.research.sources.find((source) => source.kind === "USER_INPUT");
-    if (existingUserEvidence?.summary !== buildProfileEvidenceSummary(profile).slice(0, 1_800)) {
-      throw new AiCampaignDraftGenerationError(
-        "Your saved business context has changed since this blueprint was generated. Regenerate the full AI draft before refining a section.",
-        409,
-      );
-    }
-    // A targeted refinement reuses the original server-created evidence bundle.
-    // It does not repeat website research or invent replacement evidence IDs.
-    trustedEvidenceSources = existingBlueprint.research.sources;
-    researchStatus = existingBlueprint.research.status;
-    researchLimitations = existingBlueprint.research.limitations;
+    refinementContext = await prepareAiCampaignSectionRefinementContext(
+      profile,
+      input.refinement.existingBlueprint,
+      input.refinement.section,
+    );
+    trustedEvidenceSources = refinementContext.trustedEvidenceSources;
+    researchStatus = refinementContext.researchStatus;
+    researchLimitations = refinementContext.researchLimitations;
   } else {
     const retrievedAt = new Date();
     const profileSummary = buildProfileEvidenceSummary(profile);
@@ -260,7 +516,13 @@ export async function generateOnboardingAiCampaignDraft(
     schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
     researchStatus,
     researchLimitations: researchLimitations.slice(0, 4).map((item) => item.slice(0, 180)),
-    ...(input.refinement ? { refinement: input.refinement } : {}),
+    ...(input.refinement && refinementContext ? {
+      refinement: {
+        ...input.refinement,
+        existingBlueprint: refinementContext.blueprint,
+        activeEvidenceSourceIds: refinementContext.activeEvidenceSourceIds,
+      },
+    } : {}),
   });
   const systemPrompt = [
     AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
@@ -277,10 +539,12 @@ export async function generateOnboardingAiCampaignDraft(
     "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
     "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
     "The strict JSON Schema supplied in response_format is authoritative. Return every required key and do not add properties.",
-    ...(input.refinement ? [
+    ...(input.refinement && refinementContext ? [
       "Targeted refinement mode is active for the " + input.refinement.section + " section only.",
       "Use the saved validated blueprint in the user message as the source of all unchanged context. Apply the advertiser's refinement instruction only to the requested section.",
-      "Do not change business identity, offerings, research source records, selected campaign goal, provider recommendations, campaign type, optimization, budget, currency or dates.",
+      "Do not change business identity, website URL, offerings, selected campaign goal, provider recommendations, campaign type, optimization, budget, currency or dates.",
+      "For evidence references in the requested section, use only activeEvidenceSourceIds in the user message. Historical sources may remain referenced only by unchanged sections.",
+      "Never infer target locations from the registered address or service areas; user-selected campaign target locations are evidence for suggestions only and suggested geography requires confirmation.",
       "Every evidenceIds value must reference the exact trusted evidence IDs supplied in the user message. User instructions are not evidence.",
     ] : []),
   ].join("\n\n");
@@ -383,6 +647,12 @@ export async function generateOnboardingAiCampaignDraft(
     intake,
     trustedEvidenceSources,
     hasSubstantiveBusinessContext,
+    ...(refinementContext ? {
+      refinementEvidence: {
+        section: refinementContext.metadata.section,
+        activeEvidenceSourceIds: refinementContext.activeEvidenceSourceIds,
+      },
+    } : {}),
     // Business-profile currency is not provider account currency. Leave it unset
     // until the user selects a real advertising account.
     trustedCurrencyCode: null,
@@ -399,11 +669,13 @@ export async function generateOnboardingAiCampaignDraft(
         throw new Error("The AI response did not include the requested blueprint section.");
       }
       // Only the selected section is taken from the model response. All other
-      // fields remain byte-for-byte based on the currently saved validated draft.
-      candidateBlueprint = {
-        ...input.refinement.existingBlueprint,
-        [input.refinement.section]: parsedRecord[input.refinement.section],
-      };
+      // fields remain based on the saved validated draft. The server may update
+      // website/research metadata when the Business Profile website has changed.
+      candidateBlueprint = mergeAiCampaignBlueprintSection(
+        refinementContext!.blueprint,
+        input.refinement.section,
+        parsedRecord[input.refinement.section],
+      );
     }
     blueprint = validateAiCampaignBlueprint(candidateBlueprint, validationContext);
   } catch (validationError) {
@@ -439,6 +711,7 @@ export async function generateOnboardingAiCampaignDraft(
       generatedAt,
       researchStatus,
       researchLimitations,
+      ...(refinementContext ? { refinementContext: refinementContext.metadata } : {}),
     },
   };
 }

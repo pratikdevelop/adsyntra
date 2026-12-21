@@ -401,11 +401,23 @@ export function validateAiCampaignBlueprint(
   for (const ref of collectEvidenceReferences(blueprint)) {
     if (!trustedSourceMap.has(ref.id)) {
       businessIssues.push({ path: ref.path, message: `Evidence reference '${ref.id}' is not present in the trusted research bundle.` });
+    } else if (
+      context.refinementEvidence &&
+      ref.path.startsWith(`$.${context.refinementEvidence.section}.`) &&
+      !context.refinementEvidence.activeEvidenceSourceIds.includes(ref.id)
+    ) {
+      businessIssues.push({ path: ref.path, message: `Evidence reference '${ref.id}' is historical or not current for the refined ${context.refinementEvidence.section} section.` });
     }
   }
 
-  const onlyMinimalIntakeEvidence = context.trustedEvidenceSources.length === 1 &&
-    context.trustedEvidenceSources[0]?.kind === "USER_INPUT" &&
+  const activeEvidenceSourceIds = context.refinementEvidence?.activeEvidenceSourceIds;
+  const evidenceRelevantToContent = activeEvidenceSourceIds
+    ? context.trustedEvidenceSources.filter((source) => activeEvidenceSourceIds.includes(source.id))
+    : context.trustedEvidenceSources;
+  const hasWebsiteOrExternalResearchEvidence = evidenceRelevantToContent.some((source) =>
+    source.kind !== "USER_INPUT",
+  );
+  const onlyMinimalIntakeEvidence = !hasWebsiteOrExternalResearchEvidence &&
     context.hasSubstantiveBusinessContext !== true;
   if (onlyMinimalIntakeEvidence) {
     if (blueprint.businessProfile.offerings.length > 0 || blueprint.businessProfile.differentiators.length > 0 || blueprint.businessProfile.customerProblems.length > 0) {

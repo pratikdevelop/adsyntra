@@ -11,7 +11,7 @@ import {
 } from "../ai-campaign-setup.schema.js";
 
 test("blueprint prompt explicitly requires every schema section and both provider recommendations", () => {
-  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "1.5.0");
+  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "1.6.0");
   for (const key of [
     "schemaVersion",
     "status",

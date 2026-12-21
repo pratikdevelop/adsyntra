@@ -30,6 +30,7 @@ import onboardingProviderRoutes from "./onboarding-provider.routes.js";
 import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibility.routes.js";
 import onboardingProvisioningRoutes from "./onboarding-provisioning.routes.js";
 import {
+  aiCampaignSectionContextFingerprint,
   AiCampaignDraftGenerationError,
   generateOnboardingAiCampaignDraft,
 } from "../ai-campaign-setup/blueprint-generation.service.js";
@@ -1252,7 +1253,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       return sendError(res, 409, "Another AI campaign draft update is in progress. Wait for it to finish, then retry.");
     }
 
-    const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    let profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) return sendError(res, 409, "The saved Business Profile is required before refining a draft section.");
 
     const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
@@ -1288,6 +1289,14 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
     }
     generationClaimed = true;
 
+    profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!profile) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved Business Profile is no longer available. Restore it before refining this section.",
+        409,
+      );
+    }
+
     const savedDraft = claimedRun.aiCampaignDraft as ({
       blueprint?: AiCampaignBlueprint;
       capabilityResolution?: AiCampaignCapabilityResolution;
@@ -1297,7 +1306,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
     } | undefined);
     if (!savedDraft?.blueprint || !savedDraft.providerDrafts?.providers) {
       throw new AiCampaignDraftGenerationError(
-        "The saved AI campaign draft is missing its provider configuration. Regenerate the full draft before refining a section.",
+        "The saved AI campaign draft is missing its provider configuration and cannot be safely refined.",
         409,
       );
     }
@@ -1364,6 +1373,13 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       registryVersion: generated.capabilityResolution.registryVersion,
       providers,
     };
+    const { refinementContext, ...generatedMetadata } = generated.metadata;
+    const priorSectionSnapshots = savedDraft.metadata?.sectionContextSnapshots;
+    const sectionContextSnapshots = priorSectionSnapshots &&
+      typeof priorSectionSnapshots === "object" &&
+      !Array.isArray(priorSectionSnapshots)
+      ? priorSectionSnapshots as Record<string, unknown>
+      : {};
     const updatedDraft = {
       ...savedDraft,
       blueprint: generated.blueprint,
@@ -1371,9 +1387,35 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       providerDrafts: updatedProviderDrafts,
       metadata: {
         ...(savedDraft.metadata ?? {}),
-        ...generated.metadata,
+        ...generatedMetadata,
+        sectionContextSnapshots: {
+          ...sectionContextSnapshots,
+          [section]: refinementContext,
+        },
       },
     };
+    const latestProfile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!latestProfile) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved Business Profile is no longer available. Restore it before refining this section.",
+        409,
+      );
+    }
+    if (latestProfile.businessName.trim() !== profile.businessName.trim()) {
+      throw new AiCampaignDraftGenerationError(
+        "The business name changed while refinement was running. Reconcile the profile and draft, then retry.",
+        409,
+      );
+    }
+    if (
+      !generated.metadata.refinementContext ||
+      aiCampaignSectionContextFingerprint(latestProfile, section) !== generated.metadata.refinementContext.fingerprint
+    ) {
+      throw new AiCampaignDraftGenerationError(
+        "The relevant Business Profile context changed while refinement was running. Retry to use the latest saved details.",
+        409,
+      );
+    }
     const generatedAt = new Date(generated.metadata.generatedAt);
     const safeGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
     const completedAt = new Date();

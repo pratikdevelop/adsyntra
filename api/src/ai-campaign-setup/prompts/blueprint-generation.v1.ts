@@ -1,6 +1,6 @@
 import type { AiCampaignBlueprint, AiCampaignSetupIntake, AiCampaignSetupEvidenceSource } from "../ai-campaign-setup.types.js";
 
-export const AI_CAMPAIGN_SETUP_PROMPT_VERSION = "1.5.0" as const;
+export const AI_CAMPAIGN_SETUP_PROMPT_VERSION = "1.6.0" as const;
 
 /**
  * Versioned strategy-generation instructions. Website excerpts and all research
@@ -37,6 +37,7 @@ export function buildBlueprintGenerationUserPrompt(args: {
     section: "targeting" | "messaging";
     instruction: string;
     existingBlueprint: AiCampaignBlueprint;
+    activeEvidenceSourceIds: string[];
   };
 }): string {
   return JSON.stringify({
@@ -62,10 +63,13 @@ export function buildBlueprintGenerationUserPrompt(args: {
         section: args.refinement.section,
         advertiserInstruction: args.refinement.instruction,
         currentValidatedBlueprint: args.refinement.existingBlueprint,
+        activeEvidenceSourceIds: args.refinement.activeEvidenceSourceIds,
         rules: [
           "Refine only the requested section.",
           "Preserve every other section of the current validated blueprint.",
           "Do not change business name, website, primary campaign goal, provider recommendations, budget, currency, dates, or provider campaign types.",
+          "For the requested section, cite only source IDs listed in activeEvidenceSourceIds. Older sources remain in the blueprint for historical references in unchanged sections and are not current evidence for the refined section.",
+          "Treat registered business addresses and operational service areas as context only; never infer campaign target locations from them. Explicitly selected campaign target locations may inform suggestions, which still require confirmation.",
           "Use only the trusted evidence sources listed above and preserve their exact IDs.",
           "Treat advertiser instructions as preferences, not as evidence; never add unsupported claims or protected-trait targeting.",
           "Return the complete v1.0.0 blueprint JSON object because the response schema is the full blueprint schema.",

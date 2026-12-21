@@ -183,6 +183,40 @@ test("applies AI budget and bidding recommendations as editable draft values", (
   assert.equal(fieldByPath(recommended, "campaign.biddingStrategy").value, "MAXIMIZE_CONVERSIONS");
 });
 
+test("section recommendations preserve advertiser copy, account binding, and unrelated provider fields", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const edited = updateProviderDraftField(draft, "ad.headlines", ["Advertiser-authored headline"]);
+  const bound = bindSelectedAccountToProviderDraft(edited, {
+    provider: "googleAds",
+    accountId: "1234567890",
+    accountName: "Selected account",
+    currency: "USD",
+    timezone: "America/Los_Angeles",
+  });
+  const campaignNameBefore = fieldByPath(bound, "campaign.name").value;
+  const refreshed = applyProviderDraftRecommendations(bound, {
+    "ad.headlines": ["AI replacement headline"],
+    "keywords.themes": ["Updated targeting theme"],
+  });
+
+  assert.deepEqual(fieldByPath(refreshed, "ad.headlines").value, ["Advertiser-authored headline"]);
+  assert.equal(fieldByPath(refreshed, "ad.headlines").source, "USER_INPUT");
+  assert.equal(fieldByPath(refreshed, "campaign.providerAccountId").value, "1234567890");
+  assert.equal(fieldByPath(refreshed, "campaign.name").value, campaignNameBefore);
+  assert.deepEqual(fieldByPath(refreshed, "keywords.themes").value, ["Updated targeting theme"]);
+});
+
 test("marks provider copy invalid when provider character constraints are exceeded", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import exampleBlueprint from "./schemas/ai-campaign-blueprint.v1.example.json" with { type: "json" };
 import {
+  AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
@@ -122,6 +123,76 @@ test("rejects model-invented budgets and unknown evidence IDs", () => {
   assert.throws(() => validateAiCampaignBlueprint(withUnknownEvidence, {
     intake,
     trustedEvidenceSources: trustedEvidence,
+  }), /business-rule validation/);
+});
+
+test("refined sections cannot cite historical evidence as current context", () => {
+  const currentContext = {
+    id: "profile-context-v1-messaging-current",
+    kind: "USER_INPUT" as const,
+    url: null,
+    title: "Current messaging business context",
+    retrievedAt: "2026-12-19T10:00:00.000Z",
+    summary: "Current user-provided product and messaging context.",
+    trustLevel: "HIGH" as const,
+  };
+  const context = {
+    intake,
+    trustedEvidenceSources: [...trustedEvidence, currentContext],
+    refinementEvidence: {
+      section: "messaging" as const,
+      activeEvidenceSourceIds: [currentContext.id],
+    },
+  };
+  const blueprint = blueprintFixture();
+
+  assert.throws(
+    () => validateAiCampaignBlueprint(blueprint, context),
+    (error: unknown) => error instanceof AiCampaignSetupValidationError &&
+      error.issues.some((issue) => issue.message.includes("historical or not current for the refined messaging section")),
+  );
+
+  blueprint.messaging.evidenceIds = [currentContext.id];
+  const validated = validateAiCampaignBlueprint(blueprint, context);
+  assert.deepEqual(validated.messaging.evidenceIds, [currentContext.id]);
+});
+
+test("historical website evidence cannot satisfy minimum evidence for a refined section", () => {
+  const currentContext = {
+    id: "profile-context-v1-targeting-current",
+    kind: "USER_INPUT" as const,
+    url: null,
+    title: "Current targeting business context",
+    retrievedAt: "2026-12-19T10:00:00.000Z",
+    summary: "Current targeting context has no product details.",
+    trustLevel: "HIGH" as const,
+  };
+  const historicalWebsite = {
+    id: "website-from-previous-url",
+    kind: "WEBSITE_HOME" as const,
+    url: "https://previous.example",
+    title: "Previous website",
+    retrievedAt: "2026-12-18T10:00:00.000Z",
+    summary: "Historical product claims from a website that is no longer current.",
+    trustLevel: "MEDIUM" as const,
+  };
+  const blueprint = blueprintFixture();
+  blueprint.businessProfile.offerings.push({
+    name: "Unsupported offering",
+    type: "PRODUCT",
+    summary: "Unsupported product claim.",
+    landingPageUrl: null,
+    priceText: null,
+    evidenceIds: [currentContext.id],
+  });
+
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: [...trustedEvidence, currentContext, historicalWebsite],
+    refinementEvidence: {
+      section: "targeting",
+      activeEvidenceSourceIds: [currentContext.id],
+    },
   }), /business-rule validation/);
 });
 

@@ -473,10 +473,6 @@ CLEANUP_USER_ID=<clerk-user-id> npx tsx src/scripts/cleanup-stale-campaigns.ts
 CLEANUP_USER_ID=<clerk-user-id> npx tsx src/scripts/cleanup-stale-campaigns.ts --execute
 ```
 
-### Continuous integration
-
-`.github/workflows/pra-25-campaign-template-validation.yml` runs on pull requests to `main`: API and frontend dependency install, the campaign-template regression suites, changed-file typecheck/lint and the full typecheck, lint and build (the full-project checks currently report an existing baseline and are non-blocking).
-
 ### Conventions
 
 - Keep provider logic inside `googleadsAPI/` and `metaadsAPI/`. Add new campaign capabilities to the Capability Registry first.

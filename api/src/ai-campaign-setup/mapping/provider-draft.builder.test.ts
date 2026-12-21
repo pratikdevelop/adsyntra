@@ -8,6 +8,7 @@ import {
   applyProviderDraftRecommendations,
   bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
+  recommendDailyBudget,
   ProviderDraftFieldUpdateError,
   updateProviderDraftField,
   type ProviderCampaignDraft,
@@ -178,9 +179,104 @@ test("applies AI budget and bidding recommendations as editable draft values", (
     "campaign.biddingStrategy": "MAXIMIZE_CONVERSIONS",
   });
   assert.equal(fieldByPath(recommended, "budget.amount").value, 125);
-  assert.equal(fieldByPath(recommended, "budget.amount").source, "AI_BLUEPRINT");
+  assert.equal(fieldByPath(recommended, "budget.amount").source, "BUSINESS_PROFILE");
   assert.equal(fieldByPath(recommended, "budget.amount").editable, true);
+  assert.equal(fieldByPath(recommended, "budget.amount").requiresConfirmation, true);
+  assert.match(fieldByPath(recommended, "budget.amount").note ?? "", /user-provided monthly budget/);
   assert.equal(fieldByPath(recommended, "campaign.biddingStrategy").value, "MAXIMIZE_CONVERSIONS");
+});
+
+test("derives the provider daily budget only from a matching user monthly budget and selected accounts", () => {
+  assert.equal(
+    recommendDailyBudget(
+      { monthlyAdBudget: 2_000, currency: "USD" },
+      "USD",
+      ["googleAds", "metaAds"],
+    ),
+    32.89,
+  );
+  assert.equal(
+    recommendDailyBudget(
+      { monthlyAdBudget: 2_000, currency: "USD" },
+      "INR",
+      ["googleAds", "metaAds"],
+    ),
+    undefined,
+  );
+  assert.equal(
+    recommendDailyBudget(null, "USD", ["googleAds"]),
+    undefined,
+  );
+});
+
+test("repeated recommendation and account enrichment keeps notes and reasons idempotent", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const base = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const withDuplicateReason = {
+    ...base,
+    reasons: [...base.reasons, "Keep this meaningful provider warning.", "Keep this meaningful provider warning."],
+  };
+  const bound = bindSelectedAccountToProviderDraft(withDuplicateReason, {
+    provider: "googleAds",
+    accountId: "1234567890",
+    accountName: "Selected account",
+    currency: "USD",
+    timezone: "America/Los_Angeles",
+  });
+
+  let enriched = bound;
+  for (let index = 0; index < 6; index += 1) {
+    enriched = applyProviderDraftRecommendations(enriched, {
+      "budget.amount": 32.89,
+      "keywords.themes": ["Custom furniture"],
+    });
+    enriched = bindSelectedAccountToProviderDraft(enriched, {
+      provider: "googleAds",
+      accountId: "1234567890",
+      accountName: "Selected account",
+      currency: "USD",
+      timezone: "America/Los_Angeles",
+    });
+  }
+
+  const budgetNote = fieldByPath(enriched, "budget.amount").note ?? "";
+  assert.equal(budgetNote.split("Estimated from the user-provided monthly budget").length - 1, 1);
+  assert.equal(enriched.reasons.filter((reason) => reason === "Selected account resolved: Selected account.").length, 1);
+  assert.equal(enriched.reasons.filter((reason) => reason === "Keep this meaningful provider warning.").length, 1);
+});
+
+test("monthly-budget-derived provider recommendations never overwrite a manual budget edit", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const suggested = applyProviderDraftRecommendations(draft, { "budget.amount": 32.89 });
+  const manual = updateProviderDraftField(suggested, "budget.amount", 45);
+  const afterRefinementEnrichment = applyProviderDraftRecommendations(manual, {
+    "budget.amount": 32.89,
+    "keywords.themes": ["Updated targeting theme"],
+  });
+
+  assert.equal(fieldByPath(afterRefinementEnrichment, "budget.amount").value, 45);
+  assert.equal(fieldByPath(afterRefinementEnrichment, "budget.amount").source, "USER_INPUT");
 });
 
 test("section recommendations preserve advertiser copy, account binding, and unrelated provider fields", () => {
@@ -217,30 +313,37 @@ test("section recommendations preserve advertiser copy, account binding, and unr
   assert.deepEqual(fieldByPath(refreshed, "keywords.themes").value, ["Updated targeting theme"]);
 });
 
-test("marks provider copy invalid when provider character constraints are exceeded", () => {
+test("suggests provider-length PMax headlines and keeps overlong advertiser edits invalid", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {
     ...blueprint.providerRecommendations.googleAds,
     recommended: true,
-    campaignType: "SEARCH",
+    campaignType: "PERFORMANCE_MAX",
     businessObjective: "SALES",
     optimizationIntent: "CONVERSIONS",
-    creativeApproach: "RESPONSIVE_SEARCH",
-    rationale: "Search is a candidate.",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate.",
   };
-  blueprint.messaging.headlines = [
-    "A".repeat(31),
-    "A valid second headline",
-    "A valid third headline",
-  ];
+  blueprint.messaging.headlines = ["Custom furniture for every room", "Made for modern homes", "Built to fit your space"];
 
   const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
   const result = buildAiProviderCampaignDrafts(blueprint, resolution);
-  const headlines = fieldByPath(result.providers.googleAds, "ad.headlines");
+  const headlines = fieldByPath(result.providers.googleAds, "assetGroups[0].headlines");
+  assert.equal(headlines.state, "PROPOSED");
+  assert.ok(Array.isArray(headlines.value));
+  assert.ok((headlines.value as string[]).every((headline) => [...headline].length <= 30));
+  assert.match(headlines.note ?? "", /shortened to fit the provider character limit/);
 
-  assert.equal(headlines.state, "INVALID");
-  assert.equal(headlines.blocking, true);
-  assert.ok(headlines.validationMessages?.some((message) => message.includes("30 characters")));
+  const edited = updateProviderDraftField(result.providers.googleAds, "assetGroups[0].headlines", [
+    "A".repeat(31),
+    "Valid second headline",
+    "Valid third headline",
+  ]);
+  const invalidManualValue = fieldByPath(edited, "assetGroups[0].headlines");
+  assert.equal(invalidManualValue.state, "INVALID");
+  assert.equal(invalidManualValue.blocking, true);
+  assert.ok(invalidManualValue.validationMessages?.some((message) => message.includes("30 characters")));
+  assert.equal(invalidManualValue.value && (invalidManualValue.value as string[])[0], "A".repeat(31));
 });
 
 test("uses the Google Performance Max asset-group hierarchy and leaves missing required assets unresolved", () => {

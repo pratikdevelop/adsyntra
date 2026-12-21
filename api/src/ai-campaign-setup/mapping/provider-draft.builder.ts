@@ -3,6 +3,7 @@ import type {
   AiCampaignCapabilityResolution,
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup.types.js";
+import type { BusinessProfile } from "../../models/business-profile.model.js";
 import { isMetaGuardedLiveCreateCandidate } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_RESTRICTED_AUDIENCE_CATEGORIES } from "../../metaadsAPI/services/meta-special-ad-category.constants.js";
 
@@ -122,6 +123,56 @@ export interface AiProviderCampaignDrafts {
   providers: Record<AiCampaignSetupProvider, ProviderCampaignDraft>;
 }
 
+export function recommendDailyBudget(
+  profile: Pick<BusinessProfile, "monthlyAdBudget" | "currency"> | null,
+  accountCurrency: string | null | undefined,
+  selectedProviders: string[],
+): number | undefined {
+  const monthly = Number(profile?.monthlyAdBudget);
+  const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
+  const currency = String(accountCurrency ?? "").trim().toUpperCase();
+  if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
+  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
+  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
+  const amount = Math.round((monthly / count / 30.4) * 100) / 100;
+  return amount >= 0.01 ? amount : undefined;
+}
+
+function appendNoteOnce(existing: string | undefined, addition: string): string {
+  const preserved = (existing ?? "")
+    .split(addition)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [preserved, addition].filter(Boolean).join(" ");
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function fitSuggestedText(value: ProviderDraftFieldValue, maxLength: number): {
+  value: ProviderDraftFieldValue;
+  adjusted: boolean;
+} {
+  if (typeof value !== "string" && !Array.isArray(value)) return { value, adjusted: false };
+  let adjusted = false;
+  const fit = (text: string) => {
+    const characters = [...text.trim()];
+    if (characters.length <= maxLength) return text.trim();
+    adjusted = true;
+    const candidate = characters.slice(0, maxLength).join("");
+    const lastWordBoundary = candidate.lastIndexOf(" ");
+    return (lastWordBoundary >= Math.floor(maxLength * 0.6)
+      ? candidate.slice(0, lastWordBoundary)
+      : candidate).trim();
+  };
+  return {
+    value: Array.isArray(value) ? value.map(fit) : fit(value),
+    adjusted,
+  };
+}
+
 function getConstraintErrors(
   value: ProviderDraftFieldValue,
   constraints: ProviderDraftField["constraints"] | undefined,
@@ -141,7 +192,7 @@ function getConstraintErrors(
       if (unsupported.length) errors.push(`Unsupported values: ${unsupported.join(", ")}.`);
     }
     if (constraints.maxLength !== undefined) {
-      const oversized = value.filter((item) => item.length > constraints.maxLength!);
+      const oversized = value.filter((item) => [...item].length > constraints.maxLength!);
       if (oversized.length) errors.push(`Each text item must be ${constraints.maxLength} characters or fewer.`);
     }
     return errors;
@@ -157,10 +208,10 @@ function getConstraintErrors(
   }
 
   if (typeof value === "string") {
-    if (constraints.minLength !== undefined && value.length < constraints.minLength) {
+    if (constraints.minLength !== undefined && [...value].length < constraints.minLength) {
       errors.push(`Enter at least ${constraints.minLength} characters.`);
     }
-    if (constraints.maxLength !== undefined && value.length > constraints.maxLength) {
+    if (constraints.maxLength !== undefined && [...value].length > constraints.maxLength) {
       errors.push(`Use no more than ${constraints.maxLength} characters.`);
     }
     if (constraints.acceptedValues?.length && !constraints.acceptedValues.includes(value)) {
@@ -179,8 +230,17 @@ function field(
   value: ProviderDraftFieldValue,
   options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen" | "source">> = {},
 ): ProviderDraftField {
-  const validationMessages = getConstraintErrors(value, options.constraints);
-  const missingValue = value === null || (Array.isArray(value) && value.length === 0);
+  const source = options.source ??
+    (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
+    requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
+    requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
+    value === null ? "NONE" : "USER_INPUT");
+  const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
+    ? fitSuggestedText(value, options.constraints.maxLength)
+    : { value, adjusted: false };
+  const normalizedValue = suggested.value;
+  const validationMessages = getConstraintErrors(normalizedValue, options.constraints);
+  const missingValue = normalizedValue === null || (Array.isArray(normalizedValue) && normalizedValue.length === 0);
   const state: ProviderDraftFieldState =
     requirement === "UNSUPPORTED" ? "BLOCKED" :
     requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "MISSING" :
@@ -197,19 +257,24 @@ function field(
     resource,
     requirement,
     state,
-    value,
+    value: normalizedValue,
     required: options.required ?? false,
     blocking,
     requiresConfirmation: options.requiresConfirmation ?? requirement === "AI_PROPOSABLE",
     editable: options.editable ?? (resource !== "ASSET" && requirement !== "SYSTEM_DERIVED" && requirement !== "ACCOUNT_LOOKUP_REQUIRED" && requirement !== "UNSUPPORTED"),
-    source: options.source ??
-      (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
-      requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
-      requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-      value === null ? "NONE" : "USER_INPUT"),
+    source,
     ...(options.evidenceIds?.length ? { evidenceIds: options.evidenceIds } : {}),
     ...(options.constraints ? { constraints: options.constraints } : {}),
-    ...(options.note ? { note: options.note } : {}),
+    ...((options.note || suggested.adjusted)
+      ? {
+          note: [
+            options.note,
+            ...(suggested.adjusted
+              ? ["AI copy was shortened to fit the provider character limit; review it before use."]
+              : []),
+          ].filter(Boolean).join(" "),
+        }
+      : {}),
     ...(options.appliesWhen ? { appliesWhen: options.appliesWhen } : {}),
     ...(validationMessages.length ? { validationMessages } : {}),
   };
@@ -1435,7 +1500,7 @@ function buildProviderDraft(
       : ["Meta Ad Account", "Campaign", "Ad Set", "Ad Creative", "Ad"],
     fields: allFields,
     readiness: buildProviderDraftReadiness(status, allFields),
-    reasons,
+    reasons: uniqueStrings(reasons),
     liveCreateScope: provider === "googleAds"
       ? capability.createOperationStatus === "IMPLEMENTED_IN_SOURCE" &&
         ["SEARCH", "DISPLAY", "PERFORMANCE_MAX"].includes(campaignType ?? "")
@@ -1559,10 +1624,12 @@ export function bindSelectedAccountToProviderDraft(
     fields,
     readiness: buildProviderDraftReadiness(nextStatus, fields),
     accountConnectionRequired: false,
-    reasons: [
-      ...draft.reasons.filter((reason) => !/connect|select .*account/i.test(reason)),
+    reasons: uniqueStrings([
+      ...draft.reasons.filter((reason) =>
+        !/connect|select .*account|^selected account resolved:/i.test(reason),
+      ),
       `Selected account resolved: ${account.accountName.trim()}.`,
-    ],
+    ]),
   };
 }
 
@@ -1724,6 +1791,8 @@ export function applyProviderDraftRecommendations(
 ): ProviderCampaignDraft {
   const fields = providerDraft.fields.map((item) => {
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
+    const defaultValue = defaults[item.path];
+    if (defaultValue === undefined) return item;
     const conditionWillApply = item.appliesWhen && defaults[item.appliesWhen.fieldPath] === item.appliesWhen.equals;
     if (
       (!item.editable && !conditionWillApply) ||
@@ -1731,18 +1800,30 @@ export function applyProviderDraftRecommendations(
       item.requirement === "SYSTEM_DERIVED" || item.requirement === "UNSUPPORTED" ||
       item.resource === "ASSET" || item.source === "USER_INPUT"
     ) return item;
-    const value = validateEditableValue(item, defaults[item.path]);
+    const suggested = item.constraints?.maxLength !== undefined
+      ? fitSuggestedText(defaultValue, item.constraints.maxLength)
+      : { value: defaultValue, adjusted: false };
+    const value = validateEditableValue(item, suggested.value);
     const validationMessages = getConstraintErrors(value, item.constraints);
     const missingValue = value === null || (Array.isArray(value) && value.length === 0);
+    const noteAddition = item.resource === "BUDGET" && item.path.includes("budget")
+      ? "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend."
+      : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
+    let note = appendNoteOnce(item.note, noteAddition);
+    if (suggested.adjusted) {
+      note = appendNoteOnce(note, "AI copy was shortened to fit the provider character limit; review it before use.");
+    }
     return {
       ...item,
       value,
       state: missingValue ? "MISSING" as const : validationMessages.length ? "INVALID" as const : "PROPOSED" as const,
       blocking: validationMessages.length > 0 || (item.required && missingValue),
       requiresConfirmation: !missingValue,
-      source: "AI_BLUEPRINT" as const,
+      source: item.resource === "BUDGET" && item.path.includes("budget")
+        ? "BUSINESS_PROFILE" as const
+        : "AI_BLUEPRINT" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
-      note: [item.note, "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving."].filter(Boolean).join(" "),
+      note,
     };
   });
   const resolved = applyProviderDraftCrossFieldRules(providerDraft.provider, resolveConditionalDraftFields(fields));
@@ -1750,6 +1831,7 @@ export function applyProviderDraftRecommendations(
     ...providerDraft,
     fields: resolved,
     readiness: buildProviderDraftReadiness(providerDraft.status, resolved),
+    reasons: uniqueStrings(providerDraft.reasons),
     providerMutationAllowed: false,
   };
 }
@@ -1805,6 +1887,7 @@ export function applyProviderDraftLookupOptions(
     ...providerDraft,
     fields: resolved,
     readiness: buildProviderDraftReadiness(providerDraft.status, resolved),
+    reasons: uniqueStrings(providerDraft.reasons),
     providerMutationAllowed: false,
   };
 }

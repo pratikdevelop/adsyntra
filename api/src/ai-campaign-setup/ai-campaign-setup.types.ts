@@ -172,6 +172,27 @@ export interface AiCampaignBlueprintValidationContext {
   intake: AiCampaignSetupIntake;
   /** Evidence created by AdSyntra's research pipeline; never trust model-invented source records. */
   trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
+  /** Current user-selected locations and server-verified geographic lookup results. */
+  targetingContext?: {
+    selectedLocations: string[];
+    expansionRequested: boolean;
+    locationLookupResults: Array<{
+      query: string;
+      name: string;
+      region: string | null;
+      countryCode: string | null;
+      provider: "googleAds" | "metaAds";
+      resourceId: string;
+      evidenceSourceId: string;
+    }>;
+    serverCreatedEvidenceSourceIds?: string[];
+  };
+  /** Authoritative Business Profile context for initial generation only. */
+  trustedBusinessProfile?: {
+    businessModel: string;
+    serviceAreas: string[];
+    onlineWorkflow: boolean;
+  };
   /** During refinement, evidence cited by the requested section must be current for its context. */
   refinementEvidence?: {
     section: "targeting" | "messaging";

@@ -44,6 +44,8 @@ test("targeting refinement prompt contains only targeting-specific state", () =>
     researchLimitations: [],
   });
 
+  assert.match(prompts.systemPrompt, /Preserve every explicitly selected campaign target location/);
+  assert.match(prompts.systemPrompt, /unless the advertiser explicitly requests expansion/);
   assert.match(prompts.systemPrompt, /registered address/);
   assert.match(prompts.userPrompt, /current keyword/);
   assert.doesNotMatch(prompts.userPrompt, /UNRELATED_CAMPAIGN_DEFAULT_SENTINEL|UNRELATED_PROVIDER_SENTINEL|UNRELATED_REVIEW_SENTINEL/);

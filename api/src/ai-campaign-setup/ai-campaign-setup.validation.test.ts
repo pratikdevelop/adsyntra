@@ -70,6 +70,56 @@ test("validates the v1 blueprint and replaces model evidence with trusted server
   assert.equal(validated.status, "NEEDS_USER_INPUT");
 });
 
+test("maps the trusted HYBRID Business Profile into initial blueprint business model and service area", () => {
+  const blueprint = blueprintFixture();
+  blueprint.businessProfile.businessModel = "OTHER";
+  blueprint.businessProfile.serviceArea = {
+    mode: "ONLINE_ONLY",
+    locations: [],
+    remoteAvailable: true,
+    evidenceIds: ["user-1"],
+  };
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    trustedBusinessProfile: {
+      businessModel: "HYBRID",
+      serviceAreas: ["Indore showroom"],
+      onlineWorkflow: true,
+    },
+  });
+
+  assert.equal(validated.businessProfile.businessModel, "HYBRID");
+  assert.equal(validated.businessProfile.serviceArea.mode, "HYBRID");
+  assert.equal(validated.businessProfile.serviceArea.remoteAvailable, true);
+  assert.deepEqual(validated.businessProfile.serviceArea.locations, [{
+    name: "Indore showroom",
+    countryCode: null,
+    evidenceIds: ["user-1"],
+  }]);
+});
+
+test("targeting refinement does not normalize or overwrite the saved Business Profile section", () => {
+  const blueprint = blueprintFixture();
+  blueprint.businessProfile.businessModel = "OTHER";
+  const originalBusinessProfile = structuredClone(blueprint.businessProfile);
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    refinementEvidence: {
+      section: "targeting",
+      activeEvidenceSourceIds: ["user-1"],
+    },
+    trustedBusinessProfile: {
+      businessModel: "HYBRID",
+      serviceAreas: ["Indore showroom"],
+      onlineWorkflow: true,
+    },
+  });
+
+  assert.deepEqual(validated.businessProfile, originalBusinessProfile);
+});
+
 test("allows the model to omit an unused trusted website source and restores the full trusted source list", () => {
   const websiteSource = {
     id: "website-page-002",
@@ -294,6 +344,258 @@ test("server enforces confirmation for AI-suggested geographic targeting", () =>
 
   assert.equal(validated.targeting.requiresUserConfirmation, true);
   assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+});
+
+test("preserves explicitly selected Indore and M Bhopal targeting", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.includedLocations = [
+    { name: "Indore", countryCode: "IN", evidenceIds: ["user-1"] },
+    { name: "M Bhopal", countryCode: "IN", evidenceIds: ["user-1"] },
+  ];
+  blueprint.targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+  blueprint.review.blockingQuestions.push({
+    fieldPath: "targeting.includedLocations",
+    question: "Which locations should be targeted?",
+    reason: "The previous targeting response left this unknown.",
+    blocking: true,
+  });
+  blueprint.review.warnings.push("Geographic targeting is unknown and must be supplied by the advertiser.");
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: ["Indore", "M Bhopal"],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+  });
+
+  assert.deepEqual(validated.targeting.includedLocations.map((location) => location.name), ["Indore", "M Bhopal"]);
+  assert.equal(validated.targeting.geoStatus, "CONFIRMED_FROM_EVIDENCE");
+  assert.equal(validated.review.blockingQuestions.some((question) => question.fieldPath === "targeting.includedLocations"), false);
+  assert.equal(validated.review.warnings.includes("Geographic targeting is unknown and must be supplied by the advertiser."), false);
+});
+
+test("targeting refinement discards unsupported city proposals and preserves selected locations", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.includedLocations = [
+    "Mumbai",
+    "Delhi NCR",
+    "Bengaluru",
+    "Hyderabad",
+    "Pune",
+    "Chennai",
+  ].map((name) => ({
+    name,
+    countryCode: "IN",
+    evidenceIds: ["user-1"],
+  }));
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: ["Indore", "M Bhopal"],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+    refinementEvidence: {
+      section: "targeting",
+      activeEvidenceSourceIds: ["user-1"],
+    },
+  });
+
+  assert.deepEqual(validated.targeting.includedLocations.map((location) => location.name), ["Indore", "M Bhopal"]);
+  assert.ok(validated.targeting.includedLocations.every((location) => location.evidenceIds.every((id) => id === "user-1")));
+  assert.ok(validated.targeting.notes.some((note) => note.includes("Unselected markets proposed by AI were not added")));
+  assert.ok(validated.review.warnings.some((warning) => warning.includes("Mumbai, Delhi NCR, Bengaluru, Hyderabad, Pune, Chennai")));
+  assert.equal(validated.targeting.geoStatus, "CONFIRMED_FROM_EVIDENCE");
+
+  const nonRefinementBlueprint = blueprintFixture();
+  nonRefinementBlueprint.targeting.includedLocations = [{
+    name: "Mumbai",
+    countryCode: "IN",
+    evidenceIds: ["user-1"],
+  }];
+  assert.throws(() => validateAiCampaignBlueprint(nonRefinementBlueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: ["Indore", "M Bhopal"],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+  }), (error: unknown) => error instanceof AiCampaignSetupValidationError &&
+    error.issues.some((issue) => issue.message.includes("not selected in the current Business Profile")));
+});
+
+test("requires clarification when a selected city resolves to multiple geographic resources", () => {
+  const blueprint = blueprintFixture();
+  blueprint.targeting.includedLocations = [
+    { name: "Springfield", countryCode: null, evidenceIds: ["user-1"] },
+  ];
+  const lookupResults = [
+    {
+      query: "Springfield",
+      name: "Springfield",
+      region: "Illinois",
+      countryCode: "US",
+      provider: "googleAds" as const,
+      resourceId: "geo/us/springfield-1",
+      evidenceSourceId: "google-springfield-us",
+    },
+    {
+      query: "Springfield",
+      name: "Springfield",
+      region: "Victoria",
+      countryCode: "AU",
+      provider: "metaAds" as const,
+      resourceId: "geo/au/springfield-2",
+      evidenceSourceId: "meta-springfield-au",
+    },
+  ];
+  const lookupSources = lookupResults.map((item) => ({
+    id: item.evidenceSourceId,
+    kind: "OTHER" as const,
+    url: null,
+    title: "Geographic lookup",
+    retrievedAt: "2026-12-20T10:00:00.000Z",
+    summary: "Provider lookup result.",
+    trustLevel: "HIGH" as const,
+  }));
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: [...trustedEvidence, ...lookupSources],
+    targetingContext: {
+      selectedLocations: ["Springfield"],
+      expansionRequested: false,
+      locationLookupResults: lookupResults,
+      serverCreatedEvidenceSourceIds: lookupSources.map((source) => source.id),
+    },
+  }), (error: unknown) => error instanceof AiCampaignSetupValidationError &&
+    error.issues.some((issue) => issue.message.includes("matches multiple geographic resources")));
+});
+
+test("accepts a unique provider lookup only for an explicitly requested market expansion", () => {
+  const blueprint = blueprintFixture();
+  const lookupSource = {
+    id: "geo-mumbai-verified",
+    kind: "OTHER" as const,
+    url: null,
+    title: "Google Ads geographic lookup",
+    retrievedAt: "2026-12-20T10:00:00.000Z",
+    summary: "Provider geographic lookup verified Mumbai, IN.",
+    trustLevel: "HIGH" as const,
+  };
+  blueprint.targeting.includedLocations = [
+    { name: "Indore", countryCode: null, evidenceIds: ["user-1"] },
+    { name: "Mumbai", countryCode: "ZZ", evidenceIds: ["user-1"] },
+  ];
+  blueprint.targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: [...trustedEvidence, lookupSource],
+    targetingContext: {
+      selectedLocations: ["Indore"],
+      expansionRequested: true,
+      locationLookupResults: [{
+        query: "Mumbai",
+        name: "Mumbai",
+        region: "Maharashtra",
+        countryCode: "IN",
+        provider: "googleAds",
+        resourceId: "geoTargetConstants/1001",
+        evidenceSourceId: lookupSource.id,
+      }],
+      serverCreatedEvidenceSourceIds: [lookupSource.id],
+    },
+  });
+
+  assert.deepEqual(validated.targeting.includedLocations.map((location) => location.name), ["Indore", "Mumbai"]);
+  assert.equal(validated.targeting.includedLocations[1]?.countryCode, "IN");
+  assert.deepEqual(validated.targeting.includedLocations[1]?.evidenceIds, [lookupSource.id]);
+  assert.equal(validated.targeting.geoStatus, "SUGGESTED_REQUIRES_CONFIRMATION");
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.ok(validated.review.warnings.some((warning) => warning.includes("AI-suggested geographic targeting")));
+});
+
+test("updates UNKNOWN, suggested and confirmed geographic review metadata without losing unrelated review entries", () => {
+  const unknown = blueprintFixture();
+  unknown.targeting.geoStatus = "UNKNOWN";
+  unknown.targeting.includedLocations = [];
+  unknown.targeting.excludedLocations = [];
+  unknown.review.blockingQuestions = [{
+    fieldPath: "targeting.includedLocations",
+    question: "Old geo question",
+    reason: "Old geo reason",
+    blocking: true,
+  }, {
+    fieldPath: "messaging.headlines",
+    question: "Which headline should be used?",
+    reason: "Advertiser approval is required.",
+    blocking: true,
+  }];
+  unknown.review.warnings = [
+    "Geographic locations are unconfirmed; they remain suggestions only until the advertiser reviews them.",
+    "Preserve this unrelated warning.",
+  ];
+  const unknownValidated = validateAiCampaignBlueprint(unknown, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: { selectedLocations: [], expansionRequested: false, locationLookupResults: [] },
+  });
+  assert.ok(unknownValidated.review.blockingQuestions.some((question) =>
+    question.fieldPath === "targeting.includedLocations" && question.blocking,
+  ));
+  assert.ok(unknownValidated.review.blockingQuestions.some((question) => question.fieldPath === "messaging.headlines"));
+  assert.ok(unknownValidated.review.warnings.includes("Preserve this unrelated warning."));
+
+  const suggested = blueprintFixture();
+  suggested.targeting.includedLocations = [{
+    name: "Indore",
+    countryCode: "IN",
+    evidenceIds: ["user-1"],
+  }];
+  suggested.targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+  suggested.review.blockingQuestions = [{
+    fieldPath: "targeting.includedLocations",
+    question: "Obsolete unknown geography question",
+    reason: "Obsolete unknown state.",
+    blocking: true,
+  }];
+  const suggestedValidated = validateAiCampaignBlueprint(suggested, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: ["Indore"],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+  });
+  assert.equal(suggestedValidated.review.blockingQuestions.some((question) =>
+    question.fieldPath === "targeting.includedLocations",
+  ), false);
+  assert.equal(suggestedValidated.targeting.geoStatus, "CONFIRMED_FROM_EVIDENCE");
+
+  const confirmed = blueprintFixture();
+  confirmed.targeting.includedLocations = [{
+    name: "Indore",
+    countryCode: null,
+    evidenceIds: ["user-1"],
+  }];
+  confirmed.targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+  confirmed.review.requiredConfirmations = ["GEO_TARGETING", "AD_COPY"];
+  const confirmedValidated = validateAiCampaignBlueprint(confirmed, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: ["Indore"],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+  });
+  assert.equal(confirmedValidated.review.requiredConfirmations.includes("GEO_TARGETING"), false);
+  assert.equal(confirmedValidated.review.requiredConfirmations.includes("AD_COPY"), true);
 });
 
 test("allows account-free intake without a primary goal and preserves UNKNOWN", () => {

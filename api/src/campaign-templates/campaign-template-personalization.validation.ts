@@ -174,6 +174,16 @@ function validateFieldEvidenceRules(
   evidence: ModelPersonalizationSuggestion["evidence"],
   trustedSources: Map<string, TrustedPersonalizationEvidence>,
 ): void {
+  if (basis === "HYPOTHESIS" && field === "differentiator") {
+    throw new CampaignTemplatePersonalizationValidationError("The differentiator field cannot be supplied as an unsupported AI hypothesis; cite trusted supporting evidence.");
+  }
+  if (basis === "HYPOTHESIS" && field === "offer") {
+    throw new CampaignTemplatePersonalizationValidationError("The offer field cannot be supplied as an unsupported AI hypothesis; cite explicit trusted evidence.");
+  }
+  if (basis === "HYPOTHESIS" && field === "locationOverride") {
+    throw new CampaignTemplatePersonalizationValidationError("The locationOverride field cannot be supplied as an unsupported AI hypothesis; cite trusted location evidence.");
+  }
+
   if (basis === "HYPOTHESIS") {
     if (!["targetCustomer", "workflow"].includes(field) || evidence.length > 0) {
       throw new CampaignTemplatePersonalizationValidationError(

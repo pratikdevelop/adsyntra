@@ -1,0 +1,115 @@
+name: AI campaign setup validation
+
+on:
+  push:
+    branches:
+      - feature/ai-campaign-setup
+      - feature/ai-campaign-setup-production-hardening
+    paths:
+      - "api/src/ai-campaign-setup/**"
+      - "api/src/campaign-capabilities/**"
+      - "api/src/campaign-templates/**"
+      - "api/src/models/onboarding-run.model.ts"
+      - "api/src/routes/onboarding.routes.ts"
+      - "api/src/routes/onboarding-ai-creative.routes.ts"
+      - "api/src/server.ts"
+      - "frontend/src/app/onboarding/ai-campaign/**"
+      - "api/src/services/onboarding/**"
+      - "api/src/googleadsAPI/services/campaign-creation*"
+      - "api/src/metaadsAPI/services/campaign-creation*"
+      - "api/package.json"
+      - "api/package-lock.json"
+      - "frontend/src/app/onboarding/ai-campaign/page.tsx"
+      - "frontend/src/app/dashboard/campaigns/ai-draft/**"
+      - "frontend/src/app/dashboard/campaigns/drafts/page.tsx"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - ".github/workflows/ai-campaign-setup-validation.yml"
+  pull_request:
+    branches:
+      - main
+      - feature/ai-campaign-setup
+    paths:
+      - "api/src/ai-campaign-setup/**"
+      - "api/src/campaign-capabilities/**"
+      - "api/src/campaign-templates/**"
+      - "api/src/models/onboarding-run.model.ts"
+      - "api/src/routes/onboarding.routes.ts"
+      - "api/src/routes/onboarding-ai-creative.routes.ts"
+      - "api/src/server.ts"
+      - "frontend/src/app/onboarding/ai-campaign/**"
+      - "api/src/services/onboarding/**"
+      - "api/src/googleadsAPI/services/campaign-creation*"
+      - "api/src/metaadsAPI/services/campaign-creation*"
+      - "api/package.json"
+      - "api/package-lock.json"
+      - ".github/workflows/ai-campaign-setup-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-campaign-setup-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: AI campaign setup and onboarding regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+      - name: Run focused AI campaign setup regression suite
+        working-directory: api
+        run: npm run test:ai-campaign-setup
+      - name: Focused provider-draft handoff typecheck
+        working-directory: api
+        run: >-
+          npx tsc --ignoreConfig --noEmit --skipLibCheck --strict
+          --target ES2022 --module NodeNext --moduleResolution NodeNext
+          --types node
+          src/ai-campaign-setup/mapping/provider-draft.handoff.ts
+          src/ai-campaign-setup/mapping/provider-draft.handoff.test.ts
+      - name: Full API typecheck (existing repository diagnostics tracked)
+        working-directory: api
+        continue-on-error: true
+        run: npm run typecheck
+      - name: Full API production build (existing repository diagnostics tracked)
+        working-directory: api
+        continue-on-error: true
+        run: npm run build
+
+  frontend:
+    name: Saved AI draft page lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Lint AI onboarding and saved-draft pages
+        working-directory: frontend
+        run: >-
+          npx eslint
+          src/app/dashboard/campaigns/ai-draft/page.tsx
+          src/app/dashboard/campaigns/drafts/page.tsx
+          src/app/onboarding/ai-campaign/ai-creative-studio.tsx

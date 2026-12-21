@@ -114,7 +114,15 @@ test("preserves Meta indexed ad-set and ad configuration fields", () => {
     fields: [
       { path: "campaign.providerAccountId", value: "act_456", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
       { path: "campaign.objective", value: "OUTCOME_LEADS", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
-      { path: "adSets[0].targeting.includedGeoResourceIds", value: ["geo-1"], required: false, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      {
+        path: "adSets[0].targeting.includedGeoResourceIds",
+        value: ["country:US"],
+        options: [{ value: "country:US", label: "United States" }],
+        required: false,
+        blocking: false,
+        state: "RESOLVED",
+        requiresConfirmation: false,
+      },
       { path: "ads[0].creative.primaryText", value: "Request a consultation", required: true, blocking: false, state: "PROPOSED", requiresConfirmation: false },
     ] as ProviderCampaignDraft["fields"],
   } as ProviderCampaignDraft;
@@ -126,9 +134,61 @@ test("preserves Meta indexed ad-set and ad configuration fields", () => {
   assert.equal(request.providers.metaAds?.accountId, "act_456");
   assert.deepEqual(request.providers.metaAds?.configuration, {
     campaign: { objective: "OUTCOME_LEADS" },
-    adSets: [{ targeting: { includedGeoResourceIds: ["geo-1"] } }],
-    ads: [{ creative: { primaryText: "Request a consultation" } }],
+    adSet: {
+      targeting: { geo_locations: { countries: ["US"] } },
+      campaignObjective: "OUTCOME_LEADS",
+    },
+    creative: { primaryText: "Request a consultation" },
+    ad: {},
   });
+});
+
+test("rejects selected provider resources when current lookup results are empty or do not contain them", () => {
+  const cases = [
+    {
+      provider: "googleAds" as const,
+      path: "locations.includedGeoTargetConstants",
+      resource: "geoTargetConstants/101",
+    },
+    {
+      provider: "metaAds" as const,
+      path: "adSets[0].targeting.includedGeoResourceIds",
+      resource: "country:US",
+    },
+  ];
+
+  for (const resourceCase of cases) {
+    for (const options of [[], [{ value: "other-resource", label: "Other resource" }]]) {
+      const providerDraft = {
+        ...draft(),
+        provider: resourceCase.provider,
+        fields: [
+          ...draft().fields.filter((field) => field.path !== "adSyntra.businessObjective"),
+          {
+            path: resourceCase.path,
+            value: [resourceCase.resource],
+            options,
+            required: false,
+            blocking: false,
+            state: "RESOLVED",
+            requiresConfirmation: false,
+          },
+        ] as ProviderCampaignDraft["fields"],
+      } as ProviderCampaignDraft;
+
+      assert.throws(
+        () => buildProviderDraftValidationRequest({
+          blueprint,
+          providerDrafts: drafts(providerDraft),
+          providers: [resourceCase.provider],
+        }),
+        (error: unknown) =>
+          error instanceof ProviderDraftHandoffError &&
+          error.statusCode === 409 &&
+          error.fieldPaths.includes(resourceCase.path),
+      );
+    }
+  }
 });
 
 test("rejects prototype-polluting provider field paths", () => {

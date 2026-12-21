@@ -97,7 +97,7 @@ function selectedLookupStrings(providerDraft: ProviderCampaignDraft, path: strin
   const values = selectedStrings(providerDraft, path);
   if (!values.length) return [];
   const allowed = new Set((field?.options ?? []).map((option) => option.value));
-  if (allowed.size && values.some((value) => !allowed.has(value))) {
+  if (!field || allowed.size === 0 || values.some((value) => !allowed.has(value))) {
     throw new ProviderDraftHandoffError(
       "A selected account resource is no longer available in the latest lookup results. Reload the draft and select an available resource.",
       [path],
@@ -327,17 +327,6 @@ function mapMetaConfiguration(
   configuration: Record<string, unknown>,
   providerDraft: ProviderCampaignDraft,
 ): Record<string, unknown> {
-  const hasProviderLookupOptions = providerDraft.fields.some((field) => Boolean(field.options?.length));
-  if (!hasProviderLookupOptions) {
-    if (!Array.isArray(configuration.adSets)) {
-      const targetingField = providerDraft.fields.find((field) => field.path === "adSets[0].targeting.includedGeoResourceIds");
-      const targetingValues = selectedStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds");
-      if (targetingField && targetingValues.length) {
-        configuration.adSets = [{ targeting: { includedGeoResourceIds: targetingValues } }];
-      }
-    }
-    return configuration;
-  }
   const campaign = asRecord(configuration.campaign);
   const adSets = Array.isArray(configuration.adSets) ? configuration.adSets : [];
   const ads = Array.isArray(configuration.ads) ? configuration.ads : [];
@@ -351,12 +340,12 @@ function mapMetaConfiguration(
   const excludedGeoField = providerDraft.fields.find((field) => field.path === "adSets[0].targeting.excludedGeoResourceIds");
   const includedGeoValues = selectedLookupStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds");
   const excludedGeoValues = selectedLookupStrings(providerDraft, "adSets[0].targeting.excludedGeoResourceIds");
-  const includedGeo = (includedGeoField?.options?.length ?? 0) === 0
-    ? (includedGeoValues.length ? { includedGeoResourceIds: includedGeoValues } : null)
-    : buildMetaGeoLocations(includedGeoValues, "adSets[0].targeting.includedGeoResourceIds");
-  const excludedGeo = (excludedGeoField?.options?.length ?? 0) === 0
-    ? (excludedGeoValues.length ? { excludedGeoResourceIds: excludedGeoValues } : null)
-    : buildMetaGeoLocations(excludedGeoValues, "adSets[0].targeting.excludedGeoResourceIds");
+  const includedGeo = includedGeoField
+    ? buildMetaGeoLocations(includedGeoValues, "adSets[0].targeting.includedGeoResourceIds")
+    : null;
+  const excludedGeo = excludedGeoField
+    ? buildMetaGeoLocations(excludedGeoValues, "adSets[0].targeting.excludedGeoResourceIds")
+    : null;
   if (includedGeo) {
     if ("includedGeoResourceIds" in includedGeo) targeting.includedGeoResourceIds = includedGeo.includedGeoResourceIds;
     else targeting.geo_locations = includedGeo;

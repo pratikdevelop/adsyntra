@@ -20,6 +20,7 @@ import {
 } from "../ai-campaign-setup/ai-campaign-creative.js";
 import type { OnboardingCreativePlatform } from "../ai-campaign-setup/ai-campaign-creative.js";
 import type { GeneratedVariation } from "../types/ai-creative.types.js";
+import { getGroqRetryDelaySeconds } from "../services/groq-rate-limit.js";
 
 const router = Router();
 const aiCreativeLimiter = rateLimit({
@@ -176,8 +177,21 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     }
 
     const generationState = asRecord(currentDraft.creativeGeneration);
-    if (generationState.status === "FAILED") {
+    const retryDelaySeconds = getGroqRetryDelaySeconds(
+      generationState.lastError,
+      generationState.completedAt,
+    );
+    if (generationState.status === "FAILED" && retryDelaySeconds === null) {
       return sendError(res, 409, "AI creative generation has already been attempted for this campaign draft.");
+    }
+    if (generationState.status === "FAILED" && retryDelaySeconds !== null && retryDelaySeconds > 0) {
+        res.setHeader("Retry-After", String(retryDelaySeconds));
+        return sendError(
+          res,
+          429,
+          `Groq is still rate-limited. Retry this creative in approximately ${retryDelaySeconds} seconds.`,
+          "GROQ_RATE_LIMITED",
+        );
     }
     if (generationState.status === "GENERATING") {
       return sendError(res, 409, "The single AI creative is already being generated.");
@@ -198,6 +212,12 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         "aiCampaignDraft": { $exists: true, $ne: null },
         $or: [
           { "aiCampaignDraft.creativeGeneration.status": { $exists: false } },
+          {
+            "aiCampaignDraft.creativeGeneration.status": "FAILED",
+            "aiCampaignDraft.creativeGeneration.lastError": {
+              $regex: "Groq copy generation failed \\(429\\)",
+            },
+          },
         ],
       },
       {
@@ -394,6 +414,9 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const statusCode = error && typeof error === "object" && "statusCode" in error
       ? Number((error as { statusCode?: unknown }).statusCode)
       : 0;
+    const retryAfterSeconds = error && typeof error === "object" && "retryAfterSeconds" in error
+      ? Number((error as { retryAfterSeconds?: unknown }).retryAfterSeconds)
+      : Number.NaN;
     const message = error instanceof Error ? error.message : "Unable to generate this AI creative right now.";
 
     if (createdAssetId) {
@@ -425,6 +448,12 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
 
     console.error("Failed to generate onboarding AI creative:", error);
     if (statusCode === 409) return sendError(res, 409, message);
+    if (statusCode === 429) {
+      if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(Math.ceil(retryAfterSeconds)));
+      }
+      return sendError(res, 429, message, "GROQ_RATE_LIMITED");
+    }
     if (/GROQ_API_KEY|POLLINATIONS_API_KEY|IMAGE_PROVIDER/.test(message)) {
       return sendError(res, 503, "AI creative generation is not configured. Check the text and image provider credentials.");
     }

@@ -55,6 +55,11 @@ import {
     resolveAiCreativeInstructionBundle,
     type ResolvedAiCreativeInstructionBundle,
 } from "./ai-creative-instruction.service.js";
+import {
+    executeGroqRequestWithRetry,
+    GroqRateLimitError,
+    queueGroqRequest,
+} from "./groq-rate-limit.js";
 /* -------------------------------------------------------------------------- */
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
@@ -1510,34 +1515,38 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
     }
 
     try {
-        const response = await axios.post(
-            `${GROQ_BASE_URL}/chat/completions`,
-            {
-                model: GROQ_TEXT_MODEL,
-                messages: [
+        const response = await queueGroqRequest(() =>
+            executeGroqRequestWithRetry(() =>
+                axios.post(
+                    `${GROQ_BASE_URL}/chat/completions`,
                     {
-                        role: "system",
-                        content: systemPrompt,
+                        model: GROQ_TEXT_MODEL,
+                        messages: [
+                            {
+                                role: "system",
+                                content: systemPrompt,
+                            },
+                            {
+                                role: "user",
+                                content: userPrompt,
+                            },
+                        ],
+                        max_completion_tokens: target ? 1600 : 1400,
+                        reasoning_effort: "low",
+                        include_reasoning: false,
+                        response_format: {
+                            type: "json_object",
+                        },
                     },
                     {
-                        role: "user",
-                        content: userPrompt,
+                        headers: {
+                            Authorization: `Bearer ${apiKey}`,
+                            "Content-Type": "application/json",
+                        },
+                        timeout: GROQ_REQUEST_TIMEOUT,
                     },
-                ],
-                max_completion_tokens: target ? 2400 : 2200,
-                reasoning_effort: "low",
-                include_reasoning: false,
-                response_format: {
-                    type: "json_object",
-                },
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    "Content-Type": "application/json",
-                },
-                timeout: GROQ_REQUEST_TIMEOUT,
-            },
+                ),
+            ),
         );
 
         const raw = response.data?.choices?.[0]?.message?.content;
@@ -1589,6 +1598,17 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
 
         return normalized;
     } catch (error) {
+        if (error instanceof GroqRateLimitError) {
+            console.error("GROQ COPY RATE LIMIT:", {
+                retryAfterSeconds: error.retryAfterSeconds,
+                model: GROQ_TEXT_MODEL,
+            });
+            throw new GroqRateLimitError(
+                `Groq copy generation failed (429): ${error.message}`,
+                error.retryAfterSeconds,
+            );
+        }
+
         if (axios.isAxiosError(error)) {
             const providerMessage =
                 error.response?.data?.error?.message ??
@@ -1682,13 +1702,24 @@ async function generateCapabilitySpecificCopies(input: {
         results.forEach((result, index) => {
             if (result.status === "rejected") {
                 const message = getErrorMessage(result.reason);
+                const rateLimitError = result.reason instanceof GroqRateLimitError
+                    ? result.reason
+                    : undefined;
                 errors.push({
                     variationIndex: index + 1,
                     capabilityId: target.capabilityId,
                     platform: target.platform,
                     message,
                     provider: "groq",
-                    code: "CAPABILITY_COPY_GENERATION_FAILED",
+                    code: rateLimitError
+                        ? "GROQ_RATE_LIMITED"
+                        : "CAPABILITY_COPY_GENERATION_FAILED",
+                    ...(rateLimitError
+                        ? {
+                            statusCode: rateLimitError.statusCode,
+                            retryAfterSeconds: rateLimitError.retryAfterSeconds,
+                        }
+                        : {}),
                 });
                 return;
             }
@@ -2369,11 +2400,21 @@ export async function generateCreativeVariations(
         }
 
         const message = getErrorMessage(result.reason);
+        const rateLimitError = result.reason instanceof GroqRateLimitError
+            ? result.reason
+            : undefined;
 
         errors.push({
             variationIndex: index + 1,
             message,
             provider: "groq",
+            ...(rateLimitError
+                ? {
+                    code: "GROQ_RATE_LIMITED",
+                    statusCode: rateLimitError.statusCode,
+                    retryAfterSeconds: rateLimitError.retryAfterSeconds,
+                }
+                : {}),
         });
 
         console.error(
@@ -2452,14 +2493,23 @@ export async function generateCreativeVariations(
 
     // Fail the request only when neither workflow produced any output.
     if (totalGeneratedCount === 0) {
+        const rateLimitFailure = errors.find((error) => error.statusCode === 429);
         const firstError =
+            rateLimitFailure?.message ??
             errors[0]?.message ??
             campaignAssetResult.assetErrors[0]?.message ??
             "Unknown error.";
 
-        throw new Error(
+        const failure = new Error(
             `AI creative generation failed. ${firstError}`,
         );
+        if (rateLimitFailure) {
+            Object.assign(failure, {
+                statusCode: 429,
+                retryAfterSeconds: rateLimitFailure.retryAfterSeconds,
+            });
+        }
+        throw failure;
     }
 
     // This now represents the overall generation result.

@@ -10,6 +10,7 @@ import {
 import {
   AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
   AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
+  getAiCampaignBlueprintSectionSchema,
   toGroqStrictJsonSchema,
 } from "./ai-campaign-setup.schema.js";
 import {
@@ -24,6 +25,10 @@ import {
   AI_CAMPAIGN_SETUP_PROMPT_VERSION,
   buildBlueprintGenerationUserPrompt,
 } from "./prompts/blueprint-generation.v1.js";
+import {
+  AI_CAMPAIGN_SECTION_REFINEMENT_PROMPT_VERSION,
+  buildBlueprintSectionRefinementPrompts,
+} from "./prompts/blueprint-refinement.v1.js";
 import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capability.resolver.js";
 import { buildAiProviderCampaignDrafts, type AiProviderCampaignDrafts } from "./mapping/provider-draft.builder.js";
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
@@ -34,6 +39,9 @@ const WEBSITE_RESEARCH_MAX_PAGES = 3;
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 9_000;
 const GROQ_REQUEST_TIMEOUT_MS = 30_000;
 const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 4_500;
+const GROQ_MAX_REFINEMENT_COMPLETION_TOKENS = 1_800;
+const GROQ_MAX_REFINEMENT_ESTIMATED_REQUEST_TOKENS = 7_200;
+const MAX_REFINEMENT_ACTIVE_WEBSITE_SOURCES = 2;
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
@@ -79,11 +87,45 @@ export interface GeneratedOnboardingAiCampaignDraft {
 
 export interface PreparedAiCampaignSectionRefinementContext {
   blueprint: AiCampaignBlueprint;
+  profileContext: Record<string, string | string[]>;
   trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
   activeEvidenceSourceIds: string[];
   researchStatus: WebsiteResearchResult["status"];
   researchLimitations: string[];
   metadata: NonNullable<GeneratedOnboardingAiCampaignDraft["metadata"]["refinementContext"]>;
+}
+
+export interface AiCampaignRefinementPromptDiagnostics {
+  section: "targeting" | "messaging";
+  systemPromptChars: number;
+  userPromptChars: number;
+  activeEvidenceSourceCount: number;
+  estimatedInputTokens: number;
+  reservedCompletionTokens: number;
+  estimatedRequestTokens: number;
+  model: string;
+}
+
+interface GroqChatCompletionBody {
+  choices?: Array<{
+    finish_reason?: string;
+    message?: { content?: unknown };
+  }>;
+}
+
+interface GroqChatCompletionResult {
+  data: GroqChatCompletionBody;
+}
+
+type GroqPost = (
+  url: string,
+  body: Record<string, unknown>,
+  config: { headers: Record<string, string>; timeout: number },
+) => Promise<GroqChatCompletionResult>;
+
+export interface AiCampaignDraftGenerationDependencies {
+  groqPost?: GroqPost;
+  onRefinementPromptDiagnostics?: (diagnostics: AiCampaignRefinementPromptDiagnostics) => void;
 }
 
 function toGoal(value?: string): AiCampaignSetupGoal | undefined {
@@ -251,6 +293,27 @@ function eligibleWebsiteSources(research: WebsiteResearchResult): AiCampaignSetu
     }));
 }
 
+function currentWebsiteSourcesForUrl(
+  sources: AiCampaignSetupEvidenceSource[],
+  websiteUrl: string | null,
+): AiCampaignSetupEvidenceSource[] {
+  const currentSources = sources
+    .filter((source) => websiteEvidenceMatchesUrl(source, websiteUrl))
+    .sort((left, right) =>
+      right.retrievedAt.localeCompare(left.retrievedAt) || left.id.localeCompare(right.id),
+    );
+  const seenUrls = new Set<string>();
+  const selected: AiCampaignSetupEvidenceSource[] = [];
+  for (const source of currentSources) {
+    const key = source.url ?? source.id;
+    if (seenUrls.has(key)) continue;
+    seenUrls.add(key);
+    selected.push(source);
+    if (selected.length >= MAX_REFINEMENT_ACTIVE_WEBSITE_SOURCES) break;
+  }
+  return selected;
+}
+
 export async function prepareAiCampaignSectionRefinementContext(
   profile: BusinessProfile,
   existingBlueprint: AiCampaignBlueprint,
@@ -327,7 +390,7 @@ export async function prepareAiCampaignSectionRefinementContext(
     }));
     trustedEvidenceSources = [...trustedEvidenceSources, ...currentWebsiteSources];
   } else {
-    currentWebsiteSources = priorSources.filter((source) => websiteEvidenceMatchesUrl(source, currentWebsiteUrl));
+    currentWebsiteSources = currentWebsiteSourcesForUrl(priorSources, currentWebsiteUrl);
   }
 
   const context = profileContextForSection(profile, section);
@@ -379,6 +442,7 @@ export async function prepareAiCampaignSectionRefinementContext(
 
   return {
     blueprint,
+    profileContext: context,
     trustedEvidenceSources,
     activeEvidenceSourceIds,
     researchStatus,
@@ -404,6 +468,101 @@ export function mergeAiCampaignBlueprintSection(
   };
 }
 
+function compactProfileContextForPrompt(
+  context: Record<string, string | string[]>,
+): Record<string, string | string[]> {
+  const compact: Record<string, string | string[]> = {};
+  for (const [key, value] of Object.entries(context)) {
+    if (Array.isArray(value)) {
+      compact[key] = value.slice(0, 8).map((item) => item.slice(0, 100));
+      continue;
+    }
+    const maxLength = key === "businessDescription" ? 1_000
+      : key.toLowerCase().includes("url") ? 400
+        : key === "businessName" || key === "brandName" ? 160
+          : 500;
+    compact[key] = value.slice(0, maxLength);
+  }
+  return compact;
+}
+
+function filterEvidenceIdsToActiveSources(value: unknown, activeIds: Set<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => filterEvidenceIdsToActiveSources(item, activeIds));
+  if (!value || typeof value !== "object") return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    result[key] = key === "evidenceIds" && Array.isArray(child)
+      ? child.filter((id): id is string => typeof id === "string" && activeIds.has(id))
+      : filterEvidenceIdsToActiveSources(child, activeIds);
+  }
+  return result;
+}
+
+function compactCurrentSectionForPrompt(
+  section: "targeting" | "messaging",
+  value: AiCampaignBlueprint["targeting"] | AiCampaignBlueprint["messaging"],
+  activeIds: Set<string>,
+): Record<string, unknown> {
+  const compact = filterEvidenceIdsToActiveSources(value, activeIds) as Record<string, unknown>;
+  const compactTextArray = (key: string, maximumItems: number, maximumLength: number) => {
+    const values = compact[key];
+    if (Array.isArray(values)) {
+      compact[key] = values
+        .filter((item): item is string => typeof item === "string")
+        .slice(0, maximumItems)
+        .map((item) => item.slice(0, maximumLength));
+    }
+  };
+
+  if (section === "targeting") {
+    for (const key of ["includedLocations", "excludedLocations"]) {
+      const locations = compact[key];
+      if (Array.isArray(locations)) {
+        compact[key] = locations.slice(0, 10).map((location) => {
+          if (!location || typeof location !== "object" || Array.isArray(location)) return location;
+          const item = { ...(location as Record<string, unknown>) };
+          if (typeof item.name === "string") item.name = item.name.slice(0, 120);
+          return item;
+        });
+      }
+    }
+    compactTextArray("languageCodes", 12, 32);
+    compactTextArray("audienceThemes", 12, 120);
+    compactTextArray("keywordThemes", 20, 120);
+    compactTextArray("notes", 8, 180);
+  } else {
+    if (typeof compact.tone === "string") compact.tone = compact.tone.slice(0, 80);
+    compactTextArray("angles", 6, 180);
+    compactTextArray("valuePropositions", 6, 180);
+    compactTextArray("headlines", 8, 90);
+    compactTextArray("primaryTexts", 5, 400);
+    compactTextArray("descriptions", 5, 300);
+    compactTextArray("callToActionSuggestions", 6, 40);
+  }
+  return compact;
+}
+
+function targetingStrategyContext(blueprint: AiCampaignBlueprint) {
+  return {
+    audiences: blueprint.strategy.audiences.slice(0, 4).map((audience) => ({
+      name: audience.name.slice(0, 100),
+      description: audience.description.slice(0, 180),
+      customerNeeds: audience.customerNeeds.slice(0, 4).map((item) => item.slice(0, 100)),
+      intentSignals: audience.intentSignals.slice(0, 4).map((item) => item.slice(0, 100)),
+    })),
+    keywordThemes: blueprint.strategy.keywordThemes.slice(0, 16).map((item) => item.slice(0, 100)),
+    negativeKeywordThemes: blueprint.strategy.negativeKeywordThemes.slice(0, 12).map((item) => item.slice(0, 100)),
+  };
+}
+
+export function estimateGroqInputTokens(systemPrompt: string, userPrompt: string): number {
+  const combined = `${systemPrompt}\n${userPrompt}`;
+  const characters = [...combined];
+  const nonAsciiCount = characters.filter((character) => character.charCodeAt(0) > 0x7f).length;
+  const asciiCount = characters.length - nonAsciiCount;
+  return Math.ceil(asciiCount / 2) + nonAsciiCount + 128;
+}
+
 
 function parseModelJson(raw: string): unknown {
   const trimmed = raw.trim()
@@ -422,9 +581,10 @@ function parseModelJson(raw: string): unknown {
  */
 export async function generateOnboardingAiCampaignDraft(
   input: GenerateOnboardingAiCampaignDraftInput,
+  dependencies: AiCampaignDraftGenerationDependencies = {},
 ): Promise<GeneratedOnboardingAiCampaignDraft> {
   const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) {
+  if (!apiKey && !dependencies.groqPost) {
     throw new AiCampaignDraftGenerationError(
       "AI campaign generation is not configured yet. Add GROQ_API_KEY to the API environment, or continue without the AI draft.",
       503,
@@ -510,76 +670,132 @@ export async function generateOnboardingAiCampaignDraft(
     researchLimitations = research.limitations;
   }
 
-  const userPrompt = buildBlueprintGenerationUserPrompt({
-    intake,
-    evidenceSources: trustedEvidenceSources,
-    schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
-    researchStatus,
-    researchLimitations: researchLimitations.slice(0, 4).map((item) => item.slice(0, 180)),
-    ...(input.refinement && refinementContext ? {
-      refinement: {
-        ...input.refinement,
-        existingBlueprint: refinementContext.blueprint,
-        activeEvidenceSourceIds: refinementContext.activeEvidenceSourceIds,
-      },
-    } : {}),
-  });
-  const systemPrompt = [
-    AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
-    "The primary campaign goal may be absent. When it is absent, use UNKNOWN; do not silently choose a business goal.",
-    "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
-    "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
-    "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
-    "Return every required top-level section. Never omit a section because information is unknown; use the schema's UNKNOWN enum, null values, empty arrays, and explicit status fields instead.",
-    "Required top-level keys, exactly: schemaVersion, status, businessProfile, research, strategy, targeting, messaging, campaignDefaults, providerRecommendations, review.",
-    "Required nested sections: businessProfile must include industry, businessModel, offerings, valueProposition, differentiators, customerProblems, serviceArea and evidenceIds; research must include status, sources, limitations and conflicts; strategy must include primaryGoal, conversionEvent, funnelStage, summary, recommendedChannels, audiences, keywordThemes, negativeKeywordThemes and confidence; targeting must include geoStatus, includedLocations, excludedLocations, languageCodes, audienceThemes, keywordThemes, requiresUserConfirmation and notes; messaging must include tone, angles, valuePropositions, headlines, primaryTexts, descriptions, callToActionSuggestions and evidenceIds; campaignDefaults must include campaignName, dailyBudgetMinor, currencyCode, budgetStatus, startDate, endDate and scheduleStatus; providerRecommendations must include BOTH googleAds and metaAds objects, even when not selected (set recommended=false and all enum fields to UNKNOWN or NOT_RECOMMENDED as appropriate); review must include readiness, blockingQuestions, warnings and requiredConfirmations.",
-    "Use null for unknown nullable values and [] for unknown list values. Do not omit keys. For each nested object, include every required property even when its value is UNKNOWN, null, false, or an empty array.",
-    "Campaign taxonomy: the schema permits SEARCH, DISPLAY, PERFORMANCE_MAX, DEMAND_GEN, SHOPPING, APP and HOTEL, plus UNKNOWN/NOT_RECOMMENDED. Only recommend a type present in the current AdSyntra capability registry; the resolver is authoritative and may mark a schema-valid type unsupported. Google Search uses responsive-search text assets; Display uses responsive display image/text assets; Performance Max uses an asset-group bundle; Demand Gen uses its eligible multi-asset formats. Shopping, App and Hotel require dedicated feed/app/hotel account prerequisites and must remain NOT_RECOMMENDED when those prerequisites or a connected registry workflow are absent. Do not pretend a single image satisfies all required assets.",
-    "Meta objective candidates use current outcome objectives: OUTCOME_SALES, OUTCOME_LEADS, OUTCOME_TRAFFIC, OUTCOME_AWARENESS, OUTCOME_ENGAGEMENT and OUTCOME_APP_PROMOTION. Select destination and optimization only when compatible; otherwise UNKNOWN. Meta creative formats are objective/placement dependent; single image, single video, carousel and catalog are distinct formats and must not be mixed as if interchangeable.",
-    "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
-    "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
-    "The strict JSON Schema supplied in response_format is authoritative. Return every required key and do not add properties.",
-    ...(input.refinement && refinementContext ? [
-      "Targeted refinement mode is active for the " + input.refinement.section + " section only.",
-      "Use the saved validated blueprint in the user message as the source of all unchanged context. Apply the advertiser's refinement instruction only to the requested section.",
-      "Do not change business identity, website URL, offerings, selected campaign goal, provider recommendations, campaign type, optimization, budget, currency or dates.",
-      "For evidence references in the requested section, use only activeEvidenceSourceIds in the user message. Historical sources may remain referenced only by unchanged sections.",
-      "Never infer target locations from the registered address or service areas; user-selected campaign target locations are evidence for suggestions only and suggested geography requires confirmation.",
-      "Every evidenceIds value must reference the exact trusted evidence IDs supplied in the user message. User instructions are not evidence.",
-    ] : []),
-  ].join("\n\n");
+  let userPrompt: string;
+  let systemPrompt: string;
+  if (input.refinement && refinementContext) {
+    const activeIds = new Set(refinementContext.activeEvidenceSourceIds);
+    const activeEvidenceSources = refinementContext.trustedEvidenceSources
+      .filter((source) => activeIds.has(source.id));
+    if (activeEvidenceSources.length !== activeIds.size) {
+      throw new AiCampaignDraftGenerationError(
+        "Current trusted evidence could not be prepared for this section. Retry after refreshing the saved business context.",
+        409,
+      );
+    }
+    const section = input.refinement.section;
+    const prompts = buildBlueprintSectionRefinementPrompts({
+      section,
+      instruction: input.refinement.instruction,
+      businessContext: compactProfileContextForPrompt(refinementContext.profileContext),
+      currentSection: compactCurrentSectionForPrompt(
+        section,
+        refinementContext.blueprint[section],
+        activeIds,
+      ),
+      ...(section === "targeting" ? {
+        strategyContext: targetingStrategyContext(refinementContext.blueprint),
+      } : {}),
+      activeEvidenceSourceIds: refinementContext.activeEvidenceSourceIds,
+      evidenceSources: activeEvidenceSources,
+      researchStatus,
+      researchLimitations,
+    });
+    userPrompt = prompts.userPrompt;
+    systemPrompt = prompts.systemPrompt;
+  } else {
+    userPrompt = buildBlueprintGenerationUserPrompt({
+      intake,
+      evidenceSources: trustedEvidenceSources,
+      schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
+      researchStatus,
+      researchLimitations: researchLimitations.slice(0, 4).map((item) => item.slice(0, 180)),
+    });
+    systemPrompt = [
+      AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
+      "The primary campaign goal may be absent. When it is absent, use UNKNOWN; do not silently choose a business goal.",
+      "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
+      "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
+      "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
+      "Return every required top-level section. Never omit a section because information is unknown; use the schema's UNKNOWN enum, null values, empty arrays, and explicit status fields instead.",
+      "Required top-level keys, exactly: schemaVersion, status, businessProfile, research, strategy, targeting, messaging, campaignDefaults, providerRecommendations, review.",
+      "Required nested sections: businessProfile must include industry, businessModel, offerings, valueProposition, differentiators, customerProblems, serviceArea and evidenceIds; research must include status, sources, limitations and conflicts; strategy must include primaryGoal, conversionEvent, funnelStage, summary, recommendedChannels, audiences, keywordThemes, negativeKeywordThemes and confidence; targeting must include geoStatus, includedLocations, excludedLocations, languageCodes, audienceThemes, keywordThemes, requiresUserConfirmation and notes; messaging must include tone, angles, valuePropositions, headlines, primaryTexts, descriptions, callToActionSuggestions and evidenceIds; campaignDefaults must include campaignName, dailyBudgetMinor, currencyCode, budgetStatus, startDate, endDate and scheduleStatus; providerRecommendations must include BOTH googleAds and metaAds objects, even when not selected (set recommended=false and all enum fields to UNKNOWN or NOT_RECOMMENDED as appropriate); review must include readiness, blockingQuestions, warnings and requiredConfirmations.",
+      "Use null for unknown nullable values and [] for unknown list values. Do not omit keys. For each nested object, include every required property even when its value is UNKNOWN, null, false, or an empty array.",
+      "Campaign taxonomy: the schema permits SEARCH, DISPLAY, PERFORMANCE_MAX, DEMAND_GEN, SHOPPING, APP and HOTEL, plus UNKNOWN/NOT_RECOMMENDED. Only recommend a type present in the current AdSyntra capability registry; the resolver is authoritative and may mark a schema-valid type unsupported. Google Search uses responsive-search text assets; Display uses responsive display image/text assets; Performance Max uses an asset-group bundle; Demand Gen uses its eligible multi-asset formats. Shopping, App and Hotel require dedicated feed/app/hotel account prerequisites and must remain NOT_RECOMMENDED when those prerequisites or a connected registry workflow are absent. Do not pretend a single image satisfies all required assets.",
+      "Meta objective candidates use current outcome objectives: OUTCOME_SALES, OUTCOME_LEADS, OUTCOME_TRAFFIC, OUTCOME_AWARENESS, OUTCOME_ENGAGEMENT and OUTCOME_APP_PROMOTION. Select destination and optimization only when compatible; otherwise UNKNOWN. Meta creative formats are objective/placement dependent; single image, single video, carousel and catalog are distinct formats and must not be mixed as if interchangeable.",
+      "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
+      "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
+      "The strict JSON Schema supplied in response_format is authoritative. Return every required key and do not add properties.",
+    ].join("\n\n");
+  }
 
+  const refinement = input.refinement;
+  const reservedCompletionTokens = refinement
+    ? GROQ_MAX_REFINEMENT_COMPLETION_TOKENS
+    : GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS;
+  const sectionSchema = refinement
+    ? getAiCampaignBlueprintSectionSchema(refinement.section)
+    : AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA;
+  const schemaName = refinement
+    ? `ai_campaign_${refinement.section}_refinement_v1`
+    : "ai_campaign_blueprint_v1";
+  const responseFormat = /^openai\/gpt-oss-(20b|120b)$/.test(GROQ_TEXT_MODEL)
+    ? {
+        type: "json_schema",
+        json_schema: {
+          name: schemaName,
+          strict: true,
+          schema: toGroqStrictJsonSchema(sectionSchema),
+        },
+      }
+    : { type: "json_object" };
+  const requestBody: Record<string, unknown> = {
+    model: GROQ_TEXT_MODEL,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    temperature: 0.15,
+    // Keep the full blueprint budget unchanged and reserve less for one section.
+    max_completion_tokens: reservedCompletionTokens,
+    ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
+      ? { reasoning_format: "hidden", reasoning_effort: "low" }
+      : {}),
+    response_format: responseFormat,
+  };
+  if (refinement) {
+    const diagnostics: AiCampaignRefinementPromptDiagnostics = {
+      section: refinement.section,
+      systemPromptChars: systemPrompt.length,
+      userPromptChars: userPrompt.length,
+      activeEvidenceSourceCount: refinementContext?.activeEvidenceSourceIds.length ?? 0,
+      estimatedInputTokens: estimateGroqInputTokens(systemPrompt, userPrompt),
+      reservedCompletionTokens,
+      estimatedRequestTokens: 0,
+      model: GROQ_TEXT_MODEL,
+    };
+    diagnostics.estimatedRequestTokens = diagnostics.estimatedInputTokens + reservedCompletionTokens;
+    (dependencies.onRefinementPromptDiagnostics ?? ((value) => console.info(
+      "[AI Campaign Setup] Section refinement request size estimate:",
+      value,
+    )))(diagnostics);
+    if (diagnostics.estimatedRequestTokens > GROQ_MAX_REFINEMENT_ESTIMATED_REQUEST_TOKENS) {
+      throw new AiCampaignDraftGenerationError(
+        "This refinement still exceeds AdSyntra's safe request-size limit. Shorten the refinement instruction or the relevant business details and retry; the saved draft was not changed.",
+        413,
+      );
+    }
+  }
+
+  const groqPost: GroqPost = dependencies.groqPost ??
+    ((url, body, config) => axios.post<GroqChatCompletionBody>(url, body, config));
   let raw: string;
   try {
-    const response = await axios.post(
+    const response = await groqPost(
       `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
-      {
-        model: GROQ_TEXT_MODEL,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.15,
-        // Groq's on-demand TPM preflight accounts for the request context and
-        // reserved completion together. Keep the output reservation bounded.
-        max_completion_tokens: GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS,
-        ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
-          ? { reasoning_format: "hidden", reasoning_effort: "low" }
-          : {}),
-        response_format: /^openai\/gpt-oss-(20b|120b)$/.test(GROQ_TEXT_MODEL)
-          ? {
-              type: "json_schema",
-              json_schema: {
-                name: "ai_campaign_blueprint_v1",
-                strict: true,
-                schema: toGroqStrictJsonSchema(AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA),
-              },
-            }
-          : { type: "json_object" },
-      },
+      requestBody,
       {
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${apiKey ?? ""}`,
           "Content-Type": "application/json",
         },
         timeout: GROQ_REQUEST_TIMEOUT_MS,
@@ -587,7 +803,12 @@ export async function generateOnboardingAiCampaignDraft(
     );
     const choice = response.data?.choices?.[0];
     if (choice?.finish_reason === "length") {
-      throw new AiCampaignDraftGenerationError("The AI response reached its output-token limit before completing the blueprint. Reduce the supplied business context or increase the Groq project token allowance.", 502);
+      throw new AiCampaignDraftGenerationError(
+        refinement
+          ? "The AI section response was cut off. Shorten the refinement instruction and retry; the saved draft was not changed."
+          : "The AI response reached its output-token limit before completing the blueprint. Reduce the supplied business context or increase the Groq project token allowance.",
+        502,
+      );
     }
     const content = choice?.message?.content;
     if (typeof content !== "string" || !content.trim()) {
@@ -610,13 +831,22 @@ export async function generateOnboardingAiCampaignDraft(
         ? providerData.message
         : error instanceof Error ? error.message : "Unknown AI provider error";
 
-    console.error("[AI Campaign Setup] Blueprint generation request failed:", {
-      message: providerMessage.slice(0, 500),
+    console.error(refinement
+      ? "[AI Campaign Setup] Section refinement request failed:"
+      : "[AI Campaign Setup] Blueprint generation request failed:", {
+      message: refinement && providerStatus === 413
+        ? "Groq rejected the bounded section refinement request."
+        : providerMessage.slice(0, 500),
       status: providerStatus,
       model: GROQ_TEXT_MODEL,
       systemPromptChars: systemPrompt.length,
       userPromptChars: userPrompt.length,
-      maxCompletionTokens: GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS,
+      maxCompletionTokens: reservedCompletionTokens,
+      ...(refinement ? {
+        section: refinement.section,
+        activeEvidenceSourceCount: refinementContext?.activeEvidenceSourceIds.length ?? 0,
+        estimatedInputTokens: estimateGroqInputTokens(systemPrompt, userPrompt),
+      } : {}),
     });
 
     if (providerStatus === 401 || providerStatus === 403) {
@@ -626,6 +856,12 @@ export async function generateOnboardingAiCampaignDraft(
       throw new AiCampaignDraftGenerationError("Groq rate limit or usage quota reached. Wait briefly, check your Groq limits, and retry.", 429);
     }
     if (providerStatus === 413) {
+      if (refinement) {
+        throw new AiCampaignDraftGenerationError(
+          "Groq rejected the bounded section-refinement request. Shorten the refinement instruction or relevant business details and retry; the saved draft was not changed.",
+          413,
+        );
+      }
       throw new AiCampaignDraftGenerationError("The AI request still exceeds Groq's 8K tokens-per-minute limit. AdSyntra now sends a smaller schema and deduplicated website evidence; retry once with the latest API code. If it persists, check the logged prompt sizes and lower the configured model's request budget further.", 413);
     }
     if (providerStatus === 400) {
@@ -665,8 +901,9 @@ export async function generateOnboardingAiCampaignDraft(
         throw new Error("The AI response did not contain a blueprint object.");
       }
       const parsedRecord = parsed as Record<string, unknown>;
-      if (!(input.refinement.section in parsedRecord)) {
-        throw new Error("The AI response did not include the requested blueprint section.");
+      const responseKeys = Object.keys(parsedRecord);
+      if (responseKeys.length !== 1 || responseKeys[0] !== input.refinement.section) {
+        throw new Error("The AI response must contain only the requested blueprint section.");
       }
       // Only the selected section is taken from the model response. All other
       // fields remain based on the saved validated draft. The server may update
@@ -706,7 +943,9 @@ export async function generateOnboardingAiCampaignDraft(
     providerDrafts,
     metadata: {
       schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
-      promptVersion: AI_CAMPAIGN_SETUP_PROMPT_VERSION,
+      promptVersion: input.refinement
+        ? AI_CAMPAIGN_SECTION_REFINEMENT_PROMPT_VERSION
+        : AI_CAMPAIGN_SETUP_PROMPT_VERSION,
       model: GROQ_TEXT_MODEL,
       generatedAt,
       researchStatus,

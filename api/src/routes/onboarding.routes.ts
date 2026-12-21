@@ -1281,7 +1281,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
           },
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).exec();
 
     if (!claimedRun) {
@@ -1441,7 +1441,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
           },
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).exec();
 
     if (!savedRun) {
@@ -1463,7 +1463,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
             },
           },
         },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       ).exec();
       generationClaimed = false;
       return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
@@ -1500,7 +1500,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
               },
             },
           },
-          { new: true, runValidators: true },
+          { returnDocument: "after", runValidators: true },
         ).exec();
       } catch (stateError) {
         console.error("Failed to persist AI campaign section-refinement failure state:", stateError);

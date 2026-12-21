@@ -3,14 +3,33 @@ import test from "node:test";
 import exampleBlueprint from "./schemas/ai-campaign-blueprint.v1.example.json" with { type: "json" };
 import type { BusinessProfile } from "../models/business-profile.model.js";
 import type { AiCampaignBlueprint, AiCampaignSetupEvidenceSource } from "./ai-campaign-setup.types.js";
+import { GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
 import {
+  validateAiCampaignBlueprint,
+  validateAiCampaignSetupIntake,
+} from "./ai-campaign-setup.validation.js";
+import {
+  AiCampaignDraftGenerationError,
+  estimateGroqInputTokens,
+  generateOnboardingAiCampaignDraft,
   mergeAiCampaignBlueprintSection,
   prepareAiCampaignSectionRefinementContext,
 } from "./blueprint-generation.service.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
 function blueprintFixture(): AiCampaignBlueprint {
-  return structuredClone(exampleBlueprint) as AiCampaignBlueprint;
+  const intake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: null,
+    industry: "Online retail",
+    primaryGoal: "SALES",
+    selectedProviders: ["googleAds", "metaAds"],
+  });
+  const blueprint = structuredClone(exampleBlueprint) as AiCampaignBlueprint;
+  return validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: blueprint.research.sources,
+  });
 }
 
 function profileFixture(overrides: Partial<BusinessProfile> = {}): BusinessProfile {
@@ -58,6 +77,93 @@ function websiteResult(url: string, source: AiCampaignSetupEvidenceSource): Webs
     evidenceSources: [source],
     limitations: [],
   };
+}
+
+type CapturedGroqBody = {
+  model: string;
+  messages: Array<{ role: string; content: string }>;
+  max_completion_tokens: number;
+  response_format: unknown;
+};
+
+function bodyUserPayload(body: Record<string, unknown>): Record<string, unknown> {
+  const request = body as unknown as CapturedGroqBody;
+  const userMessage = request.messages.find((message) => message.role === "user");
+  assert.ok(userMessage);
+  return JSON.parse(userMessage.content) as Record<string, unknown>;
+}
+
+function bodyPrompts(body: Record<string, unknown>): { system: string; user: string } {
+  const request = body as unknown as CapturedGroqBody;
+  const system = request.messages.find((message) => message.role === "system");
+  const user = request.messages.find((message) => message.role === "user");
+  assert.ok(system && user);
+  return { system: system.content, user: user.content };
+}
+
+function fakeRefinementPost(
+  section: "targeting" | "messaging",
+  onBody: (body: Record<string, unknown>) => void,
+  onContent?: (content: string) => void,
+) {
+  return async (_url: string, body: Record<string, unknown>) => {
+    onBody(body);
+    const userPayload = bodyUserPayload(body);
+    const activeIds = userPayload.activeEvidenceSourceIds as string[];
+    const responseBlueprint = blueprintFixture();
+    if (section === "targeting") {
+      responseBlueprint.targeting.keywordThemes = ["Refined audience intent"];
+    } else {
+      responseBlueprint.messaging.headlines = ["A clearer product headline"];
+      responseBlueprint.messaging.evidenceIds = [activeIds[0]!];
+    }
+    const content = JSON.stringify({ [section]: responseBlueprint[section] });
+    onContent?.(content);
+    return { data: { choices: [{ finish_reason: "stop", message: { content } }] } };
+  };
+}
+
+function refinementInput(
+  section: "targeting" | "messaging",
+  existingBlueprint: AiCampaignBlueprint,
+) {
+  return {
+    profile: profileFixture({
+      description: "A furniture business serving homeowners.",
+      marketingContext: {
+        productOrService: "Custom-made furniture",
+        targetCustomer: "Homeowners",
+        differentiator: "Made to order",
+      },
+    }),
+    primaryGoal: "SALES",
+    selectedProviders: ["googleAds", "metaAds"],
+    refinement: {
+      section,
+      instruction: "Focus on the best-fit customers.",
+      existingBlueprint,
+    },
+  };
+}
+
+function assertOnlyRefinedSectionChanged(
+  actual: AiCampaignBlueprint,
+  original: AiCampaignBlueprint,
+  section: "targeting" | "messaging",
+): void {
+  for (const key of Object.keys(original) as Array<keyof AiCampaignBlueprint>) {
+    if (key === section) continue;
+    if (key === "research") {
+      const { sources: actualSources, ...actualResearch } = actual.research;
+      const { sources: originalSources, ...originalResearch } = original.research;
+      assert.deepEqual(actualResearch, originalResearch, "research metadata should remain unchanged");
+      for (const source of originalSources) {
+        assert.ok(actualSources.some((candidate) => candidate.id === source.id), `historical source ${source.id} should remain`);
+      }
+      continue;
+    }
+    assert.deepEqual(actual[key], original[key], `${key} should remain unchanged`);
+  }
 }
 
 test("unchanged context reuses its stable source and preserves historical evidence", async () => {
@@ -206,4 +312,174 @@ test("section merge changes only the requested section", () => {
     assert.deepEqual(merged[key], existing[key], `${key} should remain unchanged`);
   }
   assert.deepEqual(existing.targeting.keywordThemes, []);
+});
+
+test("targeting refinement sends only active evidence and changes only targeting", async () => {
+  const existing = blueprintFixture();
+  const oldSources = Array.from({ length: 8 }, (_, index) =>
+    websiteSource(`old-site-${index}`, `https://old-${index}.example/`),
+  );
+  existing.research.sources.push(...oldSources);
+  const original = structuredClone(existing);
+  let capturedBody: Record<string, unknown> | undefined;
+  let diagnostics: Record<string, unknown> | undefined;
+  const generated = await generateOnboardingAiCampaignDraft(
+    refinementInput("targeting", existing),
+    {
+      groqPost: fakeRefinementPost("targeting", (body) => { capturedBody = body; }),
+      onRefinementPromptDiagnostics: (value) => { diagnostics = value as unknown as Record<string, unknown>; },
+    },
+  );
+
+  assert.ok(capturedBody);
+  const request = capturedBody as Record<string, unknown> as CapturedGroqBody;
+  const payload = bodyUserPayload(capturedBody as Record<string, unknown>);
+  const activeIds = payload.activeEvidenceSourceIds as string[];
+  const sentSources = payload.activeEvidenceSources as AiCampaignSetupEvidenceSource[];
+  assert.deepEqual(sentSources.map((source) => source.id), activeIds);
+  assert.equal(sentSources.some((source) => oldSources.some((old) => old.id === source.id)), false);
+  assert.equal(payload.currentValidatedBlueprint, undefined);
+  assert.equal(payload.campaignDefaults, undefined);
+  assert.equal(payload.providerRecommendations, undefined);
+  assert.equal(request.max_completion_tokens, 1_800);
+  assert.ok(generated.blueprint.research.sources.some((source) => source.id === oldSources[0]!.id));
+  assert.equal(generated.blueprint.targeting.keywordThemes[0], "Refined audience intent");
+  assertOnlyRefinedSectionChanged(generated.blueprint, original, "targeting");
+  assert.equal(diagnostics?.section, "targeting");
+  assert.equal(diagnostics?.activeEvidenceSourceCount, activeIds.length);
+  assert.equal(diagnostics?.reservedCompletionTokens, 1_800);
+  assert.ok(Number(diagnostics?.estimatedRequestTokens) < 8_000);
+  const prompts = bodyPrompts(capturedBody as Record<string, unknown>);
+  assert.doesNotMatch(prompts.user, /old-site-/);
+  assert.ok(estimateGroqInputTokens(prompts.system, prompts.user) < 5_400);
+});
+
+test("messaging refinement succeeds with section-only payload and canonical merged validation", async () => {
+  const existing = blueprintFixture();
+  existing.research.sources.push(websiteSource("historical-source", "https://previous.example/"));
+  const original = structuredClone(existing);
+  let capturedBody: Record<string, unknown> | undefined;
+  const generated = await generateOnboardingAiCampaignDraft(
+    refinementInput("messaging", existing),
+    {
+      groqPost: fakeRefinementPost("messaging", (body) => { capturedBody = body; }),
+    },
+  );
+
+  assert.ok(capturedBody);
+  const body = capturedBody as Record<string, unknown>;
+  const request = body as unknown as CapturedGroqBody;
+  const payload = bodyUserPayload(body);
+  assert.equal(payload.currentValidatedBlueprint, undefined);
+  assert.equal(payload.targeting, undefined);
+  assert.equal(payload.strategyContext, undefined);
+  assert.equal(payload.campaignDefaults, undefined);
+  assert.equal(payload.review, undefined);
+  assert.equal(request.max_completion_tokens, 1_800);
+  assert.deepEqual(generated.blueprint.messaging.headlines, ["A clearer product headline"]);
+  assert.ok(generated.blueprint.research.sources.some((source) => source.id === "historical-source"));
+  assertOnlyRefinedSectionChanged(generated.blueprint, original, "messaging");
+  const strictSchema = (request.response_format as {
+    json_schema?: { name?: string; schema?: { required?: string[]; properties?: Record<string, unknown> } };
+  }).json_schema;
+  if (/^openai\/gpt-oss-(20b|120b)$/.test(GROQ_TEXT_MODEL)) {
+    assert.equal(strictSchema?.name, "ai_campaign_messaging_refinement_v1");
+    assert.deepEqual(strictSchema?.schema?.required, ["messaging"]);
+    assert.deepEqual(Object.keys(strictSchema?.schema?.properties ?? {}), ["messaging"]);
+  }
+});
+
+test("repeated refinements do not include or grow with historical evidence", async () => {
+  const noHistory = blueprintFixture();
+  const withHistory = blueprintFixture();
+  withHistory.research.sources.push(...Array.from({ length: 40 }, (_, index) => ({
+    ...websiteSource(`historical-${index}`, `https://historical-${index}.example/`),
+    summary: "H".repeat(900),
+  })));
+  const promptSizes: number[] = [];
+
+  for (const blueprint of [noHistory, withHistory]) {
+    await generateOnboardingAiCampaignDraft(
+      refinementInput("targeting", blueprint),
+      {
+        groqPost: fakeRefinementPost("targeting", (body) => {
+          const prompts = bodyPrompts(body);
+          promptSizes.push(prompts.system.length + prompts.user.length);
+          assert.doesNotMatch(prompts.user, /historical-\d+\.example|H{20}/);
+        }),
+      },
+    );
+  }
+  assert.equal(promptSizes[0], promptSizes[1]);
+});
+
+test("fabricated evidence IDs fail validation without mutating the saved blueprint", async () => {
+  const existing = blueprintFixture();
+  const original = structuredClone(existing);
+  await assert.rejects(
+    generateOnboardingAiCampaignDraft(refinementInput("targeting", existing), {
+      groqPost: async () => {
+        const targeting = blueprintFixture().targeting;
+        targeting.includedLocations = [{
+          name: "Invented city",
+          countryCode: null,
+          evidenceIds: ["fabricated-evidence-id"],
+        }];
+        targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+        const content = JSON.stringify({ targeting });
+        return { data: { choices: [{ finish_reason: "stop", message: { content } }] } };
+      },
+    }),
+    (error: unknown) => error instanceof AiCampaignDraftGenerationError && error.statusCode === 502,
+  );
+  assert.deepEqual(existing, original);
+});
+
+test("Groq 413 returns a refinement-specific error and leaves the saved blueprint untouched", async () => {
+  const existing = blueprintFixture();
+  const original = structuredClone(existing);
+  await assert.rejects(
+    generateOnboardingAiCampaignDraft(refinementInput("messaging", existing), {
+      groqPost: async () => {
+        throw Object.assign(new Error("Groq TPM window exceeded."), {
+          isAxiosError: true,
+          response: { status: 413, data: { message: "Too many tokens." } },
+        });
+      },
+    }),
+    (error: unknown) => error instanceof AiCampaignDraftGenerationError &&
+      error.statusCode === 413 &&
+      /Shorten the refinement instruction/.test(error.message),
+  );
+  assert.deepEqual(existing, original);
+});
+
+test("initial full-draft generation keeps its complete prompt and token reservation", async () => {
+  const profile = profileFixture();
+  let capturedBody: Record<string, unknown> | undefined;
+  const generated = await generateOnboardingAiCampaignDraft(
+    {
+      profile,
+      primaryGoal: "SALES",
+      selectedProviders: ["googleAds", "metaAds"],
+    },
+    {
+      groqPost: async (_url, body) => {
+        capturedBody = body;
+        const userPayload = bodyUserPayload(body);
+        const blueprint = blueprintFixture();
+        blueprint.research.sources = userPayload.trustedEvidenceSources as AiCampaignSetupEvidenceSource[];
+        const content = JSON.stringify(blueprint);
+        return { data: { choices: [{ finish_reason: "stop", message: { content } }] } };
+      },
+    },
+  );
+
+  assert.ok(capturedBody);
+  const request = capturedBody as unknown as CapturedGroqBody;
+  const prompts = bodyPrompts(capturedBody as Record<string, unknown>);
+  assert.equal(request.max_completion_tokens, 4_500);
+  assert.match(prompts.system, /Campaign taxonomy/);
+  assert.match(prompts.system, /campaignDefaults/);
+  assert.equal(generated.metadata.promptVersion, "1.6.0");
 });

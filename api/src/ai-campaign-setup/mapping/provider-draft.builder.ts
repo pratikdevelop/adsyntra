@@ -183,13 +183,13 @@ function field(
   const missingValue = value === null || (Array.isArray(value) && value.length === 0);
   const state: ProviderDraftFieldState =
     requirement === "UNSUPPORTED" ? "BLOCKED" :
-    requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "LOOKUP_PENDING" :
+    requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "MISSING" :
     requirement === "SYSTEM_DERIVED" ? "SYSTEM_DERIVED" :
     missingValue ? "MISSING" :
     validationMessages.length ? "INVALID" : "PROPOSED";
   const blocking = requirement === "UNSUPPORTED" ||
     validationMessages.length > 0 ||
-    ((options.required ?? false) && (state === "MISSING" || state === "LOOKUP_PENDING" || state === "BLOCKED"));
+    ((options.required ?? false) && (state === "MISSING" || state === "BLOCKED"));
 
   return {
     path,
@@ -298,7 +298,7 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
       ...item,
       required: item.appliesWhen.required ?? true,
       state: missingValue
-        ? accountLookup ? "LOOKUP_PENDING" : "MISSING"
+        ? accountLookup ? "MISSING" : "MISSING"
         : errors.length ? "INVALID" : accountLookup ? "RESOLVED" : "PROPOSED",
       blocking: (item.appliesWhen.required ?? true) && missingValue || errors.length > 0,
       editable: accountLookup
@@ -315,7 +315,6 @@ function googleFields(
   capability: AiCampaignCapabilityResolution["providers"]["googleAds"],
 ): ProviderDraftField[] {
   const campaignType = capability.builderCampaignType ?? "";
-  const recommendation = blueprint.providerRecommendations.googleAds;
   const fields: ProviderDraftField[] = [
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
     field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
@@ -379,6 +378,10 @@ function googleFields(
     }),
     field("locations.excludedGeoTargetConstants", "Resolved excluded Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       note: "Select provider-returned Google GeoTargetConstant resources matching the advertiser-confirmed excluded locations. The selected resources are converted into negative CampaignCriterion locations.",
+    }),
+    field("locations.geoTargetConstants", "Resolved Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: false,
+      note: "Backward-compatible aggregate location field. Use includedGeoTargetConstants and excludedGeoTargetConstants for provider-specific positive and negative targeting.",
     }),
     field("proximities", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
       editable: false,
@@ -926,7 +929,10 @@ function applyProviderDraftCrossFieldRules(
     transform: (field: ProviderDraftField) => ProviderDraftField,
   ) => {
     const index = updated.findIndex((item) => item.path === path);
-    if (index >= 0) updated[index] = transform(updated[index]);
+    if (index >= 0) {
+    const current = updated[index];
+    if (current) updated[index] = transform(current);
+    }
   };
   const valueOf = (path: string): ProviderDraftFieldValue =>
     updated.find((item) => item.path === path)?.value ?? null;
@@ -1510,9 +1516,7 @@ export function bindSelectedAccountToProviderDraft(
       item.path === "adSets[0].budget.currencyCode"
     ) {
       if (!validCurrency) {
-        return accountChanged
-          ? { ...item, value: null, state: "LOOKUP_PENDING" as const, blocking: item.required, requiresConfirmation: false, editable: false, source: "ACCOUNT_LOOKUP" as const, validationMessages: undefined, note: "The newly selected account did not provide a valid currency. Refresh account discovery before validating the campaign." }
-          : item;
+        return { ...item, value: null, state: "LOOKUP_PENDING" as const, blocking: item.required, requiresConfirmation: false, editable: false, source: "ACCOUNT_LOOKUP" as const, validationMessages: undefined, note: "The newly selected account did not provide a valid currency. Refresh account discovery before validating the campaign." };
       }
       return {
         ...item,
@@ -1774,7 +1778,7 @@ export function applyProviderDraftLookupOptions(
     const defaultValue = lookup.defaultValue !== undefined
       ? lookup.defaultValue
       : lookup.autoSelectSingle !== false && options.length === 1
-        ? (Array.isArray(item.value) ? [options[0].value] : options[0].value)
+        ? (Array.isArray(item.value) ? [options[0]!.value] : options[0]!.value)
         : Array.isArray(item.value) ? [] : null;
     const value = previousIsValid ? previousValue : defaultValue;
     const hasValue = hasDraftValue(value);

@@ -778,7 +778,7 @@ export function validateCampaignTemplateHierarchy(
               ad.creativeFormats.some((format) => !metaPlan.supportedCreativeFormats?.includes(format.format))) {
             issues.push(`Template "${template.id}" Meta hierarchy contains a creative format that is not launch-supported by its provider plan.`);
           }
-          if (ad.format !== "SINGLE_IMAGE" || !metaPlan.supportedCreativeFormats.includes("SINGLE_IMAGE")) {
+          if (ad.format !== "SINGLE_IMAGE" || !metaPlan.supportedCreativeFormats?.includes("SINGLE_IMAGE")) {
             issues.push(`Template "${template.id}" live-supported Meta plans must use the declared Single Image creative path.`);
           }
         }

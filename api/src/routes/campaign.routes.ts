@@ -86,7 +86,7 @@ import {
 import multer from "multer";
 import AssetModel from "../models/asset.model.js";
 import { readFile } from "node:fs/promises";
-import sharp from "sharp";
+import sharp, { type Metadata as SharpMetadata } from "sharp";
 import { resolveStoredAssetPath } from "../services/asset-storage.service.js";
 import { uploadMetaAdsImageAsset } from "../metaadsAPI/services/meta-ads-image-upload.service.js";
 import {
@@ -328,7 +328,7 @@ async function readOwnedCampaignImageAsset(
         );
     }
 
-    let metadata: sharp.Metadata;
+    let metadata: SharpMetadata;
 
     try {
         metadata = await sharp(buffer, { animated: false, failOn: "error" }).metadata();
@@ -479,7 +479,7 @@ async function normalizeGoogleDisplayImage(
         ? { width: 1200, height: 628, minWidth: 600, minHeight: 314 }
         : { width: 1200, height: 1200, minWidth: 300, minHeight: 300 };
 
-    let metadata: sharp.Metadata;
+    let metadata: SharpMetadata;
 
     try {
         metadata = await sharp(file.buffer, {
@@ -899,9 +899,9 @@ function getGoogleDisplayCampaignImageReferences(
         seenIndexes.add(indexKey);
 
         if (expectedRole === "LANDSCAPE") {
-            landscape.push(reference);
+            landscape.push({ ...reference, campaignCreativeTarget: target });
         } else {
-            square.push(reference);
+            square.push({ ...reference, campaignCreativeTarget: target });
         }
     }
 
@@ -1051,7 +1051,7 @@ async function normalizeGooglePmaxImage(
     };
     const target = targetByFieldType[fieldType];
 
-    let metadata: sharp.Metadata;
+    let metadata: SharpMetadata;
     try {
         metadata = await sharp(file.buffer, {
             animated: false,

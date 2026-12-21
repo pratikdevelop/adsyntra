@@ -191,15 +191,6 @@ function validateFieldEvidenceRules(
     throw new CampaignTemplatePersonalizationValidationError("Not-found suggestions cannot cite evidence.");
   }
 
-  if (field === "differentiator" && basis === "HYPOTHESIS") {
-    throw new CampaignTemplatePersonalizationValidationError("A differentiator can only be suggested when supported by evidence.");
-  }
-  if (field === "offer" && basis === "HYPOTHESIS") {
-    throw new CampaignTemplatePersonalizationValidationError("An offer can only be suggested when supported by explicit evidence.");
-  }
-  if (field === "locationOverride" && basis === "HYPOTHESIS") {
-    throw new CampaignTemplatePersonalizationValidationError("A campaign location can only be suggested from explicit location evidence.");
-  }
 
   const citedSources = evidence
     .map(({ sourceId }) => trustedSources.get(sourceId))

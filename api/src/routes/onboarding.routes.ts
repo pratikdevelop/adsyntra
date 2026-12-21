@@ -52,6 +52,7 @@ import {
   AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS,
   isAiCampaignDraftGenerationLeaseExpired,
 } from "../ai-campaign-setup/ai-campaign-draft-generation.js";
+import { getCampaignTemplateById } from "../campaign-templates/campaign-template.service.js";
 
 class ProviderAssetUploadError extends Error {
   readonly statusCode = 400;
@@ -912,6 +913,61 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
   }
 });
 
+function applyOnboardingTemplateToGeneratedDraft(
+  generated: Awaited<ReturnType<typeof generateOnboardingAiCampaignDraft>>,
+  templateId: string,
+) {
+  if (!templateId) return generated;
+  const template = getCampaignTemplateById(templateId);
+  if (!template) throw new AiCampaignDraftGenerationError("The selected campaign template could not be found.", 404);
+
+  const blueprint: AiCampaignBlueprint = {
+    ...generated.blueprint,
+    campaignDefaults: {
+      ...generated.blueprint.campaignDefaults,
+      campaignName: template.name,
+    },
+    strategy: {
+      ...generated.blueprint.strategy,
+      primaryGoal: template.objective,
+    },
+    messaging: {
+      ...generated.blueprint.messaging,
+      headlines: template.googleHeadlines?.length ? template.googleHeadlines : generated.blueprint.messaging.headlines,
+      descriptions: template.googleDescriptions?.length ? template.googleDescriptions : generated.blueprint.messaging.descriptions,
+      primaryTexts: template.metaPrimaryText ? [template.metaPrimaryText] : generated.blueprint.messaging.primaryTexts,
+    },
+    providerRecommendations: {
+      ...generated.blueprint.providerRecommendations,
+      googleAds: {
+        ...generated.blueprint.providerRecommendations.googleAds,
+        recommended: template.providers.includes("googleAds"),
+        campaignType: template.hierarchy.campaign.googleAds?.campaignType ?? generated.blueprint.providerRecommendations.googleAds.campaignType,
+      },
+      metaAds: {
+        ...generated.blueprint.providerRecommendations.metaAds,
+        recommended: template.providers.includes("metaAds"),
+        objective: template.marketingPlaybook?.providerPlans.metaAds?.objective ?? generated.blueprint.providerRecommendations.metaAds.objective,
+      },
+    },
+  };
+  const providerDrafts = buildAiProviderCampaignDrafts(
+    blueprint,
+    generated.capabilityResolution,
+    generated.metadata.generatedAt,
+  );
+  return {
+    ...generated,
+    blueprint,
+    providerDrafts,
+    metadata: {
+      ...generated.metadata,
+      templateId,
+      templateName: template.name,
+    },
+  };
+}
+
 router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
@@ -920,7 +976,8 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
     : {};
-  const unexpected = Object.keys(body)[0];
+  const templateId = typeof body.templateId === "string" ? body.templateId.trim() : "";
+  const unexpected = Object.keys(body).find((key) => key !== "templateId");
   if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
   const generationRequestId = new Types.ObjectId().toString();
   const generationStartedAt = new Date();
@@ -943,6 +1000,36 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         providerDrafts?: unknown;
         metadata?: { generatedAt?: string };
       };
+
+      if (templateId && savedDraft.blueprint && savedDraft.capabilityResolution) {
+        const generatedAt = typeof savedDraft.metadata?.generatedAt === "string"
+          ? savedDraft.metadata.generatedAt
+          : new Date().toISOString();
+        const templateApplied = applyOnboardingTemplateToGeneratedDraft({
+          blueprint: savedDraft.blueprint,
+          capabilityResolution: savedDraft.capabilityResolution,
+          providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts,
+          metadata: {
+            schemaVersion: "1.0.0",
+            promptVersion: "1.5.0",
+            model: "saved-draft",
+            generatedAt,
+            researchStatus: "COMPLETE",
+            researchLimitations: [],
+          },
+        }, templateId);
+        const savedTemplateDraft = {
+          ...templateApplied,
+          metadata: {
+            ...templateApplied.metadata,
+            ...(typeof savedDraft.metadata?.generatedAt === "string" ? {} : { generatedAt }),
+          },
+        };
+        run.aiCampaignDraft = savedTemplateDraft;
+        run.markModified("aiCampaignDraft");
+        await run.save();
+        return res.status(200).json({ success: true, draft: savedTemplateDraft, reused: true, templateApplied: true });
+      }
 
       // Backfill older saved onboarding blueprints without another AI request.
       if (!savedDraft.providerDrafts && savedDraft.blueprint && savedDraft.capabilityResolution) {
@@ -1033,11 +1120,12 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     }
     generationClaimed = true;
 
-    const generated = await generateOnboardingAiCampaignDraft({
+    const generatedResult = await generateOnboardingAiCampaignDraft({
       profile,
       primaryGoal: claimedRun.primaryGoal,
       selectedProviders: claimedRun.selectedProviders,
     });
+    const generated = applyOnboardingTemplateToGeneratedDraft(generatedResult, templateId);
     const generatedAt = new Date(generated.metadata.generatedAt);
     const safeGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
     const completedAt = new Date();

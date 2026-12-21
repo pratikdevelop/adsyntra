@@ -6,6 +6,7 @@ import type {
 import type { ProviderConnection } from "../../interfaces/campaign-creation.interface";
 
 const providers: Provider[] = ["googleAds", "metaAds"];
+const EMPTY_STRING_LIST: string[] = [];
 type Accounts = Record<Provider, Pick<ProviderConnection, "connected" | "selectedAccountId">>;
 
 export function availablePlatforms(accounts: Accounts): Provider[] {
@@ -46,13 +47,13 @@ export function alternativeStarters(
 export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" }>) {
   const params = start.kind === "manual" ? new URLSearchParams() : start.params;
   const campaign = start.kind === "restored" ? start.hierarchy.campaign : undefined;
-  const google = !campaign || Boolean(campaign.googleAds);
-  const meta = !campaign || Boolean(campaign.metaAds);
+  const google = start.kind === "manual" ? false : (!campaign || Boolean(campaign.googleAds));
+  const meta = start.kind === "manual" ? false : (!campaign || Boolean(campaign.metaAds));
   const field = (name: string) => params.get(name) ?? "";
   const googleField = (name: string) => google ? field(name) : "";
   const metaField = (name: string) => meta ? field(name) : "";
   const parseList = (value: string) => value.split(/[\r\n,]+/).map(item => item.trim()).filter(Boolean);
-  const metaList = (name: string) => meta ? parseList(field(name)) : [];
+  const metaList = (name: string) => meta ? parseList(field(name)) : EMPTY_STRING_LIST;
   const businessName = field("businessName").trim();
   const websiteUrl = field("websiteUrl").trim();
   const templateName = start.kind === "manual" ? "" : field("templateName").trim() || "Campaign template";
@@ -74,10 +75,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     : [];
   const metaSupportedCreativeFormats = [
     ...new Set(metaPlan?.supportedCreativeFormats ?? metaHierarchyFormats),
-  ];
+  ].length ? [...new Set(metaPlan?.supportedCreativeFormats ?? metaHierarchyFormats)] : EMPTY_STRING_LIST;
   const metaPreviewOnlyCreativeFormats = [
     ...new Set(metaPlan?.previewOnlyCreativeFormats ?? []),
-  ];
+  ].length ? [...new Set(metaPlan?.previewOnlyCreativeFormats ?? [])] : EMPTY_STRING_LIST;
   const requestedMetaFormat = metaField("metaCreativeFormat");
   const defaultMetaFormat = requestedMetaFormat === "SINGLE_VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE";
   const metaCreativeFormat = metaSupportedCreativeFormats.length
@@ -115,10 +116,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleNegativeKeywordLines: googleField("googleNegativeKeywordLines"),
     googleKeywordMatchType: googleField("googleKeywordMatchType"),
     googleAdGroupUserLists: googleField("googleAdGroupUserLists"),
-    googleFinalUrl: googleField("googleFinalUrl") || websiteUrl,
+    googleFinalUrl: google ? (googleField("googleFinalUrl") || websiteUrl) : "",
     googleAdGroupName: googleField("googleAdGroupName") || (campaign?.googleAds?.adGroups[0]?.name ?? ""),
     pmaxAssetGroupName: googleField("pmaxAssetGroupName") || pmax?.name || "",
-    pmaxFinalUrl: googleField("pmaxFinalUrl") || googleField("googleFinalUrl") || websiteUrl,
+    pmaxFinalUrl: google ? (googleField("pmaxFinalUrl") || googleField("googleFinalUrl") || websiteUrl) : "",
     pmaxBusinessName: googleField("pmaxBusinessName") || pmax?.businessName || businessName,
     pmaxHeadlines: googleField("pmaxHeadlines"),
     pmaxLongHeadline: googleField("pmaxLongHeadline"),

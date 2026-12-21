@@ -263,6 +263,8 @@ export default function OnboardingAiCampaignPage() {
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<DraftEnvelope | null>(null);
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
   const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -281,10 +283,14 @@ export default function OnboardingAiCampaignPage() {
   const [templateError, setTemplateError] = useState("");
   const [pageError, setPageError] = useState("");
   const mounted = useRef(false);
+  const [privateImageAssets, setPrivateImageAssets] = useState<LibraryAsset[]>([]);
+  const [sectionRefinementInstructions, setSectionRefinementInstructions] = useState<Record<string, string>>({});
+  const [sectionRefinementLoading, setSectionRefinementLoading] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("onboardingRunId") ?? "";
+    setSelectedTemplateId(params.get("templateId") ?? "");
     setAfterConnections(params.get("afterConnections") === "1");
     if (!id) {
       setPageError("Your onboarding session is missing. Return to Business Details and start again.");
@@ -531,6 +537,63 @@ export default function OnboardingAiCampaignPage() {
       setProviderPreflightLoading(false);
     }
   };
+ const  refineBlueprintSection = async (section: "targeting" | "messaging") => {
+    const instruction = sectionRefinementInstructions[section]?.trim() ?? "";
+    if (instruction.length < 8) return;
+
+    try {
+      setSectionRefinementLoading(section);
+      setDraftError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to refine the campaign draft.");
+
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft/refine-section`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ section, instruction }),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok || !payload.draft) {
+        throw new Error(payload.message || `Could not refine ${section}.`);
+      }
+
+      setDraft(payload.draft);
+      setSectionRefinementInstructions((current) => ({ ...current, [section]: "" }));
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : `Could not refine ${section}.`);
+    } finally {
+      setSectionRefinementLoading(null);
+    }
+  };
+
+ 
+  const applyTemplate = async (templateId: string) => {
+    if (!runId) return;
+    try {
+      setApplyingTemplate(true);
+      setTemplateError("");
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in to select a campaign template.");
+      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId }),
+      });
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok || !payload.draft) throw new Error(payload.message || "The campaign template could not be applied.");
+      setDraft(payload.draft);
+      setSelectedTemplateId(templateId);
+    } catch (error) {
+      setTemplateError(error instanceof Error ? error.message : "Unable to apply the selected campaign template.");
+    } finally {
+      setApplyingTemplate(false);
+    }
+  };
 
   const continueToConnections = async () => {
     try {
@@ -688,7 +751,7 @@ export default function OnboardingAiCampaignPage() {
                       <button
                         type="button"
                         onClick={() => void refineBlueprintSection("targeting")}
-                        disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.targeting.trim().length < 8}
+                        disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.targeting?.trim().length < 8}
                         className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {sectionRefinementLoading === "targeting" ? "Refining…" : "Refine targeting"}
@@ -884,7 +947,7 @@ export default function OnboardingAiCampaignPage() {
                     <button
                       type="button"
                       onClick={() => void refineBlueprintSection("messaging")}
-                      disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.messaging.trim().length < 8}
+                      disabled={sectionRefinementLoading !== null || sectionRefinementInstructions.messaging?.trim().length < 8}
                       className="rounded-md bg-blue-600 px-3 py-2 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {sectionRefinementLoading === "messaging" ? "Refining…" : "Refine messaging"}
@@ -937,7 +1000,9 @@ export default function OnboardingAiCampaignPage() {
                   <article key={template.id} className="rounded-xl border border-slate-200 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-bold text-slate-900">{template.name}</span>
-                      <span className="rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800">Template suggestion</span>
+                      <span className={selectedTemplateId === template.id ? "rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-semibold text-emerald-800" : "rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800"}>
+                        {selectedTemplateId === template.id ? "Selected template" : "Template suggestion"}
+                      </span>
                     </div>
                     <p className="mt-2 text-xs leading-5 text-slate-600">{template.description}</p>
                     <div className="mt-3 flex flex-wrap gap-1.5">
@@ -946,6 +1011,14 @@ export default function OnboardingAiCampaignPage() {
                     </div>
                     {recommendation?.fitReason && <p className="mt-3 text-xs leading-5 text-slate-700"><strong>Why it may fit:</strong> {recommendation.fitReason}</p>}
                     {recommendation?.requiredInputs?.length ? <p className="mt-2 text-[11px] leading-5 text-slate-500">Before launch: {recommendation.requiredInputs.slice(0, 4).join(", ")}</p> : null}
+                    <button
+                      type="button"
+                      disabled={applyingTemplate}
+                      onClick={() => void applyTemplate(template.id)}
+                      className="mt-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      {selectedTemplateId === template.id ? "Use selected template" : "Use this template"}
+                    </button>
                   </article>
                 );
               })}

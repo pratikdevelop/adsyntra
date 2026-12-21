@@ -1058,9 +1058,6 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
           </div>
         </div>
 
-          </section>
-        )}
-
         {/* Provider Cards */}
         <div className="mt-10">
           <div id="account-connections" className="flex items-end justify-between scroll-mt-24">

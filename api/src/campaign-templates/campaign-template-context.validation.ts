@@ -73,7 +73,7 @@ export function validateCampaignTemplateFinderContext(value: unknown): CampaignT
       field,
       normalizeText(personalizationInput[field], field, limit),
     ]),
-  ) as CampaignTemplateFinderContext["personalization"];
+  ) as unknown as CampaignTemplateFinderContext["personalization"];
 
   return {
     businessName,

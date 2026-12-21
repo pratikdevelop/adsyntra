@@ -1,10 +1,17 @@
-import axios from "axios";
-import {
-  GROQ_BASE_URL,
-  GROQ_TEXT_MODEL,
-} from "../types/ai-creative.types.js";
 import type { BusinessProfile } from "../models/business-profile.model.js";
 import { researchBusinessWebsite } from "../ai-campaign-setup/website-research/website-research.service.js";
+import type { WebsiteResearchResult } from "../ai-campaign-setup/website-research/website-research.types.js";
+import {
+  buildProfileEvidence,
+  buildWebsiteEvidence,
+} from "../ai-campaign-setup/evidence/business-evidence.js";
+import {
+  isCacheableWebsiteResearch,
+  sharedWebsiteEvidenceCache,
+  websiteEvidenceCacheKey,
+  type WebsiteEvidenceCache,
+} from "../ai-campaign-setup/evidence/website-evidence-cache.js";
+import { generateJson, type AiJsonRequest } from "../ai/ai-model.adapter.js";
 import type {
   CampaignTemplatePersonalizationSuggestionsRequest,
   CampaignTemplatePersonalizationSuggestionsResponse,
@@ -14,134 +21,14 @@ import { validateModelPersonalizationSuggestions } from "./campaign-template-per
 
 const WEBSITE_RESEARCH_MAX_DURATION_MS = 12_000;
 const WEBSITE_RESEARCH_MAX_PAGES = 4;
-const GROQ_SUGGESTION_TIMEOUT_MS = 18_000;
-const MAX_MODEL_EVIDENCE_SOURCES = 8;
+const AI_SUGGESTION_TIMEOUT_MS = 18_000;
 
-function profileRetrievedAt(profile: BusinessProfile): string {
-  const date = profile.updatedAt instanceof Date
-    ? profile.updatedAt
-    : new Date(profile.updatedAt);
-  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
-}
-
-function addEvidence(
-  evidence: TrustedPersonalizationEvidence[],
-  source: TrustedPersonalizationEvidence,
-): void {
-  if (!source.searchableText.trim()) return;
-  if (evidence.some((item) => item.id === source.id)) return;
-  evidence.push(source);
-}
-
-function buildProfileEvidence(
-  profile: BusinessProfile | null,
-  request: CampaignTemplatePersonalizationSuggestionsRequest,
-): TrustedPersonalizationEvidence[] {
-  const evidence: TrustedPersonalizationEvidence[] = [];
-  const retrievedAt = profile ? profileRetrievedAt(profile) : new Date().toISOString();
-
-  if (profile) {
-    addEvidence(evidence, {
-      id: "profile-business-name",
-      type: "BUSINESS_PROFILE",
-      kind: "PROFILE_BUSINESS_NAME",
-      url: null,
-      title: "Saved business profile",
-      retrievedAt,
-      excerpt: profile.businessName,
-      searchableText: profile.businessName,
-    });
-    addEvidence(evidence, {
-      id: "profile-industry",
-      type: "BUSINESS_PROFILE",
-      kind: "PROFILE_INDUSTRY",
-      url: null,
-      title: "Saved business profile",
-      retrievedAt,
-      excerpt: profile.industry?.label ?? "",
-      searchableText: profile.industry?.label ?? "",
-    });
-    addEvidence(evidence, {
-      id: "profile-business-model",
-      type: "BUSINESS_PROFILE",
-      kind: "PROFILE_BUSINESS_MODEL",
-      url: null,
-      title: "Saved business profile",
-      retrievedAt,
-      excerpt: profile.businessModel,
-      searchableText: profile.businessModel,
-    });
-
-    if (profile.description?.trim()) {
-      addEvidence(evidence, {
-        id: "profile-description",
-        type: "BUSINESS_PROFILE",
-        kind: "PROFILE_DESCRIPTION",
-        url: null,
-        title: "Saved business description",
-        retrievedAt,
-        excerpt: profile.description.trim().slice(0, 500),
-        searchableText: profile.description.trim().slice(0, 2_000),
-      });
-    }
-
-    if (profile.address) {
-      const locality = [
-        profile.address.locality,
-        profile.address.administrativeArea,
-        profile.address.countryCode,
-      ].filter(Boolean).join(", ");
-      if (locality) {
-        addEvidence(evidence, {
-          id: "profile-registered-address",
-          type: "BUSINESS_PROFILE",
-          kind: "PROFILE_ADDRESS",
-          url: null,
-          title: "Registered business address",
-          retrievedAt,
-          excerpt: locality,
-          searchableText: locality,
-        });
-      }
-    }
-
-    (profile.serviceAreas ?? []).slice(0, 20).forEach((area, index) => {
-      const value = area.trim();
-      if (!value) return;
-      addEvidence(evidence, {
-        id: `profile-service-area-${index + 1}`,
-        type: "BUSINESS_PROFILE",
-        kind: "PROFILE_SERVICE_AREA",
-        url: null,
-        title: "Saved business service area",
-        retrievedAt,
-        excerpt: value,
-        searchableText: value,
-      });
-    });
-  }
-
-  const userDescription = request.businessDescription?.trim();
-  if (userDescription && userDescription !== profile?.description?.trim()) {
-    addEvidence(evidence, {
-      id: "user-business-description",
-      type: "USER_INPUT",
-      kind: "USER_BUSINESS_DESCRIPTION",
-      url: null,
-      title: "Description supplied in Template Finder",
-      retrievedAt: new Date().toISOString(),
-      excerpt: userDescription.slice(0, 500),
-      searchableText: userDescription,
-    });
-  }
-
-  return evidence;
-}
-
-function buildWebsiteEvidence(
-  sources: TrustedPersonalizationEvidence[],
-): TrustedPersonalizationEvidence[] {
-  return sources.slice(0, MAX_MODEL_EVIDENCE_SOURCES);
+export interface PersonalizationServiceOptions {
+  /** Scopes the website-evidence cache to one advertiser. Omit to disable caching. */
+  ownerUserId?: string;
+  researchWebsite?: typeof researchBusinessWebsite;
+  generateJson?: (request: AiJsonRequest) => Promise<unknown>;
+  cache?: WebsiteEvidenceCache;
 }
 
 function buildSystemPrompt(): string {
@@ -198,23 +85,33 @@ function responseStatus(
 export async function suggestCampaignTemplatePersonalization(
   profile: BusinessProfile | null,
   request: CampaignTemplatePersonalizationSuggestionsRequest,
+  options: PersonalizationServiceOptions = {},
 ): Promise<CampaignTemplatePersonalizationSuggestionsResponse> {
   const limitations: string[] = [];
   const profileEvidence = buildProfileEvidence(profile, request);
   const websiteUrl = request.websiteUrl === undefined
     ? profile?.websiteUrl?.trim() || null
     : request.websiteUrl;
+  const research = options.researchWebsite ?? researchBusinessWebsite;
+  const cache = options.cache ?? sharedWebsiteEvidenceCache;
 
   let websiteEvidence: TrustedPersonalizationEvidence[] = [];
   if (websiteUrl) {
     try {
-      const research = await researchBusinessWebsite(websiteUrl, {
-        maxPages: WEBSITE_RESEARCH_MAX_PAGES,
-        maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
-      });
+      const cacheKey = options.ownerUserId
+        ? websiteEvidenceCacheKey(options.ownerUserId, websiteUrl)
+        : null;
+      let result: WebsiteResearchResult | null = cacheKey ? cache.get(cacheKey) : null;
+      if (!result) {
+        result = await research(websiteUrl, {
+          maxPages: WEBSITE_RESEARCH_MAX_PAGES,
+          maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
+        });
+        if (cacheKey && isCacheableWebsiteResearch(result)) cache.set(cacheKey, result);
+      }
 
       websiteEvidence = buildWebsiteEvidence(
-        research.evidenceSources
+        result.evidenceSources
           .filter((source) => Boolean(source.summary?.trim()))
           .map((source) => ({
             id: source.id,
@@ -228,10 +125,10 @@ export async function suggestCampaignTemplatePersonalization(
           })),
       );
 
-      if (research.status !== "COMPLETE") {
-        limitations.push(...research.limitations);
+      if (result.status !== "COMPLETE") {
+        limitations.push(...result.limitations);
       }
-      if (research.status === "DISALLOWED") {
+      if (result.status === "DISALLOWED") {
         limitations.push("Website research was stopped because the website disallows crawling.");
       }
     } catch (error) {
@@ -254,43 +151,14 @@ export async function suggestCampaignTemplatePersonalization(
     };
   }
 
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("AI suggestions are temporarily unavailable because the Groq API key is not configured.");
-  }
-
-  const response = await axios.post(
-    `${GROQ_BASE_URL}/chat/completions`,
-    {
-      model: GROQ_TEXT_MODEL,
-      messages: [
-        { role: "system", content: buildSystemPrompt() },
-        { role: "user", content: JSON.stringify(buildUserPayload(trustedEvidence, request.businessName)) },
-      ],
-      temperature: 0,
-      max_tokens: 1_800,
-      response_format: { type: "json_object" },
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      timeout: GROQ_SUGGESTION_TIMEOUT_MS,
-    },
-  );
-
-  const raw = response.data?.choices?.[0]?.message?.content;
-  if (typeof raw !== "string") {
-    throw new Error("The AI provider returned an empty personalization response.");
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error("The AI provider returned invalid JSON for personalization suggestions.");
-  }
+  const callModel = options.generateJson ?? generateJson;
+  const parsed = await callModel({
+    system: buildSystemPrompt(),
+    user: buildUserPayload(trustedEvidence, request.businessName),
+    temperature: 0,
+    maxTokens: 1_800,
+    timeoutMs: AI_SUGGESTION_TIMEOUT_MS,
+  });
 
   const suggestions = validateModelPersonalizationSuggestions(parsed, trustedEvidence);
   return {

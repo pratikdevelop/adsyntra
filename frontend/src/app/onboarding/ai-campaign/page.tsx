@@ -740,7 +740,7 @@ export default function OnboardingAiCampaignPage() {
                     <textarea
                       id="refine-targeting-instruction"
                       value={sectionRefinementInstructions.targeting}
-                      onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, targeting: event.currentTarget.value }))}
+                      onChange={(event) => setSectionRefinementInstructions((current) => ({ ...current, targeting: event.target.value }))}
                       maxLength={500}
                       rows={2}
                       placeholder="Example: focus the proposal on the cities where our service team can respond quickly."

@@ -6,6 +6,7 @@ import express from "express";
 import { fakeClerkAuth } from "../test-utils/fake-clerk-auth.js";
 import {
   InMemoryAiUsageStore,
+  consumeDailyAiQuota,
   createDailyAiQuota,
   createPerUserAiLimiter,
 } from "./ai-usage-limits.js";
@@ -88,4 +89,30 @@ test("burst limiter buckets by user id, not by shared IP", async () => {
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("consumeDailyAiQuota reports usage per user and scope, then blocks past the limit", async () => {
+  process.env.TEST_CONSUME_LIMIT = "2";
+  const store = new InMemoryAiUsageStore();
+  const now = () => new Date("2026-12-21T09:00:00Z");
+  const options = { scope: "draft", envVar: "TEST_CONSUME_LIMIT", defaultLimit: 99, store, now };
+
+  assert.deepEqual(await consumeDailyAiQuota("u1", options), { allowed: true, limit: 2, used: 1 });
+  assert.deepEqual(await consumeDailyAiQuota("u1", options), { allowed: true, limit: 2, used: 2 });
+  assert.deepEqual(await consumeDailyAiQuota("u1", options), { allowed: false, limit: 2, used: 3 });
+  assert.equal((await consumeDailyAiQuota("u2", options)).allowed, true, "other users are unaffected");
+  assert.equal((await consumeDailyAiQuota("u1", { ...options, scope: "other" })).allowed, true, "scopes are independent");
+  delete process.env.TEST_CONSUME_LIMIT;
+});
+
+test("consumeDailyAiQuota falls back to the default for invalid env values and never blocks on store failure", async () => {
+  process.env.TEST_CONSUME_LIMIT2 = "not-a-number";
+  const store = new InMemoryAiUsageStore();
+  assert.equal((await consumeDailyAiQuota("u", { scope: "s", envVar: "TEST_CONSUME_LIMIT2", defaultLimit: 7, store })).limit, 7);
+  delete process.env.TEST_CONSUME_LIMIT2;
+
+  const original = console.error; console.error = () => {};
+  const result = await consumeDailyAiQuota("u", { scope: "s", envVar: "X_UNSET", defaultLimit: 1, store: { increment: async () => { throw new Error("down"); } } });
+  console.error = original;
+  assert.equal(result.allowed, true);
 });

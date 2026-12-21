@@ -13,6 +13,15 @@ export interface AiCampaignCreativeDraft {
   imageWidth: number;
   imageHeight: number;
   imageAspectRatio: string;
+  googleImageAssets?: Array<{
+    assetId: string;
+    imageContentUrl: string;
+    imageMimeType: string;
+    imageWidth: number;
+    imageHeight: number;
+    imageAspectRatio: string;
+    role: "LANDSCAPE" | "SQUARE";
+  }>;
   platforms: AiCampaignCreativePlatform[];
   previewPlatform: AiCampaignCreativePlatform;
   campaignType: string;

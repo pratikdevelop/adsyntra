@@ -4,6 +4,8 @@ import sharp from "sharp";
 import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
+import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
+import { enforceAiDraftDailyQuota } from "../ai-campaign-setup/ai-draft-quota.js";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
@@ -68,15 +70,10 @@ class ProviderAssetUploadError extends Error {
 
 const router = Router();
 
-const aiCampaignDraftLimiter = rateLimit({
-  windowMs: 60_000,
+// Keyed by Clerk user id so a shared office/NAT address is not one shared bucket.
+const aiCampaignDraftLimiter = createPerUserAiLimiter({
   limit: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many AI campaign draft requests. Please wait a moment and try again.",
-  },
+  message: "Too many AI campaign draft requests. Please wait a moment and try again.",
 });
 
 const providerDraftAssetUploadLimiter = rateLimit({
@@ -1188,6 +1185,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     }
     generationClaimed = true;
 
+    await enforceAiDraftDailyQuota("generation", clerkUserId);
     const generatedResult = await generateOnboardingAiCampaignDraft({
       profile,
       primaryGoal: claimedRun.primaryGoal,
@@ -1378,6 +1376,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       );
     }
 
+    await enforceAiDraftDailyQuota("refinement", clerkUserId);
     const generated = await generateOnboardingAiCampaignDraft({
       profile: profile as BusinessProfile,
       primaryGoal: claimedRun.primaryGoal,

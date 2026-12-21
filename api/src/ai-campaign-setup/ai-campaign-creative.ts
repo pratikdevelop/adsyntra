@@ -1,6 +1,7 @@
 import {
   GOOGLE_CAMPAIGN_TYPES,
   type CreativeAspectRatio,
+  type GoogleDisplayImageRole,
   type GoogleCampaignType,
 } from "../types/ai-creative.types.js";
 
@@ -9,6 +10,38 @@ export type OnboardingCreativePlatform = "googleAds" | "metaAds";
 export interface OnboardingCreativeImage {
   buffer: Buffer;
   mimeType: "image/png" | "image/jpeg";
+}
+
+export interface OnboardingPerformanceMaxImageSpec {
+  role: GoogleDisplayImageRole;
+  aspectRatio: "1:1" | "1.91:1";
+  isPrimary: boolean;
+}
+
+export function resolveOnboardingPerformanceMaxImagePlan(
+  primaryAspectRatio: CreativeAspectRatio,
+): OnboardingPerformanceMaxImageSpec[] {
+  if (primaryAspectRatio === "1.91:1") {
+    return [
+      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: true },
+      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
+      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
+      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
+      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
+    ];
+  }
+  if (primaryAspectRatio === "1:1") {
+    return [
+      { role: "SQUARE", aspectRatio: "1:1", isPrimary: true },
+      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
+      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
+      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
+      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
+    ];
+  }
+  throw new Error(
+    `Performance Max onboarding images require a 1:1 or 1.91:1 primary image; received ${primaryAspectRatio}.`,
+  );
 }
 
 export const ONBOARDING_CREATIVE_GENERATION_LEASE_MS = 5 * 60 * 1000;

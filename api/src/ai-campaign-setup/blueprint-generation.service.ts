@@ -33,6 +33,7 @@ import {
 import { resolveBlueprintCampaignCapabilities } from "./mapping/campaign-capability.resolver.js";
 import { buildAiProviderCampaignDrafts, type AiProviderCampaignDrafts } from "./mapping/provider-draft.builder.js";
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
+import { researchBusinessWebsiteCached } from "./evidence/cached-website-research.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
 const MAX_MODEL_EVIDENCE_SOURCES = 3;
@@ -664,9 +665,13 @@ export async function generateOnboardingAiCampaignDraft(
     const userInputSource = createUserInputEvidenceSource(intake, retrievedAt);
     let research: WebsiteResearchResult;
     try {
-      research = await researchBusinessWebsite(profile.websiteUrl ?? null, {
-        maxPages: WEBSITE_RESEARCH_MAX_PAGES,
-        maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
+      research = await researchBusinessWebsiteCached({
+        ownerUserId: profile.clerkUserId,
+        websiteUrl: profile.websiteUrl ?? null,
+        options: {
+          maxPages: WEBSITE_RESEARCH_MAX_PAGES,
+          maxDurationMs: WEBSITE_RESEARCH_MAX_DURATION_MS,
+        },
       });
     } catch (error) {
       research = {

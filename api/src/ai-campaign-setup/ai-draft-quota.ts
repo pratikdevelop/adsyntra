@@ -1,0 +1,38 @@
+import { AiCampaignDraftGenerationError } from "./blueprint-generation.service.js";
+import { consumeDailyAiQuota, type AiUsageStore } from "../utils/ai-usage-limits.js";
+
+export type AiDraftQuotaKind = "generation" | "refinement";
+
+const QUOTAS: Record<AiDraftQuotaKind, { scope: string; envVar: string; defaultLimit: number; message: string }> = {
+  generation: {
+    scope: "onboarding-ai-draft-generation",
+    envVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",
+    defaultLimit: 10,
+    message: "You have reached today's limit for AI campaign drafts. Your saved draft is still available, or you can continue without a new AI draft and try again tomorrow.",
+  },
+  refinement: {
+    scope: "onboarding-ai-draft-refinement",
+    envVar: "AI_CAMPAIGN_REFINEMENT_DAILY_LIMIT",
+    defaultLimit: 40,
+    message: "You have reached today's limit for AI section refinements. Your saved draft is unchanged; you can edit it manually or try again tomorrow.",
+  },
+};
+
+/**
+ * Counts one real model request for this advertiser and throws a 429
+ * {@link AiCampaignDraftGenerationError} when the daily allowance is used up.
+ * Call it after the generation lease is claimed and right before the model call,
+ * so the route's existing error handling releases the lease and a reused,
+ * already-saved draft never consumes quota.
+ */
+export async function enforceAiDraftDailyQuota(
+  kind: AiDraftQuotaKind,
+  userId: string,
+  options: { store?: AiUsageStore; now?: () => Date } = {},
+): Promise<void> {
+  const quota = QUOTAS[kind];
+  const result = await consumeDailyAiQuota(userId, { ...quota, ...options });
+  if (!result.allowed) {
+    throw new AiCampaignDraftGenerationError(quota.message, 429);
+  }
+}

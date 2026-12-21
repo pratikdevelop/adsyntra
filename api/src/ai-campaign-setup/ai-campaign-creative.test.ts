@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildOnboardingCreativePrompt,
   parseOnboardingCreativeImageDataUrl,
+  resolveOnboardingPerformanceMaxImagePlan,
   resolveOnboardingCreativeAspectRatio,
   resolveOnboardingCreativeCampaignType,
   resolveOnboardingCreativePlatforms,
@@ -40,6 +41,31 @@ test("uses a supported provider campaign type and a compatible single creative r
   assert.equal(campaignType, "DISPLAY");
   assert.equal(resolveOnboardingCreativeAspectRatio([...platforms], campaignType), "1:1");
   assert.equal(resolveOnboardingCreativeAspectRatio(["metaAds"], "DISPLAY"), "4:5");
+});
+
+test("plans five Performance Max images across landscape and square requirements", () => {
+  const landscapePrimary = resolveOnboardingPerformanceMaxImagePlan("1.91:1");
+  assert.equal(landscapePrimary.length, 5);
+  assert.deepEqual(
+    landscapePrimary.reduce((counts, image) => {
+      counts[image.role] += 1;
+      return counts;
+    }, { LANDSCAPE: 0, SQUARE: 0 }),
+    { LANDSCAPE: 2, SQUARE: 3 },
+  );
+  assert.equal(landscapePrimary.filter((image) => image.isPrimary).length, 1);
+
+  const squarePrimary = resolveOnboardingPerformanceMaxImagePlan("1:1");
+  assert.equal(squarePrimary.length, 5);
+  assert.deepEqual(
+    squarePrimary.reduce((counts, image) => {
+      counts[image.role] += 1;
+      return counts;
+    }, { LANDSCAPE: 0, SQUARE: 0 }),
+    { LANDSCAPE: 3, SQUARE: 2 },
+  );
+  assert.equal(squarePrimary.filter((image) => image.isPrimary).length, 1);
+  assert.throws(() => resolveOnboardingPerformanceMaxImagePlan("4:5"));
 });
 
 test("parses only bounded PNG/JPEG data URLs", () => {

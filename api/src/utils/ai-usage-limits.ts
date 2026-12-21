@@ -68,37 +68,54 @@ function readPositiveInteger(name: string, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/**
- * Per-user daily cap (UTC day). The limit is read on each request so it can be
- * tuned through the environment without a code change.
- */
-export function createDailyAiQuota(options: {
+export interface DailyAiQuotaOptions {
   scope: string;
   envVar: string;
   defaultLimit: number;
-  message: string;
   store?: AiUsageStore;
   now?: () => Date;
-}): RequestHandler {
-  const store = options.store ?? sharedStore;
-  const now = options.now ?? (() => new Date());
+}
 
+export interface DailyAiQuotaResult {
+  allowed: boolean;
+  limit: number;
+  used: number;
+}
+
+/**
+ * Counts one AI action for `userId` against a per-user daily cap (UTC day) and
+ * reports whether it is still allowed. Call it immediately before a real model
+ * request so cached/reused results never use up the advertiser's allowance.
+ * The limit is read on each call so it can be tuned through the environment.
+ * A failing usage store never blocks the advertiser.
+ */
+export async function consumeDailyAiQuota(userId: string, options: DailyAiQuotaOptions): Promise<DailyAiQuotaResult> {
+  const store = options.store ?? sharedStore;
+  const limit = readPositiveInteger(options.envVar, options.defaultLimit);
+  const current = (options.now ?? (() => new Date()))();
+  const day = current.toISOString().slice(0, 10);
+  const endOfDay = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + 1);
+  try {
+    const used = await store.increment(
+      `${options.scope}:${userId}:${day}`,
+      Math.max(endOfDay - current.getTime(), 1_000),
+    );
+    return { allowed: used <= limit, limit, used };
+  } catch (error) {
+    console.error("[AI usage] Daily quota check failed:", error);
+    return { allowed: true, limit, used: 0 };
+  }
+}
+
+/** Express middleware form of {@link consumeDailyAiQuota}: counts every request. */
+export function createDailyAiQuota(options: DailyAiQuotaOptions & { message: string }): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     const userId = readRequestUserId(req);
     if (!userId) return next(); // Route handler returns 401.
 
-    const limit = readPositiveInteger(options.envVar, options.defaultLimit);
-    const current = now();
-    const day = current.toISOString().slice(0, 10);
-    const endOfDay = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + 1);
-    try {
-      const used = await store.increment(`${options.scope}:${userId}:${day}`, Math.max(endOfDay - current.getTime(), 1_000));
-      if (used > limit) {
-        return res.status(429).json({ success: false, message: options.message });
-      }
-    } catch (error) {
-      // Never block advertisers because the usage counter failed.
-      console.error("[AI usage] Daily quota check failed:", error);
+    const result = await consumeDailyAiQuota(userId, options);
+    if (!result.allowed) {
+      return res.status(429).json({ success: false, message: options.message });
     }
     return next();
   };

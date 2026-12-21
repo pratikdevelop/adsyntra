@@ -102,6 +102,7 @@ import { useRef, useState } from "react";
 import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
+import CampaignTemplatePersonalizationProvenance from "@/features/campaign-template-picker/CampaignTemplatePersonalizationProvenance";
 import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
@@ -13460,6 +13461,10 @@ function CampaignBuilder({
 
       {templateMarketingPlaybook && (
         <CampaignTemplateBuilderGuidance playbook={templateMarketingPlaybook} />
+      )}
+
+      {start.kind === "restored" && (
+        <CampaignTemplatePersonalizationProvenance personalization={start.personalization} />
       )}
 
       {

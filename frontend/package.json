@@ -8,8 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "test:templates:personalization": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs",
-    "test:campaign-template-backlog": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs src/features/campaign-template-picker/campaign-template-handoff.test.mjs src/features/campaign-builder/template-platform-selection.test.mjs src/features/campaign-template-picker/campaign-template-query-params.test.mjs",
-    "check:campaign-template-types": "node scripts/check-campaign-template-type-errors.mjs"
+    "test:campaign-template-backlog": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs src/features/campaign-template-picker/campaign-template-handoff.test.mjs src/features/campaign-builder/template-platform-selection.test.mjs src/features/campaign-template-picker/campaign-template-query-params.test.mjs src/features/campaign-template-picker/campaign-template-personalization-provenance.test.mjs",
+    "check:campaign-template-types": "node scripts/check-campaign-template-type-errors.mjs",
+    "test:templates:provenance": "node --test src/features/campaign-template-picker/campaign-template-personalization-provenance.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.22",

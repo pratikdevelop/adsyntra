@@ -31,6 +31,7 @@ import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibili
 import onboardingProvisioningRoutes from "./onboarding-provisioning.routes.js";
 import {
   aiCampaignSectionContextFingerprint,
+  type AiCampaignGeographicLookupResult,
   AiCampaignDraftGenerationError,
   generateOnboardingAiCampaignDraft,
 } from "../ai-campaign-setup/blueprint-generation.service.js";
@@ -39,6 +40,7 @@ import {
   applyProviderDraftRecommendations,
   bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
+  recommendDailyBudget,
   ProviderDraftFieldUpdateError,
   updateProviderDraftField,
 } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
@@ -129,21 +131,6 @@ function recommendMetaCallToAction(blueprint: AiCampaignBlueprint): string {
   if (/download|install/.test(suggestions)) return "DOWNLOAD";
   return blueprint.strategy.primaryGoal === "SALES" ? "SHOP_NOW"
     : blueprint.strategy.primaryGoal === "LEADS" ? "CONTACT_US" : "LEARN_MORE";
-}
-
-function recommendedDailyBudget(
-  profile: BusinessProfile | null,
-  accountCurrency: string | null | undefined,
-  selectedProviders: string[],
-): number | undefined {
-  const monthly = Number(profile?.monthlyAdBudget);
-  const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
-  const currency = String(accountCurrency ?? "").trim().toUpperCase();
-  if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
-  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
-  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
-  const amount = Math.round((monthly / count / 30.4) * 100) / 100;
-  return amount >= 0.01 ? amount : undefined;
 }
 
 type OnboardingGoogleImageField =
@@ -458,7 +445,7 @@ async function enrichSelectedAccountDraft(
   selectedProviders: string[],
   profile: BusinessProfile | null,
 ) {
-  const dailyBudget = recommendedDailyBudget(profile, account.currency, selectedProviders);
+  const dailyBudget = recommendDailyBudget(profile, account.currency, selectedProviders);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
     const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets] = await Promise.all([
@@ -696,6 +683,86 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
   return applyMetaDraftRecommendations(next, blueprint, dailyBudget);
+}
+
+async function lookupTargetingLocations(
+  userId: string,
+  names: string[],
+  providerDrafts: AiProviderCampaignDrafts,
+): Promise<AiCampaignGeographicLookupResult[]> {
+  const queries = [...new Set(names.map((name) => name.trim()).filter((name) => name.length >= 2))].slice(0, 12);
+  const results: AiCampaignGeographicLookupResult[] = [];
+
+  const googleDraft = providerDrafts.providers.googleAds;
+  const googleAccountId = String(
+    googleDraft?.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "",
+  ).trim();
+  let resolvedWithGoogle = false;
+  if (googleAccountId) {
+    const account = await AdAccountModel.findOne({
+      userId,
+      provider: "googleAds",
+      externalAccountId: googleAccountId,
+      status: "active",
+    }).select("externalAccountId").lean().exec();
+    if (account) {
+      resolvedWithGoogle = true;
+      const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+      const matches = await Promise.all(queries.map(async (query) => {
+        const response = await searchGoogleAdsLocations(context, { query, locale: "en" });
+        return response.locations.flatMap((location) =>
+          location.targetType?.toUpperCase() === "CITY" &&
+          location.resourceName &&
+          location.name
+            ? [{
+                query,
+                name: String(location.name),
+                region: Array.isArray(location.parents) && typeof location.parents[0]?.name === "string"
+                  ? location.parents[0]?.name ?? null
+                  : null,
+                countryCode: typeof location.countryCode === "string" ? location.countryCode : null,
+                provider: "googleAds" as const,
+                resourceId: String(location.resourceName),
+              }]
+            : [],
+        );
+      }));
+      results.push(...matches.flat());
+    }
+  }
+
+  const metaDraft = providerDrafts.providers.metaAds;
+  const metaAccountId = String(
+    metaDraft?.fields.find((item) => item.path === "campaign.providerAccountId")?.value ?? "",
+  ).trim();
+  if (!resolvedWithGoogle && metaAccountId) {
+    const account = await AdAccountModel.findOne({
+      userId,
+      provider: "metaAds",
+      externalAccountId: metaAccountId,
+      status: "active",
+    }).select("externalAccountId").lean().exec();
+    if (account) {
+      const matches = await Promise.all(queries.map(async (query) => {
+        const response = await searchMetaLocations(userId, { query, type: "city", limit: 25 });
+        return response.locations.flatMap((location) =>
+          location.type.toLowerCase() === "city"
+            ? [{
+                query,
+                name: location.name,
+                region: location.region,
+                countryCode: location.countryCode,
+                provider: "metaAds" as const,
+                resourceId: location.key,
+              }]
+            : [],
+        );
+      }));
+      results.push(...matches.flat());
+    }
+  }
+
+  return results;
 }
 
 function buildProfileUpdate(
@@ -1320,7 +1387,10 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
         instruction,
         existingBlueprint: savedDraft.blueprint,
       },
-    });
+    }, section === "targeting" ? {
+      resolveTargetingLocations: (names) =>
+        lookupTargetingLocations(clerkUserId, names, savedDraft.providerDrafts!),
+    } : undefined);
 
     const providers = { ...savedDraft.providerDrafts.providers };
     for (const provider of ["googleAds", "metaAds"] as const) {

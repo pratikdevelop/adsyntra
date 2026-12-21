@@ -238,15 +238,225 @@ function addUniqueString(values: string[], value: string): void {
   if (!values.includes(value)) values.push(value);
 }
 
+function normalizedLocationName(value: string): string {
+  return value.normalize("NFKC").trim().toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+function normalizeTrustedBusinessProfile(
+  blueprint: AiCampaignBlueprint,
+  context: AiCampaignBlueprintValidationContext,
+): void {
+  const trusted = context.trustedBusinessProfile;
+  if (!trusted || context.refinementEvidence) return;
+
+  blueprint.businessProfile.businessModel = trusted.businessModel;
+  const profileEvidenceId = context.trustedEvidenceSources.find((source) => source.kind === "USER_INPUT")?.id;
+  blueprint.businessProfile.serviceArea = {
+    mode: trusted.businessModel,
+    locations: trusted.serviceAreas.map((name) => ({
+      name,
+      countryCode: null,
+      evidenceIds: profileEvidenceId ? [profileEvidenceId] : [],
+    })),
+    remoteAvailable: trusted.onlineWorkflow ||
+      trusted.businessModel === "ONLINE_ONLY" ||
+      trusted.businessModel === "HYBRID",
+    evidenceIds: profileEvidenceId ? [profileEvidenceId] : [],
+  };
+}
+
+function normalizeTargetingLocations(
+  blueprint: AiCampaignBlueprint,
+  context: AiCampaignBlueprintValidationContext,
+  issues: AiCampaignSetupValidationIssue[],
+): void {
+  const targetingContext = context.targetingContext;
+  if (!targetingContext) return;
+
+  const selectedLocations = [...new Set(targetingContext.selectedLocations.map((name) => name.trim()).filter(Boolean))];
+  const selectedByNormalizedName = new Map(
+    selectedLocations.map((name) => [normalizedLocationName(name), name]),
+  );
+  const activeIds = new Set(context.refinementEvidence?.activeEvidenceSourceIds ?? []);
+  const profileSource = context.trustedEvidenceSources.find((source) =>
+    source.kind === "USER_INPUT" &&
+    (!context.refinementEvidence || activeIds.has(source.id)),
+  );
+  const lookupResults = targetingContext.locationLookupResults;
+  const serverCreatedIds = new Set(targetingContext.serverCreatedEvidenceSourceIds ?? []);
+  const resolvedLookup = (name: string) => {
+    const normalized = normalizedLocationName(name);
+    const matches = lookupResults.filter((item) =>
+      normalizedLocationName(item.query) === normalized &&
+      normalizedLocationName(item.name) === normalized,
+    );
+    const canonicalPlaces = new Map(
+      matches.map((item) => [
+        `${normalizedLocationName(item.name)}:${item.countryCode?.toUpperCase() ?? ""}:${normalizedLocationName(item.region ?? "")}`,
+        item,
+      ]),
+    );
+    return {
+      matches,
+      places: [...canonicalPlaces.values()],
+    };
+  };
+
+  const included: AiCampaignBlueprint["targeting"]["includedLocations"] = [];
+  for (const [index, proposed] of blueprint.targeting.includedLocations.entries()) {
+    const normalizedName = normalizedLocationName(proposed.name);
+    const selectedName = selectedByNormalizedName.get(normalizedName);
+    if (selectedName) {
+      if (!profileSource) {
+        issues.push({
+          path: `$.targeting.includedLocations[${index}].name`,
+          message: "Current user-provided location evidence is unavailable. Refresh the Business Profile context before refining geographic targeting.",
+        });
+        continue;
+      }
+      const lookup = resolvedLookup(selectedName);
+      if (lookup.places.length > 1) {
+        issues.push({
+          path: `$.targeting.includedLocations[${index}].name`,
+          message: `The selected location '${selectedName}' matches multiple geographic resources. Clarify its country or region before continuing.`,
+        });
+        continue;
+      }
+      const lookupMatch = lookup.places[0];
+      included.push({
+        ...proposed,
+        name: selectedName,
+        countryCode: lookupMatch?.countryCode ?? null,
+        evidenceIds: [
+          ...new Set([
+            profileSource.id,
+            ...(lookupMatch && serverCreatedIds.has(lookupMatch.evidenceSourceId)
+              ? [lookupMatch.evidenceSourceId]
+              : []),
+          ]),
+        ],
+      });
+      continue;
+    }
+
+    if (!targetingContext.expansionRequested) {
+      issues.push({
+        path: `$.targeting.includedLocations[${index}].name`,
+        message: `The proposed location '${proposed.name}' was not selected in the current Business Profile. Explicitly request market expansion and resolve the location before adding it.`,
+      });
+      continue;
+    }
+
+    const lookup = resolvedLookup(proposed.name);
+    if (lookup.places.length !== 1) {
+      issues.push({
+        path: `$.targeting.includedLocations[${index}].name`,
+        message: lookup.places.length > 1
+          ? `The proposed location '${proposed.name}' is ambiguous in geographic lookup results. Clarify its country or region.`
+          : `The proposed location '${proposed.name}' was not verified by a provider geographic lookup. Select a valid location or clarify the requested market.`,
+      });
+      continue;
+    }
+
+    const location = lookup.places[0]!;
+    if (!serverCreatedIds.has(location.evidenceSourceId)) {
+      issues.push({
+        path: `$.targeting.includedLocations[${index}].name`,
+        message: `The geographic lookup evidence for '${proposed.name}' was not created by AdSyntra.`,
+      });
+      continue;
+    }
+    included.push({
+      ...proposed,
+      name: location.name,
+      countryCode: location.countryCode,
+      evidenceIds: [location.evidenceSourceId],
+    });
+  }
+
+  for (const [index, proposed] of blueprint.targeting.excludedLocations.entries()) {
+    const normalizedName = normalizedLocationName(proposed.name);
+    const selectedName = selectedByNormalizedName.get(normalizedName);
+    if (selectedName) {
+      issues.push({
+        path: `$.targeting.excludedLocations[${index}].name`,
+        message: `The selected target '${selectedName}' cannot be changed into an exclusion without explicit exclusion context.`,
+      });
+      continue;
+    }
+    issues.push({
+      path: `$.targeting.excludedLocations[${index}].name`,
+      message: `The excluded location '${proposed.name}' is not present in explicit user-provided exclusion context.`,
+    });
+  }
+
+  for (const name of selectedLocations) {
+    if (included.some((item) => normalizedLocationName(item.name) === normalizedLocationName(name))) continue;
+    if (!profileSource) {
+      issues.push({
+        path: "$.targeting.includedLocations",
+        message: "Current user-provided location evidence is unavailable. Refresh the Business Profile context before refining geographic targeting.",
+      });
+      continue;
+    }
+    included.push({
+      name,
+      countryCode: null,
+      evidenceIds: [profileSource.id],
+    });
+  }
+  blueprint.targeting.includedLocations = included;
+
+  const hasExpansionSuggestions = included.some((item) =>
+    !selectedByNormalizedName.has(normalizedLocationName(item.name)),
+  );
+  if (hasExpansionSuggestions) {
+    blueprint.targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
+    blueprint.targeting.requiresUserConfirmation = true;
+  } else if (selectedLocations.length > 0) {
+    blueprint.targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+    blueprint.targeting.requiresUserConfirmation = false;
+  } else {
+    blueprint.targeting.geoStatus = "UNKNOWN";
+    blueprint.targeting.requiresUserConfirmation = true;
+  }
+}
+
 /**
  * Geography confirmation is a server-owned safety invariant, not an LLM decision.
- * Unknown geography becomes a blocking review question; suggested or populated
- * locations always require explicit advertiser confirmation before campaign creation.
+ * Unknown geography becomes a blocking review question; unconfirmed proposals
+ * require advertiser confirmation while profile-selected locations stay confirmed.
  */
 function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): void {
   const { targeting, review } = blueprint;
   const hasProposedLocations =
     targeting.includedLocations.length > 0 || targeting.excludedLocations.length > 0;
+  const geoQuestionFields = new Set([
+    "targeting.includedLocations",
+    "targeting.excludedLocations",
+  ]);
+  const hadGeoBlockingQuestion = review.blockingQuestions.some((question) =>
+    geoQuestionFields.has(question.fieldPath) && question.blocking,
+  );
+  review.blockingQuestions = review.blockingQuestions.filter((question) =>
+    !geoQuestionFields.has(question.fieldPath),
+  );
+  const geoWarnings = new Set([
+    "Geographic locations are unconfirmed; they remain suggestions only until the advertiser reviews them.",
+    "AI-suggested geographic targeting is not applied to the provider account until the advertiser confirms it.",
+    "Geographic targeting is unknown and must be supplied by the advertiser.",
+  ]);
+  review.warnings = [...new Set(review.warnings.filter((warning) => {
+    if (geoWarnings.has(warning)) return false;
+    if (!/(?:geo(?:graphic)?|locations?|markets?)/i.test(warning)) return true;
+    const describesUnknown = /\bunknown\b|\bunconfirmed\b|\bnot confirmed\b/i.test(warning);
+    const describesSuggestion = /\bsuggest(?:ed|ion|ions)\b/i.test(warning);
+    if (targeting.geoStatus === "UNKNOWN") return !describesSuggestion;
+    if (targeting.geoStatus === "SUGGESTED_REQUIRES_CONFIRMATION") {
+      return !describesUnknown;
+    }
+    return !describesUnknown && !describesSuggestion;
+  }))];
 
   if (targeting.geoStatus === "UNKNOWN" && hasProposedLocations) {
     targeting.geoStatus = "SUGGESTED_REQUIRES_CONFIRMATION";
@@ -260,15 +470,21 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
     );
   }
 
-  const confirmationRequired =
-    targeting.geoStatus !== "CONFIRMED_FROM_EVIDENCE" || hasProposedLocations;
+  const confirmationRequired = targeting.geoStatus !== "CONFIRMED_FROM_EVIDENCE";
 
   if (confirmationRequired) {
     targeting.requiresUserConfirmation = true;
     addUniqueString(review.requiredConfirmations, "GEO_TARGETING");
+  } else {
+    review.requiredConfirmations = review.requiredConfirmations.filter((item) => item !== "GEO_TARGETING");
   }
+  review.requiredConfirmations = [...new Set(review.requiredConfirmations)];
 
   if (targeting.geoStatus === "SUGGESTED_REQUIRES_CONFIRMATION") {
+    addUniqueString(
+      review.warnings,
+      "Geographic locations are unconfirmed; they remain suggestions only until the advertiser reviews them.",
+    );
     addUniqueString(
       targeting.notes,
       "Suggested geographic targeting must be reviewed and explicitly approved before campaign creation.",
@@ -323,6 +539,14 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
       review.readiness === "READY_FOR_REVIEW") {
     review.readiness = "NEEDS_USER_INPUT";
   }
+  if (
+    hadGeoBlockingQuestion &&
+    !review.blockingQuestions.some((question) => question.blocking) &&
+    review.readiness === "NEEDS_USER_INPUT" &&
+    blueprint.research.status !== "UNAVAILABLE"
+  ) {
+    review.readiness = "READY_FOR_REVIEW";
+  }
 
   // These are duplicate status fields. Keep the public status synchronized
   // with the normalized review readiness instead of rejecting an otherwise
@@ -344,8 +568,9 @@ export function validateAiCampaignBlueprint(
   }
 
   const blueprint = structuredClone(value) as unknown as AiCampaignBlueprint;
-  normalizeGeographicReviewRequirements(blueprint);
   const businessIssues: AiCampaignSetupValidationIssue[] = [];
+  normalizeTrustedBusinessProfile(blueprint, context);
+  normalizeGeographicReviewRequirements(blueprint);
 
   if (blueprint.businessProfile.businessName.trim() !== context.intake.businessName) {
     businessIssues.push({ path: "$.businessProfile.businessName", message: "The AI output must preserve the business name supplied by the user." });
@@ -404,11 +629,15 @@ export function validateAiCampaignBlueprint(
     } else if (
       context.refinementEvidence &&
       ref.path.startsWith(`$.${context.refinementEvidence.section}.`) &&
-      !context.refinementEvidence.activeEvidenceSourceIds.includes(ref.id)
+      !context.refinementEvidence.activeEvidenceSourceIds.includes(ref.id) &&
+      !context.targetingContext?.serverCreatedEvidenceSourceIds?.includes(ref.id)
     ) {
       businessIssues.push({ path: ref.path, message: `Evidence reference '${ref.id}' is historical or not current for the refined ${context.refinementEvidence.section} section.` });
     }
   }
+
+  normalizeTargetingLocations(blueprint, context, businessIssues);
+  normalizeGeographicReviewRequirements(blueprint);
 
   const activeEvidenceSourceIds = context.refinementEvidence?.activeEvidenceSourceIds;
   const evidenceRelevantToContent = activeEvidenceSourceIds

@@ -70,6 +70,10 @@
             "LEAD_GENERATION",
             "PUBLISHER",
             "NONPROFIT",
+            "STORE_FRONT",
+            "SERVICE_AREA",
+            "HYBRID",
+            "ONLINE_ONLY",
             "OTHER",
             "UNKNOWN"
           ]
@@ -154,6 +158,9 @@
                 "REGIONAL",
                 "NATIONAL",
                 "INTERNATIONAL",
+                "STORE_FRONT",
+                "SERVICE_AREA",
+                "HYBRID",
                 "ONLINE_ONLY",
                 "UNKNOWN"
               ]

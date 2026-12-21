@@ -3,6 +3,7 @@ import axios from "axios";
 import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
 import {
+  AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
@@ -42,6 +43,15 @@ const GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS = 4_500;
 const GROQ_MAX_REFINEMENT_COMPLETION_TOKENS = 1_800;
 const GROQ_MAX_REFINEMENT_ESTIMATED_REQUEST_TOKENS = 7_200;
 const MAX_REFINEMENT_ACTIVE_WEBSITE_SOURCES = 2;
+
+export interface AiCampaignGeographicLookupResult {
+  query: string;
+  name: string;
+  region: string | null;
+  countryCode: string | null;
+  provider: "googleAds" | "metaAds";
+  resourceId: string;
+}
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
@@ -126,6 +136,9 @@ type GroqPost = (
 export interface AiCampaignDraftGenerationDependencies {
   groqPost?: GroqPost;
   onRefinementPromptDiagnostics?: (diagnostics: AiCampaignRefinementPromptDiagnostics) => void;
+  resolveTargetingLocations?: (
+    names: string[],
+  ) => Promise<AiCampaignGeographicLookupResult[]>;
 }
 
 function toGoal(value?: string): AiCampaignSetupGoal | undefined {
@@ -191,6 +204,37 @@ function normalizedText(value: string | null | undefined): string {
 
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function requestsMarketExpansion(instruction: string): boolean {
+  if (/\b(?:don't|do not|never|avoid)\b.{0,32}\b(expand|broaden|widen|add|include)\b/i.test(instruction)) {
+    return false;
+  }
+  return /\b(?:expand|broaden|widen)\b.{0,48}\b(?:market|markets|geography|locations?|targeting|reach)\b/i.test(instruction) ||
+    /\b(?:add|include)\s+(?:new|additional)\s+(?:markets?|cities|locations?|regions?|countries)\b/i.test(instruction) ||
+    /\b(?:new|additional)\s+(?:markets?|cities|locations?|regions?|countries)\b/i.test(instruction);
+}
+
+function createGeographicLookupEvidence(
+  lookup: AiCampaignGeographicLookupResult,
+): AiCampaignSetupEvidenceSource {
+  const identity = [
+    lookup.provider,
+    lookup.resourceId,
+    lookup.query,
+    lookup.name,
+    lookup.region ?? "",
+    lookup.countryCode ?? "",
+  ].join("|");
+  return {
+    id: `geo-${hash(identity).slice(0, 24)}`,
+    kind: "OTHER",
+    url: null,
+    title: `${lookup.provider === "googleAds" ? "Google Ads" : "Meta"} geographic lookup`,
+    retrievedAt: new Date().toISOString(),
+    summary: `Provider geographic lookup verified ${lookup.name}${lookup.countryCode ? `, ${lookup.countryCode}` : ""} for the query '${lookup.query}'. This confirms geographic identity, not advertiser intent.`,
+    trustLevel: "HIGH",
+  };
 }
 
 function profileContextForSection(
@@ -871,6 +915,75 @@ export async function generateOnboardingAiCampaignDraft(
   }
 
   const parsed = parseModelJson(raw);
+  let targetingLocationLookupResults: Array<AiCampaignGeographicLookupResult & {
+    evidenceSourceId: string;
+  }> = [];
+  let serverCreatedGeographicEvidenceIds: string[] = [];
+  if (input.refinement?.section === "targeting") {
+    const parsedSection = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>).targeting
+      : null;
+    const proposedNames: string[] = [];
+    if (parsedSection && typeof parsedSection === "object" && !Array.isArray(parsedSection)) {
+      for (const key of ["includedLocations", "excludedLocations"]) {
+        const locations = (parsedSection as Record<string, unknown>)[key];
+        if (!Array.isArray(locations)) continue;
+        for (const location of locations) {
+          if (
+            location &&
+            typeof location === "object" &&
+            !Array.isArray(location) &&
+            typeof (location as Record<string, unknown>).name === "string"
+          ) {
+            proposedNames.push(((location as Record<string, unknown>).name as string).trim());
+          }
+        }
+      }
+    }
+    const lookupQueries = [...new Set([
+      ...(profile.targetLocations ?? []),
+      ...proposedNames,
+    ].map((name) => name.trim()).filter((name) => name.length >= 2))].slice(0, 12);
+    if (dependencies.resolveTargetingLocations && lookupQueries.length) {
+      let results: AiCampaignGeographicLookupResult[];
+      try {
+        results = await dependencies.resolveTargetingLocations(lookupQueries);
+      } catch {
+        throw new AiCampaignDraftGenerationError(
+          "AdSyntra could not verify the proposed geographic locations with the connected provider. Retry the lookup or ask the advertiser to clarify the intended markets; the saved draft was not changed.",
+          503,
+        );
+      }
+      const seenResources = new Set<string>();
+      targetingLocationLookupResults = results
+        .filter((item) =>
+          item.query.trim().length >= 2 &&
+          item.name.trim().length >= 2 &&
+          item.resourceId.trim().length > 0 &&
+          (item.region === null || typeof item.region === "string") &&
+          (item.countryCode === null || /^[A-Z]{2}$/.test(item.countryCode)),
+        )
+        .filter((item) => {
+          const key = `${item.provider}:${item.resourceId}`;
+          if (seenResources.has(key)) return false;
+          seenResources.add(key);
+          return true;
+        })
+        .map((item) => ({
+          ...item,
+          evidenceSourceId: createGeographicLookupEvidence(item).id,
+        }));
+      const geographicEvidence = targetingLocationLookupResults.map(createGeographicLookupEvidence);
+      serverCreatedGeographicEvidenceIds = [...new Set(geographicEvidence.map((source) => source.id))];
+      trustedEvidenceSources = [
+        ...trustedEvidenceSources,
+        ...geographicEvidence.filter((source, index, all) =>
+          all.findIndex((candidate) => candidate.id === source.id) === index &&
+          !trustedEvidenceSources.some((trusted) => trusted.id === source.id),
+        ),
+      ];
+    }
+  }
   const hasSubstantiveBusinessContext = Boolean(
     profile.description?.trim() ||
     profile.marketingContext?.productOrService?.trim() ||
@@ -882,6 +995,20 @@ export async function generateOnboardingAiCampaignDraft(
   const validationContext = {
     intake,
     trustedEvidenceSources,
+    targetingContext: {
+      selectedLocations: profile.targetLocations ?? [],
+      expansionRequested: input.refinement?.section === "targeting" &&
+        requestsMarketExpansion(input.refinement.instruction),
+      locationLookupResults: targetingLocationLookupResults,
+      serverCreatedEvidenceSourceIds: serverCreatedGeographicEvidenceIds,
+    },
+    trustedBusinessProfile: {
+      businessModel: profile.businessModel,
+      serviceAreas: profile.serviceAreas ?? [],
+      onlineWorkflow: /online|website|e-?commerce|remote|digital/i.test(
+        profile.marketingContext?.workflow ?? "",
+      ),
+    },
     hasSubstantiveBusinessContext,
     ...(refinementContext ? {
       refinementEvidence: {
@@ -924,6 +1051,24 @@ export async function generateOnboardingAiCampaignDraft(
       issues: issues.slice(0, 30),
       model: GROQ_TEXT_MODEL,
     });
+    if (
+      validationError instanceof AiCampaignSetupValidationError &&
+      validationError.issues.some((issue) =>
+        issue.path.startsWith("$.targeting.includedLocations") ||
+        issue.path.startsWith("$.targeting.excludedLocations"),
+      ) &&
+      !validationError.issues.some((issue) =>
+        issue.message.includes("not present in the trusted research bundle") ||
+        issue.message.includes("historical or not current"),
+      )
+    ) {
+      throw new AiCampaignDraftGenerationError(
+        input.refinement
+          ? "The targeting refinement included locations that are not supported by the current user-selected markets or a unique provider geographic lookup. Preserve selected locations, explicitly request market expansion, and resolve any ambiguous place before retrying; the saved draft was not changed."
+          : "The AI draft included locations that are not supported by the current user-selected markets. Update the Business Profile with the intended target locations and regenerate the draft; no draft was saved.",
+        422,
+      );
+    }
     // Do not issue a second Groq request here. A second completion in the same
     // TPM window can fail with 429 after the primary response has consumed it.
     // Strict Structured Outputs handles schema completeness in the primary call;

@@ -354,6 +354,88 @@ test("targeting refinement sends only active evidence and changes only targeting
   assert.ok(estimateGroqInputTokens(prompts.system, prompts.user) < 5_400);
 });
 
+test("targeting refinement rejects unrelated cities even when they cite current profile evidence", async () => {
+  const existing = blueprintFixture();
+  const original = structuredClone(existing);
+  const input = refinementInput("targeting", existing);
+  input.profile = profileFixture({
+    ...input.profile,
+    targetLocations: ["Indore", "M Bhopal"],
+  });
+  await assert.rejects(
+    generateOnboardingAiCampaignDraft(input, {
+      groqPost: async (_url, body) => {
+        const payload = bodyUserPayload(body);
+        const activeIds = payload.activeEvidenceSourceIds as string[];
+        const targeting = blueprintFixture().targeting;
+        targeting.includedLocations = ["Mumbai", "Delhi NCR", "Bengaluru", "Hyderabad", "Pune", "Chennai"].map((name) => ({
+          name,
+          countryCode: "IN",
+          evidenceIds: [activeIds[0]!],
+        }));
+        targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+        const content = JSON.stringify({ targeting });
+        return { data: { choices: [{ finish_reason: "stop", message: { content } }] } };
+      },
+    }),
+    (error: unknown) => error instanceof AiCampaignDraftGenerationError &&
+      error.statusCode === 422 &&
+      /user-selected markets/.test(error.message),
+  );
+  assert.deepEqual(existing, original);
+});
+
+test("explicit market expansion requires and records provider geographic lookup evidence", async () => {
+  const existing = blueprintFixture();
+  const input = refinementInput("targeting", existing);
+  input.profile = profileFixture({
+    ...input.profile,
+    targetLocations: ["Indore", "M Bhopal"],
+  });
+  const generated = await generateOnboardingAiCampaignDraft({
+    ...input,
+    refinement: {
+      ...input.refinement,
+      instruction: "Expand the campaign market to include Mumbai.",
+    },
+  }, {
+    groqPost: async (_url, body) => {
+      const payload = bodyUserPayload(body);
+      const activeIds = payload.activeEvidenceSourceIds as string[];
+      const targeting = blueprintFixture().targeting;
+      targeting.includedLocations = ["Indore", "M Bhopal", "Mumbai"].map((name) => ({
+        name,
+        countryCode: null,
+        evidenceIds: [activeIds[0]!],
+      }));
+      targeting.geoStatus = "CONFIRMED_FROM_EVIDENCE";
+      const content = JSON.stringify({ targeting });
+      return { data: { choices: [{ finish_reason: "stop", message: { content } }] } };
+    },
+    resolveTargetingLocations: async (names) => {
+      assert.ok(names.includes("Mumbai"));
+      return [{
+        query: "Mumbai",
+        name: "Mumbai",
+        region: "Maharashtra",
+        countryCode: "IN",
+        provider: "googleAds",
+        resourceId: "geoTargetConstants/1001",
+      }];
+    },
+  });
+
+  assert.deepEqual(
+    generated.blueprint.targeting.includedLocations.map((location) => location.name),
+    ["Indore", "M Bhopal", "Mumbai"],
+  );
+  assert.equal(generated.blueprint.targeting.geoStatus, "SUGGESTED_REQUIRES_CONFIRMATION");
+  assert.ok(generated.blueprint.research.sources.some((source) =>
+    source.id === generated.blueprint.targeting.includedLocations[2]?.evidenceIds[0] &&
+    /geographic lookup verified Mumbai/.test(source.summary),
+  ));
+});
+
 test("messaging refinement succeeds with section-only payload and canonical merged validation", async () => {
   const existing = blueprintFixture();
   existing.research.sources.push(websiteSource("historical-source", "https://previous.example/"));

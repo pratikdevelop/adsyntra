@@ -1,7 +1,7 @@
 import {
   GOOGLE_CAMPAIGN_TYPES,
   type CreativeAspectRatio,
-  type GoogleDisplayImageRole,
+  type CreativeAssetRole,
   type GoogleCampaignType,
 } from "../types/ai-creative.types.js";
 
@@ -12,36 +12,145 @@ export interface OnboardingCreativeImage {
   mimeType: "image/png" | "image/jpeg";
 }
 
-export interface OnboardingPerformanceMaxImageSpec {
-  role: GoogleDisplayImageRole;
-  aspectRatio: "1:1" | "1.91:1";
-  isPrimary: boolean;
+export interface OnboardingCreativeAssetSpec {
+  capabilityId: string;
+  targetId?: string;
+  platform: OnboardingCreativePlatform;
+  campaignType: string;
+  adFormat: string;
+  providerObjective?: string;
+  requirementId: string;
+  role: CreativeAssetRole;
+  aspectRatio: CreativeAspectRatio;
+  requestedCount: number;
 }
 
-export function resolveOnboardingPerformanceMaxImagePlan(
-  primaryAspectRatio: CreativeAspectRatio,
-): OnboardingPerformanceMaxImageSpec[] {
-  if (primaryAspectRatio === "1.91:1") {
-    return [
-      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: true },
-      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
-      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
-      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
-      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
-    ];
+export function resolveOnboardingCreativeAssetPlan(input: {
+  platforms: OnboardingCreativePlatform[];
+  googleCampaignType: GoogleCampaignType;
+  googleCreativeApproach?: string;
+  googleObjective?: string;
+  metaCreativeApproach?: string;
+  metaObjective?: string;
+}): OnboardingCreativeAssetSpec[] {
+  const plan: OnboardingCreativeAssetSpec[] = [];
+  const add = (
+    spec: Omit<OnboardingCreativeAssetSpec, "platform" | "providerObjective"> & {
+      platform: OnboardingCreativePlatform;
+      providerObjective?: string;
+    },
+  ) => plan.push(spec);
+
+  if (input.platforms.includes("googleAds")) {
+    const campaignType = input.googleCampaignType;
+    if (campaignType === "DISPLAY") {
+      add({
+        capabilityId: "google-display-responsive-display",
+        platform: "googleAds",
+        campaignType,
+        adFormat: "RESPONSIVE_DISPLAY",
+        providerObjective: input.googleObjective,
+        requirementId: "google-display-landscape-images",
+        role: "LANDSCAPE_IMAGE",
+        aspectRatio: "1.91:1",
+        requestedCount: 1,
+      });
+      add({
+        capabilityId: "google-display-responsive-display",
+        platform: "googleAds",
+        campaignType,
+        adFormat: "RESPONSIVE_DISPLAY",
+        providerObjective: input.googleObjective,
+        requirementId: "google-display-square-images",
+        role: "SQUARE_IMAGE",
+        aspectRatio: "1:1",
+        requestedCount: 1,
+      });
+    } else if (campaignType === "PERFORMANCE_MAX") {
+      const capabilityId = "google-performance-max-asset-group";
+      const counts = [
+        { requirementId: "google-pmax-landscape-images", role: "LANDSCAPE_IMAGE" as const, aspectRatio: "1.91:1" as const, requestedCount: 2 },
+        { requirementId: "google-pmax-square-images", role: "SQUARE_IMAGE" as const, aspectRatio: "1:1" as const, requestedCount: 3 },
+      ];
+      for (const image of counts) {
+        add({
+          capabilityId,
+          platform: "googleAds",
+          campaignType,
+          adFormat: "ASSET_GROUP",
+          providerObjective: input.googleObjective,
+          ...image,
+        });
+      }
+    } else if (campaignType === "DEMAND_GEN") {
+      if (/carousel/i.test(input.googleCreativeApproach ?? "")) {
+        add({
+          capabilityId: "google-demand-gen-carousel",
+          platform: "googleAds",
+          campaignType,
+          adFormat: "CAROUSEL",
+          providerObjective: input.googleObjective,
+          requirementId: "google-demand-gen-carousel-card-images",
+          role: "CAROUSEL_CARD_IMAGE",
+          aspectRatio: "1:1",
+          requestedCount: 5,
+        });
+      } else if (!/video|product.feed/i.test(input.googleCreativeApproach ?? "")) {
+        const capabilityId = "google-demand-gen-single-image";
+        for (const image of [
+          { requirementId: "google-demand-gen-landscape-images", role: "LANDSCAPE_IMAGE", aspectRatio: "1.91:1" },
+          { requirementId: "google-demand-gen-square-images", role: "SQUARE_IMAGE", aspectRatio: "1:1" },
+          { requirementId: "google-demand-gen-portrait-images", role: "PORTRAIT_IMAGE", aspectRatio: "4:5" },
+        ] as const) {
+          add({
+            capabilityId,
+            platform: "googleAds",
+            campaignType,
+            adFormat: "SINGLE_IMAGE",
+            providerObjective: input.googleObjective,
+            ...image,
+            requestedCount: 1,
+          });
+        }
+      }
+    }
   }
-  if (primaryAspectRatio === "1:1") {
-    return [
-      { role: "SQUARE", aspectRatio: "1:1", isPrimary: true },
-      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
-      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
-      { role: "LANDSCAPE", aspectRatio: "1.91:1", isPrimary: false },
-      { role: "SQUARE", aspectRatio: "1:1", isPrimary: false },
-    ];
+
+  if (input.platforms.includes("metaAds")) {
+    const objectiveBasedType = "OBJECTIVE_BASED";
+    if (/carousel/i.test(input.metaCreativeApproach ?? "")) {
+      add({
+        capabilityId: "meta-carousel",
+        platform: "metaAds",
+        campaignType: objectiveBasedType,
+        adFormat: "CAROUSEL",
+        providerObjective: input.metaObjective,
+        requirementId: "meta-carousel-card-images",
+        role: "CAROUSEL_CARD_IMAGE",
+        aspectRatio: "1:1",
+        requestedCount: 5,
+      });
+    } else if (!/video|catalog/i.test(input.metaCreativeApproach ?? "")) {
+      const capabilityId = "meta-single-image";
+      for (const ratio of ["1:1", "4:5", "1.91:1", "9:16"] as const) {
+        const targetId = `onboarding-meta-single-${ratio.replaceAll(":", "-").replace(".", "-")}`;
+        add({
+          capabilityId,
+          targetId,
+          platform: "metaAds",
+          campaignType: objectiveBasedType,
+          adFormat: "SINGLE_IMAGE",
+          providerObjective: input.metaObjective,
+          requirementId: "meta-single-primary-image",
+          role: "PRIMARY_IMAGE",
+          aspectRatio: ratio,
+          requestedCount: 1,
+        });
+      }
+    }
   }
-  throw new Error(
-    `Performance Max onboarding images require a 1:1 or 1.91:1 primary image; received ${primaryAspectRatio}.`,
-  );
+
+  return plan;
 }
 
 export const ONBOARDING_CREATIVE_GENERATION_LEASE_MS = 5 * 60 * 1000;
@@ -200,9 +309,9 @@ export function buildOnboardingCreativePrompt(input: {
   ].filter(Boolean);
 
   return [
-    "Create exactly one polished single-image digital advertisement for the campaign described below.",
-    "Generate one image and one matching set of ad copy: one headline, one primary text, one short description, and one relevant call to action.",
-    "Make the visual composition appropriate for the selected platform and campaign format. Keep any text inside the image minimal; do not render fake logos or unverifiable claims.",
+    "Develop a polished digital advertising concept for the campaign described below.",
+    "Use the supplied context as the factual source for separately generated ad copy and as visual direction for campaign media. Do not render ad copy as text inside generated images.",
+    "Make each visual composition appropriate for its specific platform, placement, and asset requirement. Do not render fake logos or unverifiable claims.",
     "Use only the supplied business facts. Do not invent prices, discounts, guarantees, certifications, testimonials, statistics, product features, or performance claims.",
     details.join("\n"),
   ].join("\n\n").slice(0, 1_950);

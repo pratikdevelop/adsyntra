@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   buildOnboardingCreativePrompt,
   parseOnboardingCreativeImageDataUrl,
-  resolveOnboardingPerformanceMaxImagePlan,
+  resolveOnboardingCreativeAssetPlan,
   resolveOnboardingCreativeAspectRatio,
   resolveOnboardingCreativeCampaignType,
   resolveOnboardingCreativePlatforms,
@@ -43,29 +43,86 @@ test("uses a supported provider campaign type and a compatible single creative r
   assert.equal(resolveOnboardingCreativeAspectRatio(["metaAds"], "DISPLAY"), "4:5");
 });
 
-test("plans five Performance Max images across landscape and square requirements", () => {
-  const landscapePrimary = resolveOnboardingPerformanceMaxImagePlan("1.91:1");
-  assert.equal(landscapePrimary.length, 5);
+test("plans assets for every supported visual campaign format and platform", () => {
+  const pmax = resolveOnboardingCreativeAssetPlan({
+    platforms: ["googleAds"],
+    googleCampaignType: "PERFORMANCE_MAX",
+  });
   assert.deepEqual(
-    landscapePrimary.reduce((counts, image) => {
-      counts[image.role] += 1;
-      return counts;
-    }, { LANDSCAPE: 0, SQUARE: 0 }),
-    { LANDSCAPE: 2, SQUARE: 3 },
+    pmax.map(({ role, aspectRatio, requestedCount }) => ({ role, aspectRatio, requestedCount })),
+    [
+      { role: "LANDSCAPE_IMAGE", aspectRatio: "1.91:1", requestedCount: 2 },
+      { role: "SQUARE_IMAGE", aspectRatio: "1:1", requestedCount: 3 },
+    ],
   );
-  assert.equal(landscapePrimary.filter((image) => image.isPrimary).length, 1);
 
-  const squarePrimary = resolveOnboardingPerformanceMaxImagePlan("1:1");
-  assert.equal(squarePrimary.length, 5);
+  const display = resolveOnboardingCreativeAssetPlan({
+    platforms: ["googleAds"],
+    googleCampaignType: "DISPLAY",
+  });
+  assert.deepEqual(display.map((item) => item.aspectRatio), ["1.91:1", "1:1"]);
+
+  const demandGen = resolveOnboardingCreativeAssetPlan({
+    platforms: ["googleAds"],
+    googleCampaignType: "DEMAND_GEN",
+  });
+  assert.deepEqual(demandGen.map((item) => item.aspectRatio), ["1.91:1", "1:1", "4:5"]);
+
+  const demandGenCarousel = resolveOnboardingCreativeAssetPlan({
+    platforms: ["googleAds"],
+    googleCampaignType: "DEMAND_GEN",
+    googleCreativeApproach: "CAROUSEL",
+  });
+  assert.equal(demandGenCarousel[0]?.requestedCount, 5);
+  assert.equal(demandGenCarousel[0]?.role, "CAROUSEL_CARD_IMAGE");
+
+  const meta = resolveOnboardingCreativeAssetPlan({
+    platforms: ["metaAds"],
+    googleCampaignType: "SEARCH",
+    metaCreativeApproach: "SINGLE_IMAGE",
+  });
+  assert.deepEqual(meta.map((item) => item.aspectRatio), ["1:1", "4:5", "1.91:1", "9:16"]);
+  assert.equal(new Set(meta.map((item) => item.targetId)).size, 4);
+
+  const metaCarousel = resolveOnboardingCreativeAssetPlan({
+    platforms: ["metaAds"],
+    googleCampaignType: "SEARCH",
+    metaCreativeApproach: "CAROUSEL",
+  });
+  assert.equal(metaCarousel[0]?.requestedCount, 5);
+  assert.equal(metaCarousel[0]?.role, "CAROUSEL_CARD_IMAGE");
+
+  const combined = resolveOnboardingCreativeAssetPlan({
+    platforms: ["googleAds", "metaAds"],
+    googleCampaignType: "DEMAND_GEN",
+    googleCreativeApproach: "MULTI_ASSET",
+    metaCreativeApproach: "SINGLE_IMAGE",
+  });
+  assert.equal(combined.filter((item) => item.platform === "googleAds").length, 3);
+  assert.equal(combined.filter((item) => item.platform === "metaAds").length, 4);
+
   assert.deepEqual(
-    squarePrimary.reduce((counts, image) => {
-      counts[image.role] += 1;
-      return counts;
-    }, { LANDSCAPE: 0, SQUARE: 0 }),
-    { LANDSCAPE: 3, SQUARE: 2 },
+    resolveOnboardingCreativeAssetPlan({
+      platforms: ["metaAds"],
+      googleCampaignType: "SEARCH",
+      metaCreativeApproach: "SINGLE_VIDEO",
+    }),
+    [],
   );
-  assert.equal(squarePrimary.filter((image) => image.isPrimary).length, 1);
-  assert.throws(() => resolveOnboardingPerformanceMaxImagePlan("4:5"));
+  assert.deepEqual(
+    resolveOnboardingCreativeAssetPlan({
+      platforms: ["googleAds"],
+      googleCampaignType: "SEARCH",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    resolveOnboardingCreativeAssetPlan({
+      platforms: ["googleAds"],
+      googleCampaignType: "APP",
+    }),
+    [],
+  );
 });
 
 test("parses only bounded PNG/JPEG data URLs", () => {
@@ -84,7 +141,8 @@ test("keeps the generated creative prompt grounded in supplied facts", () => {
     productOrService: "Handmade soaps",
     campaignGoal: "SALES",
   });
-  assert.match(prompt, /exactly one/);
+  assert.match(prompt, /separately generated ad copy/);
+  assert.match(prompt, /Do not render ad copy as text inside generated images/);
   assert.match(prompt, /Handmade soaps/);
   assert.match(prompt, /Do not invent prices/);
 });

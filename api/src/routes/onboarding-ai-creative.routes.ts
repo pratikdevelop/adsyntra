@@ -12,18 +12,24 @@ import {
 } from "../services/asset-library.service.js";
 import {
   generateCreativeVariations,
-  generateOnboardingPerformanceMaxImage,
+  generateOnboardingCampaignAssets,
 } from "../services/ai-creative.service.js";
 import {
   buildOnboardingCreativePrompt,
   parseOnboardingCreativeImageDataUrl,
-  resolveOnboardingPerformanceMaxImagePlan,
+  resolveOnboardingCreativeAssetPlan,
   resolveOnboardingCreativeAspectRatio,
   resolveOnboardingCreativeCampaignType,
   resolveOnboardingCreativePlatforms,
 } from "../ai-campaign-setup/ai-campaign-creative.js";
 import type { OnboardingCreativePlatform } from "../ai-campaign-setup/ai-campaign-creative.js";
-import type { GeneratedMedia, GeneratedVariation } from "../types/ai-creative.types.js";
+import type {
+  CreativeAssetGenerationRequest,
+  CreativeGenerationTarget,
+  GeneratedMedia,
+  GeneratedVariation,
+  GoogleDemandGenFormat,
+} from "../types/ai-creative.types.js";
 import { getGroqRetryDelaySeconds } from "../services/groq-rate-limit.js";
 
 const router = Router();
@@ -147,10 +153,21 @@ function buildCreativeSaveRecord(input: {
   model: string;
   imageProvider: string;
   blueprint: Record<string, unknown>;
-  googleImageAssets: Array<SavedOnboardingImageAsset & { role: "LANDSCAPE" | "SQUARE" }>;
+  campaignImageAssets: Array<SavedOnboardingImageAsset & {
+    platform: OnboardingCreativePlatform;
+    capabilityId: string;
+    requirementId: string;
+    role: string;
+    assetIndex: number;
+    targetId?: string;
+  }>;
+  assetGenerationWarnings: string[];
 }) {
   const media = input.variation.media;
   if (!media) throw new Error("The generated creative did not include image media.");
+  const metaCarouselAssets = input.campaignImageAssets
+    .filter((image) => image.capabilityId === "meta-carousel")
+    .sort((left, right) => left.assetIndex - right.assetIndex);
 
   return {
     id: input.variation.id,
@@ -171,19 +188,40 @@ function buildCreativeSaveRecord(input: {
     imageWidth: media.width,
     imageHeight: media.height,
     imageAspectRatio: input.previewAspectRatio,
-    ...(input.googleImageAssets.length > 0
+    ...(input.campaignImageAssets.length > 0
       ? {
-          googleImageAssets: input.googleImageAssets.map((image) => ({
+          campaignImageAssets: input.campaignImageAssets.map((image) => ({
             assetId: image.id,
             imageContentUrl: image.contentUrl || `/api/assets/${image.id}/content`,
             imageMimeType: image.mimeType,
             imageWidth: image.width,
             imageHeight: image.height,
             imageAspectRatio: image.aspectRatio,
+            platform: image.platform,
+            capabilityId: image.capabilityId,
+            requirementId: image.requirementId,
             role: image.role,
+            assetIndex: image.assetIndex,
+            ...(image.targetId ? { targetId: image.targetId } : {}),
           })),
         }
       : {}),
+    ...(input.campaignImageAssets.some((image) => image.platform === "googleAds")
+      ? {
+          googleImageAssets: input.campaignImageAssets
+            .filter((image) => image.platform === "googleAds" && ["LANDSCAPE_IMAGE", "SQUARE_IMAGE"].includes(image.role))
+            .map((image) => ({
+              assetId: image.id,
+              imageContentUrl: image.contentUrl || `/api/assets/${image.id}/content`,
+              imageMimeType: image.mimeType,
+              imageWidth: image.width,
+              imageHeight: image.height,
+              imageAspectRatio: image.aspectRatio,
+              role: image.role === "LANDSCAPE_IMAGE" ? "LANDSCAPE" as const : "SQUARE" as const,
+            })),
+        }
+      : {}),
+    assetGenerationWarnings: input.assetGenerationWarnings,
     platforms: input.platforms,
     previewPlatform: input.platforms.includes("metaAds") ? "metaAds" : "googleAds",
     campaignType: input.campaignType,
@@ -204,9 +242,21 @@ function buildCreativeSaveRecord(input: {
     metaPack: input.variation.metaPack
       ? {
           ...input.variation.metaPack,
+          ...(metaCarouselAssets.length > 0
+            ? {
+                format: "CAROUSEL" as const,
+                carouselCards: metaCarouselAssets.map((image, index) => ({
+                  id: image.id,
+                  headline: input.variation.metaPack?.headlines[index] ?? input.variation.headline,
+                  description: input.variation.metaPack?.descriptions[index] ?? getCreativeDescription(input.variation, input.blueprint),
+                  imageUrl: image.contentUrl || `/api/assets/${image.id}/content`,
+                  destinationUrl: input.variation.metaPack?.destinationUrl,
+                })),
+              }
+            : {}),
           mediaUrl: undefined,
           thumbnailUrl: undefined,
-          carouselCards: [],
+          ...(metaCarouselAssets.length > 0 ? {} : { carouselCards: [] }),
         }
       : null,
     generatedAt: input.variation.generatedAt || new Date().toISOString(),
@@ -348,8 +398,26 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const aspectRatio = resolveOnboardingCreativeAspectRatio(platforms, campaignType);
     const providerDrafts = asRecord(savedDraft.providerDrafts);
     const providerDraftRecords = asRecord(providerDrafts.providers);
+    const googleProviderDraft = asRecord(providerDraftRecords.googleAds);
     const metaProviderDraft = asRecord(providerDraftRecords.metaAds);
+    const firstMetaAd = Array.isArray(metaProviderDraft.ads)
+      ? asRecord(metaProviderDraft.ads[0])
+      : {};
+    const firstMetaCreative = asRecord(firstMetaAd.creative);
     const campaignObjective = nonEmptyString(metaProviderDraft.objective ?? metaProviderDraft.campaignObjective) || null;
+    const providerRecommendations = asRecord(blueprint.providerRecommendations);
+    const googleRecommendation = asRecord(providerRecommendations.googleAds);
+    const metaRecommendation = asRecord(providerRecommendations.metaAds);
+    const googleCreativeApproach = nonEmptyString(
+      googleProviderDraft.creativeApproach ?? googleRecommendation.creativeApproach,
+    );
+    const metaCreativeApproach = nonEmptyString(
+      firstMetaCreative.format ?? metaProviderDraft.creativeApproach ?? metaRecommendation.creativeApproach,
+    );
+    const demandGenFormat: GoogleDemandGenFormat =
+      /carousel/i.test(googleCreativeApproach) ? "CAROUSEL"
+        : /video/i.test(googleCreativeApproach) ? "VIDEO_RESPONSIVE"
+          : "MULTI_ASSET";
     const marketing = asRecord(profile.marketingContext);
     const strategy = asRecord(blueprint.strategy);
     const messaging = asRecord(blueprint.messaging);
@@ -384,6 +452,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       aspectRatio,
       googleAspectRatio: aspectRatio,
       campaignType,
+      demandGenFormat,
       platforms,
       numberOfVariations: 1,
       brandContext: {
@@ -414,39 +483,124 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     });
     createdAssetIds.push(asset.id);
 
-    const googleImageAssets: Array<SavedOnboardingImageAsset & { role: "LANDSCAPE" | "SQUARE" }> = [];
-    const performanceMaxImagePlan =
-      platforms.includes("googleAds") && campaignType === "PERFORMANCE_MAX"
-        ? resolveOnboardingPerformanceMaxImagePlan(aspectRatio)
-        : [];
-    const primaryImageSpec = performanceMaxImagePlan.find((image) => image.isPrimary);
-    if (primaryImageSpec) {
-      googleImageAssets.push({ ...asset, role: primaryImageSpec.role });
+    const assetPlan = resolveOnboardingCreativeAssetPlan({
+      platforms,
+      googleCampaignType: campaignType,
+      googleCreativeApproach,
+      googleObjective: nonEmptyString(googleRecommendation.objective) || undefined,
+      metaCreativeApproach,
+      metaObjective: nonEmptyString(metaProviderDraft.objective ?? metaRecommendation.objective) || undefined,
+    });
+    const creativeTargets: CreativeGenerationTarget[] = [
+      ...new Map(assetPlan.map((item) => {
+        const key = `${item.capabilityId}:${item.targetId ?? ""}`;
+        return [key, {
+          capabilityId: item.capabilityId,
+          ...(item.targetId ? { targetId: item.targetId } : {}),
+          platform: item.platform,
+          campaignType: item.campaignType,
+          ...(item.providerObjective ? { providerObjective: item.providerObjective } : {}),
+          adFormat: item.adFormat,
+        } satisfies CreativeGenerationTarget] as const;
+      })).values(),
+    ];
+    const assetRequests: CreativeAssetGenerationRequest[] = assetPlan.map((item) => ({
+      capabilityId: item.capabilityId,
+      ...(item.targetId ? { targetId: item.targetId } : {}),
+      requirementId: item.requirementId,
+      requestedCount: item.requestedCount,
+      mediaType: "IMAGE",
+      aspectRatio: item.aspectRatio,
+    }));
+    const campaignImageAssets: Array<SavedOnboardingImageAsset & {
+      platform: OnboardingCreativePlatform;
+      capabilityId: string;
+      requirementId: string;
+      role: string;
+      assetIndex: number;
+      targetId?: string;
+    }> = [];
+    if (assetRequests.length > 0) {
+      const generatedAssets = await generateOnboardingCampaignAssets({
+        prompt,
+        productHint: productOrService || undefined,
+        businessName: profile.businessName,
+        style: nonEmptyString(messaging.tone, "Modern, polished, brand-led advertising"),
+        platforms,
+        campaignType,
+        creativeTargets,
+        assetRequests,
+      });
+      if (
+        generatedAssets.failedAssetCount > 0 ||
+        generatedAssets.generatedAssetCount !== generatedAssets.requestedAssetCount
+      ) {
+        const firstFailure = generatedAssets.assetErrors[0]?.message;
+        throw new Error(
+          `Could not generate the complete ${campaignType} image set (${generatedAssets.generatedAssetCount}/${generatedAssets.requestedAssetCount} images).${firstFailure ? ` ${firstFailure}` : " Please retry."}`,
+        );
+      }
+
+      for (const generatedAsset of generatedAssets.generatedAssets) {
+        const plannedAsset = assetPlan.find((item) =>
+          item.capabilityId === generatedAsset.capabilityId &&
+          item.targetId === generatedAsset.targetId &&
+          item.requirementId === generatedAsset.requirementId,
+        );
+        if (!plannedAsset) {
+          throw new Error(`Generated image ${generatedAsset.id} did not match a planned campaign requirement.`);
+        }
+        const savedImage = await saveOnboardingImageAsset({
+          ownerUserId: clerkUserId,
+          name: generatedAsset.name,
+          fileName: `adsyntra-${plannedAsset.platform}-${variation.id}-${generatedAsset.requirementId}-${generatedAsset.assetIndex}`,
+          media: generatedAsset.media,
+          prompt: generatedAsset.prompt,
+          platformTargets: [plannedAsset.platform],
+        });
+        createdAssetIds.push(savedImage.id);
+        campaignImageAssets.push({
+          ...savedImage,
+          platform: plannedAsset.platform,
+          capabilityId: generatedAsset.capabilityId,
+          requirementId: generatedAsset.requirementId,
+          role: generatedAsset.role,
+          assetIndex: generatedAsset.assetIndex,
+          ...(generatedAsset.targetId ? { targetId: generatedAsset.targetId } : {}),
+        });
+      }
     }
 
-    let additionalImageNumber = 0;
-    for (const imageSpec of performanceMaxImagePlan.filter((image) => !image.isPrimary)) {
-      additionalImageNumber += 1;
-      const generatedImage = await generateOnboardingPerformanceMaxImage({
-        creativeBrief: prompt,
-        businessName: profile.businessName,
-        productHint: productOrService || undefined,
-        style: nonEmptyString(messaging.tone, "Modern, polished, brand-led advertising"),
-        aspectRatio: imageSpec.aspectRatio,
-        role: imageSpec.role,
-        variantNumber: additionalImageNumber + 1,
-        totalVariants: performanceMaxImagePlan.length,
-      });
-      const savedImage = await saveOnboardingImageAsset({
-        ownerUserId: clerkUserId,
-        name: `${profile.businessName} — PMax ${imageSpec.role.toLowerCase()} ${additionalImageNumber + 1}`,
-        fileName: `adsyntra-pmax-${variation.id}-${imageSpec.role.toLowerCase()}-${additionalImageNumber + 1}`,
-        media: generatedImage.media,
-        prompt: generatedImage.prompt,
-        platformTargets: ["googleAds"],
-      });
-      createdAssetIds.push(savedImage.id);
-      googleImageAssets.push({ ...savedImage, role: imageSpec.role });
+    const assetGenerationWarnings: string[] = [];
+    if (platforms.includes("googleAds") && campaignType === "PERFORMANCE_MAX") {
+      assetGenerationWarnings.push(
+        "Google Ads logos and YouTube videos must be selected from authenticated account assets; this image set does not create provider-owned resources.",
+      );
+    }
+    if (platforms.includes("googleAds") && campaignType === "DEMAND_GEN") {
+      assetGenerationWarnings.push(
+        "Demand Gen business logos and provider-owned asset uploads still need confirmation in the connected Google Ads account; the current onboarding campaign draft does not yet provide a complete Demand Gen create flow.",
+      );
+      if (demandGenFormat === "VIDEO_RESPONSIVE") {
+        assetGenerationWarnings.push(
+          "Demand Gen video creatives require a real video asset; the current image generator cannot produce campaign-ready video.",
+        );
+      }
+    }
+    if (platforms.includes("metaAds") && /carousel/i.test(metaCreativeApproach)) {
+      assetGenerationWarnings.push(
+        "The Meta carousel images are saved as ordered review assets. The current guarded onboarding campaign-create flow supports Single Image only.",
+      );
+    }
+    if (platforms.includes("metaAds") && /video|catalog/i.test(metaCreativeApproach)) {
+      assetGenerationWarnings.push(
+        "This Meta video or catalog format has no complete onboarding media-generation integration; only the standard preview creative was generated.",
+      );
+    }
+    if (platforms.includes("googleAds") && ["APP", "SHOPPING", "HOTEL"].includes(campaignType)) {
+      assetGenerationWarnings.push(
+        `${campaignType} has no complete provider-specific onboarding asset workflow yet; the generated preview is not a complete campaign asset set.`,
+      );
     }
 
     const creative = buildCreativeSaveRecord({
@@ -460,7 +614,8 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       model: generated.model,
       imageProvider: generated.imageProvider,
       blueprint,
-      googleImageAssets,
+      campaignImageAssets,
+      assetGenerationWarnings,
     });
 
     const completedAt = new Date();

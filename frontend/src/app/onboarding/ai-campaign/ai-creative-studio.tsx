@@ -301,15 +301,15 @@ export default function AiCreativeStudio({
   const [error, setError] = useState("");
   const [imageSrc, setImageSrc] = useState("");
   const [imageError, setImageError] = useState("");
-  const [googleImageSources, setGoogleImageSources] = useState<Record<string, string>>({});
-  const [googleImageErrors, setGoogleImageErrors] = useState<Record<string, string>>({});
+  const [campaignImageSources, setCampaignImageSources] = useState<Record<string, string>>({});
+  const [campaignImageErrors, setCampaignImageErrors] = useState<Record<string, string>>({});
   const [previewPlatform, setPreviewPlatform] = useState<AiCampaignCreativePlatform>(
     initialCreative?.previewPlatform ?? initialCreative?.platforms[0] ?? "metaAds",
   );
   const [metaPlacement, setMetaPlacement] = useState<"feed" | "stories" | "reels">("feed");
   const [googlePlacement, setGooglePlacement] = useState<GooglePreviewPlacement>("SEARCH");
-  const [selectedGoogleImageAssetId, setSelectedGoogleImageAssetId] = useState(
-    initialCreative?.googleImageAssets?.[0]?.assetId ?? initialCreative?.imageAssetId ?? "",
+  const [selectedCampaignImageAssetId, setSelectedCampaignImageAssetId] = useState(
+    initialCreative?.campaignImageAssets?.[0]?.assetId ?? initialCreative?.googleImageAssets?.[0]?.assetId ?? initialCreative?.imageAssetId ?? "",
   );
   const initialRequestStarted = useRef(false);
 
@@ -339,8 +339,8 @@ export default function AiCreativeStudio({
       if (isCancelled()) return;
       setCreative(payload.creative);
       setPreviewPlatform(payload.creative.previewPlatform ?? payload.creative.platforms[0] ?? "metaAds");
-      setSelectedGoogleImageAssetId(
-        payload.creative.googleImageAssets?.[0]?.assetId ?? payload.creative.imageAssetId,
+      setSelectedCampaignImageAssetId(
+        payload.creative.campaignImageAssets?.[0]?.assetId ?? payload.creative.googleImageAssets?.[0]?.assetId ?? payload.creative.imageAssetId,
       );
       onDraftUpdated(payload.draft);
     } catch (generationError) {
@@ -397,7 +397,8 @@ export default function AiCreativeStudio({
   }, [creative?.imageAssetId, creative?.imageContentUrl, getToken]);
 
   useEffect(() => {
-    const additionalAssets = creative?.googleImageAssets?.filter(
+    const savedCampaignAssets = creative?.campaignImageAssets ?? creative?.googleImageAssets ?? [];
+    const additionalAssets = savedCampaignAssets.filter(
       (asset) => asset.assetId !== creative.imageAssetId,
     ) ?? [];
     if (additionalAssets.length === 0) return;
@@ -433,10 +434,10 @@ export default function AiCreativeStudio({
       }));
 
       if (controller.signal.aborted) return;
-      setGoogleImageSources(Object.fromEntries(
+      setCampaignImageSources(Object.fromEntries(
         results.flatMap((result) => result.objectUrl ? [[result.assetId, result.objectUrl]] : []),
       ));
-      setGoogleImageErrors(Object.fromEntries(
+      setCampaignImageErrors(Object.fromEntries(
         results.flatMap((result) => result.error ? [[result.assetId, result.error]] : []),
       ));
     };
@@ -444,14 +445,14 @@ export default function AiCreativeStudio({
     void loadImages().catch((loadError: unknown) => {
       if (!controller.signal.aborted) {
         const message = loadError instanceof Error ? loadError.message : "Unable to load generated Google images.";
-        setGoogleImageErrors(Object.fromEntries(additionalAssets.map((asset) => [asset.assetId, message])));
+        setCampaignImageErrors(Object.fromEntries(additionalAssets.map((asset) => [asset.assetId, message])));
       }
     });
     return () => {
       controller.abort();
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [creative?.googleImageAssets, creative?.imageAssetId, getToken]);
+  }, [creative?.campaignImageAssets, creative?.googleImageAssets, creative?.imageAssetId, getToken]);
 
   const selectedPlatforms = creative?.platforms ?? [];
   const activePlatform = selectedPlatforms.includes(previewPlatform)
@@ -468,24 +469,36 @@ export default function AiCreativeStudio({
   const activeGooglePlacement = googlePlacementOptions.includes(googlePlacement)
     ? googlePlacement
     : googlePlacementOptions[0] ?? "DISPLAY";
-  const isGooglePerformanceMax =
-    activePlatform === "googleAds" && creative?.campaignType === "PERFORMANCE_MAX";
-  const googleImageAssets = creative?.googleImageAssets ?? [];
-  const activeGoogleImageAsset = googleImageAssets.find(
-    (asset) => asset.assetId === selectedGoogleImageAssetId,
+  const campaignImageAssets = creative?.campaignImageAssets ?? (creative?.googleImageAssets ?? []).map(
+    (asset, assetIndex) => ({
+      ...asset,
+      platform: "googleAds" as const,
+      capabilityId: "legacy-google-image",
+      requirementId: "legacy-google-image",
+      role: asset.role === "LANDSCAPE" ? "LANDSCAPE_IMAGE" : "SQUARE_IMAGE",
+      assetIndex: assetIndex + 1,
+    }),
   );
-  const googlePreviewImageSrc = activeGoogleImageAsset
-    ? activeGoogleImageAsset.assetId === creative?.imageAssetId
+  const visibleCampaignImageAssets = campaignImageAssets.filter(
+    (asset) => asset.platform === activePlatform,
+  );
+  const activeCampaignImageAsset = visibleCampaignImageAssets.find(
+    (asset) => asset.assetId === selectedCampaignImageAssetId,
+  ) ?? visibleCampaignImageAssets[0];
+  const activePreviewImageSrc = activeCampaignImageAsset
+    ? activeCampaignImageAsset.assetId === creative?.imageAssetId
       ? imageSrc
-      : googleImageSources[activeGoogleImageAsset.assetId] ?? ""
+      : campaignImageSources[activeCampaignImageAsset.assetId] ?? ""
     : imageSrc;
-  const googlePreviewImageError = activeGoogleImageAsset
-    ? googleImageErrors[activeGoogleImageAsset.assetId] ?? imageError
+  const activePreviewImageError = activeCampaignImageAsset
+    ? campaignImageErrors[activeCampaignImageAsset.assetId] ?? imageError
     : imageError;
-  const googlePreviewAspectRatio =
-    activeGoogleImageAsset?.imageAspectRatio ?? creative?.imageAspectRatio ?? "1:1";
+  const activePreviewAspectRatio =
+    activeCampaignImageAsset?.imageAspectRatio ?? creative?.imageAspectRatio ?? "1:1";
   const previewFormat = activePlatform === "metaAds"
-    ? creative?.campaignObjective?.replaceAll("_", " ") || "Single image"
+    ? creative?.metaPack?.format === "CAROUSEL"
+      ? "Carousel"
+      : "Single image"
     : creative?.campaignType.replaceAll("_", " ") || "Campaign";
   const destinationUrl = getWebDestination(
     activePlatform === "googleAds"
@@ -569,26 +582,28 @@ export default function AiCreativeStudio({
                 })}
               </div>
             </div>
-            {isGooglePerformanceMax && googleImageAssets.length > 1 && (
+            {visibleCampaignImageAssets.length > 0 && (
               <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
                 <div>
-                  <p className="text-xs font-semibold text-slate-900">Performance Max image assets</p>
+                  <p className="text-xs font-semibold text-slate-900">
+                    {activePlatform === "googleAds" ? "Google Ads" : "Meta Ads"} generated image assets
+                  </p>
                   <p className="mt-0.5 text-[10px] leading-4 text-slate-600">
-                    {googleImageAssets.length} generated images · {googleImageAssets.filter((asset) => asset.role === "LANDSCAPE").length} landscape · {googleImageAssets.filter((asset) => asset.role === "SQUARE").length} square
+                    {visibleCampaignImageAssets.length} images for this campaign format
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {googleImageAssets.map((asset) => {
-                    const selected = asset.assetId === activeGoogleImageAsset?.assetId;
+                  {visibleCampaignImageAssets.map((asset) => {
+                    const selected = asset.assetId === activeCampaignImageAsset?.assetId;
                     const thumbnail = asset.assetId === creative.imageAssetId
                       ? imageSrc
-                      : googleImageSources[asset.assetId] ?? "";
+                      : campaignImageSources[asset.assetId] ?? "";
                     return (
                       <button
                         key={asset.assetId}
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setSelectedGoogleImageAssetId(asset.assetId)}
+                        onClick={() => setSelectedCampaignImageAssetId(asset.assetId)}
                         className={selected
                           ? "overflow-hidden rounded-lg border-2 border-blue-600 bg-white text-left shadow-sm"
                           : "overflow-hidden rounded-lg border border-slate-200 bg-white text-left hover:border-blue-300"}
@@ -596,33 +611,33 @@ export default function AiCreativeStudio({
                         {thumbnail ? (
                           <Image
                             src={thumbnail}
-                            alt={`${asset.role.toLowerCase()} Performance Max image`}
+                            alt={`${asset.role.replaceAll("_", " ").toLowerCase()} campaign image`}
                             width={600}
-                            height={asset.role === "LANDSCAPE" ? 314 : 600}
+                            height={asset.imageAspectRatio === "1.91:1" ? 314 : asset.imageAspectRatio === "9:16" ? 1067 : 600}
                             unoptimized
                             className="w-full object-cover"
                             style={{ aspectRatio: getPreviewAspectRatio(asset.imageAspectRatio) }}
                           />
                         ) : (
                           <span className="grid w-full place-items-center bg-slate-100 text-[10px] text-slate-500" style={{ aspectRatio: getPreviewAspectRatio(asset.imageAspectRatio) }}>
-                            {googleImageErrors[asset.assetId] ? "Image unavailable" : "Loading image…"}
+                            {campaignImageErrors[asset.assetId] ? "Image unavailable" : "Loading image…"}
                           </span>
                         )}
                         <span className="block px-2 py-1.5 text-[10px] font-medium text-slate-700">
-                          {asset.role === "LANDSCAPE" ? "Landscape · 1.91:1" : "Square · 1:1"}
+                          {asset.role.replaceAll("_", " ").toLowerCase()} · {asset.imageAspectRatio}
                         </span>
                       </button>
                     );
                   })}
                 </div>
                 <p className="text-[10px] leading-4 text-slate-600">
-                  These are saved in your AdSyntra Asset Library. Upload them to the connected Google Ads account and select the returned account assets in the PMax draft; they are not attached to Google automatically.
+                  Generated images are saved in your AdSyntra Asset Library, not uploaded as provider-owned media. Upload/select assets in the connected ad account before campaign creation.
                 </p>
               </div>
             )}
-            {isGooglePerformanceMax && googleImageAssets.length <= 1 && (
+            {(creative.assetGenerationWarnings ?? []).length > 0 && (
               <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                This saved creative has only one image ratio. Performance Max needs both landscape and square marketing images; older drafts are not backfilled automatically.
+                {creative.assetGenerationWarnings?.join(" ")}
               </p>
             )}
             {activePlatform === "googleAds" && googlePlacementOptions.length > 1 && (
@@ -684,9 +699,9 @@ export default function AiCreativeStudio({
               <GoogleCreativePreview
                 placement={activeGooglePlacement}
                 businessName={businessName}
-                imageSrc={googlePreviewImageSrc}
-                imageError={googlePreviewImageError}
-                imageAspectRatio={googlePreviewAspectRatio}
+                imageSrc={activePreviewImageSrc}
+                imageError={activePreviewImageError}
+                imageAspectRatio={activePreviewAspectRatio}
                 headline={creative.headline}
                 headlines={creative.googlePack?.headlines ?? []}
                 longHeadline={creative.googlePack?.longHeadlines?.[0]}
@@ -707,15 +722,15 @@ export default function AiCreativeStudio({
                   : "overflow-hidden"}
                   style={metaPlacement !== "feed" ? { aspectRatio: "9 / 16" } : undefined}
                 >
-                  {imageSrc ? (
+                  {activePreviewImageSrc ? (
                     <img
-                      src={imageSrc}
+                      src={activePreviewImageSrc}
                       alt="AI-generated Meta campaign creative"
                       className={metaPlacement !== "feed"
                         ? "absolute inset-0 h-full w-full object-cover"
                         : "w-full object-cover"}
                       style={metaPlacement === "feed"
-                        ? { aspectRatio: getPreviewAspectRatio(creative.imageAspectRatio) }
+                        ? { aspectRatio: getPreviewAspectRatio(activePreviewAspectRatio) }
                         : undefined}
                     />
                   ) : (
@@ -724,10 +739,10 @@ export default function AiCreativeStudio({
                         ? "absolute inset-0 grid place-items-center bg-slate-800 text-xs text-white/80"
                         : "grid w-full place-items-center bg-slate-100 text-xs text-slate-500"}
                       style={metaPlacement === "feed"
-                        ? { aspectRatio: getPreviewAspectRatio(creative.imageAspectRatio) }
+                          ? { aspectRatio: getPreviewAspectRatio(activePreviewAspectRatio) }
                         : undefined}
                     >
-                      {imageError || "Loading generated image…"}
+                        {activePreviewImageError || "Loading generated image…"}
                     </div>
                   )}
                   {metaPlacement !== "feed" ? (
@@ -803,6 +818,51 @@ export default function AiCreativeStudio({
                     </div>
                   </>
                 )}
+              </div>
+            )}
+            {activePlatform === "metaAds" && creative.metaPack?.format === "CAROUSEL" && visibleCampaignImageAssets.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-900">Meta carousel · ordered cards</p>
+                  <span className="text-[10px] text-slate-500">{visibleCampaignImageAssets.length} cards</span>
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {visibleCampaignImageAssets
+                    .filter((asset) => asset.capabilityId === "meta-carousel")
+                    .sort((left, right) => left.assetIndex - right.assetIndex)
+                    .map((asset, index) => {
+                      const source = campaignImageSources[asset.assetId] ?? "";
+                      return (
+                        <button
+                          key={asset.assetId}
+                          type="button"
+                          onClick={() => setSelectedCampaignImageAssetId(asset.assetId)}
+                          className="w-32 shrink-0 overflow-hidden rounded-lg border border-slate-200 text-left"
+                        >
+                          {source ? (
+                            <Image
+                              src={source}
+                              alt={`Meta carousel card ${index + 1}`}
+                              width={240}
+                              height={240}
+                              unoptimized
+                              className="aspect-square w-full object-cover"
+                            />
+                          ) : (
+                            <span className="grid aspect-square place-items-center bg-slate-100 text-[10px] text-slate-500">
+                              {campaignImageErrors[asset.assetId] ? "Unavailable" : "Loading…"}
+                            </span>
+                          )}
+                          <span className="block px-2 py-1.5 text-[10px] font-medium text-slate-700">
+                            Card {index + 1}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+                <p className="mt-2 text-[10px] text-slate-500">
+                  Preview only. Confirm per-card copy, destination, and provider format compatibility before creating an ad.
+                </p>
               </div>
             )}
             {(activePlatform === "googleAds" ? creative.googlePack : creative.metaPack) && (

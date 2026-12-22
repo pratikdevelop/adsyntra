@@ -999,6 +999,72 @@ interface CampaignAssetGenerationResult {
     assetErrors: CreativeAssetGenerationError[];
 }
 
+export async function generateOnboardingCampaignAssets(input: {
+    prompt: string;
+    productHint?: string;
+    businessName: string;
+    style: string;
+    platforms: CreativePlatform[];
+    campaignType: GoogleCampaignType;
+    creativeTargets: CreativeGenerationTarget[];
+    assetRequests: CreativeAssetGenerationRequest[];
+}): Promise<CampaignAssetGenerationResult> {
+    const request = validateCreativeRequest({
+        prompt: input.prompt,
+        creativeKind: "IMAGE",
+        creativeStyle: input.style,
+        aspectRatio: "1:1",
+        campaignType: input.campaignType,
+        platforms: input.platforms,
+        numberOfVariations: 1,
+        textOnly: false,
+        brandContext: {
+            businessName: input.businessName,
+            ...(input.productHint ? { productHint: input.productHint } : {}),
+        },
+        creativeTargets: input.creativeTargets,
+        assetRequests: input.assetRequests,
+    });
+
+    if (request.assetRequests.length === 0) {
+        return {
+            generatedAssets: [],
+            requestedAssetCount: 0,
+            generatedAssetCount: 0,
+            failedAssetCount: 0,
+            assetErrors: [],
+        };
+    }
+
+    const instructionEntries = await Promise.all(
+        request.assetRequests.map(async (assetRequest) => {
+            const target = request.creativeTargets.find(
+                (item) =>
+                    item.capabilityId === assetRequest.capabilityId &&
+                    item.targetId === assetRequest.targetId,
+            );
+            if (!target) {
+                throw new Error(`Unable to resolve instruction target for ${assetRequest.requirementId}.`);
+            }
+            return [
+                `${assetRequest.capabilityId}:${assetRequest.requirementId}`,
+                await resolveAiCreativeInstructionBundle(target, assetRequest.requirementId),
+            ] as const;
+        }),
+    );
+
+    return generateCampaignAssets({
+        generationId: makeGenerationId(),
+        prompt: request.prompt,
+        productHint: input.productHint,
+        businessName: input.businessName,
+        style: request.style,
+        creativeTargets: request.creativeTargets,
+        assetRequests: request.assetRequests,
+        instructionBundlesByRequirement: new Map(instructionEntries),
+    });
+}
+
 async function generateCampaignAssets(input: {
     generationId: string;
     prompt: string;
@@ -1983,52 +2049,6 @@ async function generateImage(
 
         throw error;
     }
-}
-
-export async function generateOnboardingPerformanceMaxImage(input: {
-    creativeBrief: string;
-    businessName: string;
-    productHint?: string;
-    style: string;
-    aspectRatio: "1:1" | "1.91:1";
-    role: "LANDSCAPE" | "SQUARE";
-    variantNumber: number;
-    totalVariants: number;
-}): Promise<{ media: GeneratedMedia; prompt: string }> {
-    const basePrompt = buildCreativeImagePrompt({
-        creativeBrief: input.creativeBrief,
-        productHint: input.productHint,
-        businessName: input.businessName,
-        style: input.style,
-        platform: "googleAds",
-        campaignType: "PERFORMANCE_MAX",
-        adFormat: "Performance Max asset-group marketing image",
-        aspectRatio: input.aspectRatio,
-    });
-    const prompt = [
-        basePrompt,
-        `ASSET ROLE: ${input.role} marketing image.`,
-        `ASSET VARIATION: ${input.variantNumber} of ${input.totalVariants}.`,
-        "Create a distinct art direction and composition from the other images in this asset group while retaining the same supplied product, brand context, and factual claims.",
-        input.role === "LANDSCAPE"
-            ? "Compose for a wide 1.91:1 image. Keep the main subject clear and comfortably inside the center safe area."
-            : "Compose specifically for a balanced square 1:1 image. Do not crop or stretch a landscape composition.",
-        "Do not add text, logos, prices, offers, or product details that were not explicitly supplied.",
-    ].join("\n\n");
-    const seed = (Date.now() + input.variantNumber * 1_000_003) % 2_147_483_647;
-
-    console.log("Generating onboarding Performance Max image variant:", {
-        role: input.role,
-        aspectRatio: input.aspectRatio,
-        variantNumber: input.variantNumber,
-        totalVariants: input.totalVariants,
-        model: POLLINATIONS_MODEL,
-    });
-
-    return {
-        media: await generateImageQueued(prompt, input.aspectRatio, seed),
-        prompt,
-    };
 }
 
 /* -------------------------------------------------------------------------- */

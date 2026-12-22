@@ -8034,25 +8034,25 @@ function CampaignBuilder({
           return false;
         }
 
-        const attachedDemandGenImages = assetLibrary.filter((asset) => {
-          if (!attachedCreativeAssetIds.includes(asset.id)) return false;
-          const assignment = campaignAssetAssignments[asset.id];
-          return assignment?.platform === "googleAds" &&
-            assignment.capabilityId === "google-demand-gen-single-image" &&
-            ["google-demand-gen-landscape-images", "google-demand-gen-square-images"].includes(assignment.requirementId);
-        });
-        const attachedDemandGenMarketingImageCount = assetLibrary.filter((asset) => {
-          if (!attachedCreativeAssetIds.includes(asset.id)) return false;
-          const assignment = campaignAssetAssignments[asset.id];
-          return assignment?.platform === "googleAds" &&
-            assignment.capabilityId === "google-demand-gen-single-image" &&
-            [
-              "google-demand-gen-landscape-images",
-              "google-demand-gen-square-images",
-              "google-demand-gen-portrait-images",
-              "google-demand-gen-tall-portrait-images",
-            ].includes(assignment.requirementId);
-        }).length;
+        const getAttachedDemandGenImageCount = (requirementId: string) =>
+          assetLibrary.filter((asset) => {
+            if (!attachedCreativeAssetIds.includes(asset.id)) return false;
+            const assignment = campaignAssetAssignments[asset.id];
+            return assignment?.platform === "googleAds" &&
+              assignment.capabilityId === "google-demand-gen-single-image" &&
+              assignment.requirementId === requirementId;
+          }).length;
+        const attachedDemandGenImages =
+          getAttachedDemandGenImageCount("google-demand-gen-landscape-images") +
+          getAttachedDemandGenImageCount("google-demand-gen-square-images");
+        const attachedDemandGenLandscapeCount =
+          getAttachedDemandGenImageCount("google-demand-gen-landscape-images");
+        const attachedDemandGenSquareCount =
+          getAttachedDemandGenImageCount("google-demand-gen-square-images");
+        const attachedDemandGenPortraitCount =
+          getAttachedDemandGenImageCount("google-demand-gen-portrait-images");
+        const attachedDemandGenTallPortraitCount =
+          getAttachedDemandGenImageCount("google-demand-gen-tall-portrait-images");
         const attachedDemandGenCarouselCards = assetLibrary.filter((asset) => {
           if (!attachedCreativeAssetIds.includes(asset.id)) return false;
           const assignment = campaignAssetAssignments[asset.id];
@@ -8064,17 +8064,19 @@ function CampaignBuilder({
         if (googleDemandGenFormat === "MULTI_ASSET") {
           const headlines = googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean);
           const descriptions = googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean);
-          const marketingImageCount =
-            googleDemandGenLandscapeImageResources.length +
-            googleDemandGenSquareImageResources.length +
-            attachedDemandGenMarketingImageCount;
+          const landscapeImageCount =
+            googleDemandGenLandscapeImageResources.length + attachedDemandGenLandscapeCount;
+          const squareImageCount =
+            googleDemandGenSquareImageResources.length + attachedDemandGenSquareCount;
           if (
             !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
             !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90) ||
-            marketingImageCount < 1 || marketingImageCount > 20
+            (landscapeImageCount + squareImageCount < 1) ||
+            landscapeImageCount > 20 || squareImageCount > 20 ||
+            attachedDemandGenPortraitCount > 20 || attachedDemandGenTallPortraitCount > 20
           ) {
             setError(
-              "Demand Gen Multi-asset requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), at least one landscape or square marketing image, and no more than 20 combined marketing images.",
+              "Demand Gen Multi-asset requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), at least one landscape or square marketing image, and no more than 20 assets in any individual image slot.",
             );
             return false;
           }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyCampaignTemplateBuilderParams, prepareTemplateHandoff, resolveCampaignTemplate } from "./campaign-template-handoff.ts";
+import { applyCampaignTemplateBuilderParams, isOnboardingAiDraftStart, prepareTemplateHandoff, resolveCampaignTemplate } from "./campaign-template-handoff.ts";
 
 
 test("new active schema-v2 playbooks write an outer v2 handoff envelope", () => {
@@ -423,6 +423,29 @@ test("manual and legacy links need no storage access", () => {
   assert.equal(legacy.kind, "legacy");
   assert.deepEqual(legacy.creativeFormats, []);
   assert.equal(legacy.params.get("objective"), "SALES");
+});
+
+test("only authenticated onboarding AI draft handoffs suppress AI asset generation", () => {
+  const urlMarkedStart = resolveCampaignTemplate(
+    "?fromTemplate=1&campaignOrigin=onboarding-ai-draft",
+    () => null,
+  );
+  const onboardingDraft = {
+    kind: "legacy",
+    params: new URLSearchParams("fromTemplate=1"),
+    creativeFormats: [],
+    onboardingAiDraft: true,
+  };
+  const ordinaryTemplate = resolveCampaignTemplate(
+    "?fromTemplate=1&templateId=local-service-leads",
+    () => null,
+  );
+  const manualCampaign = resolveCampaignTemplate("", () => null);
+
+  assert.equal(isOnboardingAiDraftStart(onboardingDraft), true);
+  assert.equal(isOnboardingAiDraftStart(urlMarkedStart), false);
+  assert.equal(isOnboardingAiDraftStart(ordinaryTemplate), false);
+  assert.equal(isOnboardingAiDraftStart(manualCampaign), false);
 });
 
 

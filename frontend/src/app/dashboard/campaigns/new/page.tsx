@@ -1,6 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useLayoutEffect, useMemo } from "react";
+import {
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
@@ -13,6 +20,7 @@ import {
 import { ClickAwayListener, Collapse } from "@mui/material";
 import { InputAdornment } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
+import CloseIcon from "@mui/icons-material/Close";
 import {
   googlePerformanceGoalsByType,
   googleAppGoalOptionsBySubtype,
@@ -103,7 +111,13 @@ import { fetchCampaignTemplates } from "@/lib/campaign-template-api";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import CampaignTemplateBuilderGuidance from "@/features/campaign-template-picker/CampaignTemplateBuilderGuidance";
 import CampaignTemplatePersonalizationProvenance from "@/features/campaign-template-picker/CampaignTemplatePersonalizationProvenance";
-import { prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
+import { isOnboardingAiDraftStart, prepareTemplateHandoff, saveTemplateHandoff, resolveCampaignTemplate, type CampaignStart } from "@/features/campaign-template-picker/campaign-template-handoff";
+import {
+  readOnboardingCampaignAssetReferences,
+  resolveDefaultCampaignAssetReferences,
+  resolveOnboardingCampaignAssets,
+  shouldRunDefaultCampaignAssetSelection,
+} from "@/features/campaign-builder/onboarding-asset-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
@@ -2306,6 +2320,9 @@ type SavedAiDraftRun = {
   selectedProviders?: string[];
   aiCampaignDraft?: {
     blueprint?: Record<string, any>;
+    aiCreative?: {
+      campaignImageAssets?: unknown;
+    };
     providerDrafts?: {
       providers?: Partial<Record<"googleAds" | "metaAds", SavedAiProviderDraft>>;
     };
@@ -2425,7 +2442,15 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "metaInstagramPositions", m("adSets[0].placements.instagramPositions"));
   appendAiDraftParam(params, "metaAudienceNetworkPositions", m("adSets[0].placements.audienceNetworkPositions"));
   appendAiDraftParam(params, "metaMessengerPositions", m("adSets[0].placements.messengerPositions"));
-  return { kind: "legacy", params, creativeFormats: [] };
+  return {
+    kind: "legacy",
+    params,
+    creativeFormats: [],
+    onboardingAiDraft: true,
+    onboardingAssets: readOnboardingCampaignAssetReferences(
+      run.aiCampaignDraft?.aiCreative?.campaignImageAssets,
+    ),
+  };
 }
 
 function CampaignEntry({ search }: { search: string }) {
@@ -2612,6 +2637,7 @@ function CampaignBuilder({
   refresh: () => void;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
   const templateMetaLaunchPlan = start.kind === "restored"
     ? start.marketingPlaybook?.providerPlans.metaAds
     : undefined;
@@ -2813,7 +2839,7 @@ function CampaignBuilder({
   const [googleAppTargetRoas, setGoogleAppTargetRoas] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppTargetRoas);
   const [googleAppHeadlines, setGoogleAppHeadlines] = useState(prefill.googleHeadlines);
   const [googleAppDescriptions, setGoogleAppDescriptions] = useState(prefill.googleDescriptions);
-  const [googleAppImageUrls, setGoogleAppImageUrls] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppImageUrls);
+  const [googleAppImageUrls, setGoogleAppImageUrls] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppImageUrls);
   const [googleAppYoutubeVideoIds, setGoogleAppYoutubeVideoIds] =
     useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppYoutubeVideoIds);
   const [
@@ -2845,7 +2871,7 @@ function CampaignBuilder({
     useState<MetaBillingLookupState | null>(null);
   const [metaBillingLookupRetry, setMetaBillingLookupRetry] = useState(0);
   const [metaBidStrategy, setMetaBidStrategy] = useState<MetaBidStrategy>(
-    prefill.metaBidStrategy,
+    prefill?.metaBidStrategy,
   );
   const [metaBidAmount, setMetaBidAmount] = useState(prefill.metaBidAmount || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
   const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
@@ -2928,11 +2954,11 @@ function CampaignBuilder({
   // Google locks this setting when the PMax campaign is created. Default to enabled.
   const [pmaxBrandGuidelinesEnabled, setPmaxBrandGuidelinesEnabled] =
     useState(true);
-  const [pmaxPortraitImageUrl, setPmaxPortraitImageUrl] = useState("");
+  const [pmaxPortraitImageUrl, setPmaxPortraitImageUrl] = useState<string>("");
   const [pmaxYoutubeVideoIds, setPmaxYoutubeVideoIds] = useState("");
-  const [pmaxLogoUrl, setPmaxLogoUrl] = useState("");
-  const [pmaxLandscapeImageUrl, setPmaxLandscapeImageUrl] = useState("");
-  const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState("");
+  const [pmaxLogoUrl, setPmaxLogoUrl] = useState<string>("");
+  const [pmaxLandscapeImageUrl, setPmaxLandscapeImageUrl] = useState<string>("");
+  const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState<string>("");
   const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmaxSearchThemes || prefill.pmax?.searchThemes.join("\n") || "");
   const [pmaxAudienceResourceNames, setPmaxAudienceResourceNames] =
     useState("");
@@ -3057,8 +3083,8 @@ function CampaignBuilder({
   const [googleDisplayFinalUrl, setGoogleDisplayFinalUrl] = useState(prefill.googleFinalUrl || prefill.googleUrl);
   const [googleDisplayHeadlines, setGoogleDisplayHeadlines] = useState(prefill.googleHeadlines);
   const [googleDisplayDescriptions, setGoogleDisplayDescriptions] = useState(prefill.googleDescriptions);
-  const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);
-  const [googleDisplaySquareImageUrl, setGoogleDisplaySquareImageUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplaySquareImageUrl);
+  const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);
+  const [googleDisplaySquareImageUrl, setGoogleDisplaySquareImageUrl] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplaySquareImageUrl);
   const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
   const [googleDisplayBusinessName, setGoogleDisplayBusinessName] = useState(prefill.googleBusinessName);
   const [googleDemandGenFormat, setGoogleDemandGenFormat] = useState<
@@ -3071,13 +3097,13 @@ function CampaignBuilder({
     setGoogleDemandGenProductDescription,
   ] = useState(prefill.googleDescriptions.split("\n")[0]?.trim() ?? "");
   const [googleDemandGenProductLogoUrl, setGoogleDemandGenProductLogoUrl] =
-    useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenProductLogoUrl);
+    useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenProductLogoUrl);
   const [googleDemandGenProductGroupMode, setGoogleDemandGenProductGroupMode] =
     useState<"ALL_PRODUCTS" | "SELECTED_PRODUCTS">("ALL_PRODUCTS");
-  const [googleDemandGenLogoUrl, setGoogleDemandGenLogoUrl] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenLogoUrl);
+  const [googleDemandGenLogoUrl, setGoogleDemandGenLogoUrl] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenLogoUrl);
   const [googleDemandGenVideoIds, setGoogleDemandGenVideoIds] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenVideoIds);
   const [googleDemandGenCarouselCards, setGoogleDemandGenCarouselCards] =
-    useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenCarouselCards);
+    useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenCarouselCards);
 
   // Prototype workspace modules. These remain local mock data until backend APIs exist.
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("builder");
@@ -3230,11 +3256,16 @@ function CampaignBuilder({
   // Shared, authenticated Asset Library data; no seeded demo assets.
   const [assetLibrary, setAssetLibrary] = useState<CampaignLibraryAsset[]>([]);
   const [assetLibraryLoading, setAssetLibraryLoading] = useState(false);
+  const [assetLibraryLoadComplete, setAssetLibraryLoadComplete] = useState(false);
   const [assetLibraryError, setAssetLibraryError] = useState("");
+  const [onboardingAssetAttachmentDone, setOnboardingAssetAttachmentDone] = useState(false);
   const [assetLibraryPreviewUrls, setAssetLibraryPreviewUrls] = useState<Record<string, string>>({});
   const [assetLibraryPreviewFailures, setAssetLibraryPreviewFailures] = useState<Record<string, boolean>>({});
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
   const [assetNotice, setAssetNotice] = useState("");
+  const [campaignAssetSelectionNotice, setCampaignAssetSelectionNotice] = useState("");
+  const [campaignAssetSelectionWarning, setCampaignAssetSelectionWarning] = useState(false);
+  const [defaultAssetSelectionDone, setDefaultAssetSelectionDone] = useState(false);
   const [reviewingAssetIds, setReviewingAssetIds] = useState<string[]>([]);
   const [assetLibraryFilter, setAssetLibraryFilter] = useState<
     "ALL" | "IMAGE" | "VIDEO" | "LOGO" | "TEXT"
@@ -5331,6 +5362,7 @@ function CampaignBuilder({
     if (!isLoaded) return;
     if (!isSignedIn) {
       setAssetLibrary([]);
+      setAssetLibraryLoadComplete(true);
       return;
     }
 
@@ -5338,6 +5370,7 @@ function CampaignBuilder({
     const loadAssets = async () => {
       try {
         setAssetLibraryLoading(true);
+        setAssetLibraryLoadComplete(false);
         setAssetLibraryError("");
         const token = await getToken();
         if (!token)
@@ -5360,11 +5393,65 @@ function CampaignBuilder({
             `Asset Library request failed (${response.status}).`,
           );
         }
-        const rows = Array.isArray(payload?.assets)
+        let rows = Array.isArray(payload?.assets)
           ? payload.assets
           : Array.isArray(payload?.data?.assets)
             ? payload.data.assets
             : [];
+        const onboardingAssetIds = new Set(
+          start.kind === "legacy"
+            ? (start.onboardingAssets ?? []).map((reference) => reference.assetId)
+            : [],
+        );
+        let totalPages = Number(
+          payload?.pagination?.totalPages ?? payload?.data?.pagination?.totalPages ?? 1,
+        );
+        for (
+          let page = 2;
+          !cancelled &&
+          page <= totalPages &&
+          [...onboardingAssetIds].some(
+            (assetId) => !rows.some((row: any) => row?.id === assetId),
+          );
+          page += 1
+        ) {
+          const pageResponse = await fetch(
+            `${API_BASE_URL}/api/assets?page=${page}&pageSize=100`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/json",
+              },
+              cache: "no-store",
+            },
+          );
+          const pagePayload = await pageResponse.json().catch(() => null);
+          if (!pageResponse.ok || pagePayload?.success === false) {
+            throw new Error(
+              pagePayload?.message ||
+              `Asset Library request failed (${pageResponse.status}).`,
+            );
+          }
+          const pageRows = Array.isArray(pagePayload?.assets)
+            ? pagePayload.assets
+            : Array.isArray(pagePayload?.data?.assets)
+              ? pagePayload.data.assets
+              : [];
+          rows = [
+            ...rows,
+            ...pageRows.filter(
+              (row: any) =>
+                onboardingAssetIds.has(row?.id) &&
+                !rows.some((existing: any) => existing?.id === row?.id),
+            ),
+          ];
+          totalPages = Number(
+            pagePayload?.pagination?.totalPages ??
+              pagePayload?.data?.pagination?.totalPages ??
+              totalPages,
+          );
+        }
+        if (cancelled) return;
         const mapped: CampaignLibraryAsset[] = rows
           .filter((row: any) => row && typeof row.id === "string")
           .map((row: any) => ({
@@ -5424,6 +5511,7 @@ function CampaignBuilder({
       } finally {
         if (!cancelled) {
           setAssetLibraryLoading(false);
+          setAssetLibraryLoadComplete(true);
         }
       }
     };
@@ -5431,7 +5519,242 @@ function CampaignBuilder({
     return () => {
       cancelled = true;
     };
-  }, [getToken, isLoaded, isSignedIn]);
+  }, [getToken, isLoaded, isSignedIn, start]);
+
+  useEffect(() => {
+    if (
+      !isOnboardingAiDraftStart(start) ||
+      onboardingAssetAttachmentDone ||
+      !assetLibraryLoadComplete
+    ) {
+      return;
+    }
+
+    const references = start.kind === "legacy" ? start.onboardingAssets ?? [] : [];
+    if (references.length === 0) {
+      setOnboardingAssetAttachmentDone(true);
+      return;
+    }
+    if (assetLibraryError) {
+      setCampaignAssetSelectionWarning(true);
+      setCampaignAssetSelectionNotice(
+        `The onboarding draft's generated images could not be attached because the Asset Library failed to load: ${assetLibraryError} Reload Campaign Builder to retry.`,
+      );
+      setOnboardingAssetAttachmentDone(true);
+      return;
+    }
+
+    const resolved = resolveOnboardingCampaignAssets(
+      references,
+      assetLibrary,
+      metaCreativeFormat,
+    );
+    const assignmentUpdates: Record<string, CampaignCreativeTargetReference> = {};
+    for (const { reference, asset } of resolved.accepted) {
+      assignmentUpdates[asset.id] = {
+        generationId: `asset-library-${asset.id}`,
+        capabilityId: reference.capabilityId,
+        ...(reference.targetId ? { targetId: reference.targetId } : {}),
+        requirementId: reference.requirementId,
+        role: reference.role,
+        assetIndex: reference.assetIndex,
+        platform: reference.platform,
+      };
+    }
+    const attachedAssetIds = resolved.accepted.map(({ asset }) => asset.id);
+    setCampaignAssetAssignments((current) => ({
+      ...current,
+      ...assignmentUpdates,
+    }));
+    setAttachedCreativeAssetIds((current) => [
+      ...new Set([...current, ...attachedAssetIds]),
+    ]);
+    if (resolved.metaSingleImage) {
+      setMetaCreativeImageAssetId(resolved.metaSingleImage);
+      setMetaCreativeImageUrl("");
+    }
+    if (resolved.metaCarouselCards.length > 0) {
+      setMetaCarouselCardAssets(
+        resolved.metaCarouselCards.map(({ assetId, headline }) => ({
+          assetId,
+          headline,
+        })),
+      );
+    }
+
+    const attachedCount = new Set(attachedAssetIds).size;
+    const rejectedCount = resolved.rejected.length;
+    setCampaignAssetSelectionWarning(rejectedCount > 0);
+    setCampaignAssetSelectionNotice(
+      rejectedCount
+        ? `${attachedCount} onboarding-generated image(s) were attached. ${rejectedCount} saved image reference(s) could not be matched to a valid, compatible Asset Library item; open the Asset Library to review or replace them.`
+        : `${attachedCount} onboarding-generated image(s) were attached from your Asset Library. They remain private AdSyntra assets and will be uploaded to the selected provider account during campaign execution.`,
+    );
+    if (rejectedCount) {
+      setAssetLibraryOpen(true);
+      setAssetNotice(
+        `${rejectedCount} onboarding-generated image(s) could not be attached because they are missing, incompatible, or no longer enabled for the campaign platform.`,
+      );
+    }
+    setOnboardingAssetAttachmentDone(true);
+  }, [
+    assetLibrary,
+    assetLibraryError,
+    assetLibraryLoadComplete,
+    metaCreativeFormat,
+    onboardingAssetAttachmentDone,
+    start,
+  ]);
+
+  useEffect(() => {
+    if (
+      !shouldRunDefaultCampaignAssetSelection(
+        isOnboardingAiDraft,
+        onboardingAssetAttachmentDone,
+      ) ||
+      !assetLibraryLoadComplete ||
+      step !== 4 ||
+      defaultAssetSelectionDone
+    ) {
+      return;
+    }
+
+    setDefaultAssetSelectionDone(true);
+    if (assetLibraryError) {
+      setCampaignAssetSelectionWarning(true);
+      setCampaignAssetSelectionNotice(
+        `Default asset selection could not run because the Asset Library failed to load: ${assetLibraryError} Reload Campaign Builder to retry.`,
+      );
+      return;
+    }
+
+    const proposedReferences = resolveDefaultCampaignAssetReferences(
+      assetLibrary,
+      {
+        platforms: selectedPlatforms.filter(
+          (platform): platform is "googleAds" | "metaAds" =>
+            platform === "googleAds" || platform === "metaAds",
+        ),
+        googleCampaignType,
+        googleDemandGenFormat,
+        metaCreativeFormat,
+        metaDestinationType,
+      },
+    );
+    const references = proposedReferences.filter((reference) => {
+      const hasAttachedRequirement = Object.entries(campaignAssetAssignments).some(
+        ([assetId, assignment]) =>
+          attachedCreativeAssetIds.includes(assetId) &&
+          assignment.platform === reference.platform &&
+          assignment.capabilityId === reference.capabilityId &&
+          assignment.requirementId === reference.requirementId,
+      );
+      if (hasAttachedRequirement) return false;
+      if (
+        reference.capabilityId === "meta-single-image" &&
+        (metaCreativeImageAssetId || metaCreativeImageUrl.trim())
+      ) {
+        return false;
+      }
+      if (
+        reference.capabilityId === "meta-carousel" &&
+        metaCarouselCardAssets.length > 0
+      ) {
+        return false;
+      }
+      if (
+        reference.capabilityId === "google-display-responsive-display" &&
+        ((reference.requirementId === "google-display-landscape-images" &&
+          googleDisplayImageUrl.trim()) ||
+          (reference.requirementId === "google-display-square-images" &&
+            googleDisplaySquareImageUrl.trim()))
+      ) {
+        return false;
+      }
+      if (
+        reference.capabilityId === "google-demand-gen-carousel" &&
+        googleDemandGenCarouselCards.trim()
+      ) {
+        return false;
+      }
+      return true;
+    });
+    const resolved = resolveOnboardingCampaignAssets(
+      references,
+      assetLibrary,
+      metaCreativeFormat,
+    );
+    const assignmentUpdates: Record<string, CampaignCreativeTargetReference> = {};
+    for (const { reference, asset } of resolved.accepted) {
+      assignmentUpdates[asset.id] = {
+        generationId: `asset-library-${asset.id}`,
+        capabilityId: reference.capabilityId,
+        requirementId: reference.requirementId,
+        role: reference.role,
+        assetIndex: reference.assetIndex,
+        platform: reference.platform,
+      };
+    }
+    const attachedAssetIds = resolved.accepted.map(({ asset }) => asset.id);
+    setCampaignAssetAssignments((current) => ({
+      ...current,
+      ...assignmentUpdates,
+    }));
+    setAttachedCreativeAssetIds((current) => [
+      ...new Set([...current, ...attachedAssetIds]),
+    ]);
+    if (!metaCreativeImageAssetId && resolved.metaSingleImage) {
+      setMetaCreativeImageAssetId(resolved.metaSingleImage);
+      setMetaCreativeImageUrl("");
+    }
+    if (
+      metaCarouselCardAssets.length === 0 &&
+      resolved.metaCarouselCards.length > 0
+    ) {
+      setMetaCarouselCardAssets(
+        resolved.metaCarouselCards.map(({ assetId, headline }) => ({
+          assetId,
+          headline,
+        })),
+      );
+    }
+    if (attachedAssetIds.length > 0) {
+      setCampaignAssetSelectionWarning((current) =>
+        isOnboardingAiDraft ? current : false,
+      );
+      setCampaignAssetSelectionNotice((current) =>
+        isOnboardingAiDraft && current
+          ? current
+          : `${new Set(attachedAssetIds).size} compatible image asset(s) were selected by default from your Asset Library. Review the selections or remove any with the × control.`,
+      );
+    } else if (!(isOnboardingAiDraft && attachedCreativeAssetIds.length > 0)) {
+      setCampaignAssetSelectionWarning(true);
+      setCampaignAssetSelectionNotice(
+        "No compatible saved assets were found for this campaign draft. Add private images to the Asset Library with the required aspect ratios and enable them for the selected platform.",
+      );
+    }
+  }, [
+    assetLibrary,
+    assetLibraryError,
+    assetLibraryLoadComplete,
+    attachedCreativeAssetIds,
+    campaignAssetAssignments,
+    defaultAssetSelectionDone,
+    googleCampaignType,
+    googleDemandGenCarouselCards,
+    googleDemandGenFormat,
+    googleDisplayImageUrl,
+    googleDisplaySquareImageUrl,
+    isOnboardingAiDraft,
+    metaCarouselCardAssets.length,
+    metaCreativeFormat,
+    metaCreativeImageAssetId,
+    metaCreativeImageUrl,
+    metaDestinationType,
+    onboardingAssetAttachmentDone,
+    selectedPlatforms,
+    step,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -10875,9 +11198,7 @@ function CampaignBuilder({
       | "google-display"
       | "google-display-square"
       | "demand-gen"
-      | "app-image"
-      | "google-display"
-      | "google-display-square",
+      | "app-image",
   ) => {
     const isGoogleDisplayTarget =
       target === "google-display" || target === "google-display-square";
@@ -11188,20 +11509,6 @@ function CampaignBuilder({
         }
         break;
 
-      case "google-display":
-        if (isImage && validRatio(["1.91:1", "16:9"])) {
-          setGoogleDisplayImageUrl(asset.url);
-          applied = true;
-        }
-        break;
-
-      case "google-display-square":
-        if (isImage && validRatio(["1:1"])) {
-          setGoogleDisplaySquareImageUrl(asset.url);
-          applied = true;
-        }
-        break;
-
       case "demand-gen":
         if (!isImage) break;
 
@@ -11260,6 +11567,60 @@ function CampaignBuilder({
 
     setWorkspaceView("builder");
     markStepReached(4);
+    clearPreview();
+  };
+
+  const removeAttachedLibraryAsset = (asset: CampaignLibraryAsset) => {
+    const assetUrls = new Set(
+      [asset.url, asset.contentUrl].filter(
+        (value): value is string => Boolean(value),
+      ),
+    );
+    const clearMatchingUrl = (
+      setter: Dispatch<SetStateAction<string>>,
+    ) => setter((current) => assetUrls.has(current) ? "" : current);
+
+    setAttachedCreativeAssetIds((current) =>
+      current.filter((assetId) => assetId !== asset.id),
+    );
+    setCampaignAssetAssignments((current) => {
+      const remaining = { ...current };
+      delete remaining[asset.id];
+      return remaining;
+    });
+    setMetaCreativeImageAssetId((current) =>
+      current === asset.id ? null : current,
+    );
+    setMetaCreativeImageUrl((current) =>
+      assetUrls.has(current) ? "" : current,
+    );
+    setMetaCarouselCardAssets((current) =>
+      current.filter((card) => card.assetId !== asset.id),
+    );
+    clearMatchingUrl(setPmaxLogoUrl);
+    clearMatchingUrl(setPmaxLandscapeImageUrl);
+    clearMatchingUrl(setPmaxSquareImageUrl);
+    clearMatchingUrl(setPmaxPortraitImageUrl);
+    clearMatchingUrl(setGoogleDisplayImageUrl);
+    clearMatchingUrl(setGoogleDisplaySquareImageUrl);
+    clearMatchingUrl(setGoogleDemandGenLogoUrl);
+    clearMatchingUrl(setGoogleDemandGenProductLogoUrl);
+    setGoogleDemandGenCarouselCards((current) =>
+      current
+        .split(/\r?\n/)
+        .filter((line) => !assetUrls.has(line.split("|")[1]?.trim() ?? ""))
+        .join("\n"),
+    );
+    setGoogleAppImageUrls((current) =>
+      current
+        .split(/[\n,]+/)
+        .map((value) => value.trim())
+        .filter((value) => value && !assetUrls.has(value))
+        .join("\n"),
+    );
+    setAssetNotice(
+      `${asset.name} was detached from this campaign. It remains in your Asset Library.`,
+    );
     clearPreview();
   };
 
@@ -13327,7 +13688,7 @@ function CampaignBuilder({
         setMetaCallToAction(variation.callToAction);
       if (pack?.format === "CAROUSEL" && pack.carouselCards?.length) {
         setMetaCreativeFormat("CAROUSEL");
-        setMetaCarouselCards(
+        setMetaCarouselCardAssets(
           pack.carouselCards
             .map(
               (card) =>
@@ -13458,6 +13819,15 @@ function CampaignBuilder({
           </p>
         </div>
       </Paper>
+
+      {campaignAssetSelectionNotice && (
+        <Alert
+          severity={campaignAssetSelectionWarning ? "warning" : "success"}
+          sx={{ mt: 2, borderRadius: 2 }}
+        >
+          {campaignAssetSelectionNotice}
+        </Alert>
+      )}
 
       {templateMarketingPlaybook && (
         <CampaignTemplateBuilderGuidance playbook={templateMarketingPlaybook} />
@@ -17509,10 +17879,11 @@ function CampaignBuilder({
 
       {step === 4 && (
         <>
-          <section
-            id="ai-creative-panel"
-            className="mt-6 space-y-5 rounded-2xl border border-violet-200 bg-white p-6"
-          >
+          {!isOnboardingAiDraft && (
+            <section
+              id="ai-creative-panel"
+              className="mt-6 space-y-5 rounded-2xl border border-violet-200 bg-white p-6"
+            >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
@@ -18355,7 +18726,8 @@ function CampaignBuilder({
                   </div>
                 );
               })()}
-          </section>
+            </section>
+          )}
 
           <Dialog
             open={assetLibraryOpen}
@@ -18537,6 +18909,28 @@ function CampaignBuilder({
                           <span className="absolute left-3 top-3 rounded-full border border-white/70 bg-white/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-600 shadow-sm">
                             {asset.kind === "LOGO" ? "Logo" : "Image"}
                           </span>
+                          {attachedCreativeAssetIds.includes(asset.id) && (
+                            <IconButton
+                              size="small"
+                              aria-label={`Remove ${asset.name} from this campaign`}
+                              title="Remove from campaign"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                removeAttachedLibraryAsset(asset);
+                              }}
+                              sx={{
+                                position: "absolute",
+                                top: 8,
+                                right: 8,
+                                bgcolor: "rgba(255,255,255,0.94)",
+                                color: "error.main",
+                                boxShadow: 1,
+                                "&:hover": { bgcolor: "#fff1f2" },
+                              }}
+                            >
+                              <CloseIcon fontSize="small" />
+                            </IconButton>
+                          )}
                         </div>
                       ) : (
                         <div className="flex aspect-[4/3] items-center justify-center border-b border-slate-100 bg-gradient-to-br from-slate-50 to-slate-100 text-sm font-semibold text-slate-500">

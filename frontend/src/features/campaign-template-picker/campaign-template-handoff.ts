@@ -7,6 +7,7 @@ import type {
   CampaignTemplatePersonalizationData,
   CampaignTemplateMarketingPlaybook,
 } from "./campaign-template-picker.types";
+import type { OnboardingCampaignAssetReference } from "../campaign-builder/onboarding-asset-handoff";
 
 /**
  * Restores prefill fields stored outside the URL by Template Finder.
@@ -422,7 +423,13 @@ export function templateHandoffKey(id: string): string {
 export type CampaignStart =
   | { kind: "manual"; params: URLSearchParams }
   | { kind: "invalid"; message: string }
-  | { kind: "legacy"; params: URLSearchParams; creativeFormats: CampaignCreativeFormatSummary[] }
+  | {
+      kind: "legacy";
+      params: URLSearchParams;
+      creativeFormats: CampaignCreativeFormatSummary[];
+      onboardingAiDraft?: boolean;
+      onboardingAssets?: OnboardingCampaignAssetReference[];
+    }
   | {
       kind: "restored";
       params: URLSearchParams;
@@ -431,6 +438,10 @@ export type CampaignStart =
       creativeFormats: CampaignCreativeFormatSummary[];
       marketingPlaybook?: CampaignTemplateMarketingPlaybook;
     };
+
+export function isOnboardingAiDraftStart(start: CampaignStart): boolean {
+  return start.kind === "legacy" && start.onboardingAiDraft === true;
+}
 
 export function resolveCampaignTemplate(
   search: string,

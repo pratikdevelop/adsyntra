@@ -361,7 +361,10 @@ test("targeting refinement sends only active evidence and changes only targeting
   assert.match(prompts.system, /concrete, high-intent search keyword phrase candidates/i);
   assert.match(prompts.system, /operationalServiceAreasForSuggestionsOnly may be proposed as unconfirmed location suggestions/i);
   assert.match(prompts.user, /operationalServiceAreasForSuggestionsOnly/);
-  assert.match(prompts.user, /Indore, Bhopal/);
+  assert.deepEqual(
+    (payload.businessContext as Record<string, unknown>).operationalServiceAreasForSuggestionsOnly,
+    ["Bhopal", "Indore"],
+  );
   assert.doesNotMatch(prompts.user, /old-site-/);
   assert.ok(estimateGroqInputTokens(prompts.system, prompts.user) < 5_400);
 });

@@ -3579,10 +3579,15 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                             "Google Demand Gen multi-asset ads require at least one landscape or square image.",
                         );
                     }
-                    if (format === "CAROUSEL" &&
-                        carouselCardRefs.length + existingCarouselCardResourceNames.length < 2) {
+                    const selectedCarouselCardCount =
+                        carouselCardRefs.length + existingCarouselCardResourceNames.length;
+                    if (format === "CAROUSEL" && (
+                        selectedCarouselCardCount > 10 ||
+                        selectedCarouselCardCount === 1 ||
+                        (!execution.validateOnly && selectedCarouselCardCount < 2)
+                    )) {
                         throw new CampaignRequestValidationError(
-                            "Google Demand Gen carousel ads require at least two carousel card assets.",
+                            "Google Demand Gen carousel live creation requires 2–10 cards. Validate-only preflight may omit all cards, but a single card is invalid.",
                         );
                     }
 

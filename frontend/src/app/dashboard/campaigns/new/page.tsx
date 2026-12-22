@@ -8042,9 +8042,6 @@ function CampaignBuilder({
               assignment.capabilityId === "google-demand-gen-single-image" &&
               assignment.requirementId === requirementId;
           }).length;
-        const attachedDemandGenImages =
-          getAttachedDemandGenImageCount("google-demand-gen-landscape-images") +
-          getAttachedDemandGenImageCount("google-demand-gen-square-images");
         const attachedDemandGenLandscapeCount =
           getAttachedDemandGenImageCount("google-demand-gen-landscape-images");
         const attachedDemandGenSquareCount =

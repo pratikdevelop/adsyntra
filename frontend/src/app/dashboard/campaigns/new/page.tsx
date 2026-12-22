@@ -8041,6 +8041,18 @@ function CampaignBuilder({
             assignment.capabilityId === "google-demand-gen-single-image" &&
             ["google-demand-gen-landscape-images", "google-demand-gen-square-images"].includes(assignment.requirementId);
         });
+        const attachedDemandGenMarketingImageCount = assetLibrary.filter((asset) => {
+          if (!attachedCreativeAssetIds.includes(asset.id)) return false;
+          const assignment = campaignAssetAssignments[asset.id];
+          return assignment?.platform === "googleAds" &&
+            assignment.capabilityId === "google-demand-gen-single-image" &&
+            [
+              "google-demand-gen-landscape-images",
+              "google-demand-gen-square-images",
+              "google-demand-gen-portrait-images",
+              "google-demand-gen-tall-portrait-images",
+            ].includes(assignment.requirementId);
+        }).length;
         const attachedDemandGenCarouselCards = assetLibrary.filter((asset) => {
           if (!attachedCreativeAssetIds.includes(asset.id)) return false;
           const assignment = campaignAssetAssignments[asset.id];
@@ -8055,7 +8067,7 @@ function CampaignBuilder({
           const marketingImageCount =
             googleDemandGenLandscapeImageResources.length +
             googleDemandGenSquareImageResources.length +
-            attachedDemandGenImages.length;
+            attachedDemandGenMarketingImageCount;
           if (
             !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
             !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90) ||
@@ -8072,9 +8084,13 @@ function CampaignBuilder({
         } else if (googleDemandGenFormat === "VIDEO_RESPONSIVE") {
           const headlines = googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean);
           const descriptions = googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean);
-          const youtubeVideoCount = googleDemandGenVideoResources.length +
-            googleDemandGenVideoIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean).length;
+          const manualYoutubeVideoIds = googleDemandGenVideoIds
+            .split(/[\n,]+/)
+            .map((item) => item.trim())
+            .filter(Boolean);
+          const youtubeVideoCount = googleDemandGenVideoResources.length + manualYoutubeVideoIds.length;
           if (
+            manualYoutubeVideoIds.some((videoId) => !/^[A-Za-z0-9_-]{11}$/.test(videoId)) ||
             (executionMode === "LIVE" && youtubeVideoCount < 1) || youtubeVideoCount > 10 ||
             !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
             !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90)

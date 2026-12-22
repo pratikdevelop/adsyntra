@@ -331,6 +331,28 @@ test("section recommendations preserve advertiser copy, account binding, and unr
   assert.deepEqual(fieldByPath(refreshed, "keywords.themes").value, ["Updated targeting theme"]);
 });
 
+test("AI language lookup suggestions are prefilled but remain pending advertiser confirmation", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true, campaignType: "DISPLAY", businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS", creativeApproach: "RESPONSIVE_DISPLAY",
+    rationale: "Language lookup confirmation fixture.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const base = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const suggested = applyProviderDraftLookupOptions(base, [{
+    fieldPath: "languages",
+    options: [{ value: "languageConstants/1000", label: "English · en" }],
+    defaultValue: ["languageConstants/1000"],
+    requiresConfirmation: true,
+  }]);
+  const language = fieldByPath(suggested, "languages");
+  assert.deepEqual(language.value, ["languageConstants/1000"]);
+  assert.equal(language.state, "RESOLVED");
+  assert.equal(language.requiresConfirmation, true);
+});
+
 test("suggests provider-length PMax headlines and keeps overlong advertiser edits invalid", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

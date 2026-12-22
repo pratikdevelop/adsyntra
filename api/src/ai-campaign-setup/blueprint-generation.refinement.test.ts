@@ -344,6 +344,9 @@ test("targeting refinement sends only active evidence and changes only targeting
   assert.equal(request.max_completion_tokens, 1_800);
   assert.ok(generated.blueprint.research.sources.some((source) => source.id === oldSources[0]!.id));
   assert.equal(generated.blueprint.targeting.keywordThemes[0], "Refined audience intent");
+  const prompts = bodyPrompts(capturedBody as Record<string, unknown>);
+  assert.match(prompts.system, /concrete, high-intent search keyword phrase candidates/i);
+  assert.match(prompts.system, /operational service areas may be proposed only as unconfirmed location suggestions/i);
   assertOnlyRefinedSectionChanged(generated.blueprint, original, "targeting");
   assert.equal(diagnostics?.section, "targeting");
   assert.equal(diagnostics?.activeEvidenceSourceCount, activeIds.length);

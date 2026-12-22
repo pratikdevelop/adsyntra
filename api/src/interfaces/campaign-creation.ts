@@ -233,7 +233,7 @@ export type GoogleAdsPerformanceMaxBrandGuidelineFont =
  */
 export interface GoogleAdsPerformanceMaxBrandingInput {
     businessName: string;
-    logoAssetResourceNames: string[];
+    logoAssetResourceNames?: string[];
     landscapeLogoAssetResourceNames?: string[];
     mainColor?: string;
     accentColor?: string;
@@ -716,7 +716,7 @@ export interface CreateGoogleAdsDemandGenCarouselAdInput {
     finalUrl: string;
 
     businessName: string;
-    logoAssetResourceName: string;
+    logoAssetResourceName?: string;
 
     headline: string;
     description: string;

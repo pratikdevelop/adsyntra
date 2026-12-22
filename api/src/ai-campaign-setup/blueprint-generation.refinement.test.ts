@@ -214,10 +214,7 @@ test("budget, currency, contact and address changes are unrelated while service 
 
   assert.notEqual(targetingBefore.metadata.fingerprint, targetingAfter.metadata.fingerprint);
   assert.equal(messagingBefore.metadata.fingerprint, messagingAfter.metadata.fingerprint);
-  assert.match(
-    targetingAfter.profileContext.operationalServiceAreasForSuggestionsOnly as string[],
-    /France/,
-  );
+  assert.ok((targetingAfter.profileContext.operationalServiceAreasForSuggestionsOnly as string[]).includes("France"));
 });
 
 test("targeting snapshots include explicit campaign locations but messaging snapshots do not", async () => {

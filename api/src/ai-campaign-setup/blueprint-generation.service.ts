@@ -281,6 +281,10 @@ function profileContextForSection(
         .map((location) => normalizedText(location))
         .filter(Boolean)
         .sort((left, right) => left.localeCompare(right)),
+      operationalServiceAreasForSuggestionsOnly: [...(profile.serviceAreas ?? [])]
+        .map((location) => normalizedText(location))
+        .filter(Boolean)
+        .sort((left, right) => left.localeCompare(right)),
       websiteUrl: comparableWebsiteUrl(profile.websiteUrl ?? null) ?? "",
     };
   }

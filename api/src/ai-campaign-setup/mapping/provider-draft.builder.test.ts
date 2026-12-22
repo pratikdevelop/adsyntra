@@ -331,6 +331,28 @@ test("section recommendations preserve advertiser copy, account binding, and unr
   assert.deepEqual(fieldByPath(refreshed, "keywords.themes").value, ["Updated targeting theme"]);
 });
 
+test("AI language lookup suggestions are prefilled but remain pending advertiser confirmation", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true, campaignType: "DISPLAY", businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS", creativeApproach: "RESPONSIVE_DISPLAY",
+    rationale: "Language lookup confirmation fixture.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const base = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const suggested = applyProviderDraftLookupOptions(base, [{
+    fieldPath: "languages",
+    options: [{ value: "languageConstants/1000", label: "English · en" }],
+    defaultValue: ["languageConstants/1000"],
+    requiresConfirmation: true,
+  }]);
+  const language = fieldByPath(suggested, "languages");
+  assert.deepEqual(language.value, ["languageConstants/1000"]);
+  assert.equal(language.state, "RESOLVED");
+  assert.equal(language.requiresConfirmation, true);
+});
+
 test("suggests provider-length PMax headlines and keeps overlong advertiser edits invalid", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {
@@ -844,6 +866,34 @@ test("changing the selected account invalidates previously resolved provider-own
   assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").value, null);
   assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").state, "LOOKUP_PENDING");
   assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").blocking, true);
+});
+
+test("Demand Gen format requires only its matching provider-owned creative assets", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "DEMAND_GEN",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "MULTI_ASSET",
+    rationale: "Demand Gen asset requirement fixture.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const landscape = fieldByPath(draft, "adCreativeDraft.marketingImageAssetResourceNames");
+  const square = fieldByPath(draft, "adCreativeDraft.squareMarketingImageAssetResourceNames");
+  const video = fieldByPath(draft, "adCreativeDraft.youtubeVideoAssetResourceNames");
+  const carousel = fieldByPath(draft, "adCreativeDraft.carouselCardAssetResourceNames");
+
+  assert.equal(landscape.required, true);
+  assert.equal(landscape.appliesWhen?.equals, "MULTI_ASSET");
+  assert.equal(square.required, true);
+  assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
+  assert.equal(video.required, true);
+  assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
+  assert.equal(carousel.required, true);
+  assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
 });
 
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {

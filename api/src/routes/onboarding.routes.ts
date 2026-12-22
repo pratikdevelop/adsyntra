@@ -378,6 +378,10 @@ function applyBlueprintSectionToProviderDraft(
         : blueprint.strategy.keywordThemes;
       if (hasField("campaign.targeting.locations")) defaults["campaign.targeting.locations"] = locationProposals;
       if (hasField("keywords.themes")) defaults["keywords.themes"] = keywordThemes;
+      // Targeting refinement must refresh executable Search keyword candidates too.
+      // applyProviderDraftRecommendations preserves advertiser-authored USER_INPUT values.
+      if (hasField("keywords.positive") && keywordThemes.length) defaults["keywords.positive"] = keywordThemes.slice(0, 20);
+      if (hasField("keywords.matchType") && keywordThemes.length) defaults["keywords.matchType"] = "PHRASE";
       if (hasField("keywords.negativeThemes")) defaults["keywords.negativeThemes"] = blueprint.strategy.negativeKeywordThemes;
       if (hasField("adGroup.audienceThemes")) defaults["adGroup.audienceThemes"] = blueprint.targeting.audienceThemes.length
         ? blueprint.targeting.audienceThemes
@@ -440,6 +444,38 @@ function applyBlueprintSectionToProviderDraft(
   return applyProviderDraftRecommendations(draft, defaults);
 }
 
+const LANGUAGE_NAME_ALIASES: Record<string, string[]> = {
+  en: ["english"], hi: ["hindi"], bn: ["bengali"], ta: ["tamil"], te: ["telugu"],
+  mr: ["marathi"], gu: ["gujarati"], kn: ["kannada"], ml: ["malayalam"], pa: ["punjabi"],
+  es: ["spanish"], fr: ["french"], de: ["german"], pt: ["portuguese"], ar: ["arabic"],
+  zh: ["chinese"], ja: ["japanese"], ko: ["korean"], it: ["italian"], ru: ["russian"],
+};
+
+function suggestedLanguageOptionValues(
+  languageCodes: string[],
+  options: Array<{ value: string; label: string }>,
+): string[] {
+  const selected = new Set<string>();
+  for (const rawCode of languageCodes) {
+    const code = rawCode.trim().toLowerCase();
+    if (!code) continue;
+    const hints = [code, ...(LANGUAGE_NAME_ALIASES[code] ?? [])];
+    const matches = options.filter((option) => {
+      const label = option.label.toLowerCase();
+      return hints.some((hint) =>
+        label === hint ||
+        label.startsWith(hint + " ") ||
+        label.startsWith(hint + " (") ||
+        label.includes(" · " + hint) ||
+        label.includes("(" + hint + ")"),
+      );
+    });
+    // Ambiguous or unavailable provider values stay unselected for user review.
+    if (matches.length === 1) selected.add(matches[0]!.value);
+  }
+  return [...selected];
+}
+
 async function enrichSelectedAccountDraft(
   userId: string,
   provider: "googleAds" | "metaAds",
@@ -482,6 +518,7 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
+    const suggestedGoogleLanguages = suggestedLanguageOptionValues(blueprint.targeting.languageCodes, languageOptions);
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
     const pmaxAudienceSignalOptions = pmaxAudiences
@@ -544,7 +581,7 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
-      { fieldPath: "languages", options: languageOptions, defaultValue: [], autoSelectSingle: false, note: "Targetable language constants returned by the selected Google Ads customer. Select only languages the advertiser intends to target." },
+      { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: "Targetable language constants returned by the selected Google Ads customer. AI suggestions are prefilled only when a unique provider option matches an evidenced language; confirm before use." },
     ]);
     return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget);
   }
@@ -595,6 +632,7 @@ async function enrichSelectedAccountDraft(
       ),
     )),
   ]);
+  const suggestedMetaLanguages = suggestedLanguageOptionValues(blueprint.targeting.languageCodes, localeOptions);
   const flexibleSpecOptions = detailedTargetingResults
     .flatMap((result) => result?.results ?? [])
     .filter((item) => ["interests", "behaviors"].includes(item.targetingField) && /^\d+$/.test(item.id))
@@ -638,7 +676,7 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
     { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed included locations. Review exact geography before selection." },
     { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed exclusions. Review exact geography before selection." },
-    { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: [], autoSelectSingle: false, note: "Locale IDs returned by Meta adlocale targeting search. Select intended languages; IDs are converted to numeric provider locale IDs for the Ad Set DTO." },
+    { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: suggestedMetaLanguages, autoSelectSingle: false, requiresConfirmation: suggestedMetaLanguages.length > 0, note: "Locale IDs returned by Meta adlocale targeting search. AI suggestions are prefilled only when a unique provider option matches an evidenced language; confirm before use." },
     { fieldPath: "adSets[0].targeting.flexibleSpec", options: flexibleSpecOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-returned interests and behaviors based on reviewed audience themes. Select only relevant, policy-eligible options; demographic/protected categories are not suggested here." },
     { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },
     { fieldPath: "adSets[0].targeting.excludedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for exclusion." },

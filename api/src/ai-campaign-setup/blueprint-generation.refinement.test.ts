@@ -192,9 +192,9 @@ test("unchanged context reuses its stable source and preserves historical eviden
   );
 });
 
-test("unrelated budget, currency, contact, address, and service-area changes do not alter section fingerprints", async () => {
+test("budget, currency, contact and address changes are unrelated while service areas affect targeting suggestions only", async () => {
   const original = profileFixture();
-  const unrelatedChanges = profileFixture({
+  const changedProfile = profileFixture({
     monthlyAdBudget: 9000,
     currency: "EUR",
     businessEmail: "different@example.com",
@@ -207,11 +207,14 @@ test("unrelated budget, currency, contact, address, and service-area changes do 
   });
   const blueprint = blueprintFixture();
 
-  for (const section of ["targeting", "messaging"] as const) {
-    const before = await prepareAiCampaignSectionRefinementContext(original, blueprint, section);
-    const after = await prepareAiCampaignSectionRefinementContext(unrelatedChanges, blueprint, section);
-    assert.equal(before.metadata.fingerprint, after.metadata.fingerprint);
-  }
+  const targetingBefore = await prepareAiCampaignSectionRefinementContext(original, blueprint, "targeting");
+  const targetingAfter = await prepareAiCampaignSectionRefinementContext(changedProfile, blueprint, "targeting");
+  const messagingBefore = await prepareAiCampaignSectionRefinementContext(original, blueprint, "messaging");
+  const messagingAfter = await prepareAiCampaignSectionRefinementContext(changedProfile, blueprint, "messaging");
+
+  assert.notEqual(targetingBefore.metadata.fingerprint, targetingAfter.metadata.fingerprint);
+  assert.equal(messagingBefore.metadata.fingerprint, messagingAfter.metadata.fingerprint);
+  assert.ok((targetingAfter.profileContext.operationalServiceAreasForSuggestionsOnly as string[]).includes("France"));
 });
 
 test("targeting snapshots include explicit campaign locations but messaging snapshots do not", async () => {
@@ -344,6 +347,10 @@ test("targeting refinement sends only active evidence and changes only targeting
   assert.equal(request.max_completion_tokens, 1_800);
   assert.ok(generated.blueprint.research.sources.some((source) => source.id === oldSources[0]!.id));
   assert.equal(generated.blueprint.targeting.keywordThemes[0], "Refined audience intent");
+  const prompts = bodyPrompts(capturedBody as Record<string, unknown>);
+  assert.match(prompts.system, /concrete, high-intent search keyword phrase candidates/i);
+  assert.match(prompts.system, /operational service areas may be proposed only as unconfirmed location suggestions/i);
+  assert.match(prompts.user, /operationalServiceAreasForSuggestionsOnly/);
   assertOnlyRefinedSectionChanged(generated.blueprint, original, "targeting");
   assert.equal(diagnostics?.section, "targeting");
   assert.equal(diagnostics?.activeEvidenceSourceCount, activeIds.length);

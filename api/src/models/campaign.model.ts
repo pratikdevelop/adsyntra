@@ -25,6 +25,7 @@ export interface ProviderCampaignData {
   deliveryStatus: string;
   resources: unknown[];
   lastError?: string | null;
+  lastErrorStatusCode?: number | null;
   lastSyncedAt?: Date | null;
 }
 
@@ -51,6 +52,8 @@ export interface Campaign {
   ownerUserId: string;
   /** Optional advertiser/request idempotency key for mutation retries. */
   idempotencyKey?: string | null;
+  /** Present only when this campaign was created from a saved onboarding AI draft. */
+  onboardingRunId?: string | null;
   contractVersion: string;
 
   /** User-facing campaign brief shared by the selected providers. */
@@ -139,6 +142,12 @@ const providerCampaignSchema = new Schema<ProviderCampaignData>(
       type: String,
       default: null,
     },
+    lastErrorStatusCode: {
+      type: Number,
+      default: null,
+      min: 100,
+      max: 599,
+    },
     lastSyncedAt: {
       type: Date,
       default: null,
@@ -183,6 +192,13 @@ const campaignSchema = new Schema<Campaign>(
       trim: true,
       maxlength: 200,
       index: true,
+    },
+    onboardingRunId: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 64,
+      immutable: true,
     },
     contractVersion: {
       type: String,

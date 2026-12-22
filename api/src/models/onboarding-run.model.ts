@@ -16,6 +16,9 @@ import {
   type OnboardingRunStatus,
   type OnboardingRunStep,
   type OnboardingAiCampaignDraftGeneration,
+  AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES,
+  type OnboardingAiCampaignDraftConsumption,
+  type OnboardingAiCampaignProviderConsumption,
 } from "../services/onboarding/onboarding-run.types.js";
 
 export {
@@ -45,6 +48,7 @@ export interface OnboardingRun {
   aiCampaignDraft?: unknown;
   aiCampaignDraftGeneratedAt?: Date;
   aiCampaignDraftGeneration?: OnboardingAiCampaignDraftGeneration;
+  aiCampaignDraftConsumption?: OnboardingAiCampaignDraftConsumption;
   idempotencyKey: string;
   createdAt: Date;
   updatedAt: Date;
@@ -78,6 +82,84 @@ const aiCampaignDraftGenerationSchema =
         type: String,
         default: null,
         maxlength: 500,
+      },
+    },
+    {
+      _id: false,
+      id: false,
+      versionKey: false,
+      strict: "throw",
+    },
+  );
+
+const aiCampaignProviderConsumptionSchema =
+  new Schema<OnboardingAiCampaignProviderConsumption>(
+    {
+      status: {
+        type: String,
+        enum: AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES,
+        required: true,
+      },
+      campaignId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 64,
+      },
+      accountId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 150,
+      },
+      requestId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 200,
+      },
+      startedAt: {
+        type: Date,
+        default: null,
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+      },
+      lastError: {
+        type: String,
+        default: null,
+        maxlength: 500,
+      },
+    },
+    {
+      _id: false,
+      id: false,
+      versionKey: false,
+      strict: "throw",
+    },
+  );
+
+const aiCampaignDraftConsumptionSchema =
+  new Schema<OnboardingAiCampaignDraftConsumption>(
+    {
+      expectedProviders: {
+        type: [{ type: String, enum: ["googleAds", "metaAds"] }],
+        default: [],
+      },
+      providers: {
+        googleAds: {
+          type: aiCampaignProviderConsumptionSchema,
+          default: undefined,
+        },
+        metaAds: {
+          type: aiCampaignProviderConsumptionSchema,
+          default: undefined,
+        },
+      },
+      completedAt: {
+        type: Date,
+        default: null,
       },
     },
     {
@@ -149,6 +231,10 @@ const onboardingRunSchema = new Schema<OnboardingRun>(
     },
     aiCampaignDraftGeneration: {
       type: aiCampaignDraftGenerationSchema,
+      default: undefined,
+    },
+    aiCampaignDraftConsumption: {
+      type: aiCampaignDraftConsumptionSchema,
       default: undefined,
     },
     idempotencyKey: {

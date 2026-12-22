@@ -423,11 +423,19 @@ export function templateHandoffKey(id: string): string {
 export type CampaignStart =
   | { kind: "manual"; params: URLSearchParams }
   | { kind: "invalid"; message: string }
+  | { kind: "completed"; message: string }
   | {
       kind: "legacy";
       params: URLSearchParams;
       creativeFormats: CampaignCreativeFormatSummary[];
       onboardingAiDraft?: boolean;
+      onboardingRunId?: string;
+      aiCampaignDraftConsumption?: {
+        providers?: Partial<Record<
+          CampaignTemplateProvider,
+          { status?: string; campaignId?: string | null; lastError?: string | null }
+        >>;
+      };
       onboardingAssets?: OnboardingCampaignAssetReference[];
     }
   | {

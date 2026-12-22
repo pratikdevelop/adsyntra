@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 const RETRY_OPTIONS = {
   META_AD_SET: {
@@ -26,7 +26,7 @@ interface ApiResult {
 }
 
 export default function CampaignRetryPage() {
-  const [campaignId, setCampaignId] = useState("6af467de35de4a0f7ee4be60");
+  const [campaignId, setCampaignId] = useState("");
 
   const [retryType, setRetryType] = useState<RetryType>("META_AD_SET");
 
@@ -41,6 +41,13 @@ export default function CampaignRetryPage() {
   const selectedRetry = RETRY_OPTIONS[retryType];
 
   const requestPath = `/api/campaigns/${campaignId.trim()}/${selectedRetry.path}`;
+
+  useEffect(() => {
+    const requestedCampaignId = new URLSearchParams(window.location.search).get("campaignId")?.trim();
+    if (requestedCampaignId && /^[a-fA-F0-9]{24}$/.test(requestedCampaignId)) {
+      setCampaignId(requestedCampaignId);
+    }
+  }, []);
 
   function handleRetryTypeChange(value: RetryType) {
     setRetryType(value);

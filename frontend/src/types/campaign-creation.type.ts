@@ -9,6 +9,7 @@ export type Objective =
     | "ENGAGEMENT"
     | "APP_PROMOTION";
 export type CampaignExecutionPayload = {
+    onboardingRunId?: string;
     name: string;
     businessName: string;
     websiteUrl: string | null;
@@ -30,6 +31,7 @@ export type CampaignExecutionPayload = {
         validateOnly: boolean;
         confirm: boolean;
         metaValidateCampaign: boolean;
+        requestId?: string;
     };
 };
 export type PlatformMode = "googleAds" | "metaAds" | "both";

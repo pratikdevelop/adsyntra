@@ -2873,30 +2873,6 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
         }
 
         const idempotencyHeader = req.get("Idempotency-Key")?.trim();
-        const executionRequestId =
-            isRecord(rawBody.execution) && typeof rawBody.execution.requestId === "string"
-                ? rawBody.execution.requestId.trim()
-                : "";
-        const idempotencyKey =
-            idempotencyHeader ||
-            executionRequestId ||
-            null;
-        if (idempotencyKey) {
-            const existing = await CampaignModel.findOne({
-                ownerUserId: userId,
-                idempotencyKey,
-            }).lean().exec();
-            if (existing) {
-                return res.status(200).json({
-                    success: true,
-                    reused: true,
-                    idempotencyKey,
-                    data: existing,
-                });
-            }
-        }
-
-        const idempotencyHeader = req.get("Idempotency-Key")?.trim();
         const executionRequestId = request.execution.requestId ?? "";
         if (
             idempotencyHeader &&

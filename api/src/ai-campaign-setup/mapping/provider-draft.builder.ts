@@ -47,6 +47,8 @@ export interface ProviderDraftLookupOptions {
   options: ProviderDraftOption[];
   defaultValue?: ProviderDraftFieldValue;
   autoSelectSingle?: boolean;
+  /** Keep AI-derived defaults visibly pending advertiser confirmation. */
+  requiresConfirmation?: boolean;
   note?: string;
 }
 
@@ -605,27 +607,38 @@ function googleFields(
       field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
       field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
       field("adCreativeDraft.headlines", "Demand Gen headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+        required: true,
         constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
         evidenceIds: blueprint.messaging.evidenceIds,
       }),
       field("adCreativeDraft.descriptions", "Demand Gen descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+        required: true,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
         evidenceIds: blueprint.messaging.evidenceIds,
       }),
       field("adCreativeDraft.marketingImageAssetResourceNames", "Demand Gen landscape image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        required: true,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET" },
         constraints: { minItems: 1, maxItems: 20 },
-        note: "Select provider-owned Google Ads image Asset resources or attach private library images for server-side upload.",
+        note: "Required for Multi-asset format. Select provider-owned Google Ads image Asset resources or attach private library images for server-side upload.",
       }),
       field("adCreativeDraft.squareMarketingImageAssetResourceNames", "Demand Gen square image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        required: true,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET" },
         constraints: { minItems: 1, maxItems: 20 },
+        note: "Required for Multi-asset format; select a provider-owned square image asset.",
       }),
       field("adCreativeDraft.youtubeVideoAssetResourceNames", "Demand Gen YouTube video Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        required: true,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "VIDEO_RESPONSIVE" },
         constraints: { minItems: 1, maxItems: 10 },
         note: "Required for responsive-video ads. Use provider-owned YouTube Asset resources, not free-text video concepts.",
       }),
       field("adCreativeDraft.carouselCardAssetResourceNames", "Demand Gen carousel card Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        required: true,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL" },
         constraints: { minItems: 2, maxItems: 10 },
-        note: "Use provider-owned Demand Gen carousel card Asset resources.",
+        note: "Required for carousel format; use 2–10 provider-owned Demand Gen carousel card Asset resources.",
       }),
       field("adGroup.audienceCriteria", "Demand Gen eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Optional Google Audience or account-owned User List resources resolved through authenticated account lookups.",
@@ -2018,7 +2031,7 @@ export function applyProviderDraftLookupOptions(
       state: hasValue ? "RESOLVED" as const : item.required ? "LOOKUP_PENDING" as const : "MISSING" as const,
       blocking: validationMessages.length > 0 || (item.required && !hasValue),
       editable: options.length > 0,
-      requiresConfirmation: false,
+      requiresConfirmation: previousIsValid ? false : Boolean(lookup.requiresConfirmation && hasValue),
       source: previousIsValid ? "USER_INPUT" as const : "ACCOUNT_LOOKUP" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
       note,

@@ -280,7 +280,7 @@ const googleCampaigns: CampaignCapabilityDefinition[] = [
     providerCampaignTypeKind: "NATIVE",
     hierarchy: ["Google Ads Customer", "Campaign (MULTI_CHANNEL)", "App Campaign Assets / Settings"],
     apiVersion: "v26",
-    operations: googleOperations(partial("The project has store-aware App identity and a feature-gated MULTI_CHANNEL source workflow, but final App asset association and account eligibility require live QA.", ["Google App campaign live creation remains feature-gated and account eligibility is not live-verified."])),
+    operations: googleOperations(implemented("The global route has a feature-gated MULTI_CHANNEL App campaign workflow with store-aware app identity, subtype/goal, budget, targeting and asset validation.")),
     features: {
       identityAndDestination: implemented("Android package and iOS App Store IDs are validated and mapped to the selected App campaign subtype."),
       budget: implemented("Daily and custom-period App campaign budgets are included in the source workflow."),

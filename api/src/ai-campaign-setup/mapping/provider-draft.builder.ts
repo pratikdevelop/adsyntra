@@ -654,10 +654,10 @@ function googleFields(
         note: "Live responsive-video creation requires at least one provider-owned YouTube Asset resource (or a YouTube ID uploaded during creation). Validate-only preflight may omit videos.",
       }),
       field("adCreativeDraft.carouselCardAssetResourceNames", "Demand Gen carousel card Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL" },
-        constraints: { minItems: 2, maxItems: 10 },
-        note: "Required for carousel format; use 2–10 provider-owned Demand Gen carousel card Asset resources.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL", required: false },
+        constraints: { maxItems: 10 },
+        note: "Live carousel creation requires 2–10 provider-owned Demand Gen carousel card Asset resources. Validate-only preflight may omit cards.",
       }),
       field("adGroup.audienceCriteria", "Demand Gen eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Optional Google Audience or account-owned User List resources resolved through authenticated account lookups.",

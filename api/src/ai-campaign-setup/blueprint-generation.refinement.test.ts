@@ -350,6 +350,7 @@ test("targeting refinement sends only active evidence and changes only targeting
   const prompts = bodyPrompts(capturedBody as Record<string, unknown>);
   assert.match(prompts.system, /concrete, high-intent search keyword phrase candidates/i);
   assert.match(prompts.system, /operational service areas may be proposed only as unconfirmed location suggestions/i);
+  assert.match(prompts.user, /operationalServiceAreasForSuggestionsOnly/);
   assertOnlyRefinedSectionChanged(generated.blueprint, original, "targeting");
   assert.equal(diagnostics?.section, "targeting");
   assert.equal(diagnostics?.activeEvidenceSourceCount, activeIds.length);

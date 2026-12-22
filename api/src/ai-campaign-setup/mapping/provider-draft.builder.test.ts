@@ -868,6 +868,34 @@ test("changing the selected account invalidates previously resolved provider-own
   assert.equal(fieldByPath(secondAccount, "ads[0].identity.pageId").blocking, true);
 });
 
+test("Demand Gen format requires only its matching provider-owned creative assets", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "DEMAND_GEN",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "MULTI_ASSET",
+    rationale: "Demand Gen asset requirement fixture.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const landscape = fieldByPath(draft, "adCreativeDraft.marketingImageAssetResourceNames");
+  const square = fieldByPath(draft, "adCreativeDraft.squareMarketingImageAssetResourceNames");
+  const video = fieldByPath(draft, "adCreativeDraft.youtubeVideoAssetResourceNames");
+  const carousel = fieldByPath(draft, "adCreativeDraft.carouselCardAssetResourceNames");
+
+  assert.equal(landscape.required, true);
+  assert.equal(landscape.appliesWhen?.equals, "MULTI_ASSET");
+  assert.equal(square.required, true);
+  assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
+  assert.equal(video.required, true);
+  assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
+  assert.equal(carousel.required, true);
+  assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
+});
+
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {
   const googleTypes = [
     { campaignType: "SEARCH", creativeApproach: "RESPONSIVE_SEARCH" },

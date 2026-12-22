@@ -1011,13 +1011,17 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
         );
     }
 
-    // 4. Validate logo assets
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
+
+    const validateOnly = resolveAssetValidateOnly(input);
+
+    // Live creation requires a provider-owned logo. Validate-only preflight may omit it.
 
     const logoImages = validateGoogleAdsAssetList(
         context,
-        input.logoAssetResourceNames,
+        input.logoAssetResourceNames ?? [],
         "Logo images",
-        1,
+        validateOnly ? 0 : 1,
         5,
     );
 
@@ -1067,10 +1071,11 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
             asset,
         })),
 
-        logoImages: logoImages.map((asset) => ({
-            asset,
-        })),
     };
+
+    if (logoImages.length > 0) {
+        adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+    }
 
     if (classicDisplayImages.length > 0) {
         adConfiguration[`classicDisplayImages`] = classicDisplayImages.map(
@@ -1081,10 +1086,6 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
     if (callToActionText) {
         adConfiguration[`callToActionText`] = callToActionText;
     }
-
-    // 8. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
 
     // 9. Create Demand Gen Multi Asset Ad
 
@@ -1155,36 +1156,39 @@ export async function createGoogleAdsDemandGenCarouselAd(
         );
     }
 
-    // 4. Validate logo asset
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
 
-    const logoImage = validateGoogleAdsAssetReference(
-        context,
-        input.logoAssetResourceName,
-        "Carousel logo",
-    );
+    const validateOnly = resolveAssetValidateOnly(input);
 
-    // 5. Validate carousel card assets
+    // Live creation requires a provider-owned logo and 2–10 cards.
+    // Validate-only preflight may omit both so the rest of the draft can be checked.
+
+    const logoResourceName = input.logoAssetResourceName?.trim();
+    const logoImage = logoResourceName
+        ? validateGoogleAdsAssetReference(context, logoResourceName, "Carousel logo")
+        : null;
+
+    if (!validateOnly && !logoImage) {
+        throw new GoogleAdsCreationError(
+            "Live Demand Gen carousel creation requires a provider-owned logo asset.",
+            400,
+        );
+    }
 
     const carouselCards = validateGoogleAdsAssetList(
         context,
-        input.carouselCardAssetResourceNames,
+        input.carouselCardAssetResourceNames ?? [],
         "Carousel cards",
-        2,
+        validateOnly ? 0 : 2,
         10,
     );
-
-    // 6. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
 
     // 7. Prepare carousel configuration
 
     const adConfiguration: any = {
         businessName,
 
-        logoImage: {
-            asset: logoImage,
-        },
+        ...(logoImage ? { logoImage: { asset: logoImage } } : {}),
 
         headline: {
             text: headline,

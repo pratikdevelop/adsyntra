@@ -643,15 +643,15 @@ function googleFields(
         note: "Optional individually for Multi-asset format; select a square image or a landscape image. The combined selection must contain at least one marketing image.",
       }),
       field("adCreativeDraft.logoAssetResourceNames", "Demand Gen logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        constraints: { minItems: 1, maxItems: 5 },
-        note: "Required for every live Demand Gen format. Select at least one provider-owned square logo asset from the selected Google Ads account.",
+        required: false,
+        constraints: { maxItems: 5 },
+        note: "Live creation requires 1–5 provider-owned square logo assets. Validate-only preflight may omit logos; select them before live creation.",
       }),
       field("adCreativeDraft.youtubeVideoAssetResourceNames", "Demand Gen YouTube video Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "VIDEO_RESPONSIVE" },
-        constraints: { minItems: 1, maxItems: 10 },
-        note: "Required for responsive-video ads. Use provider-owned YouTube Asset resources, not free-text video concepts.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "VIDEO_RESPONSIVE", required: false },
+        constraints: { maxItems: 10 },
+        note: "Live responsive-video creation requires at least one provider-owned YouTube Asset resource (or a YouTube ID uploaded during creation). Validate-only preflight may omit videos.",
       }),
       field("adCreativeDraft.carouselCardAssetResourceNames", "Demand Gen carousel card Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,

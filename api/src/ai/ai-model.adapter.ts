@@ -1,49 +1,127 @@
+import { createHash, randomUUID } from "node:crypto";
 import axios from "axios";
 import {
   GROQ_BASE_URL,
   GROQ_TEXT_MODEL,
 } from "../types/ai-creative.types.js";
-
-/**
- * Single entry point for every text/JSON model call made by campaign-creation
- * features. Provider details (URL, key, model, JSON mode, timeout handling)
- * live here so individual services only describe prompts and validation.
- */
+import {
+  AiModelBusyError,
+  getAiModelConcurrencyGate,
+} from "./ai-model-concurrency.js";
+import { getGroqRateLimitError } from "../services/groq-rate-limit.js";
 
 export type AiModelFailureCode =
   | "NOT_CONFIGURED"
   | "TIMEOUT"
   | "PROVIDER_ERROR"
   | "EMPTY"
-  | "INVALID_JSON";
+  | "INVALID_JSON"
+  | "RATE_LIMITED"
+  | "OUTPUT_LIMIT"
+  | "BUSY";
+
+export interface AiModelUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+}
+
+export interface AiModelErrorOptions {
+  cause?: unknown;
+  statusCode?: number;
+  retryAfterSeconds?: number;
+  finishReason?: string | null;
+  usage?: AiModelUsage;
+  providerStatus?: number;
+  providerMessage?: string;
+}
 
 export class AiModelError extends Error {
   readonly code: AiModelFailureCode;
+  readonly statusCode: number;
+  readonly retryAfterSeconds?: number;
+  readonly finishReason?: string | null;
+  readonly usage?: AiModelUsage;
+  readonly providerStatus?: number;
+  readonly providerMessage?: string;
 
-  constructor(code: AiModelFailureCode, message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  constructor(
+    code: AiModelFailureCode,
+    message: string,
+    options: AiModelErrorOptions = {},
+  ) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "AiModelError";
     this.code = code;
+    this.statusCode = options.statusCode ?? (
+      code === "NOT_CONFIGURED" || code === "BUSY" ? 503 :
+        code === "TIMEOUT" ? 504 :
+          code === "RATE_LIMITED" ? 429 : 502
+    );
+    this.retryAfterSeconds = options.retryAfterSeconds;
+    this.finishReason = options.finishReason;
+    this.usage = options.usage;
+    this.providerStatus = options.providerStatus;
+    this.providerMessage = options.providerMessage;
   }
 }
 
-export interface AiJsonRequest {
+export type AiModelResponseFormat =
+  | { type: "json_object" }
+  | {
+      type: "json_schema";
+      json_schema: {
+        name: string;
+        strict: boolean;
+        schema: Record<string, unknown>;
+      };
+    };
+
+export interface AiModelReasoningOptions {
+  effort?: string;
+  format?: string;
+  include?: boolean;
+}
+
+export interface AiModelTransportRequest {
+  model: string;
+  system: string;
+  user: string;
+  maxTokens: number;
+  maxTokenField: "max_tokens" | "max_completion_tokens";
+  timeoutMs: number;
+  temperature?: number;
+  responseFormat: AiModelResponseFormat;
+  reasoning?: AiModelReasoningOptions;
+}
+
+export type AiModelTransport = (
+  request: AiModelTransportRequest,
+) => Promise<unknown>;
+
+export interface AiModelRequest {
   system: string;
   /** Strings are sent as-is; objects are JSON-stringified. */
   user: string | Record<string, unknown>;
   maxTokens: number;
   timeoutMs: number;
   temperature?: number;
+  responseFormat?: AiModelResponseFormat;
+  reasoning?: AiModelReasoningOptions;
+  maxTokenField?: "max_tokens" | "max_completion_tokens";
+  feature?: string;
+  userId?: string;
+  requestId?: string;
 }
 
-export type AiModelTransport = (request: {
+export interface AiModelCompletion {
+  content: string;
+  finishReason: string | null;
+  usage: AiModelUsage;
+  retryAfterSeconds?: number;
   model: string;
-  system: string;
-  user: string;
-  maxTokens: number;
-  timeoutMs: number;
-  temperature: number;
-}) => Promise<unknown>;
+  requestId: string;
+}
 
 let transportOverride: AiModelTransport | null = null;
 
@@ -71,23 +149,105 @@ export function isAiModelTimeout(error: unknown): boolean {
   );
 }
 
-async function groqTransport(request: Parameters<AiModelTransport>[0]): Promise<unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function readUsage(value: unknown): AiModelUsage {
+  const usage = isRecord(value) ? value : {};
+  const tokenCount = (key: string) =>
+    typeof usage[key] === "number" && Number.isFinite(usage[key])
+      ? usage[key] as number
+      : null;
+  return {
+    promptTokens: tokenCount("prompt_tokens"),
+    completionTokens: tokenCount("completion_tokens"),
+    totalTokens: tokenCount("total_tokens"),
+  };
+}
+
+function readRetryAfter(value: unknown): number | undefined {
+  if (!isRecord(value)) return undefined;
+  const headers = isRecord(value.headers) ? value.headers : {};
+  const getter = headers.get;
+  const raw = typeof getter === "function"
+    ? getter.call(value.headers, "retry-after")
+    : headers["retry-after"] ?? headers["Retry-After"];
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return raw;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds;
+  const date = Date.parse(raw);
+  return Number.isFinite(date) ? Math.max(0, (date - Date.now()) / 1_000) : undefined;
+}
+
+function readProviderMessage(error: unknown): string | undefined {
+  if (!axios.isAxiosError(error)) return undefined;
+  const data = isRecord(error.response?.data) ? error.response.data : {};
+  const nested = isRecord(data.error) ? data.error : {};
+  const message = nested.message ?? data.message;
+  return typeof message === "string" ? message.slice(0, 500) : undefined;
+}
+
+function normalizeCompletion(raw: unknown): {
+  content: string;
+  finishReason: string | null;
+  usage: AiModelUsage;
+  retryAfterSeconds?: number;
+} {
+  if (typeof raw === "string") {
+    return {
+      content: raw,
+      finishReason: null,
+      usage: { promptTokens: null, completionTokens: null, totalTokens: null },
+    };
+  }
+
+  const outer = isRecord(raw) ? raw : {};
+  const data = isRecord(outer.data) ? outer.data : outer;
+  const choices = Array.isArray(data.choices) ? data.choices : [];
+  const choice = isRecord(choices[0]) ? choices[0] : {};
+  const message = isRecord(choice.message) ? choice.message : {};
+  return {
+    content: typeof message.content === "string" ? message.content : "",
+    finishReason: typeof choice.finish_reason === "string" ? choice.finish_reason : null,
+    usage: readUsage(data.usage),
+    ...(readRetryAfter(raw) !== undefined
+      ? { retryAfterSeconds: readRetryAfter(raw) }
+      : {}),
+  };
+}
+
+async function groqTransport(request: AiModelTransportRequest): Promise<unknown> {
   const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey) {
-    throw new AiModelError("NOT_CONFIGURED", "AI provider API key is not configured.");
+    throw new AiModelError(
+      "NOT_CONFIGURED",
+      "AI text generation is temporarily unavailable.",
+    );
   }
-  const response = await axios.post(
-    `${GROQ_BASE_URL}/chat/completions`,
-    {
-      model: request.model,
-      messages: [
-        { role: "system", content: request.system },
-        { role: "user", content: request.user },
-      ],
-      temperature: request.temperature,
-      max_tokens: request.maxTokens,
-      response_format: { type: "json_object" },
-    },
+  const body: Record<string, unknown> = {
+    model: request.model,
+    messages: [
+      { role: "system", content: request.system },
+      { role: "user", content: request.user },
+    ],
+    ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+    [request.maxTokenField]: request.maxTokens,
+    response_format: request.responseFormat,
+    ...(request.reasoning?.effort
+      ? { reasoning_effort: request.reasoning.effort }
+      : {}),
+    ...(request.reasoning?.format
+      ? { reasoning_format: request.reasoning.format }
+      : {}),
+    ...(request.reasoning?.include !== undefined
+      ? { include_reasoning: request.reasoning.include }
+      : {}),
+  };
+  return axios.post(
+    `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
+    body,
     {
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -96,46 +256,212 @@ async function groqTransport(request: Parameters<AiModelTransport>[0]): Promise<
       timeout: request.timeoutMs,
     },
   );
-  return response.data?.choices?.[0]?.message?.content;
 }
 
-/** Returns the model's raw JSON text. Callers still validate every field. */
-export async function generateJsonText(request: AiJsonRequest): Promise<string> {
-  if (!isAiModelConfigured()) {
-    throw new AiModelError("NOT_CONFIGURED", "AI provider API key is not configured.");
-  }
+function hashUserId(userId: string | undefined): string | null {
+  return userId
+    ? createHash("sha256").update(userId).digest("hex").slice(0, 16)
+    : null;
+}
 
-  const transport = transportOverride ?? groqTransport;
-  let content: unknown;
+function logModelCall(input: {
+  requestId: string;
+  feature: string;
+  userId?: string;
+  model: string;
+  latencyMs: number;
+  outcome: string;
+  finishReason?: string | null;
+  usage?: AiModelUsage;
+  retryAfterSeconds?: number;
+  error?: AiModelError | AiModelBusyError;
+}): void {
+  console.info(JSON.stringify({
+    event: "ai_model_call",
+    requestId: input.requestId,
+    feature: input.feature,
+    userIdHash: hashUserId(input.userId),
+    model: input.model,
+    latencyMs: input.latencyMs,
+    finishReason: input.finishReason ?? null,
+    promptTokens: input.usage?.promptTokens ?? null,
+    completionTokens: input.usage?.completionTokens ?? null,
+    totalTokens: input.usage?.totalTokens ?? null,
+    retryAfterSeconds: input.retryAfterSeconds ?? null,
+    outcome: input.outcome,
+    ...(input.error ? {
+      errorCode: input.error.code,
+      providerStatus: input.error instanceof AiModelError
+        ? input.error.providerStatus ?? null
+        : null,
+      providerMessage: input.error instanceof AiModelError
+        ? input.error.providerMessage ?? null
+        : null,
+    } : {}),
+  }));
+}
+
+function normalizeModelError(error: unknown): AiModelError | AiModelBusyError {
+  if (error instanceof AiModelError || error instanceof AiModelBusyError) return error;
+  if (isAiModelTimeout(error)) {
+    return new AiModelError(
+      "TIMEOUT",
+      "AI generation took too long. Please retry.",
+      { cause: error, statusCode: 504 },
+    );
+  }
+  const rateLimitError = getGroqRateLimitError(error);
+  if (rateLimitError) {
+    return new AiModelError(
+      "RATE_LIMITED",
+      "AI generation is temporarily rate-limited. Please wait briefly and retry.",
+      {
+        cause: error,
+        statusCode: 429,
+        retryAfterSeconds: rateLimitError.retryAfterSeconds,
+        providerStatus: 429,
+        providerMessage: rateLimitError.message,
+      },
+    );
+  }
+  const providerStatus = axios.isAxiosError(error) ? error.response?.status : undefined;
+  return new AiModelError(
+    "PROVIDER_ERROR",
+    "AI generation is temporarily unavailable. Please retry.",
+    {
+      cause: error,
+      statusCode: providerStatus === 413 ? 413 : 502,
+      providerStatus,
+      providerMessage: readProviderMessage(error),
+    },
+  );
+}
+
+/** Returns the completion and provider usage metadata for structured AI work. */
+export async function generateChatCompletion(
+  request: AiModelRequest,
+  requestTransport?: AiModelTransport,
+): Promise<AiModelCompletion> {
+  const model = getAiTextModel();
+  const requestId = request.requestId?.trim() || randomUUID();
+  const feature = request.feature?.trim() || "unspecified";
+  const startedAt = Date.now();
+  const transport = requestTransport ?? transportOverride ?? groqTransport;
+  let release: (() => void) | undefined;
+  let completion: ReturnType<typeof normalizeCompletion> | undefined;
+
   try {
-    content = await transport({
-      model: getAiTextModel(),
+    if (!requestTransport && !transportOverride && !process.env.GROQ_API_KEY?.trim()) {
+      throw new AiModelError(
+        "NOT_CONFIGURED",
+        "AI text generation is temporarily unavailable.",
+      );
+    }
+
+    release = await getAiModelConcurrencyGate().acquire();
+    const raw = await transport({
+      model,
       system: request.system,
       user: typeof request.user === "string" ? request.user : JSON.stringify(request.user),
       maxTokens: request.maxTokens,
+      maxTokenField: request.maxTokenField ?? "max_tokens",
       timeoutMs: request.timeoutMs,
-      temperature: request.temperature ?? 0,
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+      responseFormat: request.responseFormat ?? { type: "json_object" },
+      ...(request.reasoning ? { reasoning: request.reasoning } : {}),
     });
-  } catch (error) {
-    if (error instanceof AiModelError) throw error;
-    if (isAiModelTimeout(error)) {
-      throw new AiModelError("TIMEOUT", "The AI provider took too long to respond.", { cause: error });
-    }
-    throw new AiModelError("PROVIDER_ERROR", "The AI provider request failed.", { cause: error });
-  }
+    completion = normalizeCompletion(raw);
 
-  if (typeof content !== "string" || !content.trim()) {
-    throw new AiModelError("EMPTY", "The AI provider returned an empty response.");
+    if (completion.finishReason === "length") {
+      throw new AiModelError(
+        "OUTPUT_LIMIT",
+        "The AI response was cut off before it was complete. Please shorten the request and retry.",
+        {
+          finishReason: completion.finishReason,
+          usage: completion.usage,
+          providerStatus: 200,
+        },
+      );
+    }
+    if (!completion.content.trim()) {
+      throw new AiModelError(
+        "EMPTY",
+        "AI generation returned an empty response. Please retry.",
+        {
+          finishReason: completion.finishReason,
+          usage: completion.usage,
+          providerStatus: 200,
+        },
+      );
+    }
+
+    logModelCall({
+      requestId,
+      feature,
+      userId: request.userId,
+      model,
+      latencyMs: Date.now() - startedAt,
+      outcome: "success",
+      finishReason: completion.finishReason,
+      usage: completion.usage,
+      retryAfterSeconds: completion.retryAfterSeconds,
+    });
+    return {
+      ...completion,
+      model,
+      requestId,
+    };
+  } catch (error) {
+    const normalized = normalizeModelError(error);
+    const rateLimitError = getGroqRateLimitError(error);
+    const outcome = normalized.code === "BUSY"
+      ? "busy"
+      : normalized.code === "RATE_LIMITED"
+        ? "rate_limited"
+        : normalized.code === "EMPTY"
+          ? "empty"
+          : normalized.code === "OUTPUT_LIMIT"
+            ? "output_limited"
+            : "failed";
+    logModelCall({
+      requestId,
+      feature,
+      userId: request.userId,
+      model,
+      latencyMs: Date.now() - startedAt,
+      outcome,
+      finishReason: normalized instanceof AiModelError
+        ? normalized.finishReason ?? completion?.finishReason
+        : completion?.finishReason,
+      usage: normalized instanceof AiModelError
+        ? normalized.usage ?? completion?.usage
+        : completion?.usage,
+      retryAfterSeconds: normalized instanceof AiModelError
+        ? normalized.retryAfterSeconds ?? rateLimitError?.retryAfterSeconds
+        : normalized.retryAfterSeconds,
+      error: normalized,
+    });
+    throw normalized;
+  } finally {
+    release?.();
   }
-  return content;
+}
+
+/** Returns the model's raw JSON text. Callers still validate every field. */
+export async function generateJsonText(request: AiModelRequest): Promise<string> {
+  const completion = await generateChatCompletion({
+    ...request,
+    temperature: request.temperature ?? 0,
+  });
+  return completion.content;
 }
 
 /** Returns parsed JSON. Parsing success does not mean the content is valid. */
-export async function generateJson(request: AiJsonRequest): Promise<unknown> {
+export async function generateJson(request: AiModelRequest): Promise<unknown> {
   const raw = await generateJsonText(request);
   try {
     return JSON.parse(raw);
   } catch (error) {
-    throw new AiModelError("INVALID_JSON", "The AI provider returned invalid JSON.", { cause: error });
+    throw new AiModelError("INVALID_JSON", "The AI response contained invalid JSON.", { cause: error });
   }
 }

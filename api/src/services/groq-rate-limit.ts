@@ -73,7 +73,7 @@ export function getGroqRateLimitError(error: unknown): GroqRateLimitError | null
 
 export function isGroqCopyRateLimitMessage(message: unknown): message is string {
   return typeof message === "string" &&
-    /Groq copy generation failed \(429\)/i.test(message);
+    /(?:Groq copy generation failed \(429\)|AI_PROVIDER_RATE_LIMITED)/i.test(message);
 }
 
 export function getGroqRetryDelaySeconds(

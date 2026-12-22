@@ -546,6 +546,82 @@ function googleFields(
       }),
       field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true, source: "BUSINESS_PROFILE" }),
     );
+  } else if (campaignType === "DEMAND_GEN") {
+    fields.push(
+      field("adGroup.name", "Demand Gen Ad Group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Demand Gen", { required: true }),
+      field("adCreativeDraft.format", "Demand Gen creative format", "AD", "ADVERTISER_REQUIRED", "MULTI_ASSET", {
+        required: true,
+        constraints: { acceptedValues: ["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"] },
+        requiresConfirmation: true,
+        note: "Choose one explicit Demand Gen format. Multi-asset, video-responsive and carousel ads must not be mixed.",
+      }),
+      field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
+      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("adCreativeDraft.headlines", "Demand Gen headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+        constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("adCreativeDraft.descriptions", "Demand Gen descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+        constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("adCreativeDraft.marketingImageAssetResourceNames", "Demand Gen landscape image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 1, maxItems: 20 },
+        note: "Select provider-owned Google Ads image Asset resources or attach private library images for server-side upload.",
+      }),
+      field("adCreativeDraft.squareMarketingImageAssetResourceNames", "Demand Gen square image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 1, maxItems: 20 },
+      }),
+      field("adCreativeDraft.youtubeVideoAssetResourceNames", "Demand Gen YouTube video Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 1, maxItems: 10 },
+        note: "Required for responsive-video ads. Use provider-owned YouTube Asset resources, not free-text video concepts.",
+      }),
+      field("adCreativeDraft.carouselCardAssetResourceNames", "Demand Gen carousel card Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 2, maxItems: 10 },
+        note: "Use provider-owned Demand Gen carousel card Asset resources.",
+      }),
+      field("adGroup.audienceCriteria", "Demand Gen eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Optional Google Audience or account-owned User List resources resolved through authenticated account lookups.",
+      }),
+      field("languages", "Demand Gen language targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Resolve selected languages to Google languageConstant resource names.",
+      }),
+    );
+  } else if (campaignType === "APP") {
+    fields.push(
+      field("campaign.advertisingChannelSubType", "Google App campaign subtype", "CAMPAIGN", "ADVERTISER_REQUIRED", "APP_CAMPAIGN", {
+        required: true,
+        constraints: { acceptedValues: ["APP_CAMPAIGN", "APP_CAMPAIGN_FOR_ENGAGEMENT", "APP_CAMPAIGN_FOR_PRE_REGISTRATION"] },
+        requiresConfirmation: true,
+      }),
+      field("campaign.appCampaignSetting.appId", "App package or App Store ID", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        note: "Android package name or numeric iOS App Store app ID. Store identity must be validated before live creation.",
+      }),
+      field("campaign.appCampaignSetting.appStore", "App store", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: { acceptedValues: ["GOOGLE_APP_STORE", "APPLE_APP_STORE"] },
+      }),
+      field("campaign.selectiveConversionActions", "Selective in-app conversion actions", "CONVERSION", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Optional account-owned Google conversion actions; configuration must match the selected App subtype and goal.",
+      }),
+      field("ad.headlines", "App campaign headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+        required: true,
+        constraints: { minItems: 2, maxItems: 5, maxLength: 30 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("ad.descriptions", "App campaign descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+        required: true,
+        constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("ad.imageAssetResourceNames", "App image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Select provider-owned image assets from the authenticated Google Ads account.",
+      }),
+      field("ad.youtubeVideoAssetResourceNames", "App YouTube video assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Use authenticated YouTube/video Asset resource names for supported App ad formats.",
+      }),
+    );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
       field("campaign.budget.period", "Budget period", "BUDGET", "ADVERTISER_REQUIRED", null, {
@@ -952,7 +1028,7 @@ function metaFields(
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.instagramPositions", "Instagram placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["stream", "story", "explore_home", "reels", "profile_feed", "ig_search", "profile_reels"] },
+      constraints: { acceptedValues: ["stream", "story", "reels", "profile_feed", "ig_search", "profile_reels"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.audienceNetworkPositions", "Audience Network placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
@@ -1454,7 +1530,7 @@ function buildProviderDraft(
   const fields = provider === "googleAds"
     ? (campaignType ? googleFields(blueprint, capability) : [])
     : campaignType ? metaFields(blueprint, capability) : [];
-  if (provider === "googleAds" && !["SEARCH", "DISPLAY", "PERFORMANCE_MAX"].includes(campaignType ?? "")) {
+  if (provider === "googleAds" && !["SEARCH", "DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN", "APP"].includes(campaignType ?? "")) {
     if (status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED") status = "PREVIEW_ONLY";
     reasons.push("Complete provider-specific field coverage is not implemented for this Google campaign type; this draft is planning-only.");
   }
@@ -1503,7 +1579,7 @@ function buildProviderDraft(
     reasons: uniqueStrings(reasons),
     liveCreateScope: provider === "googleAds"
       ? capability.createOperationStatus === "IMPLEMENTED_IN_SOURCE" &&
-        ["SEARCH", "DISPLAY", "PERFORMANCE_MAX"].includes(campaignType ?? "")
+        ["SEARCH", "DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN", "APP"].includes(campaignType ?? "")
         ? "REGISTRY_IMPLEMENTED" : "NOT_ENABLED"
       : isMetaGuardedLiveCandidate(blueprint, capability)
         ? "GUARDED_META_SINGLE_IMAGE" : "NOT_ENABLED",

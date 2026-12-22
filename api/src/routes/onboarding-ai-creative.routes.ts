@@ -31,6 +31,7 @@ import type {
   GoogleDemandGenFormat,
 } from "../types/ai-creative.types.js";
 import { getGroqRetryDelaySeconds } from "../services/groq-rate-limit.js";
+import { AiModelError } from "../ai/ai-model.adapter.js";
 
 const router = Router();
 const aiCreativeLimiter = createPerUserAiLimiter({
@@ -97,12 +98,12 @@ async function saveOnboardingImageAsset(input: {
   platformTargets: OnboardingCreativePlatform[];
 }): Promise<SavedOnboardingImageAsset> {
   if (input.media.isPlaceholder) {
-    throw new Error("A real generated image is not available. Configure the image provider before creating this creative.");
+    throw new Error("Image generation is temporarily unavailable.");
   }
 
   const parsedImage = parseOnboardingCreativeImageDataUrl(input.media.url);
   if (parsedImage.mimeType !== input.media.mimeType) {
-    throw new Error("The generated image MIME type did not match the creative metadata.");
+    throw new Error("The generated image could not be validated. Please retry.");
   }
   const dimensions = imageSize(parsedImage.buffer);
   const extension = parsedImage.mimeType === "image/jpeg" ? "jpg" : "png";
@@ -113,7 +114,7 @@ async function saveOnboardingImageAsset(input: {
     dimensions.width !== input.media.width ||
     dimensions.height !== input.media.height
   ) {
-    throw new Error("The generated image file did not pass image validation.");
+    throw new Error("The generated image could not be validated. Please retry.");
   }
 
   const asset = await createUploadedAsset({
@@ -315,8 +316,8 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         return sendError(
           res,
           429,
-          `Groq is still rate-limited. Retry this creative in approximately ${retryDelaySeconds} seconds.`,
-          "GROQ_RATE_LIMITED",
+          `AI generation is temporarily rate-limited. Retry in approximately ${retryDelaySeconds} seconds.`,
+          "AI_PROVIDER_RATE_LIMITED",
         );
     }
     if (generationState.status === "GENERATING") {
@@ -341,7 +342,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
           {
             "aiCampaignDraft.creativeGeneration.status": "FAILED",
             "aiCampaignDraft.creativeGeneration.lastError": {
-              $regex: "Groq copy generation failed \\(429\\)",
+              $regex: "AI_PROVIDER_RATE_LIMITED|Groq copy generation failed",
             },
           },
         ],
@@ -470,7 +471,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     }
     const variation = generated.variations[0];
     if (!variation?.media || variation.media.isPlaceholder) {
-      throw new Error("A real generated image is not available. Configure the image provider before creating this creative.");
+      throw new Error("Image generation is temporarily unavailable.");
     }
 
     const asset = await saveOnboardingImageAsset({
@@ -535,9 +536,8 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         generatedAssets.failedAssetCount > 0 ||
         generatedAssets.generatedAssetCount !== generatedAssets.requestedAssetCount
       ) {
-        const firstFailure = generatedAssets.assetErrors[0]?.message;
         throw new Error(
-          `Could not generate the complete ${campaignType} image set (${generatedAssets.generatedAssetCount}/${generatedAssets.requestedAssetCount} images).${firstFailure ? ` ${firstFailure}` : " Please retry."}`,
+          `Could not generate the complete ${campaignType} image set (${generatedAssets.generatedAssetCount}/${generatedAssets.requestedAssetCount} images). Please retry.`,
         );
       }
 
@@ -548,7 +548,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
           item.requirementId === generatedAsset.requirementId,
         );
         if (!plannedAsset) {
-          throw new Error(`Generated image ${generatedAsset.id} did not match a planned campaign requirement.`);
+          throw new Error("A generated image did not match the campaign requirements. Please retry.");
         }
         const savedImage = await saveOnboardingImageAsset({
           ownerUserId: clerkUserId,
@@ -661,10 +661,31 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const statusCode = error && typeof error === "object" && "statusCode" in error
       ? Number((error as { statusCode?: unknown }).statusCode)
       : 0;
+    const rawCode = error && typeof error === "object" && "code" in error &&
+      typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : "";
     const retryAfterSeconds = error && typeof error === "object" && "retryAfterSeconds" in error
       ? Number((error as { retryAfterSeconds?: unknown }).retryAfterSeconds)
       : Number.NaN;
-    const message = error instanceof Error ? error.message : "Unable to generate this AI creative right now.";
+    const message = statusCode === 409 && error instanceof Error
+      ? error.message
+      : statusCode === 429
+        ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
+        : statusCode === 503
+          ? "AI creative generation is temporarily unavailable. Please retry shortly."
+          : "Unable to generate the required AI creative assets right now. Please retry.";
+    const code = statusCode === 429
+      ? "AI_PROVIDER_RATE_LIMITED"
+      : rawCode === "AI_MODEL_BUSY"
+        ? "AI_MODEL_BUSY"
+        : statusCode === 503
+          ? "AI_PROVIDER_UNAVAILABLE"
+          : statusCode === 409
+            ? "AI_CREATIVE_CONFLICT"
+            : error instanceof AiModelError
+              ? "AI_MODEL_REQUEST_FAILED"
+              : "AI_CREATIVE_GENERATION_FAILED";
 
     await Promise.all(createdAssetIds.map(async (assetId) => {
       await deleteAsset(clerkUserId, assetId).catch((cleanupError) => {
@@ -684,7 +705,9 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
           $set: {
             "aiCampaignDraft.creativeGeneration.status": "FAILED",
             "aiCampaignDraft.creativeGeneration.completedAt": new Date(),
-            "aiCampaignDraft.creativeGeneration.lastError": message.slice(0, 500),
+            "aiCampaignDraft.creativeGeneration.lastError": statusCode === 429
+              ? `AI_PROVIDER_RATE_LIMITED retry after ${Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : 0}s`
+              : message.slice(0, 500),
           },
         },
         { new: true },
@@ -693,21 +716,26 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       });
     }
 
-    console.error("Failed to generate onboarding AI creative:", error);
-    if (statusCode === 409) return sendError(res, 409, message);
+    console.error("Failed to generate onboarding AI creative:", {
+      code,
+      statusCode: statusCode || 502,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (statusCode === 409) return sendError(res, 409, message, code);
     if (statusCode === 429) {
       if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
         res.setHeader("Retry-After", String(Math.ceil(retryAfterSeconds)));
       }
-      return sendError(res, 429, message, "GROQ_RATE_LIMITED");
+      return sendError(res, 429, message, code);
     }
-    if (/GROQ_API_KEY|POLLINATIONS_API_KEY|IMAGE_PROVIDER/.test(message)) {
-      return sendError(res, 503, "AI creative generation is not configured. Check the text and image provider credentials.");
+    if (statusCode === 503) {
+      res.setHeader(
+        "Retry-After",
+        String(Number.isFinite(retryAfterSeconds) ? Math.ceil(retryAfterSeconds) : 2),
+      );
+      return sendError(res, 503, message, code);
     }
-    if (/AI creative generation failed|Pollinations image generation failed|Groq copy generation failed/.test(message)) {
-      return sendError(res, 502, message);
-    }
-    return sendError(res, 502, message || "Unable to generate this AI creative right now.");
+    return sendError(res, statusCode === 409 ? 409 : 502, message, code);
   }
 });
 

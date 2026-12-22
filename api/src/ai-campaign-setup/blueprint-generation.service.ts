@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
-import axios from "axios";
 import type { BusinessProfile } from "../models/business-profile.model.js";
-import { GROQ_BASE_URL, GROQ_TEXT_MODEL } from "../types/ai-creative.types.js";
+import { GROQ_BASE_URL } from "../types/ai-creative.types.js";
+import {
+  AiModelError,
+  generateChatCompletion,
+  getAiTextModel,
+  type AiModelResponseFormat,
+  type AiModelTransport,
+} from "../ai/ai-model.adapter.js";
 import {
   AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
@@ -35,6 +41,8 @@ import { buildAiProviderCampaignDrafts, type AiProviderCampaignDrafts } from "./
 import { researchBusinessWebsite } from "./website-research/website-research.service.js";
 import { researchBusinessWebsiteCached } from "./evidence/cached-website-research.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
+import { AiModelBusyError} from "../ai/ai-model-concurrency.js";
+
 
 const MAX_MODEL_EVIDENCE_SOURCES = 3;
 const WEBSITE_RESEARCH_MAX_PAGES = 3;
@@ -56,11 +64,20 @@ export interface AiCampaignGeographicLookupResult {
 
 export class AiCampaignDraftGenerationError extends Error {
   readonly statusCode: number;
+  readonly code: string;
+  readonly retryAfterSeconds?: number;
 
-  constructor(message: string, statusCode = 502) {
+  constructor(
+    message: string,
+    statusCode = 502,
+    code = "AI_CAMPAIGN_DRAFT_GENERATION_FAILED",
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.name = "AiCampaignDraftGenerationError";
     this.statusCode = statusCode;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -68,6 +85,7 @@ export interface GenerateOnboardingAiCampaignDraftInput {
   profile: BusinessProfile;
   primaryGoal?: string;
   selectedProviders?: string[];
+  requestId?: string;
   refinement?: {
     section: "targeting" | "messaging";
     instruction: string;
@@ -122,6 +140,11 @@ interface GroqChatCompletionBody {
     finish_reason?: string;
     message?: { content?: unknown };
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
 }
 
 interface GroqChatCompletionResult {
@@ -628,14 +651,6 @@ export async function generateOnboardingAiCampaignDraft(
   input: GenerateOnboardingAiCampaignDraftInput,
   dependencies: AiCampaignDraftGenerationDependencies = {},
 ): Promise<GeneratedOnboardingAiCampaignDraft> {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey && !dependencies.groqPost) {
-    throw new AiCampaignDraftGenerationError(
-      "AI campaign generation is not configured yet. Add GROQ_API_KEY to the API environment, or continue without the AI draft.",
-      503,
-    );
-  }
-
   const profile = input.profile;
   const rawIntake = {
     businessName: profile.businessName,
@@ -759,22 +774,7 @@ export async function generateOnboardingAiCampaignDraft(
       researchStatus,
       researchLimitations: researchLimitations.slice(0, 4).map((item) => item.slice(0, 180)),
     });
-    systemPrompt = [
-      AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1,
-      "The primary campaign goal may be absent. When it is absent, use UNKNOWN; do not silently choose a business goal.",
-      "No advertising account is connected in this onboarding stage. Treat all campaign/provider choices as a planning draft only.",
-      "Use user-entered marketing context as evidence, but do not turn registered address or operational service areas into target locations without explicit campaign targeting confirmation.",
-      "If product/service facts are available from the user profile or permitted website evidence, you may propose draft messaging. Never introduce unsupported claims, discounts, prices, guarantees or performance promises.",
-      "Return every required top-level section. Never omit a section because information is unknown; use the schema's UNKNOWN enum, null values, empty arrays, and explicit status fields instead.",
-      "Required top-level keys, exactly: schemaVersion, status, businessProfile, research, strategy, targeting, messaging, campaignDefaults, providerRecommendations, review.",
-      "Required nested sections: businessProfile must include industry, businessModel, offerings, valueProposition, differentiators, customerProblems, serviceArea and evidenceIds; research must include status, sources, limitations and conflicts; strategy must include primaryGoal, conversionEvent, funnelStage, summary, recommendedChannels, audiences, keywordThemes, negativeKeywordThemes and confidence; targeting must include geoStatus, includedLocations, excludedLocations, languageCodes, audienceThemes, keywordThemes, requiresUserConfirmation and notes; messaging must include tone, angles, valuePropositions, headlines, primaryTexts, descriptions, callToActionSuggestions and evidenceIds; campaignDefaults must include campaignName, dailyBudgetMinor, currencyCode, budgetStatus, startDate, endDate and scheduleStatus; providerRecommendations must include BOTH googleAds and metaAds objects, even when not selected (set recommended=false and all enum fields to UNKNOWN or NOT_RECOMMENDED as appropriate); review must include readiness, blockingQuestions, warnings and requiredConfirmations.",
-      "Use null for unknown nullable values and [] for unknown list values. Do not omit keys. For each nested object, include every required property even when its value is UNKNOWN, null, false, or an empty array.",
-      "Campaign taxonomy: the schema permits SEARCH, DISPLAY, PERFORMANCE_MAX, DEMAND_GEN, SHOPPING, APP and HOTEL, plus UNKNOWN/NOT_RECOMMENDED. Only recommend a type present in the current AdSyntra capability registry; the resolver is authoritative and may mark a schema-valid type unsupported. Google Search uses responsive-search text assets; Display uses responsive display image/text assets; Performance Max uses an asset-group bundle; Demand Gen uses its eligible multi-asset formats. Shopping, App and Hotel require dedicated feed/app/hotel account prerequisites and must remain NOT_RECOMMENDED when those prerequisites or a connected registry workflow are absent. Do not pretend a single image satisfies all required assets.",
-      "Meta objective candidates use current outcome objectives: OUTCOME_SALES, OUTCOME_LEADS, OUTCOME_TRAFFIC, OUTCOME_AWARENESS, OUTCOME_ENGAGEMENT and OUTCOME_APP_PROMOTION. Select destination and optimization only when compatible; otherwise UNKNOWN. Meta creative formats are objective/placement dependent; single image, single video, carousel and catalog are distinct formats and must not be mixed as if interchangeable.",
-      "Creative planning must distinguish creative format from generated asset type. The single-image generation stage only creates one image; it must not claim to have created video, carousel cards, product catalogs, app assets, logos or other missing media. Identify missing provider-specific assets in review warnings/blockingQuestions.",
-      "Keep the blueprint concise: at most 2 offerings, 2 audiences and 3 values in other recommendation/copy arrays. Use short, specific sentences.",
-      "The strict JSON Schema supplied in response_format is authoritative. Return every required key and do not add properties.",
-    ].join("\n\n");
+    systemPrompt = AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1;
   }
 
   const refinement = input.refinement;
@@ -787,7 +787,8 @@ export async function generateOnboardingAiCampaignDraft(
   const schemaName = refinement
     ? `ai_campaign_${refinement.section}_refinement_v1`
     : "ai_campaign_blueprint_v1";
-  const responseFormat = /^openai\/gpt-oss-(20b|120b)$/.test(GROQ_TEXT_MODEL)
+  const model = getAiTextModel();
+  const responseFormat: AiModelResponseFormat = /^openai\/gpt-oss-(20b|120b)$/.test(model)
     ? {
         type: "json_schema",
         json_schema: {
@@ -797,20 +798,6 @@ export async function generateOnboardingAiCampaignDraft(
         },
       }
     : { type: "json_object" };
-  const requestBody: Record<string, unknown> = {
-    model: GROQ_TEXT_MODEL,
-    messages: [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: userPrompt },
-    ],
-    temperature: 0.15,
-    // Keep the full blueprint budget unchanged and reserve less for one section.
-    max_completion_tokens: reservedCompletionTokens,
-    ...(GROQ_TEXT_MODEL.startsWith("openai/gpt-oss-")
-      ? { reasoning_format: "hidden", reasoning_effort: "low" }
-      : {}),
-    response_format: responseFormat,
-  };
   if (refinement) {
     const diagnostics: AiCampaignRefinementPromptDiagnostics = {
       section: refinement.section,
@@ -820,7 +807,7 @@ export async function generateOnboardingAiCampaignDraft(
       estimatedInputTokens: estimateGroqInputTokens(systemPrompt, userPrompt),
       reservedCompletionTokens,
       estimatedRequestTokens: 0,
-      model: GROQ_TEXT_MODEL,
+      model,
     };
     diagnostics.estimatedRequestTokens = diagnostics.estimatedInputTokens + reservedCompletionTokens;
     (dependencies.onRefinementPromptDiagnostics ?? ((value) => console.info(
@@ -835,88 +822,97 @@ export async function generateOnboardingAiCampaignDraft(
     }
   }
 
-  const groqPost: GroqPost = dependencies.groqPost ??
-    ((url, body, config) => axios.post<GroqChatCompletionBody>(url, body, config));
+  const postTransport: AiModelTransport | undefined = dependencies.groqPost
+    ? (request) => dependencies.groqPost!(
+        `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
+        {
+          model: request.model,
+          messages: [
+            { role: "system", content: request.system },
+            { role: "user", content: request.user },
+          ],
+          temperature: request.temperature,
+          [request.maxTokenField]: request.maxTokens,
+          ...(request.reasoning?.format
+            ? { reasoning_format: request.reasoning.format }
+            : {}),
+          ...(request.reasoning?.effort
+            ? { reasoning_effort: request.reasoning.effort }
+            : {}),
+          ...(request.reasoning?.include !== undefined
+            ? { include_reasoning: request.reasoning.include }
+            : {}),
+          response_format: request.responseFormat,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${process.env.GROQ_API_KEY?.trim() ?? ""}`,
+            "Content-Type": "application/json",
+          },
+          timeout: request.timeoutMs,
+        },
+      )
+    : undefined;
   let raw: string;
   try {
-    const response = await groqPost(
-      `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
-      requestBody,
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey ?? ""}`,
-          "Content-Type": "application/json",
-        },
-        timeout: GROQ_REQUEST_TIMEOUT_MS,
-      },
-    );
-    const choice = response.data?.choices?.[0];
-    if (choice?.finish_reason === "length") {
-      throw new AiCampaignDraftGenerationError(
-        refinement
-          ? "The AI section response was cut off. Shorten the refinement instruction and retry; the saved draft was not changed."
-          : "The AI response reached its output-token limit before completing the blueprint. Reduce the supplied business context or increase the Groq project token allowance.",
-        502,
-      );
-    }
-    const content = choice?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      throw new AiCampaignDraftGenerationError("The AI provider returned an empty campaign draft.", 502);
-    }
-    raw = content;
+    const completion = await generateChatCompletion({
+      system: systemPrompt,
+      user: userPrompt,
+      maxTokens: reservedCompletionTokens,
+      maxTokenField: "max_completion_tokens",
+      timeoutMs: GROQ_REQUEST_TIMEOUT_MS,
+      temperature: 0.15,
+      responseFormat,
+      ...(model.startsWith("openai/gpt-oss-")
+        ? { reasoning: { format: "hidden", effort: "low" } }
+        : {}),
+      feature: refinement ? "ai_campaign_refinement" : "ai_campaign_blueprint",
+      userId: profile.clerkUserId,
+      requestId: input.requestId,
+    }, postTransport);
+    raw = completion.content;
   } catch (error) {
     if (error instanceof AiCampaignDraftGenerationError) throw error;
-    if (axios.isAxiosError(error) && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
-      throw new AiCampaignDraftGenerationError("AI campaign generation timed out. You can retry or continue without the draft.", 504);
+    if (error instanceof AiModelBusyError) {
+      throw new AiCampaignDraftGenerationError(
+        error.message,
+        error.statusCode,
+        error.code,
+        error.retryAfterSeconds,
+      );
     }
-    const providerStatus = axios.isAxiosError(error) ? error.response?.status : undefined;
-    const providerData = axios.isAxiosError(error) ? error.response?.data as {
-      error?: { message?: unknown };
-      message?: unknown;
-    } | undefined : undefined;
-    const providerMessage = typeof providerData?.error?.message === "string"
-      ? providerData.error.message
-      : typeof providerData?.message === "string"
-        ? providerData.message
-        : error instanceof Error ? error.message : "Unknown AI provider error";
-
-    console.error(refinement
-      ? "[AI Campaign Setup] Section refinement request failed:"
-      : "[AI Campaign Setup] Blueprint generation request failed:", {
-      message: refinement && providerStatus === 413
-        ? "Groq rejected the bounded section refinement request."
-        : providerMessage.slice(0, 500),
-      status: providerStatus,
-      model: GROQ_TEXT_MODEL,
-      systemPromptChars: systemPrompt.length,
-      userPromptChars: userPrompt.length,
-      maxCompletionTokens: reservedCompletionTokens,
-      ...(refinement ? {
-        section: refinement.section,
-        activeEvidenceSourceCount: refinementContext?.activeEvidenceSourceIds.length ?? 0,
-        estimatedInputTokens: estimateGroqInputTokens(systemPrompt, userPrompt),
-      } : {}),
-    });
-
-    if (providerStatus === 401 || providerStatus === 403) {
-      throw new AiCampaignDraftGenerationError("Groq authentication failed. Check that GROQ_API_KEY is valid and enabled for this project.", 502);
+    if (error instanceof AiModelError) {
+      const message = error.code === "RATE_LIMITED"
+        ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
+        : error.code === "TIMEOUT"
+          ? "AI generation took too long. Please retry."
+          : error.code === "OUTPUT_LIMIT"
+            ? refinement
+              ? "The AI section response was cut off. Shorten the refinement instruction and retry; the saved draft was not changed."
+              : "The AI response was cut off before the blueprint was complete. Shorten the supplied business context and retry."
+            : error.code === "EMPTY"
+              ? "AI generation returned an empty response. Please retry."
+              : "AI campaign generation is temporarily unavailable. Please retry.";
+      throw new AiCampaignDraftGenerationError(
+        message,
+        error.statusCode,
+        error.code === "RATE_LIMITED"
+          ? "AI_PROVIDER_RATE_LIMITED"
+          : error.code === "BUSY"
+            ? "AI_MODEL_BUSY"
+            : error.code === "OUTPUT_LIMIT"
+              ? "AI_MODEL_OUTPUT_LIMIT"
+              : error.code === "NOT_CONFIGURED"
+                ? "AI_PROVIDER_UNAVAILABLE"
+                : "AI_MODEL_REQUEST_FAILED",
+        error.retryAfterSeconds,
+      );
     }
-    if (providerStatus === 429) {
-      throw new AiCampaignDraftGenerationError("Groq rate limit or usage quota reached. Wait briefly, check your Groq limits, and retry.", 429);
-    }
-    if (providerStatus === 413) {
-      if (refinement) {
-        throw new AiCampaignDraftGenerationError(
-          "Groq rejected the bounded section-refinement request. Shorten the refinement instruction or relevant business details and retry; the saved draft was not changed.",
-          413,
-        );
-      }
-      throw new AiCampaignDraftGenerationError("The AI request still exceeds Groq's 8K tokens-per-minute limit. AdSyntra now sends a smaller schema and deduplicated website evidence; retry once with the latest API code. If it persists, check the logged prompt sizes and lower the configured model's request budget further.", 413);
-    }
-    if (providerStatus === 400) {
-      throw new AiCampaignDraftGenerationError("Groq rejected the AI request. Check GROQ_TEXT_MODEL and the API log for the provider validation message.", 502);
-    }
-    throw new AiCampaignDraftGenerationError("AI campaign generation is temporarily unavailable. Check the API log for the Groq provider error and retry.", 502);
+    throw new AiCampaignDraftGenerationError(
+      "AI campaign generation is temporarily unavailable. Please retry.",
+      502,
+      "AI_MODEL_REQUEST_FAILED",
+    );
   }
 
   const parsed = parseModelJson(raw);
@@ -1054,7 +1050,7 @@ export async function generateOnboardingAiCampaignDraft(
     console.error("[AI Campaign Setup] Strict blueprint output failed AdSyntra validation:", {
       message: validationError instanceof Error ? validationError.message : "Validation failed",
       issues: issues.slice(0, 30),
-      model: GROQ_TEXT_MODEL,
+      model: getAiTextModel(),
     });
     if (
       validationError instanceof AiCampaignSetupValidationError &&
@@ -1096,7 +1092,7 @@ export async function generateOnboardingAiCampaignDraft(
       promptVersion: input.refinement
         ? AI_CAMPAIGN_SECTION_REFINEMENT_PROMPT_VERSION
         : AI_CAMPAIGN_SETUP_PROMPT_VERSION,
-      model: GROQ_TEXT_MODEL,
+      model: getAiTextModel(),
       generatedAt,
       researchStatus,
       researchLimitations,

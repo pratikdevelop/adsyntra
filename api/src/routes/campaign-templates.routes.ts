@@ -205,7 +205,7 @@ router.get("/", async (req: Request, res: Response) => {
       ...(objective ? { objective } : {}),
       ...(search !== undefined ? { query: search } : {}),
       ...(provider ? { provider } : {}),
-    });
+    }, { userId });
 
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({

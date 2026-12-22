@@ -5,7 +5,10 @@ import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
-import { enforceAiDraftDailyQuota } from "../ai-campaign-setup/ai-draft-quota.js";
+import {
+  checkAiDraftDailyQuota,
+  recordAiDraftDailyQuotaUsage,
+} from "../ai-campaign-setup/ai-draft-quota.js";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
@@ -92,8 +95,12 @@ function getAuthenticatedUserId(req: Request): string | null {
   return auth.isAuthenticated && auth.userId ? auth.userId : null;
 }
 
-function sendError(res: Response, status: number, message: string) {
-  return res.status(status).json({ success: false, message });
+function sendError(res: Response, status: number, message: string, code?: string) {
+  return res.status(status).json({
+    success: false,
+    ...(code ? { code } : {}),
+    message,
+  });
 }
 
 
@@ -1185,11 +1192,12 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     }
     generationClaimed = true;
 
-    await enforceAiDraftDailyQuota("generation", clerkUserId);
+    await checkAiDraftDailyQuota("generation", clerkUserId);
     const generatedResult = await generateOnboardingAiCampaignDraft({
       profile,
       primaryGoal: claimedRun.primaryGoal,
       selectedProviders: claimedRun.selectedProviders,
+      requestId: generationRequestId,
     });
     const generated = applyOnboardingTemplateToGeneratedDraft(generatedResult, templateId);
     const generatedAt = new Date(generated.metadata.generatedAt);
@@ -1227,6 +1235,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "This AI campaign generation lease expired or was replaced. Reload the onboarding session before trying again.");
     }
 
+    await recordAiDraftDailyQuotaUsage("generation", clerkUserId);
     return res.status(200).json({ success: true, draft: savedRun.aiCampaignDraft, reused: false });
   } catch (error) {
     const safeMessage = error instanceof AiCampaignDraftGenerationError
@@ -1261,7 +1270,10 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     }
 
     if (error instanceof AiCampaignDraftGenerationError) {
-      return sendError(res, error.statusCode, error.message);
+      if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(Math.ceil(error.retryAfterSeconds)));
+      }
+      return sendError(res, error.statusCode, error.message, error.code);
     }
     console.error("Failed to generate onboarding AI campaign draft:", error);
     return sendError(res, 500, safeMessage);
@@ -1376,11 +1388,12 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       );
     }
 
-    await enforceAiDraftDailyQuota("refinement", clerkUserId);
+    await checkAiDraftDailyQuota("refinement", clerkUserId);
     const generated = await generateOnboardingAiCampaignDraft({
       profile: profile as BusinessProfile,
       primaryGoal: claimedRun.primaryGoal,
       selectedProviders: claimedRun.selectedProviders,
+      requestId: generationRequestId,
       refinement: {
         section,
         instruction,
@@ -1538,6 +1551,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
     }
 
+    await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({
       success: true,
@@ -1576,7 +1590,10 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       }
     }
     if (error instanceof AiCampaignDraftGenerationError) {
-      return sendError(res, error.statusCode, error.message);
+      if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(Math.ceil(error.retryAfterSeconds)));
+      }
+      return sendError(res, error.statusCode, error.message, error.code);
     }
     console.error("AI campaign section refinement failed:", error instanceof Error ? error.message : "unknown error");
     return sendError(res, 500, safeMessage);

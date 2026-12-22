@@ -645,7 +645,6 @@ const META_PLACEMENT_OPTIONS = {
     "stream",
     "story",
     "explore",
-    "explore_home",
     "reels",
     "profile_feed",
     "ig_search",

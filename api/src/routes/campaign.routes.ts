@@ -1,3 +1,4 @@
+import { campaignAutoFix } from "../utils/campaign-autofix.js";
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
 import {
@@ -34,6 +35,9 @@ import {
     createGoogleAdsCampaignFlow,
     createGoogleAdsDisplayCampaignFlow,
     createGoogleAdsPerformanceMaxCampaignFlow,
+    createGoogleAdsDemandGenCampaignFlow,
+    createGoogleAdsDemandGenCarouselCardAsset,
+    createGoogleAdsAppCampaignFlow,
     createGoogleAdsYouTubeVideoAsset,
     createGoogleAdsImageAsset,
     GoogleAdsCreationError,
@@ -55,6 +59,8 @@ import type {
     CreateGoogleAdsDisplayCampaignFlowInput,
     CreateGoogleAdsSearchCampaignFlowInput,
     CreateGoogleAdsPerformanceMaxCampaignFlowInput,
+    CreateGoogleAdsDemandGenCampaignFlowInput,
+    CreateGoogleAdsAppCampaignFlowInput,
     GoogleAdsProximityTargetInput,
 } from "../interfaces/campaign-creation.js";
 import {
@@ -67,6 +73,7 @@ import {
     renameCampaign as renameGoogleCampaign,
     updateGoogleAdsStatus,
     removeGoogleAdsCampaign
+    , updateGoogleAdsCampaignConfiguration
 } from "../googleadsAPI/services/campaign.js";
 import {
     listMetaAdvertisableApplications,
@@ -82,6 +89,7 @@ import {
     renameCampaign as renameMetaCampaign,
     updateMetaAdsStatus,
     deleteMetaAdsCampaign
+    , updateMetaAdsCampaignConfiguration
 } from "../metaadsAPI/services/campaign.js";
 import multer from "multer";
 import AssetModel from "../models/asset.model.js";
@@ -127,6 +135,30 @@ import {
 } from "../services/meta-asset-discovery.service.js";
 
 const router = Router();
+
+function appendCampaignAudit(
+    campaign: any,
+    entry: {
+        actorUserId: string;
+        action: "CREATE" | "EDIT" | "PAUSE" | "RESUME" | "DELETE" | "RENAME";
+        provider: "googleAds" | "metaAds";
+        providerCampaignId?: string | null;
+        providerResourceNames?: string[];
+        requestId?: string | null;
+        outcome: "SUCCEEDED" | "FAILED";
+        detail?: string | null;
+    },
+): void {
+    const trail = Array.isArray(campaign.auditTrail) ? campaign.auditTrail : [];
+    trail.push({
+        at: new Date(),
+        providerResourceNames: entry.providerResourceNames ?? [],
+        detail: entry.detail ?? null,
+        ...entry,
+    });
+    campaign.auditTrail = trail.slice(-250);
+    campaign.markModified("auditTrail");
+}
 
 const googleDisplayImageUpload = multer({
     storage: multer.memoryStorage(),
@@ -916,6 +948,87 @@ function getGoogleDisplayCampaignImageReferences(
     square.sort(byAssetIndex);
 
     return { landscape, square };
+}
+
+const GOOGLE_DEMAND_GEN_CREATIVE_CAPABILITY =
+    "google-demand-gen-single-image";
+const GOOGLE_DEMAND_GEN_CAROUSEL_CAPABILITY =
+    "google-demand-gen-carousel";
+
+type GoogleDemandGenImageRole =
+    | "LANDSCAPE"
+    | "SQUARE"
+    | "PORTRAIT"
+    | "TALL_PORTRAIT"
+    | "CAROUSEL_CARD";
+
+type GoogleDemandGenImageCampaignReference = ResolvedCampaignAssetReference & {
+    campaignCreativeTarget: CampaignCreativeTargetReference;
+    role: GoogleDemandGenImageRole;
+};
+
+function getGoogleDemandGenCampaignImageReferences(
+    references: ResolvedCampaignAssetReference[],
+): GoogleDemandGenImageCampaignReference[] {
+    const demandGenReferences: GoogleDemandGenImageCampaignReference[] = [];
+    const seenIndexes = new Set<string>();
+
+    for (const reference of references) {
+        const target = reference.campaignCreativeTarget;
+        if (
+            target?.platform !== "googleAds" ||
+            ![
+                GOOGLE_DEMAND_GEN_CREATIVE_CAPABILITY,
+                GOOGLE_DEMAND_GEN_CAROUSEL_CAPABILITY,
+            ].includes(target.capabilityId)
+        ) {
+            continue;
+        }
+        let role: GoogleDemandGenImageRole;
+        if (target.requirementId === "google-demand-gen-landscape-images") {
+            role = "LANDSCAPE";
+        } else if (target.requirementId === "google-demand-gen-square-images") {
+            role = "SQUARE";
+        } else if (target.requirementId === "google-demand-gen-portrait-images") {
+            role = "PORTRAIT";
+        } else if (target.requirementId === "google-demand-gen-tall-portrait-images") {
+            role = "TALL_PORTRAIT";
+        } else if (target.requirementId === "google-demand-gen-carousel-card-images") {
+            role = "CAROUSEL_CARD";
+        } else {
+            throw new CampaignRequestValidationError(
+                `Google Demand Gen asset ${reference.assetId} has an unsupported image requirement: ${target.requirementId}.`,
+            );
+        }
+        if (reference.kind !== "IMAGE") {
+            throw new CampaignRequestValidationError(
+                `Google Demand Gen ${role.toLowerCase()} assets must be IMAGE resources.`,
+            );
+        }
+        if (
+            !reference.providerUploadRequired ||
+            reference.storageReference !== "ADSYNTRA_PRIVATE_STORAGE" ||
+            !reference.contentUrl
+        ) {
+            throw new CampaignRequestValidationError(
+                `Google Demand Gen asset ${reference.assetId} must be stored privately in the Asset Library before provider upload.`,
+            );
+        }
+        const indexKey = `${role}:${target.assetIndex}`;
+        if (seenIndexes.has(indexKey)) {
+            throw new CampaignRequestValidationError(
+                `Google Demand Gen ${role.toLowerCase()} asset index ${target.assetIndex} is duplicated.`,
+            );
+        }
+        seenIndexes.add(indexKey);
+        demandGenReferences.push({ ...reference, campaignCreativeTarget: target, role });
+    }
+
+    return demandGenReferences.sort(
+        (left, right) =>
+            left.campaignCreativeTarget.assetIndex -
+            right.campaignCreativeTarget.assetIndex,
+    );
 }
 
 const GOOGLE_PMAX_CAMPAIGN_CREATIVE_CAPABILITY =
@@ -2629,7 +2742,7 @@ router.post(
 /**
  * Create a Campaign
  */
-router.post("/", async (req: Request, res: Response) => {
+router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
     try {
         const auth = getAuth(req);
         const { userId } = auth;
@@ -2720,8 +2833,33 @@ router.post("/", async (req: Request, res: Response) => {
             };
         }
 
+        const idempotencyHeader = req.get("Idempotency-Key")?.trim();
+        const executionRequestId =
+            isRecord(rawBody.execution) && typeof rawBody.execution.requestId === "string"
+                ? rawBody.execution.requestId.trim()
+                : "";
+        const idempotencyKey =
+            idempotencyHeader ||
+            executionRequestId ||
+            null;
+        if (idempotencyKey) {
+            const existing = await CampaignModel.findOne({
+                ownerUserId: userId,
+                idempotencyKey,
+            }).lean().exec();
+            if (existing) {
+                return res.status(200).json({
+                    success: true,
+                    reused: true,
+                    idempotencyKey,
+                    data: existing,
+                });
+            }
+        }
+
         const campaign: any = await CampaignModel.create({
             ownerUserId: userId,
+            ...(idempotencyKey ? { idempotencyKey } : {}),
             contractVersion: "1.0",
             name: request.name,
             businessName: request.businessName,
@@ -2753,6 +2891,13 @@ router.post("/", async (req: Request, res: Response) => {
             const uploadedGooglePmaxAssets: Array<{
                 assetId: string | null;
                 fieldType: string;
+                resourceName: string;
+                resourceId: string | null;
+                fileName?: string;
+            }> = [];
+            const uploadedGoogleDemandGenAssets: Array<{
+                assetId: string | null;
+                role: string;
                 resourceName: string;
                 resourceId: string | null;
                 fileName?: string;
@@ -3108,6 +3253,493 @@ router.post("/", async (req: Request, res: Response) => {
                             };
                         }
                     }
+                }
+
+                // Google Demand Gen uses a single Ad Group and a format-specific
+                // Demand Gen ad. Private image/card assets are uploaded to the
+                // selected account after a validate-only campaign preflight.
+                if (campaignType === "DEMAND_GEN") {
+                    if (
+                        process.env.GOOGLE_DEMAND_GEN_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true" &&
+                        !execution.validateOnly
+                    ) {
+                        throw new CampaignRequestValidationError(
+                            "Live Google Demand Gen creation is disabled for this server. Run validation-only preflight first.",
+                        );
+                    }
+
+                    const campaignDraft = requireConfigObject(
+                        flowInput.campaign,
+                        "Google Demand Gen campaign configuration",
+                    );
+                    const budgetDraft = requireConfigObject(
+                        campaignDraft.campaignBudget,
+                        "Google Demand Gen campaignBudget",
+                    );
+                    const adGroupDraft = requireConfigObject(
+                        flowInput.adGroup,
+                        "Google Demand Gen adGroup",
+                    );
+                    const demandDraft = requireConfigObject(
+                        flowInput.adCreativeDraft,
+                        "Google Demand Gen adCreativeDraft",
+                    );
+                    const format = requireConfigString(
+                        demandDraft,
+                        ["format"],
+                        "Google Demand Gen format",
+                    ).toUpperCase();
+                    if (!["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"].includes(format)) {
+                        throw new CampaignRequestValidationError(
+                            "Google Demand Gen format must be MULTI_ASSET, VIDEO_RESPONSIVE or CAROUSEL.",
+                        );
+                    }
+
+                    const demandName =
+                        optionalConfigString(campaignDraft, ["name"], "Demand Gen campaign name") ??
+                        request.name;
+                    const budgetAmount =
+                        optionalConfigNumber(budgetDraft, ["averageDailyAmount", "totalAmount"], "Demand Gen budget") ??
+                        0;
+                    if (budgetAmount <= 0) {
+                        throw new CampaignRequestValidationError(
+                            "Google Demand Gen requires a positive campaign budget.",
+                        );
+                    }
+                    const budgetPeriod =
+                        optionalConfigString(budgetDraft, ["period"], "Demand Gen budget period") ??
+                        "DAILY";
+                    const biddingStrategy =
+                        requireConfigString(campaignDraft, ["biddingStrategy"], "Demand Gen bidding strategy").toUpperCase();
+                    const biddingOptions: Record<string, number> = {};
+                    const targetCpa = optionalConfigNumber(campaignDraft, ["targetCpaAmount"], "Demand Gen target CPA");
+                    const targetRoas = optionalConfigNumber(campaignDraft, ["targetRoasAmount", "targetRoas"], "Demand Gen target ROAS");
+                    if (targetCpa !== null) biddingOptions.targetCpa = targetCpa;
+                    if (targetRoas !== null) biddingOptions.targetRoas = targetRoas;
+
+                    const finalUrl = requireConfigString(
+                        demandDraft,
+                        ["finalUrl"],
+                        "Demand Gen final URL",
+                    );
+                    let parsedFinalUrl: URL;
+                    try {
+                        parsedFinalUrl = new URL(finalUrl);
+                        if (!["http:", "https:"].includes(parsedFinalUrl.protocol)) throw new Error();
+                    } catch {
+                        throw new CampaignRequestValidationError(
+                            "Google Demand Gen finalUrl must be a valid HTTP or HTTPS URL.",
+                        );
+                    }
+
+                    const businessName = requireConfigString(
+                        demandDraft,
+                        ["businessName"],
+                        "Demand Gen business name",
+                    );
+                    const adGroupName =
+                        optionalConfigString(adGroupDraft, ["name"], "Demand Gen Ad Group name") ??
+                        `${demandName} - Ad Group`;
+
+                    const demandRefs = getGoogleDemandGenCampaignImageReferences(
+                        selectedAssetReferences,
+                    );
+                    const referencesByRole = new Map<GoogleDemandGenImageRole, GoogleDemandGenImageCampaignReference[]>();
+                    for (const reference of demandRefs) {
+                        const current = referencesByRole.get(reference.role) ?? [];
+                        current.push(reference);
+                        referencesByRole.set(reference.role, current);
+                    }
+
+                    const readResourceNames = (value: unknown, label: string): string[] =>
+                        Array.isArray(value)
+                            ? value.flatMap((item) => typeof item === "string" && item.trim()
+                                ? [item.trim()]
+                                : [])
+                            : value === undefined
+                                ? []
+                                : (() => {
+                                    throw new CampaignRequestValidationError(`${label} must be an array of Google resource names.`);
+                                })();
+
+                    const existingLogoResourceNames = readResourceNames(
+                        demandDraft.logoAssetResourceNames,
+                        "Demand Gen logo asset resources",
+                    );
+                    const existingMarketingResourceNames = readResourceNames(
+                        demandDraft.marketingImageAssetResourceNames,
+                        "Demand Gen marketing image resources",
+                    );
+                    const existingSquareResourceNames = readResourceNames(
+                        demandDraft.squareMarketingImageAssetResourceNames,
+                        "Demand Gen square image resources",
+                    );
+                    const existingPortraitResourceNames = readResourceNames(
+                        demandDraft.portraitMarketingImageAssetResourceNames,
+                        "Demand Gen portrait image resources",
+                    );
+                    const existingVideoResourceNames = readResourceNames(
+                        demandDraft.youtubeVideoAssetResourceNames,
+                        "Demand Gen YouTube video resources",
+                    );
+                    const existingCarouselCardResourceNames = readResourceNames(
+                        demandDraft.carouselCardAssetResourceNames,
+                        "Demand Gen carousel card resources",
+                    );
+
+                    const marketRefs = referencesByRole.get("LANDSCAPE") ?? [];
+                    const squareRefs = referencesByRole.get("SQUARE") ?? [];
+                    const portraitRefs = referencesByRole.get("PORTRAIT") ?? [];
+                    const tallPortraitRefs = referencesByRole.get("TALL_PORTRAIT") ?? [];
+                    const carouselCardRefs = referencesByRole.get("CAROUSEL_CARD") ?? [];
+
+                    if (format === "MULTI_ASSET" &&
+                        marketRefs.length + squareRefs.length +
+                        existingMarketingResourceNames.length +
+                        existingSquareResourceNames.length === 0) {
+                        throw new CampaignRequestValidationError(
+                            "Google Demand Gen multi-asset ads require at least one landscape or square image.",
+                        );
+                    }
+                    if (format === "CAROUSEL" &&
+                        carouselCardRefs.length + existingCarouselCardResourceNames.length < 2) {
+                        throw new CampaignRequestValidationError(
+                            "Google Demand Gen carousel ads require at least two carousel card assets.",
+                        );
+                    }
+
+                    let uploadedMarketingResourceNames = existingMarketingResourceNames;
+                    let uploadedSquareResourceNames = existingSquareResourceNames;
+                    let uploadedPortraitResourceNames = existingPortraitResourceNames;
+                    let uploadedTallPortraitResourceNames: string[] = [];
+                    let uploadedLogoResourceNames = existingLogoResourceNames;
+                    let uploadedVideoResourceNames = existingVideoResourceNames;
+                    let uploadedCarouselCardResourceNames = existingCarouselCardResourceNames;
+
+                    if (!execution.validateOnly) {
+                        for (const [role, refs] of [
+                            ["MARKETING_IMAGE", marketRefs],
+                            ["SQUARE_MARKETING_IMAGE", squareRefs],
+                            ["PORTRAIT_MARKETING_IMAGE", portraitRefs],
+                            ["TALL_PORTRAIT_MARKETING_IMAGE", tallPortraitRefs],
+                        ] as const) {
+                            for (const reference of refs) {
+                                const file = await readOwnedCampaignImageAsset(
+                                    userId,
+                                    reference.assetId,
+                                    { allowConvertibleImageFormats: true },
+                                );
+                                const upload = await createGoogleAdsImageAsset(
+                                    context,
+                                    {
+                                        buffer: file.buffer,
+                                        name: `${demandName} - Demand Gen ${role} - ${reference.campaignCreativeTarget.assetIndex + 1}`,
+                                        originalName: file.fileName,
+                                        validateOnly: false,
+                                        confirm: true,
+                                    },
+                                );
+                                if (!upload.resourceName) {
+                                    throw new GoogleAdsCreationError(
+                                        "Google Ads did not return a Demand Gen image Asset resource name.",
+                                        502,
+                                        upload.googleResponse,
+                                    );
+                                }
+                                if (role === "MARKETING_IMAGE") uploadedMarketingResourceNames.push(upload.resourceName);
+                                if (role === "SQUARE_MARKETING_IMAGE") uploadedSquareResourceNames.push(upload.resourceName);
+                                if (role === "PORTRAIT_MARKETING_IMAGE") uploadedPortraitResourceNames.push(upload.resourceName);
+                                if (role === "TALL_PORTRAIT_MARKETING_IMAGE") uploadedTallPortraitResourceNames.push(upload.resourceName);
+                                uploadedGoogleDemandGenAssets.push({
+                                    assetId: reference.assetId,
+                                    role,
+                                    resourceName: upload.resourceName,
+                                    resourceId: upload.resourceId,
+                                    fileName: file.fileName,
+                                });
+                            }
+                        }
+
+                        for (const reference of carouselCardRefs) {
+                            const file = await readOwnedCampaignImageAsset(
+                                userId,
+                                reference.assetId,
+                                { allowConvertibleImageFormats: true },
+                            );
+                            const imageUpload = await createGoogleAdsImageAsset(
+                                context,
+                                {
+                                    buffer: file.buffer,
+                                    name: `${demandName} - Demand Gen carousel card - ${reference.campaignCreativeTarget.assetIndex + 1}`,
+                                    originalName: file.fileName,
+                                    validateOnly: false,
+                                    confirm: true,
+                                },
+                            );
+                            if (!imageUpload.resourceName) {
+                                throw new GoogleAdsCreationError(
+                                    "Google Ads did not return a carousel card image resource name.",
+                                    502,
+                                    imageUpload.googleResponse,
+                                );
+                            }
+                            const headline =
+                                optionalConfigString(demandDraft, ["headline"], "Demand Gen carousel headline") ??
+                                `${demandName.slice(0, 40)}`;
+                            const card = await createGoogleAdsDemandGenCarouselCardAsset(
+                                context,
+                                {
+                                    headline: headline.slice(0, 40),
+                                    ...(reference.role === "CAROUSEL_CARD"
+                                        ? { squareMarketingImageAssetResourceName: imageUpload.resourceName }
+                                        : {}),
+                                    validateOnly: false,
+                                    confirm: true,
+                                },
+                            );
+                            if (!card.resourceName) {
+                                throw new GoogleAdsCreationError(
+                                    "Google Ads did not return a Demand Gen carousel card Asset resource name.",
+                                    502,
+                                    card.googleResponse,
+                                );
+                            }
+                            uploadedCarouselCardResourceNames.push(card.resourceName);
+                            uploadedGoogleDemandGenAssets.push({
+                                assetId: reference.assetId,
+                                role: "CAROUSEL_CARD",
+                                resourceName: card.resourceName,
+                                resourceId: card.resourceId,
+                                fileName: file.fileName,
+                            });
+                        }
+
+                        for (const videoId of
+                            (Array.isArray(demandDraft.youtubeVideoIds) ? demandDraft.youtubeVideoIds : [])
+                                .flatMap((item: unknown) => typeof item === "string" && item.trim() ? [item.trim()] : [])
+                        ) {
+                            const videoUpload = await createGoogleAdsYouTubeVideoAsset(
+                                context,
+                                {
+                                    videoId,
+                                    videoTitle: `${demandName.slice(0, 75)} - Demand Gen video`,
+                                    name: `${demandName.slice(0, 75)} - Demand Gen video`,
+                                    validateOnly: false,
+                                    confirm: true,
+                                },
+                            );
+                            if (!videoUpload.resourceName) {
+                                throw new GoogleAdsCreationError(
+                                    "Google Ads did not return a Demand Gen YouTube video Asset resource name.",
+                                    502,
+                                    videoUpload.googleResponse,
+                                );
+                            }
+                            uploadedVideoResourceNames.push(videoUpload.resourceName);
+                            uploadedGoogleDemandGenAssets.push({
+                                assetId: null,
+                                role: "YOUTUBE_VIDEO",
+                                resourceName: videoUpload.resourceName,
+                                resourceId: videoUpload.resourceId,
+                                fileName: videoId,
+                            });
+                        }
+                    }
+
+                    const channelControls = isRecord(adGroupDraft.demand_gen_ad_group_settings)
+                        ? adGroupDraft.demand_gen_ad_group_settings
+                        : isRecord(adGroupDraft.demandGenAdGroupSettings)
+                            ? adGroupDraft.demandGenAdGroupSettings
+                            : null;
+                    const selectedChannels = isRecord(channelControls?.channel_controls)
+                        ? channelControls.channel_controls.selected_channels
+                        : isRecord(channelControls?.channelControls)
+                            ? channelControls.channelControls.selectedChannels
+                            : null;
+                    const channelMap = isRecord(selectedChannels)
+                        ? selectedChannels
+                        : {};
+
+                    const audienceResourceNames =
+                        Array.isArray(adGroupDraft.audienceCriteria)
+                            ? adGroupDraft.audienceCriteria.flatMap((item: unknown) =>
+                                isRecord(item) && typeof item.audienceResourceName === "string"
+                                    ? [item.audienceResourceName.trim()]
+                                    : [])
+                            : [];
+
+                    const demandInput: CreateGoogleAdsDemandGenCampaignFlowInput = {
+                        budget: {
+                            name: `${demandName} - Demand Gen Budget`,
+                            amount: budgetAmount,
+                            period: budgetPeriod === "CUSTOM_PERIOD" ? "CUSTOM_PERIOD" : "DAILY",
+                        },
+                        campaign: {
+                            name: demandName,
+                            biddingStrategy: biddingStrategy as CreateGoogleAdsDemandGenCampaignFlowInput["campaign"]["biddingStrategy"],
+                            ...(Object.keys(biddingOptions).length ? { biddingOptions: biddingOptions as any } : {}),
+                            ...(typeof campaignDraft.startDate === "string" ? { startDate: campaignDraft.startDate } : {}),
+                            ...(typeof campaignDraft.endDate === "string" ? { endDate: campaignDraft.endDate } : {}),
+                            containsEuPoliticalAdvertising:
+                                typeof campaignDraft.contains_eu_political_advertising === "string"
+                                    ? campaignDraft.contains_eu_political_advertising as any
+                                    : typeof campaignDraft.containsEuPoliticalAdvertising === "string"
+                                        ? campaignDraft.containsEuPoliticalAdvertising as any
+                                        : "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+                        },
+                        adGroup: {
+                            name: adGroupName,
+                            audienceResourceNames,
+                            channelControls: {
+                                youtubeInFeed: channelMap.youtube_in_feed === true,
+                                youtubeInStream: channelMap.youtube_in_stream === true,
+                                youtubeShorts: channelMap.youtube_shorts === true,
+                                discover: channelMap.discover === true,
+                                gmail: channelMap.gmail === true,
+                                display: channelMap.display === true,
+                                maps: channelMap.maps === true,
+                            },
+                        },
+                        ad: {
+                            format: format as "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL",
+                            finalUrl: parsedFinalUrl.toString(),
+                            businessName,
+                            ...(Array.isArray(demandDraft.headlines)
+                                ? { headlines: demandDraft.headlines.filter((item: unknown): item is string => typeof item === "string") }
+                                : {}),
+                            ...(Array.isArray(demandDraft.descriptions)
+                                ? { descriptions: demandDraft.descriptions.filter((item: unknown): item is string => typeof item === "string") }
+                                : {}),
+                            marketingImageAssetResourceNames: uploadedMarketingResourceNames,
+                            squareMarketingImageAssetResourceNames: uploadedSquareResourceNames,
+                            portraitMarketingImageAssetResourceNames: uploadedPortraitResourceNames,
+                            tallPortraitMarketingImageAssetResourceNames: uploadedTallPortraitResourceNames,
+                            logoAssetResourceNames: uploadedLogoResourceNames,
+                            youtubeVideoAssetResourceNames: uploadedVideoResourceNames,
+                            carouselCardAssetResourceNames: uploadedCarouselCardResourceNames,
+                            ...(typeof demandDraft.callToActionText === "string"
+                                ? { callToActionText: demandDraft.callToActionText }
+                                : {}),
+                            ...(typeof demandDraft.headline === "string" ? { headline: demandDraft.headline } : {}),
+                            ...(typeof demandDraft.description === "string" ? { description: demandDraft.description } : {}),
+                        },
+                        locations: Array.isArray(flowInput.locations)
+                            ? flowInput.locations as CreateGoogleAdsDemandGenCampaignFlowInput["locations"]
+                            : [],
+                        languageResourceNames: Array.isArray(flowInput.languages)
+                            ? flowInput.languages as CreateGoogleAdsDemandGenCampaignFlowInput["languageResourceNames"]
+                            : [],
+                        validateOnly: execution.validateOnly,
+                        confirm: execution.confirm,
+                    };
+
+                    result = await createGoogleAdsDemandGenCampaignFlow(
+                        context,
+                        demandInput,
+                    );
+                }
+
+                // Google App campaigns use the MULTI_CHANNEL advertising channel.
+                if (campaignType === "APP") {
+                    if (
+                        process.env.GOOGLE_APP_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true" &&
+                        !execution.validateOnly
+                    ) {
+                        throw new CampaignRequestValidationError(
+                            "Live Google App campaign creation is disabled for this server. Run validation-only preflight first.",
+                        );
+                    }
+                    const campaignDraft = requireConfigObject(flowInput.campaign, "Google App campaign configuration");
+                    const budgetDraft = requireConfigObject(campaignDraft.campaignBudget, "Google App campaignBudget");
+                    const adDraft = isRecord(flowInput.ad) ? flowInput.ad : {};
+                    const appId = typeof campaignDraft.app_campaign_setting === "object"
+                        ? String((campaignDraft.app_campaign_setting as any).app_id ?? "").trim()
+                        : "";
+                    const appStore = typeof campaignDraft.app_campaign_setting === "object"
+                        ? String((campaignDraft.app_campaign_setting as any).app_store ?? "").trim().toUpperCase()
+                        : "";
+                    const subtype = String(campaignDraft.advertising_channel_sub_type ?? "APP_CAMPAIGN").toUpperCase();
+                    if (!appId || !["GOOGLE_APP_STORE", "APPLE_APP_STORE"].includes(appStore)) {
+                        throw new CampaignRequestValidationError(
+                            "Google App campaigns require a valid store-aware app identity.",
+                        );
+                    }
+                    const budgetAmount = optionalConfigNumber(budgetDraft, ["averageDailyAmount", "totalAmount"], "Google App budget") ?? 0;
+                    if (budgetAmount <= 0) {
+                        throw new CampaignRequestValidationError("Google App campaigns require a positive campaign budget.");
+                    }
+                    const campaignName =
+                        optionalConfigString(campaignDraft, ["name"], "Google App campaign name") ?? request.name;
+                    const biddingStrategy =
+                        requireConfigString(campaignDraft, ["biddingStrategy"], "Google App bidding strategy").toUpperCase();
+                    const targetCpa = optionalConfigNumber(campaignDraft, ["targetCpaAmount"], "Google App target CPA");
+                    const targetRoas = optionalConfigNumber(campaignDraft, ["targetRoasAmount", "targetRoas"], "Google App target ROAS");
+                    const headlines = Array.isArray(adDraft.headlines)
+                        ? adDraft.headlines.flatMap((item: unknown) => typeof item === "string" ? [item.trim()] : [])
+                        : [];
+                    const descriptions = Array.isArray(adDraft.descriptions)
+                        ? adDraft.descriptions.flatMap((item: unknown) => typeof item === "string" ? [item.trim()] : [])
+                        : [];
+                    if (headlines.length < 2 || descriptions.length < 1) {
+                        throw new CampaignRequestValidationError(
+                            "Google App campaigns require at least two headlines and one description.",
+                        );
+                    }
+                    const appInput: CreateGoogleAdsAppCampaignFlowInput = {
+                        budget: {
+                            name: `${campaignName} - App Budget`,
+                            amount: budgetAmount,
+                            period: String(budgetDraft.period ?? "DAILY").toUpperCase() === "CUSTOM_PERIOD"
+                                ? "CUSTOM_PERIOD"
+                                : "DAILY",
+                        },
+                        campaign: {
+                            name: campaignName,
+                            subtype: subtype as CreateGoogleAdsAppCampaignFlowInput["campaign"]["subtype"],
+                            appId,
+                            appStore: appStore as "GOOGLE_APP_STORE" | "APPLE_APP_STORE",
+                            biddingStrategy: biddingStrategy as CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategy"],
+                            ...(targetCpa !== null ? { biddingOptions: { targetCpa } } : {}),
+                            ...(targetRoas !== null ? { biddingOptions: { targetRoas } } : {}),
+                            ...(typeof campaignDraft.startDate === "string" ? { startDate: campaignDraft.startDate } : {}),
+                            ...(typeof campaignDraft.endDate === "string" ? { endDate: campaignDraft.endDate } : {}),
+                            containsEuPoliticalAdvertising:
+                                typeof campaignDraft.contains_eu_political_advertising === "string"
+                                    ? campaignDraft.contains_eu_political_advertising as any
+                                    : "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+                            selectiveConversionActionResourceNames:
+                                Array.isArray(campaignDraft.selectiveConversionActions)
+                                    ? campaignDraft.selectiveConversionActions.flatMap((item: unknown) =>
+                                        typeof item === "string" ? [item.trim()] : [])
+                                    : [],
+                        },
+                        adGroup: {
+                            name:
+                                isRecord(flowInput.adGroup) && typeof flowInput.adGroup.name === "string"
+                                    ? flowInput.adGroup.name
+                                    : `${campaignName} - App Ad Group`,
+                            audienceResourceNames: [],
+                        },
+                        assets: {
+                            headlineAssets: headlines,
+                            descriptionAssets: descriptions,
+                            imageAssetResourceNames: Array.isArray(adDraft.imageAssetResourceNames)
+                                ? adDraft.imageAssetResourceNames
+                                : [],
+                            youtubeVideoAssetResourceNames: Array.isArray(adDraft.youtubeVideoAssetResourceNames)
+                                ? adDraft.youtubeVideoAssetResourceNames
+                                : [],
+                        },
+                        locations: Array.isArray(flowInput.locations)
+                            ? flowInput.locations as CreateGoogleAdsAppCampaignFlowInput["locations"]
+                            : [],
+                        languages: Array.isArray(flowInput.languages)
+                            ? flowInput.languages as CreateGoogleAdsAppCampaignFlowInput["languages"]
+                            : [],
+                        validateOnly: execution.validateOnly,
+                        confirm: execution.confirm,
+                    };
+                    result = await createGoogleAdsAppCampaignFlow(context, appInput);
                 }
 
                 // Standard Performance Max uses campaign-level brand assets and
@@ -3709,6 +4341,11 @@ router.post("/", async (req: Request, res: Response) => {
                         context,
                         flowInput as CreateGoogleAdsDisplayCampaignFlowInput,
                     );
+                } else if (campaignType === "DEMAND_GEN") {
+                    // Demand Gen is handled above after private Asset Library media
+                    // is uploaded or excluded from validate-only preflight.
+                } else if (campaignType === "APP") {
+                    // App campaigns are handled above in the App-specific flow.
                 } else if (campaignType !== "DISPLAY" && campaignType !== "PERFORMANCE_MAX") {
                     throw new Error(
                         `Google Ads ${campaignType} campaign creation is not yet connected to the global execution route.`,
@@ -3945,6 +4582,37 @@ router.post("/", async (req: Request, res: Response) => {
                         );
                     }
 
+                    if (campaignType === "DEMAND_GEN") {
+                        savedResources.push(
+                            {
+                                resourceType: "adGroup",
+                                resourceName: resources.adGroup,
+                            },
+                            {
+                                resourceType: "demandGenAd",
+                                resourceName: resources.ad,
+                            },
+                            ...resources.locationCriteria.map((resourceName: string) => ({
+                                resourceType: "locationCriterion",
+                                resourceName,
+                            })),
+                            ...resources.languageCriteria.map((resourceName: string) => ({
+                                resourceType: "languageCriterion",
+                                resourceName,
+                            })),
+                            ...resources.audienceCriteria.map((resourceName: string) => ({
+                                resourceType: "audienceCriterion",
+                                resourceName,
+                            })),
+                            ...uploadedGoogleDemandGenAssets.map((asset) => ({
+                                resourceType: asset.role === "YOUTUBE_VIDEO"
+                                    ? "youtubeVideoAsset"
+                                    : "imageAsset",
+                                resourceName: asset.resourceName,
+                            })),
+                        );
+                    }
+
                     googleProvider.resources = savedResources;
                 }
 
@@ -3970,6 +4638,17 @@ router.post("/", async (req: Request, res: Response) => {
                     campaign.markModified("providers.googleAds.configuration");
                 }
 
+                if (campaignType === "DEMAND_GEN") {
+                    const existingConfiguration = isRecord(googleProvider.configuration)
+                        ? googleProvider.configuration
+                        : {};
+                    googleProvider.configuration = {
+                        ...existingConfiguration,
+                        googleDemandGenUploadedAssets: uploadedGoogleDemandGenAssets,
+                    };
+                    campaign.markModified("providers.googleAds.configuration");
+                }
+
                 campaign.markModified("providers.googleAds");
 
                 await campaign.save();
@@ -3990,6 +4669,7 @@ router.post("/", async (req: Request, res: Response) => {
                     assetUploadRequired: result.assetUploadRequired ?? false,
                     uploadedImageAssets: uploadedGoogleDisplayAssets,
                     uploadedPmaxAssets: uploadedGooglePmaxAssets,
+                    uploadedDemandGenAssets: uploadedGoogleDemandGenAssets,
                     validationWarnings: result.validationWarnings ?? [],
                 };
             } catch (error) {
@@ -4068,6 +4748,35 @@ router.post("/", async (req: Request, res: Response) => {
                         ];
                     }
 
+                    if (uploadedGoogleDemandGenAssets.length > 0) {
+                        const existingConfiguration = isRecord(googleProvider.configuration)
+                            ? googleProvider.configuration
+                            : {};
+                        googleProvider.configuration = {
+                            ...existingConfiguration,
+                            googleDemandGenUploadedAssets: uploadedGoogleDemandGenAssets,
+                        };
+                        campaign.markModified("providers.googleAds.configuration");
+
+                        const existingResources = Array.isArray(googleProvider.resources)
+                            ? googleProvider.resources
+                            : [];
+                        const existingResourceNames = new Set(
+                            existingResources.map((resource: any) => resource.resourceName),
+                        );
+                        googleProvider.resources = [
+                            ...existingResources,
+                            ...uploadedGoogleDemandGenAssets
+                                .filter((asset) => !existingResourceNames.has(asset.resourceName))
+                                .map((asset) => ({
+                                    resourceType: asset.role === "YOUTUBE_VIDEO"
+                                        ? "youtubeVideoAsset"
+                                        : "imageAsset",
+                                    resourceName: asset.resourceName,
+                                })),
+                        ];
+                    }
+
                     googleProvider.creationStatus = "failed";
                     googleProvider.lastError = message;
 
@@ -4085,6 +4794,7 @@ router.post("/", async (req: Request, res: Response) => {
                     providerErrorDetails,
                     uploadedImageAssets: uploadedGoogleDisplayAssets,
                     uploadedPmaxAssets: uploadedGooglePmaxAssets,
+                    uploadedDemandGenAssets: uploadedGoogleDemandGenAssets,
                 };
             }
         }
@@ -4977,7 +5687,9 @@ router.post("/", async (req: Request, res: Response) => {
                         : {};
 
                 const providerErrorDetails =
-                    errorDetails.originalErrorDetails ?? null;
+                    errorDetails.originalErrorDetails ??
+                    // A first-step failure is rethrown unwrapped: details is Meta's raw body.
+                    (error instanceof MetaAdsCampaignCreationError ? error.details ?? null : null);
 
                 const providerMetaError =
                     isRecord(providerErrorDetails) && isRecord(providerErrorDetails.error)
@@ -7416,6 +8128,104 @@ router.post(
         }
     },
 );
+
+router.post("/edit-configuration", async (req: Request, res: Response) => {
+    const { userId } = getAuth(req);
+    if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
+    const body = isRecord(req.body) ? req.body : {};
+    const campaignId = typeof body.campaignId === "string" ? body.campaignId.trim() : "";
+    const provider = body.provider;
+    const validateOnly = body.validateOnly === undefined ? true : body.validateOnly;
+    const confirm = body.confirm === true;
+    if (!Types.ObjectId.isValid(campaignId)) {
+        return res.status(400).json({ success: false, message: "A valid campaign ID is required." });
+    }
+    if (!["googleAds", "metaAds"].includes(String(provider))) {
+        return res.status(400).json({ success: false, message: "A supported provider is required." });
+    }
+    if (typeof validateOnly !== "boolean") {
+        return res.status(400).json({ success: false, message: "validateOnly must be a boolean." });
+    }
+    if (!validateOnly && !confirm) {
+        return res.status(400).json({ success: false, message: "Live configuration edits require explicit confirmation." });
+    }
+    try {
+        const campaign: any = await CampaignModel.findOne({ _id: campaignId, ownerUserId: userId }).exec();
+        if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
+        const providerData = campaign.providers?.[provider];
+        if (!providerData || !providerData.providerCampaignId) {
+            return res.status(409).json({ success: false, message: "This campaign has no verified provider campaign ID. Resolve partial creation first." });
+        }
+        if (String(providerData.deliveryStatus ?? "").toUpperCase() !== "PAUSED") {
+            return res.status(409).json({ success: false, message: "Configuration edits are allowed only while the campaign remains PAUSED." });
+        }
+        const name = typeof body.name === "string" ? body.name.trim() : undefined;
+        const resultProvider = String(provider);
+        if (resultProvider === "googleAds") {
+            const result = await updateGoogleAdsCampaignConfiguration(
+                userId,
+                providerData.providerCampaignId,
+                providerData.accountId,
+                {
+                    ...(name ? { name } : {}),
+                    ...(typeof body.budgetResourceName === "string" ? { budgetResourceName: body.budgetResourceName } : {}),
+                    ...(typeof body.startDateTime === "string" ? { startDateTime: body.startDateTime } : {}),
+                    ...(typeof body.endDateTime === "string" ? { endDateTime: body.endDateTime } : {}),
+                },
+                validateOnly,
+            );
+            if (!validateOnly && name) providerData.providerStatus = "PAUSED";
+            appendCampaignAudit(campaign, {
+                actorUserId: userId,
+                action: "EDIT",
+                provider: "googleAds",
+                providerCampaignId: providerData.providerCampaignId,
+                requestId: typeof req.get("Idempotency-Key") === "string" ? req.get("Idempotency-Key") : null,
+                outcome: "SUCCEEDED",
+                detail: validateOnly ? "Google configuration validation succeeded" : "Supported Google configuration fields updated",
+            });
+            campaign.markModified("providers.googleAds");
+            await campaign.save();
+            return res.status(200).json({ success: true, validateOnly, data: result.googleResponse });
+        }
+        if (validateOnly) {
+            return res.status(200).json({
+                success: true,
+                validateOnly: true,
+                data: { valid: true, message: "The supported Meta configuration fields passed local validation." },
+            });
+        }
+        const result = await updateMetaAdsCampaignConfiguration(
+            providerData.providerCampaignId,
+            userId,
+            {
+                ...(name ? { name } : {}),
+                ...(typeof body.dailyBudgetMinor === "number" ? { dailyBudgetMinor: body.dailyBudgetMinor } : {}),
+                ...(typeof body.lifetimeBudgetMinor === "number" ? { lifetimeBudgetMinor: body.lifetimeBudgetMinor } : {}),
+                ...(typeof body.startTime === "string" ? { startTime: body.startTime } : {}),
+                ...(typeof body.endTime === "string" ? { endTime: body.endTime } : {}),
+            },
+        );
+        appendCampaignAudit(campaign, {
+            actorUserId: userId,
+            action: "EDIT",
+            provider: "metaAds",
+            providerCampaignId: providerData.providerCampaignId,
+            requestId: typeof req.get("Idempotency-Key") === "string" ? req.get("Idempotency-Key") : null,
+            outcome: "SUCCEEDED",
+            detail: "Supported Meta campaign configuration fields updated",
+        });
+        campaign.markModified("providers.metaAds");
+        await campaign.save();
+        return res.status(200).json({ success: true, validateOnly: false, data: result.data });
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            code: "CAMPAIGN_CONFIGURATION_EDIT_FAILED",
+            message: "The campaign configuration could not be updated. Verify it remains PAUSED and retry.",
+        });
+    }
+});
 
 router.post("/rename", async (req: Request, res: Response) => {
     try {

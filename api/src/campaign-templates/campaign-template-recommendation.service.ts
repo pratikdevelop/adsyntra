@@ -194,7 +194,10 @@ export type CampaignTemplateAiRankingRequester = (
  */
 export async function searchCampaignTemplatesWithRecommendations(
   query: CampaignTemplateQuery,
-  dependencies: { requestRanking?: CampaignTemplateAiRankingRequester } = {},
+  dependencies: {
+    requestRanking?: CampaignTemplateAiRankingRequester;
+    userId?: string;
+  } = {},
 ): Promise<CampaignTemplateSearchResult> {
   const base = fallbackResult(searchCampaignTemplates(query), query);
   const requestRanking = dependencies.requestRanking;
@@ -232,6 +235,8 @@ export async function searchCampaignTemplatesWithRecommendations(
           temperature: 0,
           maxTokens: 700,
           timeoutMs: 4_500,
+          feature: "campaign_template_ranking",
+          userId: dependencies.userId,
         });
         writeRankingMemo(memoKey, raw);
       }

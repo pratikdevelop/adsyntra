@@ -617,16 +617,21 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
       }),
       field("adCreativeDraft.marketingImageAssetResourceNames", "Demand Gen landscape image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET" },
-        constraints: { minItems: 1, maxItems: 20 },
-        note: "Required for Multi-asset format. Select provider-owned Google Ads image Asset resources or attach private library images for server-side upload.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET", required: false },
+        constraints: { maxItems: 20 },
+        note: "Optional individually for Multi-asset format; select a landscape image or a square image. The combined selection must contain at least one marketing image.",
       }),
       field("adCreativeDraft.squareMarketingImageAssetResourceNames", "Demand Gen square image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET", required: false },
+        constraints: { maxItems: 20 },
+        note: "Optional individually for Multi-asset format; select a square image or a landscape image. The combined selection must contain at least one marketing image.",
+      }),
+      field("adCreativeDraft.logoAssetResourceNames", "Demand Gen logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET" },
-        constraints: { minItems: 1, maxItems: 20 },
-        note: "Required for Multi-asset format; select a provider-owned square image asset.",
+        constraints: { minItems: 1, maxItems: 5 },
+        note: "Required for every live Demand Gen format. Select at least one provider-owned square logo asset from the selected Google Ads account.",
       }),
       field("adCreativeDraft.youtubeVideoAssetResourceNames", "Demand Gen YouTube video Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
         required: true,
@@ -1139,6 +1144,26 @@ function applyProviderDraftCrossFieldRules(
     updated.find((item) => item.path === path)?.value ?? null;
 
   if (provider === "googleAds") {
+    if (valueOf("campaign.channelType") === "DEMAND_GEN" && valueOf("adCreativeDraft.format") === "MULTI_ASSET") {
+      const landscapeValue = valueOf("adCreativeDraft.marketingImageAssetResourceNames");
+      const squareValue = valueOf("adCreativeDraft.squareMarketingImageAssetResourceNames");
+      const landscapeCount = Array.isArray(landscapeValue) ? landscapeValue.length : 0;
+      const squareCount = Array.isArray(squareValue) ? squareValue.length : 0;
+      const message = "Demand Gen multi-asset ads require at least one landscape or square marketing image.";
+      updateField("adCreativeDraft.format", (item) => {
+        const existingMessages = item.validationMessages?.filter((entry) => entry !== message) ?? [];
+        if (landscapeCount + squareCount === 0) {
+          return { ...item, state: "INVALID", blocking: true, validationMessages: [...existingMessages, message] };
+        }
+        const hadCombinedAssetError = item.validationMessages?.includes(message) ?? false;
+        return {
+          ...item,
+          state: hadCombinedAssetError ? "PROPOSED" : item.state,
+          blocking: hadCombinedAssetError ? false : item.blocking,
+          validationMessages: existingMessages.length ? existingMessages : undefined,
+        };
+      });
+    }
     const finalUrlExpansion = valueOf("campaign.assetAutomation.finalUrlExpansionEnabled");
     const textCustomizationPath = "campaign.assetAutomation.textAssetCustomizationEnabled";
     if (finalUrlExpansion === true && valueOf(textCustomizationPath) === false) {

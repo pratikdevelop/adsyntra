@@ -886,14 +886,28 @@ test("Demand Gen format requires only its matching provider-owned creative asset
   const video = fieldByPath(draft, "adCreativeDraft.youtubeVideoAssetResourceNames");
   const carousel = fieldByPath(draft, "adCreativeDraft.carouselCardAssetResourceNames");
 
-  assert.equal(landscape.required, true);
+  assert.equal(landscape.required, false);
   assert.equal(landscape.appliesWhen?.equals, "MULTI_ASSET");
-  assert.equal(square.required, true);
+  assert.equal(landscape.appliesWhen?.required, false);
+  assert.equal(square.required, false);
   assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
+  assert.equal(square.appliesWhen?.required, false);
+  assert.equal(fieldByPath(draft, "adCreativeDraft.logoAssetResourceNames").required, true);
   assert.equal(video.required, true);
   assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
   assert.equal(carousel.required, true);
   assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
+
+  const formatWithoutImages = fieldByPath(draft, "adCreativeDraft.format");
+  assert.equal(formatWithoutImages.state, "INVALID");
+  assert.equal(formatWithoutImages.blocking, true);
+  const withSquareImage = applyProviderDraftLookupOptions(draft, [{
+    fieldPath: "adCreativeDraft.squareMarketingImageAssetResourceNames",
+    options: [{ value: "customers/123/assets/456", label: "Square image" }],
+    defaultValue: ["customers/123/assets/456"],
+  }]);
+  assert.notEqual(fieldByPath(withSquareImage, "adCreativeDraft.format").state, "INVALID");
+  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").blocking, false);
 });
 
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {

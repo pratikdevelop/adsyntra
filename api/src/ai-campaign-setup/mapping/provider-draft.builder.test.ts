@@ -893,6 +893,8 @@ test("Demand Gen format requires only its matching provider-owned creative asset
   assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
   assert.equal(square.appliesWhen?.required, false);
   assert.equal(fieldByPath(draft, "adCreativeDraft.logoAssetResourceNames").required, true);
+  assert.equal(fieldByPath(draft, "adCreativeDraft.headline").appliesWhen?.equals, "CAROUSEL");
+  assert.equal(fieldByPath(draft, "adCreativeDraft.description").appliesWhen?.equals, "CAROUSEL");
   assert.equal(video.required, true);
   assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
   assert.equal(carousel.required, true);

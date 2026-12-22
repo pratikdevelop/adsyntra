@@ -422,6 +422,12 @@ function applyBlueprintSectionToProviderDraft(
       ]) {
         if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.descriptions;
       }
+      if (hasField("adCreativeDraft.headline")) {
+        defaults["adCreativeDraft.headline"] = blueprint.messaging.headlines[0] ?? "";
+      }
+      if (hasField("adCreativeDraft.description")) {
+        defaults["adCreativeDraft.description"] = blueprint.messaging.descriptions[0] ?? "";
+      }
       if (firstLongHeadline && hasField("adCreativeDraft.longHeadline")) {
         defaults["adCreativeDraft.longHeadline"] = firstLongHeadline;
       }

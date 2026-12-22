@@ -2316,7 +2316,16 @@ type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 type SavedAiDraftField = { path: string; value: unknown };
 type SavedAiProviderDraft = { status?: string; fields?: SavedAiDraftField[] };
 type SavedAiDraftRun = {
+  _id?: string;
+  runId?: string;
   selectedProviders?: string[];
+  aiCampaignDraftConsumption?: {
+    expectedProviders?: Array<"googleAds" | "metaAds">;
+    providers?: Partial<Record<
+      "googleAds" | "metaAds",
+      { status?: string; campaignId?: string | null; lastError?: string | null }
+    >>;
+  };
   aiCampaignDraft?: {
     blueprint?: Record<string, any>;
     aiCreative?: {
@@ -2343,6 +2352,10 @@ function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown
 }
 
 function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
+  const onboardingRunId = String(run._id ?? run.runId ?? "").trim();
+  if (!onboardingRunId) {
+    throw new Error("The saved AI campaign draft is missing its onboarding run ID.");
+  }
   const blueprint = run.aiCampaignDraft?.blueprint ?? {};
   const params = new URLSearchParams();
   params.set("fromTemplate", "1");
@@ -2367,7 +2380,11 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
         const status = providerDrafts[provider]?.status;
         return Boolean(status && !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status));
       });
-  params.set("providers", selectedProviders.join(","));
+  const availableProviders = selectedProviders.filter((provider) => {
+    const status = run.aiCampaignDraftConsumption?.providers?.[provider]?.status;
+    return !status || status === "AVAILABLE";
+  });
+  params.set("providers", availableProviders.join(","));
 
   const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
   const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
@@ -2446,6 +2463,8 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
     params,
     creativeFormats: [],
     onboardingAiDraft: true,
+    onboardingRunId,
+    aiCampaignDraftConsumption: run.aiCampaignDraftConsumption,
     onboardingAssets: readOnboardingCampaignAssetReferences(
       run.aiCampaignDraft?.aiCreative?.campaignImageAssets,
     ),
@@ -2485,7 +2504,24 @@ function CampaignEntry({ search }: { search: string }) {
           cache: "no-store",
         });
         const payload = await response.json().catch(() => ({})) as OnboardingRunResponse;
-        if (!response.ok || !payload.run?.aiCampaignDraft?.blueprint || !payload.run.aiCampaignDraft.providerDrafts?.providers) {
+        if (!response.ok || !payload.run) {
+          throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
+        }
+        if (
+          !payload.run.aiCampaignDraft?.blueprint ||
+          !payload.run.aiCampaignDraft.providerDrafts?.providers
+        ) {
+          const expected = payload.run.aiCampaignDraftConsumption?.expectedProviders ?? [];
+          const statuses = payload.run.aiCampaignDraftConsumption?.providers ?? {};
+          if (expected.length > 0 && expected.every((provider) => statuses[provider]?.status === "SUCCEEDED")) {
+            if (active) {
+              setStart({
+                kind: "completed",
+                message: "Every provider campaign from this saved AI draft has already been created.",
+              });
+            }
+            return;
+          }
           throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
         }
         if (active) setStart(campaignStartFromSavedAiDraft(payload.run));
@@ -2541,8 +2577,20 @@ function CampaignEntry({ search }: { search: string }) {
       <Alert severity="error">
         <strong>Campaign Basics</strong> — {start.message}
         <div className="mt-2 flex gap-4 font-semibold underline">
+          <Link href="/dashboard/campaigns">Open saved campaigns</Link>
           <Link href="/dashboard/campaigns/template-picker">Choose another template</Link>
           <Link href="/dashboard/campaigns/new">Build from scratch</Link>
+        </div>
+      </Alert>
+    );
+  }
+  if (start?.kind === "completed") {
+    return (
+      <Alert severity="success">
+        <strong>AI campaign draft completed</strong> — {start.message}
+        <div className="mt-2 flex gap-4 font-semibold underline">
+          <Link href="/dashboard/campaigns">Open saved campaigns</Link>
+          <Link href="/dashboard/campaigns/new">Build another campaign</Link>
         </div>
       </Alert>
     );
@@ -2627,7 +2675,7 @@ function StarterAlternatives({ start, platform }: {
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
 }: {
-  start: Exclude<CampaignStart, { kind: "invalid" }>;
+  start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>;
   connections: Connections;
   explicit: CampaignTemplateProvider[] | null;
   onSelect: (providers: CampaignTemplateProvider[]) => void;
@@ -2637,6 +2685,10 @@ function CampaignBuilder({
 }) {
   const [prefill] = useState(() => templatePrefill(start));
   const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
+  const [aiDraftConsumption, setAiDraftConsumption] = useState(
+    () => start.kind === "legacy" ? start.aiCampaignDraftConsumption : undefined,
+  );
+  const aiDraftRequestIdRef = useRef<string | null>(null);
   const templateMetaLaunchPlan = start.kind === "restored"
     ? start.marketingPlaybook?.providerPlans.metaAds
     : undefined;
@@ -2648,7 +2700,14 @@ function CampaignBuilder({
   const [defaults] = useState(() => selectTemplatePlatforms(start, connections).selected);
   const selection = useMemo(() => selectTemplatePlatforms(start, connections, explicit ?? defaults),
     [start, connections, explicit, defaults]);
-  const selectedPlatforms: ProviderName[] = selection.selected;
+  const aiDraftProviderStatus = (provider: CampaignTemplateProvider) =>
+    String(aiDraftConsumption?.providers?.[provider]?.status ?? "").toUpperCase();
+  const canUseAiDraftProvider = (provider: CampaignTemplateProvider) => {
+    const status = aiDraftProviderStatus(provider);
+    return !isOnboardingAiDraft || !status || status === "AVAILABLE";
+  };
+  const availableDraftPlatforms = selection.available.filter(canUseAiDraftProvider);
+  const selectedPlatforms: ProviderName[] = selection.selected.filter(canUseAiDraftProvider);
 
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [campaignCapabilityRegistry, setCampaignCapabilityRegistry] =
@@ -4837,8 +4896,8 @@ function CampaignBuilder({
         ? "Partially created"
         : "Failed";
 
-  const googleReady = selection.available.includes("googleAds");
-  const metaReady = selection.available.includes("metaAds");
+  const googleReady = availableDraftPlatforms.includes("googleAds");
+  const metaReady = availableDraftPlatforms.includes("metaAds");
   const selectedMetaPage =
     metaPageOptions.find((page) => page.id === metaPageId) ?? null;
   const selectedMetaInstagram =
@@ -6606,6 +6665,7 @@ function CampaignBuilder({
     setPreparedPayload("");
     setApiPayloadPreview("");
     setCopyNotice("");
+    aiDraftRequestIdRef.current = null;
 
     setCampaignApiResponse(null);
     setCampaignApiError("");
@@ -6815,7 +6875,7 @@ function CampaignBuilder({
     setError("");
     clearPreview();
     resetPreflight();
-    onSelect(selection.available.filter(key => mode === "both" || mode === key));
+    onSelect(availableDraftPlatforms.filter(key => mode === "both" || mode === key));
   };
 
   const uploadGoogleDisplayImage = async (
@@ -9638,6 +9698,13 @@ function CampaignBuilder({
       const responseData = await response.json().catch(() => null);
 
       setCampaignApiResponse(responseData);
+      if (responseData && typeof responseData === "object") {
+        aiDraftRequestIdRef.current = null;
+        const consumption = (responseData as {
+          aiCampaignDraftConsumption?: typeof aiDraftConsumption;
+        }).aiCampaignDraftConsumption;
+        if (consumption) setAiDraftConsumption(consumption);
+      }
       // Refresh the listing because the request may have created parent
       // resources even when a later provider step failed.
       if (responseData) setCampaignListRefresh((value) => value + 1);
@@ -11064,6 +11131,9 @@ function CampaignBuilder({
     }
 
     return {
+      ...(isOnboardingAiDraft && start.kind === "legacy" && start.onboardingRunId
+        ? { onboardingRunId: start.onboardingRunId }
+        : {}),
       name: campaignName.trim(),
       businessName: businessName.trim(),
       websiteUrl: websiteUrl.trim() || null,
@@ -11074,6 +11144,12 @@ function CampaignBuilder({
       execution: {
         validateOnly: executionMode === "VALIDATE_ONLY",
         confirm: executionMode === "LIVE",
+        ...(isOnboardingAiDraft && executionMode === "LIVE"
+          ? {
+            requestId: aiDraftRequestIdRef.current ??
+              (aiDraftRequestIdRef.current = crypto.randomUUID()),
+          }
+          : {}),
         // Catalog DPA Validate Only performs Meta's native Campaign validate_only
         // request. Ad Set, Creative and Ad validation remains local-only.
         metaValidateCampaign: executionMode === "VALIDATE_ONLY" && isMetaCatalogLiveTest,
@@ -13982,6 +14058,41 @@ function CampaignBuilder({
               Choose one platform or select Both to prepare campaigns for Google
               and Meta together.
             </p>
+            {isOnboardingAiDraft && (
+              <>
+                {(["googleAds", "metaAds"] as const).map((provider) => {
+                  const status = aiDraftProviderStatus(provider);
+                  if (!status || status === "AVAILABLE") return null;
+                  const providerName = provider === "googleAds" ? "Google Ads" : "Meta Ads";
+                  const savedCampaignId = aiDraftConsumption?.providers?.[provider]?.campaignId;
+                  const message = status === "SUCCEEDED"
+                    ? `${providerName} was already created from this draft and cannot be submitted again.`
+                    : status === "NEEDS_ATTENTION"
+                      ? `${providerName} has a partial or uncertain creation result. Full campaign resubmission is blocked; use the existing campaign recovery flow.`
+                      : `${providerName} is already being created from this draft. Wait for the operation to finish before retrying.`;
+                  return (
+                    <Alert key={provider} severity={status === "SUCCEEDED" ? "success" : "warning"} sx={{ mt: 2 }}>
+                      {message}{" "}
+                      {status === "NEEDS_ATTENTION" && (
+                        <Link
+                          className="font-semibold underline"
+                          href={typeof savedCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(savedCampaignId)
+                            ? `/dashboard/campaigns/retry?campaignId=${encodeURIComponent(savedCampaignId)}`
+                            : "/dashboard/campaigns"}
+                        >
+                          Open recovery tools
+                        </Link>
+                      )}
+                    </Alert>
+                  );
+                })}
+                {availableDraftPlatforms.length === 0 && (
+                  <Alert severity="info" sx={{ mt: 2 }}>
+                    No provider from this draft is available for a new campaign submission.
+                  </Alert>
+                )}
+              </>
+            )}
 
             <Button size="small" onClick={refresh} disabled={loadingConnections || campaignSubmitting}>
               Refresh accounts
@@ -14048,7 +14159,7 @@ function CampaignBuilder({
                 ] as const
               ).map((option) => {
                 const active = platformMode === option.mode;
-                const manual = selection.available.filter(key =>
+                const manual = availableDraftPlatforms.filter(key =>
                   !selection.supported.includes(key) && (option.mode === "both" || key === option.mode));
                 return (
                   <button

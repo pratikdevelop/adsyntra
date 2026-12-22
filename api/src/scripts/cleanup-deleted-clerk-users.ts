@@ -2,10 +2,12 @@ import "dotenv/config";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { connectToMongoDB, disconnectFromMongoDB, getDatabase } from "../config/db.js";
+import { deleteStoredAssetFile } from "../services/asset-storage.service.js";
 
 const CLERK_USERS_URL = "https://api.clerk.com/v1/users";
-const CLERK_PAGE_SIZE = 500;
-const MAX_CLERK_USERS = 10_000;
+const CLERK_PAGE_SIZE = 100;
+const MAX_CLERK_USERS = 100_000;
+const CLERK_REQUEST_TIMEOUT_MS = 30_000;
 
 const OWNED_COLLECTIONS = [
     { name: "users", ownerField: "clerkUserId" },
@@ -13,6 +15,7 @@ const OWNED_COLLECTIONS = [
     { name: "onboarding_runs", ownerField: "clerkUserId" },
     { name: "provider_provisioning_operations", ownerField: "clerkUserId" },
     { name: "provider_oauth_states", ownerField: "clerkUserId" },
+    { name: "google_ads_platform_oauth_credentials", ownerField: "authorizedByClerkUserId" },
     { name: "provider_connections", ownerField: "userId" },
     { name: "ad_accounts", ownerField: "userId" },
     { name: "campaigns", ownerField: "ownerUserId" },
@@ -50,6 +53,7 @@ async function fetchClerkUserIds(): Promise<Set<string>> {
 
     const userIds = new Set<string>();
     let offset = 0;
+    let lastPageSignature = "";
 
     while (true) {
         const url = new URL(CLERK_USERS_URL);
@@ -62,6 +66,7 @@ async function fetchClerkUserIds(): Promise<Set<string>> {
                 Accept: "application/json",
             },
             cache: "no-store",
+            signal: AbortSignal.timeout(CLERK_REQUEST_TIMEOUT_MS),
         });
 
         if (!response.ok) {
@@ -83,7 +88,17 @@ async function fetchClerkUserIds(): Promise<Set<string>> {
             throw new Error("Clerk returned an invalid user list. No database changes were made.");
         }
 
-        for (const user of page as ClerkUser[]) userIds.add(user.id);
+        const pageUsers = page as ClerkUser[];
+        const pageSignature = pageUsers.map((user) => user.id).join(",");
+
+        if (pageUsers.length > 0 && pageSignature === lastPageSignature) {
+            throw new Error(
+                "Clerk returned a repeated user page. No database changes were made.",
+            );
+        }
+        lastPageSignature = pageSignature;
+
+        for (const user of pageUsers) userIds.add(user.id);
 
         if (page.length < CLERK_PAGE_SIZE) return userIds;
 
@@ -138,7 +153,9 @@ async function main(): Promise<void> {
             }
         }
 
-        const deletedUserIds = [...candidateIds].filter((id) => !clerkUserIds.has(id));
+        const deletedUserIds = [...candidateIds]
+            .filter((id) => !clerkUserIds.has(id))
+            .sort();
         const summaries: Array<{ name: string; ownerField: string; count: number }> = [];
 
         for (const { name, ownerField } of OWNED_COLLECTIONS) {
@@ -168,7 +185,47 @@ async function main(): Promise<void> {
         }
 
         await confirmDatabaseName(db.databaseName);
+
+        if (summaries.some((summary) => summary.name === "assets")) {
+            const unsupportedAssets = await db.collection("assets").find(
+                {
+                    ownerUserId: { $in: deletedUserIds },
+                    storageKey: { $type: "string" },
+                    storageProvider: { $nin: [null, "LOCAL"] },
+                },
+                { projection: { _id: 1, storageProvider: 1, storageKey: 1 } },
+            ).toArray();
+
+            if (unsupportedAssets.length > 0) {
+                throw new Error(
+                    `Refusing cleanup: ${unsupportedAssets.length} asset(s) use an unsupported storage provider. No database changes were made.`,
+                );
+            }
+        }
+
         for (const summary of summaries) {
+            if (summary.name === "assets") {
+                const assetCursor = db.collection("assets").find(
+                    { ownerUserId: { $in: deletedUserIds } },
+                    { projection: { _id: 1, storageProvider: 1, storageKey: 1 } },
+                );
+
+                let deletedCount = 0;
+                for await (const asset of assetCursor) {
+                    if (asset.storageProvider === "LOCAL" && typeof asset.storageKey === "string") {
+                        await deleteStoredAssetFile(asset.storageKey);
+                    }
+
+                    const result = await db.collection("assets").deleteOne({
+                        _id: asset._id,
+                    });
+                    deletedCount += result.deletedCount;
+                }
+
+                console.log(`Deleted ${deletedCount} document(s) from assets.`);
+                continue;
+            }
+
             const result = await db.collection(summary.name).deleteMany({
                 [summary.ownerField]: { $in: deletedUserIds },
             });

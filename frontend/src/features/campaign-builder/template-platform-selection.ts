@@ -19,16 +19,19 @@ export function selectTemplatePlatforms(
   explicit: readonly Provider[] | null = null,
 ) {
   const available = availablePlatforms(accounts);
-  const supported = providers.filter(key => start.kind !== "invalid" &&
-    (start.kind !== "restored" || start.hierarchy.campaign[key]));
-  const raw = start.kind === "invalid" ? [] : start.params.getAll("providers");
+  const supported = start.kind === "invalid" || start.kind === "completed"
+    ? []
+    : providers.filter(key => start.kind !== "restored" || start.hierarchy.campaign[key]);
+  const raw = "params" in start ? start.params.getAll("providers") : [];
   const requested = [...new Set(raw.flatMap(value => value.split(",")).map(value => value.trim()).filter(Boolean))];
   const unsupported = requested.filter(value => !supported.some(key => key === value));
   const restricted = raw.length > 0 && (start.kind !== "manual" || requested.some(value => providers.some(key => key === value)));
   const eligible = supported.filter(key => !restricted || requested.includes(key));
   const missing = eligible.filter(key => !available.includes(key));
   // An explicit empty list is meaningful after the selected account was removed.
-  const selected = start.kind === "invalid" ? [] : available.filter(key => (explicit ?? eligible).includes(key));
+  const selected = start.kind === "invalid" || start.kind === "completed"
+    ? []
+    : available.filter(key => (explicit ?? eligible).includes(key));
   return { available, supported, selected, missing, unsupported, emptyRestriction: restricted && !requested.length };
 }
 
@@ -44,7 +47,7 @@ export function alternativeStarters(
 
 // Catalog rows can contain flat copy for a platform with no hierarchy branch.
 // Shared fields remain available when the advertiser adds that platform manually.
-export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" }>) {
+export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>) {
   const params = start.kind === "manual" ? new URLSearchParams() : start.params;
   const campaign = start.kind === "restored" ? start.hierarchy.campaign : undefined;
   const google = start.kind === "manual" ? false : (!campaign || Boolean(campaign.googleAds));

@@ -54,3 +54,29 @@ export interface OnboardingAiCampaignDraftGeneration {
   completedAt?: Date | null;
   lastError?: string | null;
 }
+
+export const AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES = [
+  "AVAILABLE",
+  "IN_PROGRESS",
+  "SUCCEEDED",
+  "NEEDS_ATTENTION",
+] as const;
+export type AiCampaignDraftConsumptionState =
+  (typeof AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES)[number];
+export type AiCampaignDraftProvider = "googleAds" | "metaAds";
+
+export interface OnboardingAiCampaignProviderConsumption {
+  status: AiCampaignDraftConsumptionState;
+  campaignId?: string | null;
+  accountId?: string | null;
+  requestId?: string | null;
+  startedAt?: Date | null;
+  completedAt?: Date | null;
+  lastError?: string | null;
+}
+
+export interface OnboardingAiCampaignDraftConsumption {
+  expectedProviders: AiCampaignDraftProvider[];
+  providers: Partial<Record<AiCampaignDraftProvider, OnboardingAiCampaignProviderConsumption>>;
+  completedAt?: Date | null;
+}

@@ -32,6 +32,17 @@ import {
     parseCreateCampaignRequest,
 } from "../services/campaign-validation.service.js";
 import {
+    AiCampaignDraftConsumptionError,
+    attachAiCampaignIdToDraftConsumption,
+    claimAiCampaignDraftProviders,
+    finalizeAiCampaignDraftProviders,
+    getAiCampaignDraftOutcomeFromCampaign,
+    loadOwnedAiCampaignDraftRun,
+    releaseAiCampaignDraftProviders,
+    reconcileAiCampaignDraftIdempotencyReplay,
+    validateAiCampaignDraftRequest,
+} from "../services/onboarding/ai-campaign-draft-consumption.service.js";
+import {
     getGoogleAdsCreationContext,
     createGoogleAdsCampaignFlow,
     createGoogleAdsDisplayCampaignFlow,
@@ -159,6 +170,32 @@ function appendCampaignAudit(
     });
     campaign.auditTrail = trail.slice(-250);
     campaign.markModified("auditTrail");
+}
+
+async function finalizeRecoveredAiCampaignDraftProvider(
+    campaign: any,
+    clerkUserId: string,
+    provider: AdvertisingProvider,
+): Promise<void> {
+    if (
+        !campaign.onboardingRunId ||
+        !campaign.idempotencyKey ||
+        !campaign.providers?.[provider]
+    ) {
+        return;
+    }
+    const outcome = getAiCampaignDraftOutcomeFromCampaign(
+        campaign.providers[provider],
+    );
+    if (!outcome?.success) return;
+    await reconcileAiCampaignDraftIdempotencyReplay({
+        runId: String(campaign.onboardingRunId),
+        clerkUserId,
+        requestId: String(campaign.idempotencyKey),
+        campaignId: campaign._id.toString(),
+        platforms: campaign.platforms,
+        providers: campaign.providers,
+    });
 }
 
 const googleDisplayImageUpload = multer({
@@ -2754,7 +2791,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
             });
         }
 
-        const request: any = parseCreateCampaignRequest(req.body);
+        const request = parseCreateCampaignRequest(req.body);
         const rawBody: any = isRecord(req.body) ? req.body : {};
         const selectedAssetReferences = await resolveCampaignAssetReferences(
             userId,
@@ -2830,25 +2867,101 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 deliveryStatus: "PAUSED",
                 resources: [],
                 lastError: null,
+                lastErrorStatusCode: null,
                 lastSyncedAt: null,
             };
         }
 
         const idempotencyHeader = req.get("Idempotency-Key")?.trim();
-        const executionRequestId =
-            isRecord(rawBody.execution) && typeof rawBody.execution.requestId === "string"
-                ? rawBody.execution.requestId.trim()
-                : "";
+        const executionRequestId = request.execution.requestId ?? "";
+        if (
+            idempotencyHeader &&
+            executionRequestId &&
+            idempotencyHeader !== executionRequestId
+        ) {
+            throw new CampaignRequestValidationError(
+                "Idempotency-Key must match execution.requestId when both are supplied.",
+            );
+        }
         const idempotencyKey =
             idempotencyHeader ||
             executionRequestId ||
             null;
+
+        if (request.onboardingRunId) {
+            const ownedRun = await loadOwnedAiCampaignDraftRun(
+                request.onboardingRunId,
+                userId,
+            );
+            if (!ownedRun) {
+                throw new AiCampaignDraftConsumptionError(
+                    "Onboarding run not found.",
+                    404,
+                );
+            }
+            if (!validateOnly && !idempotencyKey) {
+                throw new CampaignRequestValidationError(
+                    "Live creation from a saved AI draft requires an execution.requestId or Idempotency-Key.",
+                );
+            }
+        }
+
         if (idempotencyKey) {
             const existing = await CampaignModel.findOne({
                 ownerUserId: userId,
                 idempotencyKey,
             }).lean().exec();
             if (existing) {
+                if (request.onboardingRunId) {
+                    if (existing.onboardingRunId !== request.onboardingRunId) {
+                        throw new AiCampaignDraftConsumptionError(
+                            "This idempotency key belongs to a different campaign request.",
+                            409,
+                        );
+                    }
+                    if (
+                        existing.platforms.length !== request.platforms.length ||
+                        !request.platforms.every((provider) =>
+                            existing.platforms.includes(provider),
+                        )
+                    ) {
+                        throw new AiCampaignDraftConsumptionError(
+                            "The replayed request does not match the providers saved for this campaign.",
+                            409,
+                        );
+                    }
+                    for (const provider of request.platforms) {
+                        if (
+                            existing.providers[provider]?.accountId !==
+                            request.providers[provider]?.accountId
+                        ) {
+                            throw new AiCampaignDraftConsumptionError(
+                                `The replayed ${provider} account does not match the existing campaign.`,
+                                409,
+                            );
+                        }
+                    }
+                    await reconcileAiCampaignDraftIdempotencyReplay({
+                        runId: request.onboardingRunId,
+                        clerkUserId: userId,
+                        requestId: idempotencyKey,
+                        campaignId: String(existing._id),
+                        platforms: existing.platforms,
+                        providers: existing.providers,
+                    });
+                    const reconciledRun = await loadOwnedAiCampaignDraftRun(
+                        request.onboardingRunId,
+                        userId,
+                    );
+                    return res.status(200).json({
+                        success: true,
+                        reused: true,
+                        idempotencyKey,
+                        data: existing,
+                        aiCampaignDraftConsumption:
+                            reconciledRun?.aiCampaignDraftConsumption ?? null,
+                    });
+                }
                 return res.status(200).json({
                     success: true,
                     reused: true,
@@ -2858,18 +2971,77 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
             }
         }
 
-        const campaign: any = await CampaignModel.create({
-            ownerUserId: userId,
-            ...(idempotencyKey ? { idempotencyKey } : {}),
-            contractVersion: "1.0",
-            name: request.name,
-            businessName: request.businessName,
-            websiteUrl: request.websiteUrl,
-            description: request.description,
-            objective: request.objective,
-            platforms: request.platforms,
-            providers: providerDocuments,
-        });
+        if (request.onboardingRunId) {
+            const accountIds: Partial<Record<AdvertisingProvider, string>> = {};
+            for (const provider of request.platforms) {
+                accountIds[provider] = request.providers[provider]?.accountId ?? "";
+            }
+            const consumptionInput = {
+                runId: request.onboardingRunId,
+                clerkUserId: userId,
+                providers: request.platforms,
+                accountIds,
+            };
+            if (validateOnly) {
+                await validateAiCampaignDraftRequest(consumptionInput);
+            } else {
+                await claimAiCampaignDraftProviders({
+                    ...consumptionInput,
+                    requestId: idempotencyKey!,
+                });
+            }
+        }
+
+        let campaign: any;
+        try {
+            campaign = await CampaignModel.create({
+                ownerUserId: userId,
+                ...(idempotencyKey ? { idempotencyKey } : {}),
+                ...(request.onboardingRunId
+                    ? { onboardingRunId: request.onboardingRunId }
+                    : {}),
+                contractVersion: "1.0",
+                name: request.name,
+                businessName: request.businessName,
+                websiteUrl: request.websiteUrl,
+                description: request.description,
+                objective: request.objective,
+                platforms: request.platforms,
+                providers: providerDocuments,
+            });
+        } catch (error) {
+            if (request.onboardingRunId && !validateOnly) {
+                await releaseAiCampaignDraftProviders({
+                    runId: request.onboardingRunId,
+                    clerkUserId: userId,
+                    providers: request.platforms,
+                    requestId: idempotencyKey!,
+                    lastError: getErrorMessage(error),
+                });
+            }
+            throw error;
+        }
+
+        if (request.onboardingRunId && !validateOnly) {
+            try {
+                await attachAiCampaignIdToDraftConsumption({
+                    runId: request.onboardingRunId,
+                    clerkUserId: userId,
+                    providers: request.platforms,
+                    requestId: idempotencyKey!,
+                    campaignId: campaign._id.toString(),
+                });
+            } catch (error) {
+                await releaseAiCampaignDraftProviders({
+                    runId: request.onboardingRunId,
+                    clerkUserId: userId,
+                    providers: request.platforms,
+                    requestId: idempotencyKey!,
+                    lastError: getErrorMessage(error),
+                });
+                throw error;
+            }
+        }
 
         // ==========================================
         // GLOBAL PROVIDER CAMPAIGN EXECUTION
@@ -4383,6 +4555,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     : "created";
 
                 googleProvider.lastError = null;
+                googleProvider.lastErrorStatusCode = null;
 
                 // 5. Save real resources only after live creation.
 
@@ -4706,7 +4879,9 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 const providerStatusCode =
                     typeof googleError.statusCode === "number"
                         ? googleError.statusCode
-                        : null;
+                        : error instanceof CampaignRequestValidationError
+                            ? 400
+                            : 502;
 
                 const providerErrorDetails =
                     googleError.details ?? null;
@@ -4802,6 +4977,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
 
                     googleProvider.creationStatus = "failed";
                     googleProvider.lastError = message;
+                    googleProvider.lastErrorStatusCode = providerStatusCode;
 
                     campaign.markModified("providers.googleAds");
 
@@ -5622,6 +5798,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 if (!execution.validateOnly) {
                     metaProvider.creationStatus = "meta_creation_in_progress";
                     metaProvider.lastError = null;
+                    metaProvider.lastErrorStatusCode = null;
                     metaProvider.deliveryStatus = "PAUSED";
                     metaProvider.lastSyncedAt = new Date();
                     campaign.markModified("providers.metaAds");
@@ -5734,6 +5911,8 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                         ? error.statusCode
                         : error instanceof MetaAdsCampaignCreationError
                             ? error.statusCode
+                            : error instanceof CampaignRequestValidationError
+                                ? 400
                             : null;
 
                 const partialResult = isRecord(errorDetails.partialResult)
@@ -5789,9 +5968,13 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     },
                 ].filter((resource) => Boolean(resource.resourceId));
 
+                const knownPreMutationFailure =
+                    error instanceof MetaCampaignPrerequisiteError ||
+                    error instanceof CampaignRequestValidationError;
                 const ambiguousMetaOutcome =
-                    !(error instanceof MetaAdsCampaignCreationError) ||
-                    error.statusCode >= 500;
+                    !knownPreMutationFailure &&
+                    (!(error instanceof MetaAdsCampaignCreationError) ||
+                        error.statusCode >= 500);
                 const metaFailureStatus = ambiguousMetaOutcome
                     ? "needs_attention"
                     : partialResources.length > 0
@@ -5806,6 +5989,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     metaProvider.deliveryStatus = "PAUSED";
                     metaProvider.resources = partialResources;
                     metaProvider.lastError = message;
+                    metaProvider.lastErrorStatusCode = providerStatusCode;
 
                     metaProvider.lastSyncedAt =
                         partialResources.length > 0 || ambiguousMetaOutcome ? new Date() : null;
@@ -5856,6 +6040,34 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 };
             },
         );
+        let aiCampaignDraftConsumption: unknown = null;
+        if (request.onboardingRunId && !execution.validateOnly && idempotencyKey) {
+            const outcomes: Partial<
+                Record<
+                    AdvertisingProvider,
+                    NonNullable<ReturnType<typeof getAiCampaignDraftOutcomeFromCampaign>>
+                >
+            > = {};
+            for (const provider of request.platforms) {
+                const outcome = getAiCampaignDraftOutcomeFromCampaign(
+                    campaign.providers[provider],
+                );
+                if (outcome) outcomes[provider] = outcome;
+            }
+            await finalizeAiCampaignDraftProviders({
+                runId: request.onboardingRunId,
+                clerkUserId: userId,
+                campaignId: campaign._id.toString(),
+                requestId: idempotencyKey,
+                outcomes,
+            });
+            const updatedRun = await loadOwnedAiCampaignDraftRun(
+                request.onboardingRunId,
+                userId,
+            );
+            aiCampaignDraftConsumption =
+                updatedRun?.aiCampaignDraftConsumption ?? null;
+        }
         console.log("providerResults", providerResults)
         const failedProviders = selectedProviderResults
             .filter((item: any) => !item.success)
@@ -5930,9 +6142,18 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
 
             execution,
             providers: providerResults,
+            ...(request.onboardingRunId
+                ? { aiCampaignDraftConsumption }
+                : {}),
         });
 
     } catch (error) {
+        if (error instanceof AiCampaignDraftConsumptionError) {
+            return res.status(error.statusCode).json({
+                success: false,
+                message: error.message,
+            });
+        }
         if (error instanceof CampaignRequestValidationError) {
             return res.status(400).json({
                 success: false,
@@ -8065,9 +8286,15 @@ router.post(
             metaProvider.providerStatus = "PAUSED";
             metaProvider.deliveryStatus = "PAUSED";
             metaProvider.lastError = null;
+            metaProvider.lastErrorStatusCode = null;
             metaProvider.lastSyncedAt = new Date();
             claimedCampaign.markModified("providers.metaAds");
             await claimedCampaign.save();
+            await finalizeRecoveredAiCampaignDraftProvider(
+                claimedCampaign,
+                userId,
+                "metaAds",
+            );
 
             return res.status(200).json({
                 success: true,

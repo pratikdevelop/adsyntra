@@ -2905,9 +2905,6 @@ function CampaignBuilder({
   const [googleAppTargetRoas, setGoogleAppTargetRoas] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppTargetRoas);
   const [googleAppHeadlines, setGoogleAppHeadlines] = useState(prefill.googleHeadlines);
   const [googleAppDescriptions, setGoogleAppDescriptions] = useState(prefill.googleDescriptions);
-  const [googleAppImageUrls, setGoogleAppImageUrls] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppImageUrls);
-  const [googleAppYoutubeVideoIds, setGoogleAppYoutubeVideoIds] =
-    useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppYoutubeVideoIds);
   const [
     googleAppEngagementAudienceResource,
     setGoogleAppEngagementAudienceResource,
@@ -8119,24 +8116,6 @@ function CampaignBuilder({
           );
           return false;
         }
-        const imageUrls = googleAppImageUrls
-          .split(/[\n,]+/)
-          .map((v) => v.trim())
-          .filter(Boolean);
-        if (
-          !imageUrls.every(isValidHttpUrl) ||
-          imageUrls.length +
-          googleAppYoutubeVideoIds
-            .split(/[\n,]+/)
-            .map((v) => v.trim())
-            .filter(Boolean).length ===
-          0
-        ) {
-          setError(
-            "Add at least one valid image asset URL or YouTube video ID for the App Ad.",
-          );
-          return false;
-        }
       }
     }
 
@@ -9139,14 +9118,6 @@ function CampaignBuilder({
                   .filter(Boolean),
                 descriptions: googleAppDescriptions
                   .split("\n")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-                imageUrls: googleAppImageUrls
-                  .split(/[\n,]+/)
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-                youtubeVideoIds: googleAppYoutubeVideoIds
-                  .split(/[\n,]+/)
                   .map((item) => item.trim())
                   .filter(Boolean),
                 status: "PAUSED",
@@ -20467,34 +20438,9 @@ function CampaignBuilder({
                         className={inputClass}
                       />
                     </div>
-                    <div>
-                      <label className={labelClass}>
-                        Image Asset URLs (one per line)
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={googleAppImageUrls}
-                        onChange={(e) => {
-                          setGoogleAppImageUrls(e.target.value);
-                          clearPreview();
-                        }}
-                        className={inputClass}
-                      />
-                    </div>
-                    <div>
-                      <label className={labelClass}>
-                        YouTube Video IDs (optional; one per line)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={googleAppYoutubeVideoIds}
-                        onChange={(e) => {
-                          setGoogleAppYoutubeVideoIds(e.target.value);
-                          clearPreview();
-                        }}
-                        className={inputClass}
-                      />
-                    </div>
+                    <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
+                      Image and YouTube video assets are optional for this App campaign creation flow. The current form creates the required text assets; pasted media URLs or video IDs are not treated as Google Ads Asset resources.
+                    </p>
                     {googleAppSubtype === "APP_CAMPAIGN_FOR_ENGAGEMENT" && (
                       <>
                         <div>

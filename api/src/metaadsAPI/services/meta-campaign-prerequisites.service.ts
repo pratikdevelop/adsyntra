@@ -528,10 +528,10 @@ function validateMetaManualPlacements(
     }
     if (
       ["MESSENGER", "WHATSAPP"].includes(messagingType) &&
-      (selectedPositions.instagram?.includes("ig_search") ||
+      selectedPositions.instagram?.includes("ig_search")
     ) {
       throw new MetaCampaignPrerequisiteError(
-        "Instagram Search and Explore Home placements are not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",
+        "Instagram Search placement is not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",
       );
     }
   }

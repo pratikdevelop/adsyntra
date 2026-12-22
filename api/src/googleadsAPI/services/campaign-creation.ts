@@ -3069,6 +3069,7 @@ export async function createGoogleAdsBudget(
                         name,
                         amountMicros,
                         deliveryMethod: "STANDARD",
+                        explicitlyShared: false,
                     },
                 },
             ],
@@ -3767,6 +3768,7 @@ export function buildGoogleAdsBudgetOperation(
                 name,
                 amountMicros: String(amountMicrosNumber),
                 deliveryMethod: "STANDARD",
+                explicitlyShared: false,
             },
         },
     };

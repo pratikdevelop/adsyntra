@@ -234,12 +234,24 @@ test("repeated recommendation and account enrichment keeps notes and reasons ide
     timezone: "America/Los_Angeles",
   });
 
-  let enriched = bound;
+  const geographicLookup = {
+    fieldPath: "locations.includedGeoTargetConstants",
+    options: [{ value: "geoTargetConstants/101", label: "Indore · IN · CITY" }],
+    defaultValue: [],
+    autoSelectSingle: false,
+    note: "Google GeoTargetConstant resources matching included places.",
+  };
+  let enriched = updateProviderDraftField(
+    applyProviderDraftLookupOptions(bound, [geographicLookup]),
+    "locations.includedGeoTargetConstants",
+    ["geoTargetConstants/101"],
+  );
   for (let index = 0; index < 6; index += 1) {
     enriched = applyProviderDraftRecommendations(enriched, {
       "budget.amount": 32.89,
       "keywords.themes": ["Custom furniture"],
     });
+    enriched = applyProviderDraftLookupOptions(enriched, [geographicLookup]);
     enriched = bindSelectedAccountToProviderDraft(enriched, {
       provider: "googleAds",
       accountId: "1234567890",
@@ -250,6 +262,12 @@ test("repeated recommendation and account enrichment keeps notes and reasons ide
   }
 
   const budgetNote = fieldByPath(enriched, "budget.amount").note ?? "";
+  const geoNote = fieldByPath(enriched, "locations.includedGeoTargetConstants").note ?? "";
+  assert.equal(geoNote.split("Select provider-returned Google GeoTargetConstant resources").length - 1, 1);
+  assert.equal(geoNote.split("Google GeoTargetConstant resources matching included places.").length - 1, 1);
+  assert.equal(geoNote.split("1 eligible resource option(s) loaded from the selected account.").length - 1, 1);
+  assert.deepEqual(fieldByPath(enriched, "locations.includedGeoTargetConstants").value, ["geoTargetConstants/101"]);
+  assert.equal(fieldByPath(enriched, "locations.includedGeoTargetConstants").source, "USER_INPUT");
   assert.equal(budgetNote.split("Estimated from the user-provided monthly budget").length - 1, 1);
   assert.equal(enriched.reasons.filter((reason) => reason === "Selected account resolved: Selected account.").length, 1);
   assert.equal(enriched.reasons.filter((reason) => reason === "Keep this meaningful provider warning.").length, 1);
@@ -332,7 +350,8 @@ test("suggests provider-length PMax headlines and keeps overlong advertiser edit
   assert.equal(headlines.state, "PROPOSED");
   assert.ok(Array.isArray(headlines.value));
   assert.ok((headlines.value as string[]).every((headline) => [...headline].length <= 30));
-  assert.match(headlines.note ?? "", /shortened to fit the provider character limit/);
+  assert.deepEqual((headlines.value as string[])[0], "Custom furniture");
+  assert.match(headlines.note ?? "", /shortened at phrase boundaries to fit the 30-character provider limit/);
 
   const edited = updateProviderDraftField(result.providers.googleAds, "assetGroups[0].headlines", [
     "A".repeat(31),
@@ -344,6 +363,57 @@ test("suggests provider-length PMax headlines and keeps overlong advertiser edit
   assert.equal(invalidManualValue.blocking, true);
   assert.ok(invalidManualValue.validationMessages?.some((message) => message.includes("30 characters")));
   assert.equal(invalidManualValue.value && (invalidManualValue.value as string[])[0], "A".repeat(31));
+});
+
+test("counts Unicode code points when fitting PMax headlines", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "PERFORMANCE_MAX",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate.",
+  };
+  blueprint.messaging.headlines = ["😀".repeat(30), "Made for modern homes", "Built to fit your space"];
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const result = buildAiProviderCampaignDrafts(blueprint, resolution);
+  const headlines = fieldByPath(result.providers.googleAds, "assetGroups[0].headlines");
+
+  assert.equal(headlines.state, "PROPOSED");
+  assert.deepEqual((headlines.value as string[])[0], "😀".repeat(30));
+  assert.equal([...(headlines.value as string[])[0]!].length, 30);
+});
+
+test("repeated PMax recommendations preserve advertiser-authored headline edits", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "PERFORMANCE_MAX",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "PERFORMANCE_MAX_ASSET_GROUP",
+    rationale: "Performance Max is a candidate.",
+  };
+  blueprint.messaging.headlines = ["Custom furniture for every room", "Made for modern homes", "Built to fit your space"];
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const base = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const manualValue = ["Furniture made for you", "Thoughtful home furnishings", "Made for modern living"];
+  const manual = updateProviderDraftField(base, "assetGroups[0].headlines", manualValue);
+  const refreshed = applyProviderDraftRecommendations(manual, {
+    "assetGroups[0].headlines": blueprint.messaging.headlines,
+  });
+  const repeated = applyProviderDraftRecommendations(refreshed, {
+    "assetGroups[0].headlines": blueprint.messaging.headlines,
+  });
+
+  assert.deepEqual(fieldByPath(repeated, "assetGroups[0].headlines").value, manualValue);
+  assert.equal(fieldByPath(repeated, "assetGroups[0].headlines").source, "USER_INPUT");
+  assert.equal(fieldByPath(repeated, "assetGroups[0].headlines").state, "PROPOSED");
 });
 
 test("uses the Google Performance Max asset-group hierarchy and leaves missing required assets unresolved", () => {

@@ -173,6 +173,51 @@ function fitSuggestedText(value: ProviderDraftFieldValue, maxLength: number): {
   };
 }
 
+function fitPmaxHeadline(value: ProviderDraftFieldValue, maxLength: number): {
+  value: ProviderDraftFieldValue;
+  adjusted: boolean;
+} {
+  if (typeof value !== "string" && !Array.isArray(value)) return { value, adjusted: false };
+  let adjusted = false;
+  const fit = (text: string) => {
+    const original = text.trim();
+    if ([...original].length <= maxLength) return original;
+
+    const pending = [original];
+    const seen = new Set(pending);
+    const fitting: string[] = [];
+    while (pending.length) {
+      const candidate = pending.shift()!;
+      const leadIn = candidate.replace(/^(?:discover|explore|shop|find|browse)\s+/i, "").trim();
+      const phrasePrefix = candidate.match(
+        /^(.+?)\s+(?:for|in|with|at|near|across|through|from)\s+.+$/i,
+      )?.[1]?.trim();
+      const urgencyPrefix = candidate.replace(/\s+(?:today|now)$/i, "").trim();
+
+      for (const shortened of [leadIn, phrasePrefix, urgencyPrefix]) {
+        if (!shortened || shortened === candidate || seen.has(shortened)) continue;
+        seen.add(shortened);
+        if ([...shortened].length <= maxLength) {
+          if (shortened.split(/\s+/).length >= 2 && !/\b(?:a|an|and|for|in|of|the|to|with)$/i.test(shortened)) {
+            fitting.push(shortened);
+          }
+        } else {
+          pending.push(shortened);
+        }
+      }
+    }
+
+    const result = fitting.sort((left, right) => [...right].length - [...left].length)[0];
+    if (!result) return original;
+    adjusted = true;
+    return result;
+  };
+  return {
+    value: Array.isArray(value) ? value.map(fit) : fit(value),
+    adjusted,
+  };
+}
+
 function getConstraintErrors(
   value: ProviderDraftFieldValue,
   constraints: ProviderDraftField["constraints"] | undefined,
@@ -236,7 +281,9 @@ function field(
     requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
     value === null ? "NONE" : "USER_INPUT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
-    ? fitSuggestedText(value, options.constraints.maxLength)
+    ? path === "assetGroups[0].headlines"
+      ? fitPmaxHeadline(value, options.constraints.maxLength)
+      : fitSuggestedText(value, options.constraints.maxLength)
     : { value, adjusted: false };
   const normalizedValue = suggested.value;
   const validationMessages = getConstraintErrors(normalizedValue, options.constraints);
@@ -1877,7 +1924,9 @@ export function applyProviderDraftRecommendations(
       item.resource === "ASSET" || item.source === "USER_INPUT"
     ) return item;
     const suggested = item.constraints?.maxLength !== undefined
-      ? fitSuggestedText(defaultValue, item.constraints.maxLength)
+      ? item.path === "assetGroups[0].headlines"
+        ? fitPmaxHeadline(defaultValue, item.constraints.maxLength)
+        : fitSuggestedText(defaultValue, item.constraints.maxLength)
       : { value: defaultValue, adjusted: false };
     const value = validateEditableValue(item, suggested.value);
     const validationMessages = getConstraintErrors(value, item.constraints);
@@ -1887,7 +1936,12 @@ export function applyProviderDraftRecommendations(
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
     let note = appendNoteOnce(item.note, noteAddition);
     if (suggested.adjusted) {
-      note = appendNoteOnce(note, "AI copy was shortened to fit the provider character limit; review it before use.");
+      note = appendNoteOnce(
+        note,
+        item.path === "assetGroups[0].headlines"
+          ? "AI-generated PMax headlines were shortened at phrase boundaries to fit the 30-character provider limit; review before use."
+          : "AI copy was shortened to fit the provider character limit; review it before use.",
+      );
     }
     return {
       ...item,
@@ -1926,6 +1980,18 @@ export function applyProviderDraftLookupOptions(
     const lookup = lookupByPath.get(item.path);
     if (!lookup) return item;
     const options = lookup.options.filter((option) => option.value && option.label);
+    const lookupStatusNote = options.length
+      ? `${options.length} eligible resource option(s) loaded from the selected account.`
+      : "No eligible resources were returned for the selected account.";
+    const preservedNote = (item.note ?? "")
+      .replace(/\d+ eligible resource option\(s\) loaded from the selected account\./g, "")
+      .replace(/No eligible resources were returned for the selected account\./g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const note = appendNoteOnce(
+      lookup.note ? appendNoteOnce(preservedNote, lookup.note) : preservedNote,
+      lookupStatusNote,
+    );
     const allowed = new Set(options.map((option) => option.value));
     const previousValue = item.value;
     const previousIsValid = item.source === "USER_INPUT" && (
@@ -1955,7 +2021,7 @@ export function applyProviderDraftLookupOptions(
       requiresConfirmation: false,
       source: previousIsValid ? "USER_INPUT" as const : "ACCOUNT_LOOKUP" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
-      note: [lookup.note, options.length ? `${options.length} eligible resource option(s) loaded from the selected account.` : "No eligible resources were returned for the selected account."].filter(Boolean).join(" "),
+      note,
     };
   });
   const resolved = applyProviderDraftCrossFieldRules(providerDraft.provider, resolveConditionalDraftFields(fields));

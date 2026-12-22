@@ -72,6 +72,22 @@ export function autoFixCampaign(body: Obj): { fixes: string[]; errors: string[] 
         }
     }
 
+    if (selected.includes("googleAds") && google?.providerCampaignType === "SEARCH") {
+        const config: Obj = google.configuration ?? {};
+        const ad: Obj = config.ad ?? {};
+        ad.headlines = fitList(ad.headlines, 30, 15, "Headline");
+        ad.descriptions = fitList(ad.descriptions, 90, 4, "Description");
+        ad.finalUrl = checkUrl(ad.finalUrl || body.websiteUrl, "Landing page URL");
+        config.ad = ad;
+
+        if (ad.headlines.length < 3) errors.push("Add at least 3 different headlines.");
+        if (ad.descriptions.length < 2) errors.push("Add at least 2 descriptions.");
+        if (!config.keywords?.positive?.length) errors.push("Add at least 1 keyword.");
+        if (!config.locations?.length && !config.proximities?.length) {
+            errors.push("Select at least one target location for Google Ads.");
+        }
+    }
+
     const meta = body?.providers?.metaAds;
     if (selected.includes("metaAds") && meta) {
         const draft: Obj | undefined = meta.configuration?.ad?.creativeDraft;

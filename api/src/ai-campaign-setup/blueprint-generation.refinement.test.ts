@@ -354,17 +354,29 @@ test("targeting refinement sends only active evidence and changes only targeting
   assert.ok(estimateGroqInputTokens(prompts.system, prompts.user) < 5_400);
 });
 
-test("targeting refinement discards unrelated cities and preserves selected markets", async () => {
+test("targeting refinement discards stale expansion suggestions and preserves selected markets", async () => {
   const existing = blueprintFixture();
+  const historicalGeoSource = websiteSource(
+    "historical-targeting-city",
+    "https://previous.example/targeting",
+  );
+  existing.research.sources.push(historicalGeoSource);
+  existing.targeting.includedLocations.push({
+    name: "Mumbai",
+    countryCode: "IN",
+    evidenceIds: [historicalGeoSource.id],
+  });
   const original = structuredClone(existing);
   const input = refinementInput("targeting", existing);
   input.profile = profileFixture({
     ...input.profile,
     targetLocations: ["Indore", "M Bhopal"],
   });
+  let promptText = "";
   const generated = await generateOnboardingAiCampaignDraft(input, {
       groqPost: async (_url, body) => {
         const payload = bodyUserPayload(body);
+        promptText = bodyPrompts(body).user;
         const activeIds = payload.activeEvidenceSourceIds as string[];
         const targeting = blueprintFixture().targeting;
         targeting.includedLocations = ["Mumbai", "Delhi NCR", "Bengaluru", "Hyderabad", "Pune", "Chennai"].map((name) => ({
@@ -381,6 +393,8 @@ test("targeting refinement discards unrelated cities and preserves selected mark
     generated.blueprint.targeting.includedLocations.map((location) => location.name),
     ["Indore", "M Bhopal"],
   );
+  assert.doesNotMatch(promptText, /historical-targeting-city|previous\.example\/targeting/);
+  assert.ok(generated.blueprint.research.sources.some((source) => source.id === historicalGeoSource.id));
   assert.ok(generated.blueprint.targeting.notes.some((note) =>
     note.includes("Mumbai, Delhi NCR, Bengaluru, Hyderabad, Pune, Chennai"),
   ));

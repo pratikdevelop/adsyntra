@@ -217,37 +217,77 @@ const campaignSchema = new Schema<Campaign>(
       trim: true,
     },
 
-    platforms: {
-      type: [
-        {
-          type: String,
-          enum: ADVERTISING_PROVIDERS,
-        },
-        auditTrail: {
-          type: [{
-            at: { type: Date, required: true },
-            actorUserId: { type: String, required: true, trim: true, maxlength: 128 },
-            action: { type: String, enum: ["CREATE", "EDIT", "PAUSE", "RESUME", "DELETE", "RENAME"], required: true },
-            provider: { type: String, enum: ADVERTISING_PROVIDERS, required: true },
-            providerCampaignId: { type: String, default: null, trim: true, maxlength: 100 },
-            providerResourceNames: { type: [String], default: [] },
-            requestId: { type: String, default: null, trim: true, maxlength: 200 },
-            outcome: { type: String, enum: ["SUCCEEDED", "FAILED"], required: true },
-            detail: { type: String, default: null, maxlength: 500 },
-            _id: false,
-          }],
-          default: [],
-        },
-      ],
-      required: true,
-      validate: {
-        validator: (platforms: AdvertisingProvider[]) =>
-          Array.isArray(platforms) &&
-          platforms.length > 0 &&
-          new Set(platforms).size === platforms.length,
-        message: "platforms must contain at least one unique provider",
-      },
+platforms: {
+  type: [
+    {
+      type: String,
+      enum: ADVERTISING_PROVIDERS,
     },
+  ],
+  required: true,
+  validate: {
+    validator: (platforms: AdvertisingProvider[]) =>
+      Array.isArray(platforms) &&
+      platforms.length > 0 &&
+      new Set(platforms).size === platforms.length,
+    message: "platforms must contain at least one unique provider",
+  },
+},
+
+auditTrail: {
+  type: [
+    {
+      at: {
+        type: Date,
+        required: true,
+      },
+      actorUserId: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 128,
+      },
+      action: {
+        type: String,
+        enum: ["CREATE", "EDIT", "PAUSE", "RESUME", "DELETE", "RENAME"],
+        required: true,
+      },
+      provider: {
+        type: String,
+        enum: ADVERTISING_PROVIDERS,
+        required: true,
+      },
+      providerCampaignId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 100,
+      },
+      providerResourceNames: {
+        type: [String],
+        default: [],
+      },
+      requestId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 200,
+      },
+      outcome: {
+        type: String,
+        enum: ["SUCCEEDED", "FAILED"],
+        required: true,
+      },
+      detail: {
+        type: String,
+        default: null,
+        maxlength: 500,
+      },
+      _id: false,
+    },
+  ],
+  default: [],
+},
 
     providers: {
       type: campaignProvidersSchema,

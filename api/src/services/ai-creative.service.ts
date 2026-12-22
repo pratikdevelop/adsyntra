@@ -1475,6 +1475,7 @@ async function generateCopyVariation(
         "Return a single valid JSON object only. Do not include Markdown or explanations.",
         "Never invent prices, discounts, guarantees, certifications, testimonials, product capabilities or measurable outcomes.",
         "Avoid duplicate wording and unsupported comparative or superlative claims.",
+        "Never mention shipping, delivery, returns, refunds, exchanges or warranties unless the user explicitly supplied that exact policy.",
         "Never say free, complimentary, free quote, cheapest, limited-time offer or similar offer language unless the user explicitly supplied that exact offer.",
         "Do not invent industry names, service categories, locations or target-audience attributes from incomplete business-profile context.",
     ];

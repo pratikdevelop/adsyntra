@@ -8027,9 +8027,12 @@ function CampaignBuilder({
           return false;
         }
         const demandGenLogoCount = googleDemandGenLogoResources.length;
-        if (demandGenLogoCount < 1 || demandGenLogoCount > 5) {
+        if (
+          demandGenLogoCount > 5 ||
+          (executionMode === "LIVE" && demandGenLogoCount < 1)
+        ) {
           setError(
-            "All live Demand Gen formats require 1–5 square logo Asset resources selected from the connected Google Ads account in AI Campaign Setup.",
+            "Live Demand Gen creation requires 1–5 square logo Asset resources selected from the connected Google Ads account in AI Campaign Setup. Validate-only preflight may omit the logo.",
           );
           return false;
         }
@@ -8075,12 +8078,12 @@ function CampaignBuilder({
           const youtubeVideoCount = googleDemandGenVideoResources.length +
             googleDemandGenVideoIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean).length;
           if (
-            youtubeVideoCount < 1 || youtubeVideoCount > 10 ||
+            (executionMode === "LIVE" && youtubeVideoCount < 1) || youtubeVideoCount > 10 ||
             !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
             !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90)
           ) {
             setError(
-              "Demand Gen Responsive video requires 1–10 YouTube video assets, 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), and a selected Google Ads logo asset.",
+              "Demand Gen Responsive video requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), and for live creation 1–10 YouTube video assets plus a selected Google Ads logo asset.",
             );
             return false;
           }

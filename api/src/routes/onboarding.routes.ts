@@ -422,6 +422,12 @@ function applyBlueprintSectionToProviderDraft(
       ]) {
         if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.descriptions;
       }
+      if (hasField("adCreativeDraft.headline")) {
+        defaults["adCreativeDraft.headline"] = blueprint.messaging.headlines[0] ?? "";
+      }
+      if (hasField("adCreativeDraft.description")) {
+        defaults["adCreativeDraft.description"] = blueprint.messaging.descriptions[0] ?? "";
+      }
       if (firstLongHeadline && hasField("adCreativeDraft.longHeadline")) {
         defaults["adCreativeDraft.longHeadline"] = firstLongHeadline;
       }
@@ -488,16 +494,19 @@ async function enrichSelectedAccountDraft(
   const dailyBudget = recommendDailyBudget(profile, account.currency, selectedProviders);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets] = await Promise.all([
+    const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets, googleCreativeAssets] = await Promise.all([
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
       draft.campaignType === "PERFORMANCE_MAX"
         ? getGoogleAdsAudiences(context).then((result) => result.audiences).catch(() => [])
         : Promise.resolve([]),
-      ["DISPLAY", "PERFORMANCE_MAX"].includes(draft.campaignType)
+      ["DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN"].includes(draft.campaignType)
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "IMAGE", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
-      draft.campaignType === "PERFORMANCE_MAX"
+      ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(draft.campaignType)
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "VIDEO", limit: 100 }).then((result) => result.assets).catch(() => [])
+        : Promise.resolve([]),
+      draft.campaignType === "DEMAND_GEN"
+        ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "CREATIVE", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
@@ -567,6 +576,17 @@ async function enrichSelectedAccountDraft(
         label: [item.name || item.videoId, item.videoId].filter(Boolean).join(" · "),
       }))
       .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    const googleCarouselCardOptions = googleCreativeAssets
+      .filter((item) => item.assetType === "DEMAND_GEN_CAROUSEL_CARD" && item.resourceName)
+      .map((item) => ({
+        value: String(item.resourceName),
+        label: [
+          item.name,
+          item.providerCreative?.headlines?.[0],
+          item.providerCreative?.finalUrls?.[0],
+        ].filter(Boolean).join(" · "),
+      }))
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     const withResources = applyProviderDraftLookupOptions(draft, [
       { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
       { fieldPath: "assetGroups[0].audienceSignals", options: pmaxAudienceSignalOptions, defaultValue: [], autoSelectSingle: false, note: "Reusable Google Ads Audience resources from the selected customer. These differ from User Lists and must be chosen explicitly for Performance Max signals." },
@@ -577,6 +597,11 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "assetGroups[0].mediaAssets.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets. The selected customer and resource type are verified by Google Ads preflight." },
       { fieldPath: "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets for the selected Google Ads customer." },
       { fieldPath: "assetGroups[0].videos", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "YouTube videos available in the selected Google Ads customer. The selected resource name is passed as a YOUTUBE_VIDEO asset group attachment. Add missing videos to the account first, then reload the draft." },
+      { fieldPath: "adCreativeDraft.marketingImageAssetResourceNames", options: googleLandscapeImageOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen landscape marketing images owned by the selected Google Ads account." },
+      { fieldPath: "adCreativeDraft.squareMarketingImageAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen square marketing images owned by the selected Google Ads account." },
+      { fieldPath: "adCreativeDraft.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen logo images. At least one provider-owned square logo is required for live creation." },
+      { fieldPath: "adCreativeDraft.youtubeVideoAssetResourceNames", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen video-responsive format requires at least one provider-owned YouTube video asset." },
+      { fieldPath: "adCreativeDraft.carouselCardAssetResourceNames", options: googleCarouselCardOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen carousel cards. Select 2–10 native DEMAND_GEN_CAROUSEL_CARD assets already owned by the selected Google Ads customer." },
       { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },

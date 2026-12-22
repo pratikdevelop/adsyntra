@@ -886,14 +886,68 @@ test("Demand Gen format requires only its matching provider-owned creative asset
   const video = fieldByPath(draft, "adCreativeDraft.youtubeVideoAssetResourceNames");
   const carousel = fieldByPath(draft, "adCreativeDraft.carouselCardAssetResourceNames");
 
-  assert.equal(landscape.required, true);
+  assert.equal(landscape.required, false);
   assert.equal(landscape.appliesWhen?.equals, "MULTI_ASSET");
-  assert.equal(square.required, true);
+  assert.equal(landscape.appliesWhen?.required, false);
+  assert.equal(square.required, false);
   assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
-  assert.equal(video.required, true);
+  assert.equal(square.appliesWhen?.required, false);
+  const logo = fieldByPath(draft, "adCreativeDraft.logoAssetResourceNames");
+  assert.equal(logo.required, false);
+  assert.equal(logo.constraints?.maxItems, 5);
+  assert.match(logo.note ?? "", /Live creation requires 1–5/);
+  assert.equal(fieldByPath(draft, "adCreativeDraft.headline").appliesWhen?.equals, "CAROUSEL");
+  assert.equal(fieldByPath(draft, "adCreativeDraft.headline").constraints?.maxLength, 40);
+  assert.equal(fieldByPath(draft, "adCreativeDraft.description").appliesWhen?.equals, "CAROUSEL");
+  assert.equal(fieldByPath(draft, "adCreativeDraft.description").constraints?.maxLength, 40);
+  assert.equal(video.required, false);
   assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
+  assert.equal(video.appliesWhen?.required, false);
+  assert.equal(video.constraints?.maxItems, 10);
   assert.equal(carousel.required, true);
   assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
+
+  const formatWithoutImages = fieldByPath(draft, "adCreativeDraft.format");
+  assert.equal(formatWithoutImages.state, "INVALID");
+  assert.equal(formatWithoutImages.blocking, true);
+  const withSquareImage = applyProviderDraftLookupOptions(draft, [{
+    fieldPath: "adCreativeDraft.squareMarketingImageAssetResourceNames",
+    options: [{ value: "customers/123/assets/456", label: "Square image" }],
+    defaultValue: ["customers/123/assets/456"],
+  }]);
+  assert.notEqual(fieldByPath(withSquareImage, "adCreativeDraft.format").state, "INVALID");
+  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").blocking, false);
+
+  const carouselDraft = updateProviderDraftField(draft, "adCreativeDraft.format", "CAROUSEL");
+  const carouselCardsField = fieldByPath(carouselDraft, "adCreativeDraft.carouselCardAssetResourceNames");
+  assert.equal(carouselCardsField.required, false);
+  assert.equal(carouselCardsField.appliesWhen?.required, false);
+  assert.equal(carouselCardsField.constraints?.maxItems, 10);
+  assert.match(carouselCardsField.note ?? "", /Live carousel creation requires 2–10/);
+  assert.equal(fieldByPath(carouselDraft, "adCreativeDraft.headline").required, true);
+  assert.equal(fieldByPath(carouselDraft, "adCreativeDraft.description").required, true);
+
+  const withCarouselAssets = applyProviderDraftLookupOptions(carouselDraft, [
+    {
+      fieldPath: "adCreativeDraft.logoAssetResourceNames",
+      options: [{ value: "customers/123/assets/900", label: "Square logo" }],
+      defaultValue: ["customers/123/assets/900"],
+    },
+    {
+      fieldPath: "adCreativeDraft.carouselCardAssetResourceNames",
+      options: [
+        { value: "customers/123/assets/901", label: "Card one" },
+        { value: "customers/123/assets/902", label: "Card two" },
+      ],
+      defaultValue: ["customers/123/assets/901", "customers/123/assets/902"],
+    },
+  ]);
+  assert.deepEqual(fieldByPath(withCarouselAssets, "adCreativeDraft.logoAssetResourceNames").value, ["customers/123/assets/900"]);
+  assert.deepEqual(fieldByPath(withCarouselAssets, "adCreativeDraft.carouselCardAssetResourceNames").value, [
+    "customers/123/assets/901",
+    "customers/123/assets/902",
+  ]);
+  assert.equal(fieldByPath(withCarouselAssets, "adCreativeDraft.carouselCardAssetResourceNames").state, "RESOLVED");
 });
 
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {

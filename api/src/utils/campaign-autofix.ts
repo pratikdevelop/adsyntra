@@ -3,6 +3,16 @@ import { fitAdText } from "./ad-text.js";
 
 type Obj = Record<string, any>;
 
+// Sentences making promises or offers that ad review commonly rejects when unverified.
+const RISKY_CLAIM = /guarantee|risk[- ]free|\bfree\b|\breturns\b|refund|shipping|delivery|warranty|\d+\s?% ?(off)?|\bdiscount|lowest price|\bbest\b|\bcheapest\b|#1|all[- ]night|\b100%\s*(?:safe|effective)\b|\b(?:no experience needed|instant approval|cure|miracle)\b/i;
+
+export function stripRiskyClaims(text: string): string {
+    return (text.match(/[^.!?]+[.!?]*/g) ?? [])
+        .filter((sentence) => !RISKY_CLAIM.test(sentence))
+        .map((sentence) => sentence.trim())
+        .join(" ");
+}
+
 export function autoFixCampaign(body: Obj): { fixes: string[]; errors: string[] } {
     const fixes: string[] = [];
     const errors: string[] = [];
@@ -90,11 +100,17 @@ export function autoFixCampaign(body: Obj): { fixes: string[]; errors: string[] 
 
     const meta = body?.providers?.metaAds;
     if (selected.includes("metaAds") && meta) {
-        const draft: Obj | undefined = meta.configuration?.ad?.creativeDraft;
+        const draft: Obj | undefined = meta.configuration?.creative
+            ?? meta.configuration?.ad?.creativeDraft;
         if (draft) {
             // Meta truncates long copy on screen but accepts it, so only tidy it.
             for (const key of ["primaryText", "headline", "description"]) {
-                if (typeof draft[key] === "string") draft[key] = draft[key].trim().replace(/[ \t]+/g, " ");
+                if (typeof draft[key] !== "string") continue;
+                const original = draft[key].trim().replace(/[ \t]+/g, " ");
+                const safe = stripRiskyClaims(original);
+                if (safe !== original) fixes.push(`Meta ${key}: removed claim from "${original}"`);
+                draft[key] = safe;
+                if (!safe && key !== "description") errors.push(`Rewrite the Meta ${key} without offers or guarantees.`);
             }
             const url = checkUrl(draft.destinationUrl || draft.destination?.url || body.websiteUrl, "Meta destination URL");
             draft.destinationUrl = url;

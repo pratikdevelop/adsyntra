@@ -1,4 +1,5 @@
 import { campaignAutoFix } from "../utils/campaign-autofix.js";
+import { hasUnsupportedAdvertisingClaims } from "../utils/advertising-claims.js";
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
 import {
@@ -196,19 +197,6 @@ function getErrorMessage(error: unknown): string {
     }
 
     return "An unexpected provider error occurred.";
-}
-
-function hasUnsupportedAdvertisingClaims(configuration: unknown): boolean {
-    if (typeof configuration !== "object" || configuration === null) return false;
-    const serialized = JSON.stringify(configuration).toLowerCase();
-    const unsupportedPatterns = [
-        /\b100%\s*(?:guaranteed|safe|effective)\b/,
-        /\b(?:guaranteed|guarantees)\b/,
-        /\bcheapest\b/,
-        /\b(?:risk[- ]free|cure|miracle)\b/,
-        /\b(?:no experience needed|instant approval)\b/,
-    ];
-    return unsupportedPatterns.some((pattern) => pattern.test(serialized));
 }
 
 function isRecord(

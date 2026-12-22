@@ -4948,51 +4948,6 @@ function CampaignBuilder({
     selectedPlatforms[0] === "metaAds";
   const metaCatalogLiveUiEnabled =
     process.env.NEXT_PUBLIC_META_CATALOG_LIVE_CREATION_ENABLED === "true";
-  const selectedLiveProviderStates = [
-    ...(selectedPlatforms.includes("googleAds")
-      ? [{ provider: "Google Ads", capability: selectedGoogleCampaignCapability }]
-      : []),
-    ...(selectedPlatforms.includes("metaAds")
-      ? [{ provider: "Meta Ads", capability: selectedMetaCampaignCapability }]
-      : []),
-  ];
-  const liveExecutionReadyProviders = selectedLiveProviderStates
-    .filter(({ provider, capability }) =>
-      (provider === "Meta Ads" && templateMetaLaunchEnabled) ||
-      (provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) ||
-      capability?.operations.create?.status === "IMPLEMENTED_IN_SOURCE",
-    )
-    .map(({ provider }) => provider);
-  const liveExecutionBlockedProviderReasons = selectedLiveProviderStates
-    .filter(({ provider, capability }) =>
-      !(provider === "Meta Ads" && templateMetaLaunchEnabled) &&
-      !(provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) &&
-      capability?.operations.create?.status !== "IMPLEMENTED_IN_SOURCE",
-    )
-    .map(({ provider, capability }) => {
-      if (provider === "Meta Ads" && isMetaCatalogLiveTest && !metaCatalogLiveUiEnabled) {
-        return "Meta Catalog live testing is disabled in the frontend. Set NEXT_PUBLIC_META_CATALOG_LIVE_CREATION_ENABLED=true and restart the frontend.";
-      }
-      if (!capability) return `${provider} campaign type is not registered for creation.`;
-      const detail = capability.operations.create;
-      return `${provider} ${capability.label}: ${detail?.summary ?? "Creation is not enabled."}`;
-    });
-  const liveExecutionBlockReason = !campaignCapabilityRegistry && selectedPlatforms.length
-    ? "The Campaign Capability Registry is loading or unavailable. Live execution stays disabled until capability status is available."
-    : liveExecutionReadyProviders.length === 0
-      ? liveExecutionBlockedProviderReasons.join(" ")
-      : "";
-  const liveExecutionWarning = liveExecutionReadyProviders.length > 0 &&
-    liveExecutionBlockedProviderReasons.length > 0
-    ? `Live execution will proceed only for ${liveExecutionReadyProviders.join(" and ")}. The following provider branch(es) will be rejected independently: ${liveExecutionBlockedProviderReasons.join(" ")}`
-    : "";
-
-  useEffect(() => {
-    if (executionMode === "LIVE" && liveExecutionBlockReason) {
-      setExecutionMode("VALIDATE_ONLY");
-      setApiPayloadPreview("");
-    }
-  }, [executionMode, liveExecutionBlockReason]);
 
   const availableGoogleBiddingModes: GoogleBiddingMode[] =
     googleCampaignType === "SEARCH"
@@ -5031,6 +4986,73 @@ function CampaignBuilder({
       ? metaOptimizationGoal
       : availableMetaOptimizationOptions[0]?.value || "";
   const metaCampaignObjective = metaObjectiveMap[objective] || "";
+  const guardedMetaLiveCombination =
+    !metaCatalogCreativeEnabled &&
+    effectiveMetaBuyingType === "AUCTION" &&
+    metaCreativeFormat === "SINGLE_IMAGE" &&
+    (
+      (
+        metaDestinationType === "WEBSITE" &&
+        (
+          (metaCampaignObjective === "OUTCOME_SALES" && effectiveMetaOptimizationGoal === "OFFSITE_CONVERSIONS") ||
+          (metaCampaignObjective === "OUTCOME_TRAFFIC" && ["LINK_CLICKS", "LANDING_PAGE_VIEWS"].includes(effectiveMetaOptimizationGoal)) ||
+          (metaCampaignObjective === "OUTCOME_LEADS" && effectiveMetaOptimizationGoal === "OFFSITE_CONVERSIONS")
+        )
+      ) ||
+      (
+        metaDestinationType === "INSTANT_FORM" &&
+        metaCampaignObjective === "OUTCOME_LEADS" &&
+        effectiveMetaOptimizationGoal === "LEAD_GENERATION"
+      )
+    );
+  const selectedLiveProviderStates = [
+    ...(selectedPlatforms.includes("googleAds")
+      ? [{ provider: "Google Ads", capability: selectedGoogleCampaignCapability }]
+      : []),
+    ...(selectedPlatforms.includes("metaAds")
+      ? [{ provider: "Meta Ads", capability: selectedMetaCampaignCapability }]
+      : []),
+  ];
+  const liveExecutionReadyProviders = selectedLiveProviderStates
+    .filter(({ provider, capability }) =>
+      (provider === "Meta Ads" && templateMetaLaunchEnabled) ||
+      (provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) ||
+      (provider === "Meta Ads" && guardedMetaLiveCombination && capability?.operations.create?.status === "PARTIAL") ||
+      capability?.operations.create?.status === "IMPLEMENTED_IN_SOURCE",
+    )
+    .map(({ provider }) => provider);
+  const liveExecutionBlockedProviderReasons = selectedLiveProviderStates
+    .filter(({ provider, capability }) =>
+      !(provider === "Meta Ads" && templateMetaLaunchEnabled) &&
+      !(provider === "Meta Ads" && isMetaCatalogLiveTest && metaCatalogLiveUiEnabled) &&
+      !(provider === "Meta Ads" && guardedMetaLiveCombination && capability?.operations.create?.status === "PARTIAL") &&
+      capability?.operations.create?.status !== "IMPLEMENTED_IN_SOURCE",
+    )
+    .map(({ provider, capability }) => {
+      if (provider === "Meta Ads" && isMetaCatalogLiveTest && !metaCatalogLiveUiEnabled) {
+        return "Meta Catalog live testing is disabled in the frontend. Set NEXT_PUBLIC_META_CATALOG_LIVE_CREATION_ENABLED=true and restart the frontend.";
+      }
+      if (!capability) return `${provider} campaign type is not registered for creation.`;
+      const detail = capability.operations.create;
+      return `${provider} ${capability.label}: ${detail?.summary ?? "Creation is not enabled."}`;
+    });
+  const liveExecutionBlockReason = !campaignCapabilityRegistry && selectedPlatforms.length
+    ? "The Campaign Capability Registry is loading or unavailable. Live execution stays disabled until capability status is available."
+    : liveExecutionReadyProviders.length === 0
+      ? liveExecutionBlockedProviderReasons.join(" ")
+      : "";
+  const liveExecutionWarning = liveExecutionReadyProviders.length > 0 &&
+    liveExecutionBlockedProviderReasons.length > 0
+    ? `Live execution will proceed only for ${liveExecutionReadyProviders.join(" and ")}. The following provider branch(es) will be rejected independently: ${liveExecutionBlockedProviderReasons.join(" ")}`
+    : "";
+
+  useEffect(() => {
+    if (executionMode === "LIVE" && liveExecutionBlockReason) {
+      setExecutionMode("VALIDATE_ONLY");
+      setApiPayloadPreview("");
+    }
+  }, [executionMode, liveExecutionBlockReason]);
+
   const metaBillingLookupKey = JSON.stringify([
     connections.metaAds.selectedAccountId || "",
     metaCampaignObjective,
@@ -9575,7 +9597,7 @@ function CampaignBuilder({
               "This controlled test creates a Meta Catalog Dynamic Product Ads Campaign, Ad Set, Creative and Ad in the selected Meta Ad Account.",
               "No Google Ads branch will be submitted.",
             ]
-            : ["Google Ads and Meta Ads will be processed independently."]),
+            : [`Selected provider branches: ${selectedPlatforms.map((provider) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(", ")}.`]),
           "All successfully created resources are intended to start PAUSED.",
           "",
           "A provider failure may happen after some parent resources have already been created.",

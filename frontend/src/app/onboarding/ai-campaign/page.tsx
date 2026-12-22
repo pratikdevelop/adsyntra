@@ -465,7 +465,7 @@ export default function OnboardingAiCampaignPage() {
     void load();
   }, [afterConnections, getToken, isLoaded, isSignedIn, loadTemplates, runId]);
 
-  const finishOnboarding = async () => {
+  const finishOnboarding = async (openDraftInBuilder = false) => {
     try {
       setContinuing(true);
       setPageError("");
@@ -478,7 +478,11 @@ export default function OnboardingAiCampaignPage() {
       });
       const payload = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(payload.message || "Unable to finish onboarding.");
-      router.push("/dashboard/campaigns/start");
+      router.push(
+        openDraftInBuilder
+          ? `/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(runId)}`
+          : "/dashboard/campaigns/start",
+      );
     } catch (error) {
       setPageError(error instanceof Error ? error.message : "Unable to finish onboarding.");
     } finally {
@@ -652,7 +656,7 @@ export default function OnboardingAiCampaignPage() {
             {" "}{afterConnections ? "Your selected active AdSyntra advertising accounts are being attached to the draft. Remaining Page, Pixel, Form, geography and audience resources still require their own authenticated lookups." : "No advertising account is connected or changed in this step."}
           </p>
           <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
-            This is a read-only preview of your saved AI campaign draft. Finish onboarding to open Campaign Creation, where you can continue with this draft or start a new campaign. Editing belongs in the main campaign builder, not this preview. Nothing is created or published here. Unsupported campaign types remain planning-only.
+            This is a read-only preview of your saved AI campaign draft. Finish onboarding to open Campaign Creation, where you can continue with this draft or start a new campaign. Editing and any campaign submission happen in the main campaign builder, not this preview. Nothing is created or published here. Unsupported campaign types remain planning-only.
           </p>
         </header>
 
@@ -1037,7 +1041,19 @@ export default function OnboardingAiCampaignPage() {
             {continuing ? (afterConnections ? "Opening Campaign Creation…" : "Opening account setup…") : afterConnections ? "Finish onboarding · Go to Campaign Creation" : "Continue to account connections"}
           </button>
         </div>
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">{afterConnections ? "Your AI draft is saved. Campaign Creation will offer Continue with this draft or Start a new campaign. This preview never edits or publishes a provider campaign." : "The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published."}</p>
+        {afterConnections && draft && (
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => void finishOnboarding(true)}
+              disabled={continuing || resolvingAccounts || generating}
+              className="rounded-xl border border-blue-300 bg-white px-5 py-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {continuing ? "Opening Campaign Builder…" : "Continue this AI draft in Campaign Builder"}
+            </button>
+          </div>
+        )}
+        <p className="mt-4 text-center text-xs leading-5 text-slate-500">{afterConnections ? "Your AI draft is saved. Continue to Campaign Creation to start fresh, or open this draft directly in Campaign Builder. This preview never edits or publishes a provider campaign." : "The AI blueprint is saved on this onboarding run. Existing catalog templates are shown as separate suggestions and can be revisited later. No ad campaign is created or published."}</p>
       </div>
     </main>
   );

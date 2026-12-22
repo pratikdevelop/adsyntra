@@ -920,9 +920,10 @@ test("Demand Gen format requires only its matching provider-owned creative asset
 
   const carouselDraft = updateProviderDraftField(draft, "adCreativeDraft.format", "CAROUSEL");
   const carouselCardsField = fieldByPath(carouselDraft, "adCreativeDraft.carouselCardAssetResourceNames");
-  assert.equal(carouselCardsField.required, true);
-  assert.equal(carouselCardsField.constraints?.minItems, 2);
+  assert.equal(carouselCardsField.required, false);
+  assert.equal(carouselCardsField.appliesWhen?.required, false);
   assert.equal(carouselCardsField.constraints?.maxItems, 10);
+  assert.match(carouselCardsField.note ?? "", /Live carousel creation requires 2–10/);
   assert.equal(fieldByPath(carouselDraft, "adCreativeDraft.headline").required, true);
   assert.equal(fieldByPath(carouselDraft, "adCreativeDraft.description").required, true);
 

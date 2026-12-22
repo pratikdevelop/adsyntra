@@ -217,6 +217,34 @@ export const getCampaigns = async (
 	}
 };
 
+export async function updateMetaAdsCampaignConfiguration(
+    campaignId: string,
+    userId: string,
+    input: { name?: string; dailyBudgetMinor?: number; lifetimeBudgetMinor?: number; startTime?: string; endTime?: string },
+): Promise<{ data: unknown }> {
+    if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
+    const accessToken = await getProviderAccessToken(userId, "metaAds");
+    if (!accessToken) throw new Error("Connect your Meta account first.");
+    const params = new URLSearchParams();
+    if (typeof input.name === "string" && input.name.trim()) params.set("name", input.name.trim());
+    if (typeof input.dailyBudgetMinor === "number" && input.dailyBudgetMinor > 0) params.set("daily_budget", String(Math.round(input.dailyBudgetMinor)));
+    if (typeof input.lifetimeBudgetMinor === "number" && input.lifetimeBudgetMinor > 0) params.set("lifetime_budget", String(Math.round(input.lifetimeBudgetMinor)));
+    if (typeof input.startTime === "string" && input.startTime.trim()) params.set("start_time", input.startTime.trim());
+    if (typeof input.endTime === "string" && input.endTime.trim()) params.set("end_time", input.endTime.trim());
+    if ([...params.keys()].length === 0) throw new Error("No supported Meta configuration fields were supplied.");
+    const response = await fetch(
+        `https://graph.facebook.com/${apiVersion}/${campaignId}`,
+        {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: params,
+        },
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error("Meta campaign configuration update failed.");
+    return { data };
+}
+
 export const renameCampaign = async (
 	campaignId: any,
 	name: any,

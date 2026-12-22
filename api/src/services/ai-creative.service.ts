@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import { fitAdText } from "../utils/ad-text.js";
 
 import axios from "axios";
 import { randomUUID } from "node:crypto";
@@ -9,9 +11,7 @@ import {
     GOOGLE_CAMPAIGN_TYPES,
     GOOGLE_DEMAND_GEN_FORMATS,
     ALLOWED_CALL_TO_ACTIONS,
-    GROQ_BASE_URL,
     GROQ_REQUEST_TIMEOUT,
-    GROQ_TEXT_MODEL,
     IMAGE_PROVIDER,
     IMAGE_REQUEST_DELAY,
     IMAGE_REQUEST_TIMEOUT,
@@ -58,8 +58,14 @@ import {
 import {
     executeGroqRequestWithRetry,
     GroqRateLimitError,
-    queueGroqRequest,
 } from "./groq-rate-limit.js";
+import {
+    AiModelError,
+    generateChatCompletion,
+    getAiTextModel,
+} from "../ai/ai-model.adapter.js";
+
+import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
@@ -68,24 +74,25 @@ import {
 /* Configuration validation                                                   */
 /* -------------------------------------------------------------------------- */
 
-function requireGroqKey(): string {
-    const key = process.env.GROQ_API_KEY?.trim();
-
-    if (!key) {
-        throw new Error(
-            "GROQ_API_KEY is not configured. Add it to your backend .env file.",
-        );
+class AiCreativeDependencyError extends Error {
+    constructor(
+        message: string,
+        readonly statusCode: number,
+        readonly code: string,
+    ) {
+        super(message);
+        this.name = "AiCreativeDependencyError";
     }
-
-    return key;
 }
 
 function requirePollinationsKey(): string {
     const key = POLLINATIONS_API_KEY?.trim();
 
     if (!key) {
-        throw new Error(
-            "POLLINATIONS_API_KEY is missing from environment variables.",
+        throw new AiCreativeDependencyError(
+            "Image generation is temporarily unavailable. Please retry shortly.",
+            503,
+            "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
 
@@ -883,7 +890,7 @@ function normalizeStringArray(
         .filter((item): item is string => typeof item === "string")
         .map((item) => item.trim().replace(/\s+/g, " "))
         .filter(Boolean)
-        .map((item) => item.slice(0, maxLength));
+        .map((item) => fitAdText(item, maxLength));
 
     return uniqueStrings(values).slice(0, maxItems);
 }
@@ -901,7 +908,7 @@ function ensureMinimumItems(
             break;
         }
 
-        const normalized = fallback.trim().slice(0, maxLength);
+        const normalized = fitAdText(fallback.trim(), maxLength);
 
         if (
             normalized &&
@@ -1229,7 +1236,7 @@ async function generateCampaignAssets(input: {
             capabilityId: task.request.capabilityId,
             requirementId: task.request.requirementId,
             assetIndex: task.assetIndex,
-            message,
+            message: "Image generation failed for this campaign asset. Please retry.",
             provider: IMAGE_PROVIDER,
             code: "CAMPAIGN_ASSET_GENERATION_FAILED",
         });
@@ -1271,8 +1278,8 @@ function parseGroqJson(raw: string): Record<string, unknown> {
     try {
         parsed = JSON.parse(content);
     } catch {
-        console.error("GROQ RETURNED INVALID JSON.");
-        throw new Error("Groq copy response was not valid JSON.");
+        console.error("AI copy response was not valid JSON.");
+        throw new Error("AI generation returned an invalid response. Please retry.");
     }
 
     if (
@@ -1281,7 +1288,7 @@ function parseGroqJson(raw: string): Record<string, unknown> {
         Array.isArray(parsed)
     ) {
         throw new Error(
-            "Groq returned an unexpected copy response format.",
+            "AI generation returned an unsupported response. Please retry.",
         );
     }
 
@@ -1454,13 +1461,13 @@ function normalizeGeneratedCopy(
 /* -------------------------------------------------------------------------- */
 
 async function generateCopyVariation(
-    apiKey: string,
     brief: GenerateCreativeBody,
     campaignType: GoogleCampaignType,
     demandGenFormat: GoogleDemandGenFormat,
     index: number,
     target?: CreativeGenerationTarget,
     dynamicInstructions?: string,
+    modelContext?: { userId: string; requestId: string },
 ): Promise<GeneratedCopy> {
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
@@ -1581,46 +1588,43 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
     }
 
     try {
-        const response = await queueGroqRequest(() =>
-            executeGroqRequestWithRetry(() =>
-                axios.post(
-                    `${GROQ_BASE_URL}/chat/completions`,
-                    {
-                        model: GROQ_TEXT_MODEL,
-                        messages: [
-                            {
-                                role: "system",
-                                content: systemPrompt,
-                            },
-                            {
-                                role: "user",
-                                content: userPrompt,
-                            },
-                        ],
-                        max_completion_tokens: target ? 1600 : 1400,
-                        reasoning_effort: "low",
-                        include_reasoning: false,
-                        response_format: {
-                            type: "json_object",
-                        },
-                    },
-                    {
-                        headers: {
-                            Authorization: `Bearer ${apiKey}`,
-                            "Content-Type": "application/json",
-                        },
-                        timeout: GROQ_REQUEST_TIMEOUT,
-                    },
-                ),
-            ),
-        );
+        const completion = await executeGroqRequestWithRetry(async () => {
+            try {
+                return await generateChatCompletion({
+                    system: systemPrompt,
+                    user: userPrompt,
+                    maxTokens: target ? 1600 : 1400,
+                    maxTokenField: "max_completion_tokens",
+                    timeoutMs: GROQ_REQUEST_TIMEOUT,
+                    responseFormat: { type: "json_object" },
+                    reasoning: { effort: "low", include: false },
+                    feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
+                    userId: modelContext?.userId,
+                    requestId: modelContext?.requestId,
+                });
+            } catch (error) {
+                if (error instanceof AiModelBusyError) {
+                    throw new AiModelError("BUSY", error.message, {
+                        cause: error,
+                        statusCode: 503,
+                        retryAfterSeconds: error.retryAfterSeconds,
+                    });
+                }
+                if (error instanceof AiModelError && error.code === "RATE_LIMITED") {
+                    throw new GroqRateLimitError(
+                        error.message,
+                        error.retryAfterSeconds,
+                    );
+                }
+                throw error;
+            }
+        });
 
-        const raw = response.data?.choices?.[0]?.message?.content;
+        const raw = completion.content;
 
         if (typeof raw !== "string" || !raw.trim()) {
             throw new Error(
-                `Groq returned empty content. Finish reason: ${response.data?.choices?.[0]?.finish_reason ?? "unknown"
-                }.`,
+                "AI generation returned an empty response. Please retry.",
             );
         }
 
@@ -1632,7 +1636,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                 .toUpperCase();
             if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
                 throw new Error(
-                    "Groq did not return a supported Meta call-to-action for the selected format.",
+                    "AI generation did not return a supported call to action for this format. Please retry.",
                 );
             }
         }
@@ -1641,12 +1645,12 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
         if (target?.platform === "googleAds") {
             if (normalized.headlines.length < 3 || normalized.descriptions.length < 2) {
                 throw new Error(
-                    "Groq did not return the minimum Google Ads headline and description assets required for this format.",
+                    "AI generation did not return enough headlines or descriptions for this format. Please retry.",
                 );
             }
             if (target.adFormat !== "RESPONSIVE_SEARCH" && normalized.longHeadlines.length < 1) {
                 throw new Error(
-                    "Groq did not return a long headline for the selected Google Ads format.",
+                    "AI generation did not return a required long headline for this format. Please retry.",
                 );
             }
         }
@@ -1657,7 +1661,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                 normalized.descriptions.length < 1
             ) {
                 throw new Error(
-                    "Groq did not return the required Meta primary text, headline and description fields.",
+                    "AI generation did not return the required ad copy fields for this format. Please retry.",
                 );
             }
         }
@@ -1665,14 +1669,14 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
         return normalized;
     } catch (error) {
         if (error instanceof GroqRateLimitError) {
-            console.error("GROQ COPY RATE LIMIT:", {
-                retryAfterSeconds: error.retryAfterSeconds,
-                model: GROQ_TEXT_MODEL,
-            });
             throw new GroqRateLimitError(
-                `Groq copy generation failed (429): ${error.message}`,
+                "AI generation is temporarily rate-limited. Please wait briefly and retry.",
                 error.retryAfterSeconds,
             );
+        }
+
+        if (error instanceof AiModelError) {
+            throw error;
         }
 
         if (axios.isAxiosError(error)) {
@@ -1686,11 +1690,14 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                 message: providerMessage,
             });
 
-            throw new Error(
-                `Groq copy generation failed${error.response?.status
-                    ? ` (${error.response.status})`
-                    : ""
-                }: ${providerMessage}`,
+            throw new AiModelError(
+                error.response?.status === 429 ? "RATE_LIMITED" : "PROVIDER_ERROR",
+                "AI generation is temporarily unavailable. Please retry.",
+                {
+                    cause: error,
+                    providerStatus: error.response?.status,
+                    providerMessage: String(providerMessage).slice(0, 500),
+                },
             );
         }
 
@@ -1706,8 +1713,8 @@ interface CapabilityCopyGenerationResult {
 }
 
 async function generateCapabilitySpecificCopies(input: {
-    apiKey: string | null;
-    apiKeyError?: string;
+    userId: string;
+    generationId: string;
     brief: GenerateCreativeBody;
     targets: CreativeGenerationTarget[];
     variationCount: 1 | 2 | 3;
@@ -1731,12 +1738,7 @@ async function generateCapabilitySpecificCopies(input: {
         const tasks = Array.from({ length: input.variationCount }, (_, index) => ({
             index,
             run: async () => {
-                if (!input.apiKey) {
-                    throw new Error(input.apiKeyError || "Groq API key is unavailable.");
-                }
-
                 return generateCopyVariation(
-                    input.apiKey,
                     input.brief,
                     input.campaignType,
                     input.demandGenFormat,
@@ -1746,6 +1748,10 @@ async function generateCapabilitySpecificCopies(input: {
                         instructionBundle.copyInstructions,
                         instructionBundle.complianceInstructions,
                     ].filter(Boolean).join("\n\n"),
+                    {
+                        userId: input.userId,
+                        requestId: `${input.generationId}:${target.capabilityId}:${index + 1}`,
+                    },
                 );
             },
         }));
@@ -1771,19 +1777,24 @@ async function generateCapabilitySpecificCopies(input: {
                 const rateLimitError = result.reason instanceof GroqRateLimitError
                     ? result.reason
                     : undefined;
+                const modelError = result.reason instanceof AiModelError
+                    ? result.reason
+                    : undefined;
                 errors.push({
                     variationIndex: index + 1,
                     capabilityId: target.capabilityId,
                     platform: target.platform,
-                    message,
+                    message: rateLimitError || modelError
+                        ? rateLimitError?.message ?? modelError?.message ?? "AI generation failed."
+                        : message,
                     provider: "groq",
                     code: rateLimitError
-                        ? "GROQ_RATE_LIMITED"
-                        : "CAPABILITY_COPY_GENERATION_FAILED",
-                    ...(rateLimitError
+                        ? "AI_PROVIDER_RATE_LIMITED"
+                        : modelError?.code ?? "CAPABILITY_COPY_GENERATION_FAILED",
+                    ...(rateLimitError || modelError
                         ? {
-                            statusCode: rateLimitError.statusCode,
-                            retryAfterSeconds: rateLimitError.retryAfterSeconds,
+                            statusCode: rateLimitError?.statusCode ?? modelError?.statusCode,
+                            retryAfterSeconds: rateLimitError?.retryAfterSeconds ?? modelError?.retryAfterSeconds,
                         }
                         : {}),
                 });
@@ -1932,8 +1943,10 @@ async function generateImage(
     }
 
     if (IMAGE_PROVIDER !== "pollinations") {
-        throw new Error(
-            `Unsupported IMAGE_PROVIDER "${IMAGE_PROVIDER}". Use "pollinations" or "none".`,
+        throw new AiCreativeDependencyError(
+            "Image generation is temporarily unavailable. Please retry shortly.",
+            503,
+            "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
 
@@ -1986,7 +1999,7 @@ async function generateImage(
             );
         }
 
-        const imageBuffer = Buffer.from(response.data);
+        let imageBuffer = Buffer.from(response.data);
 
         if (imageBuffer.length === 0) {
             throw new Error("Pollinations returned an empty image.");
@@ -1996,6 +2009,18 @@ async function generateImage(
             throw new Error(
                 "Generated image exceeds the maximum allowed size of 8 MB.",
             );
+        }
+
+        // The provider may ignore the requested size, so enforce it here.
+        const actual = await sharp(imageBuffer).metadata();
+        if (actual.width !== width || actual.height !== height) {
+            const resized = sharp(imageBuffer).resize(width, height, {
+                fit: "cover",
+                position: sharp.strategy.attention,
+            });
+            imageBuffer = contentType === "image/png"
+                ? await resized.png().toBuffer()
+                : await resized.jpeg({ quality: 90 }).toBuffer();
         }
 
         const imageUrl =
@@ -2037,11 +2062,10 @@ async function generateImage(
                 response: responseText,
             });
 
-            throw new Error(
-                `Pollinations image generation failed${error.response?.status
-                    ? ` (${error.response.status})`
-                    : ""
-                }: ${error.message}`,
+            throw new AiCreativeDependencyError(
+                "Image generation is temporarily unavailable. Please retry.",
+                502,
+                "AI_IMAGE_PROVIDER_FAILED",
             );
         }
 
@@ -2165,17 +2189,6 @@ export async function generateCreativeVariations(
     // Validate the request before making any provider calls.
     const request = validateCreativeRequest(body);
 
-    // Groq is required for copy variations, but campaign image
-    // generation must be able to continue if Groq is unavailable.
-    let apiKey: string | null = null;
-    let groqKeyError: string | undefined;
-
-    try {
-        apiKey = requireGroqKey();
-    } catch (error) {
-        groqKeyError = getErrorMessage(error);
-    }
-
     const {
         prompt,
         creativeKind,
@@ -2263,7 +2276,6 @@ export async function generateCreativeVariations(
 
     console.log("AI CREATIVE GENERATION STARTED:", {
         generationId,
-        userId,
         requestedCount: count,
         creativeKind,
         campaignType,
@@ -2273,7 +2285,7 @@ export async function generateCreativeVariations(
         platforms,
         textOnly,
         imageProvider: IMAGE_PROVIDER,
-        textModel: GROQ_TEXT_MODEL,
+        textModel: getAiTextModel(),
     });
 
     const results = await Promise.allSettled(
@@ -2283,18 +2295,14 @@ export async function generateCreativeVariations(
             );
 
             // Step 1: Generate structured copy.
-            if (!apiKey) {
-                throw new Error(
-                    groqKeyError ?? "Groq API key is unavailable.",
-                );
-            }
-
             const copy = await generateCopyVariation(
-                apiKey,
                 body,
                 campaignType,
                 demandGenFormat,
                 index,
+                undefined,
+                undefined,
+                { userId, requestId: `${generationId}:variation:${index + 1}` },
             );
 
             console.log(
@@ -2469,16 +2477,23 @@ export async function generateCreativeVariations(
         const rateLimitError = result.reason instanceof GroqRateLimitError
             ? result.reason
             : undefined;
+        const modelError = result.reason instanceof AiModelError
+            ? result.reason
+            : undefined;
 
         errors.push({
             variationIndex: index + 1,
-            message,
+            message: rateLimitError || modelError
+                ? rateLimitError?.message ?? modelError?.message ?? "AI generation failed."
+                : message,
             provider: "groq",
-            ...(rateLimitError
+            ...(rateLimitError || modelError
                 ? {
-                    code: "GROQ_RATE_LIMITED",
-                    statusCode: rateLimitError.statusCode,
-                    retryAfterSeconds: rateLimitError.retryAfterSeconds,
+                    code: rateLimitError
+                        ? "AI_PROVIDER_RATE_LIMITED"
+                        : modelError?.code ?? "AI_MODEL_REQUEST_FAILED",
+                    statusCode: rateLimitError?.statusCode ?? modelError?.statusCode,
+                    retryAfterSeconds: rateLimitError?.retryAfterSeconds ?? modelError?.retryAfterSeconds,
                 }
                 : {}),
         });
@@ -2505,8 +2520,8 @@ export async function generateCreativeVariations(
 
     const capabilityCopyResult = campaignTargetMode
         ? await generateCapabilitySpecificCopies({
-            apiKey,
-            apiKeyError: groqKeyError,
+            userId,
+            generationId,
             brief: body,
             targets: creativeTargets,
             variationCount: count,
@@ -2557,24 +2572,36 @@ export async function generateCreativeVariations(
         failedCount +
         campaignAssetResult.failedAssetCount;
 
+    const busyFailure = errors.find((error) => error.code === "BUSY");
     // Fail the request only when neither workflow produced any output.
-    if (totalGeneratedCount === 0) {
+    if (busyFailure || totalGeneratedCount === 0) {
         const rateLimitFailure = errors.find((error) => error.statusCode === 429);
-        const firstError =
-            rateLimitFailure?.message ??
-            errors[0]?.message ??
-            campaignAssetResult.assetErrors[0]?.message ??
-            "Unknown error.";
-
-        const failure = new Error(
-            `AI creative generation failed. ${firstError}`,
+        const modelFailure = errors.find((error) =>
+            error.statusCode === 503 || error.statusCode === 504,
         );
-        if (rateLimitFailure) {
-            Object.assign(failure, {
-                statusCode: 429,
-                retryAfterSeconds: rateLimitFailure.retryAfterSeconds,
-            });
-        }
+        const isBusy = Boolean(busyFailure || modelFailure?.code === "BUSY");
+        const failure = new Error(
+            isBusy
+                ? "AI generation is busy. Please retry shortly."
+                : rateLimitFailure
+                    ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
+                    : modelFailure?.statusCode === 504
+                        ? "AI generation took too long. Please retry."
+                        : "AI creative generation is temporarily unavailable. Please retry.",
+        );
+        Object.assign(failure, {
+            statusCode: isBusy
+                ? 503
+                : rateLimitFailure?.statusCode ?? modelFailure?.statusCode ?? 502,
+            retryAfterSeconds: isBusy
+                ? 2
+                : rateLimitFailure?.retryAfterSeconds ?? modelFailure?.retryAfterSeconds,
+            code: isBusy
+                ? "AI_MODEL_BUSY"
+                : rateLimitFailure
+                    ? "AI_PROVIDER_RATE_LIMITED"
+                    : modelFailure?.code ?? "AI_CREATIVE_GENERATION_FAILED",
+        });
         throw failure;
     }
 
@@ -2602,7 +2629,7 @@ export async function generateCreativeVariations(
         variations,
 
         provider: "groq",
-        model: GROQ_TEXT_MODEL,
+        model: getAiTextModel(),
         imageProvider: IMAGE_PROVIDER,
 
         generatedAt,

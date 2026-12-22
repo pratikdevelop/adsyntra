@@ -6,6 +6,7 @@ import type {
   CampaignProvider,
   CapabilityOption,
 } from "./campaign-capability.types.js";
+import { evaluateMetaCampaignMatrix } from "../metaadsAPI/services/meta-campaign-capability-matrix.js";
 
 export interface CampaignCreateGateResult {
   allowed: boolean;
@@ -58,24 +59,15 @@ export interface MetaGuardedLiveCreateCandidateInput {
 export function isMetaGuardedLiveCreateCandidate(
   input: MetaGuardedLiveCreateCandidateInput,
 ): boolean {
-  const supportedCombinations = new Set([
-    "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
-    "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
-    "OUTCOME_TRAFFIC|LINK_CLICKS|WEBSITE",
-    "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
-    "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
-  ]);
   const buyingType = input.buyingType?.trim().toUpperCase() || "AUCTION";
   const creativeFormat = input.creativeFormat?.trim().toUpperCase() || "";
-  const combination = [
-    input.objective?.trim().toUpperCase() ?? "",
-    input.optimizationGoal?.trim().toUpperCase() ?? "",
-    input.destinationType?.trim().toUpperCase() ?? "",
-  ].join("|");
-
-  return buyingType === "AUCTION" &&
-    creativeFormat === "SINGLE_IMAGE" &&
-    supportedCombinations.has(combination);
+  if (buyingType !== "AUCTION" || creativeFormat !== "SINGLE_IMAGE") return false;
+  return evaluateMetaCampaignMatrix({
+  objective: input.objective,
+  optimizationGoal: input.optimizationGoal,
+  destination: input.destinationType,
+  creativeFormat,
+  }).allowed;
 }
 
 export interface MetaLiveCreationSupportResult {
@@ -219,6 +211,32 @@ export function evaluateCampaignCreateGate(
     : "";
 
   if (createStatus === "IMPLEMENTED_IN_SOURCE") {
+    if (
+      provider === "googleAds" &&
+      providerCampaignType.trim().toUpperCase() === "DEMAND_GEN" &&
+      !validateOnly &&
+      process.env.GOOGLE_DEMAND_GEN_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true"
+    ) {
+      return {
+        allowed: false,
+        capability,
+        reason: "Live Google Demand Gen creation is disabled for this server. It remains available for validation-only preflight.",
+        warning: null,
+      };
+    }
+    if (
+      provider === "googleAds" &&
+      providerCampaignType.trim().toUpperCase() === "APP" &&
+      !validateOnly &&
+      process.env.GOOGLE_APP_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true"
+    ) {
+      return {
+        allowed: false,
+        capability,
+        reason: "Live Google App campaign creation is disabled for this server. It remains available for validation-only preflight.",
+        warning: null,
+      };
+    }
     return { allowed: true, capability, reason: null, warning: null };
   }
 

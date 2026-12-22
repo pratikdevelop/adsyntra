@@ -2031,7 +2031,6 @@ const META_MANUAL_PLACEMENT_OPTIONS: Record<string, MetaPlacementOption[]> = {
     { value: "story", label: "Instagram Stories" },
     { value: "reels", label: "Instagram Reels" },
     { value: "ig_search", label: "Instagram Search" },
-    { value: "explore_home", label: "Instagram Explore Home" },
   ],
   messenger: [
     { value: "messenger_home", label: "Messenger Inbox" },
@@ -7958,21 +7957,41 @@ function CampaignBuilder({
             return false;
           }
         } else if (googleDemandGenFormat === "VIDEO_RESPONSIVE") {
+          const headlines = googleDisplayHeadlines
+            .split("\n")
+            .map((item) => item.trim())
+            .filter(Boolean);
+          const descriptions = googleDisplayDescriptions
+            .split("\n")
+            .map((item) => item.trim())
+            .filter(Boolean);
           if (
             !googleDemandGenVideoIds.trim() ||
-            !isValidHttpUrl(googleDemandGenLogoUrl)
+            !isValidHttpUrl(googleDemandGenLogoUrl) ||
+            !headlines.length ||
+            !descriptions.length
           ) {
             setError(
-              "Demand Gen video ads require at least one YouTube video ID and a valid logo image URL (v24+).",
+              "Demand Gen video ads require at least one YouTube video ID, a valid logo image URL and headline/description assets.",
             );
             return false;
           }
         } else {
+          const carouselHeadline = googleDisplayHeadlines
+            .split("\n")
+            .map((item) => item.trim())
+            .find(Boolean);
+          const carouselDescription = googleDisplayDescriptions
+            .split("\n")
+            .map((item) => item.trim())
+            .find(Boolean);
           const cards = googleDemandGenCarouselCards
             .split("\n")
             .map((item) => item.trim())
             .filter(Boolean);
           if (
+            !carouselHeadline ||
+            !carouselDescription ||
             cards.length < 2 ||
             cards.length > 10 ||
             cards.some(
@@ -7983,7 +8002,7 @@ function CampaignBuilder({
             )
           ) {
             setError(
-              "Demand Gen Carousel requires 2–10 lines in the format: headline | image URL | final URL.",
+              "Demand Gen Carousel requires a headline, description and 2–10 cards in the format: headline | image URL | final URL.",
             );
             return false;
           }
@@ -8976,6 +8995,14 @@ function CampaignBuilder({
                     .map((item) => item.trim())
                     .filter(Boolean),
                   logoImageUrl: googleDemandGenLogoUrl.trim(),
+                  headlines: googleDisplayHeadlines
+                    .split("\n")
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+                  descriptions: googleDisplayDescriptions
+                    .split("\n")
+                    .map((item) => item.trim())
+                    .filter(Boolean),
                 }),
                 ...(googleDemandGenFormat === "CAROUSEL" && {
                   cards: googleDemandGenCarouselCards
@@ -8988,6 +9015,14 @@ function CampaignBuilder({
                         .map((v) => v.trim());
                       return { headline, imageUrl, finalUrl };
                     }),
+                  headline: googleDisplayHeadlines
+                    .split("\n")
+                    .map((item) => item.trim())
+                    .find(Boolean) ?? "",
+                  description: googleDisplayDescriptions
+                    .split("\n")
+                    .map((item) => item.trim())
+                    .find(Boolean) ?? "",
                 }),
                 status: "PAUSED",
                 apiResourceMapping:
@@ -10212,9 +10247,15 @@ function CampaignBuilder({
         throw new Error("Performance Max end date must be later than its start date.");
       }
 
-      const headlines = splitValues(pmaxHeadlines);
-      const longHeadlines = splitValues(pmaxLongHeadline);
-      const descriptions = splitValues(pmaxDescriptions);
+      // Ad copy is one item per line: commas belong to the sentence.
+      const splitLines = (value: string) =>
+        value.split(/\n+/).map((item) => item.trim()).filter(Boolean);
+      const headlines = splitLines(pmaxHeadlines);
+      const longHeadlines = splitLines(pmaxLongHeadline);
+      const descriptions = splitLines(pmaxDescriptions);
+      if (!googleLocationTargets.length && !googleProximityTargets.length) {
+        throw new Error("Select at least one target location, otherwise ads can run worldwide.");
+      }
       const videoIds = splitValues(pmaxYoutubeVideoIds);
       const searchThemes = splitValues(pmaxSearchThemes);
       const audienceResourceNames = splitValues(pmaxAudienceResourceNames);
@@ -20051,6 +20092,30 @@ function CampaignBuilder({
                             className={inputClass}
                           />
                         </div>
+                        <div>
+                          <label className={labelClass}>Video Headlines *</label>
+                          <textarea
+                            rows={3}
+                            value={googleDisplayHeadlines}
+                            onChange={(e) => {
+                              setGoogleDisplayHeadlines(e.target.value);
+                              clearPreview();
+                            }}
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Video Descriptions *</label>
+                          <textarea
+                            rows={3}
+                            value={googleDisplayDescriptions}
+                            onChange={(e) => {
+                              setGoogleDisplayDescriptions(e.target.value);
+                              clearPreview();
+                            }}
+                            className={inputClass}
+                          />
+                        </div>
                       </>
                     )}
                     {googleDemandGenFormat === "PRODUCT_FEED" && (
@@ -20192,24 +20257,48 @@ function CampaignBuilder({
                       </>
                     )}
                     {googleDemandGenFormat === "CAROUSEL" && (
-                      <div>
-                        <label className={labelClass}>
-                          Carousel Cards * (2–10; one per line: headline | image
-                          URL | final URL)
-                        </label>
-                        <textarea
-                          rows={5}
-                          value={googleDemandGenCarouselCards}
-                          onChange={(e) => {
-                            setGoogleDemandGenCarouselCards(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder={
-                            "Explore products | https://cdn.example.com/card1.jpg | https://example.com/product1"
-                          }
-                          className={inputClass}
-                        />
-                      </div>
+                      <>
+                        <div>
+                          <label className={labelClass}>Carousel Headline *</label>
+                          <input
+                            value={googleDisplayHeadlines
+                              .split("\n")
+                              .map((item) => item.trim())
+                              .find(Boolean) ?? ""}
+                            onChange={(e) => setGoogleDisplayHeadlines(e.target.value)}
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Carousel Description *</label>
+                          <input
+                            value={googleDisplayDescriptions
+                              .split("\n")
+                              .map((item) => item.trim())
+                              .find(Boolean) ?? ""}
+                            onChange={(e) => setGoogleDisplayDescriptions(e.target.value)}
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>
+                            Carousel Cards * (2–10; one per line: headline | image
+                            URL | final URL)
+                          </label>
+                          <textarea
+                            rows={5}
+                            value={googleDemandGenCarouselCards}
+                            onChange={(e) => {
+                              setGoogleDemandGenCarouselCards(e.target.value);
+                              clearPreview();
+                            }}
+                            placeholder={
+                              "Explore products | https://cdn.example.com/card1.jpg | https://example.com/product1"
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                      </>
                     )}
                     <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
                       Demand Gen uses dedicated API ad resources:

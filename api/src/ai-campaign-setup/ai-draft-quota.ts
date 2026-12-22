@@ -1,5 +1,10 @@
 import { AiCampaignDraftGenerationError } from "./blueprint-generation.service.js";
-import { consumeDailyAiQuota, type AiUsageStore } from "../utils/ai-usage-limits.js";
+import {
+  checkDailyAiQuota,
+  consumeDailyAiQuota,
+  recordDailyAiQuotaUsage,
+  type AiUsageStore,
+} from "../utils/ai-usage-limits.js";
 
 export type AiDraftQuotaKind = "generation" | "refinement";
 
@@ -35,4 +40,28 @@ export async function enforceAiDraftDailyQuota(
   if (!result.allowed) {
     throw new AiCampaignDraftGenerationError(quota.message, 429);
   }
+}
+
+export async function checkAiDraftDailyQuota(
+  kind: AiDraftQuotaKind,
+  userId: string,
+  options: { store?: AiUsageStore; now?: () => Date } = {},
+): Promise<void> {
+  const quota = QUOTAS[kind];
+  const result = await checkDailyAiQuota(userId, { ...quota, ...options });
+  if (!result.allowed) {
+    throw new AiCampaignDraftGenerationError(
+      quota.message,
+      429,
+      "AI_DAILY_QUOTA_EXCEEDED",
+    );
+  }
+}
+
+export async function recordAiDraftDailyQuotaUsage(
+  kind: AiDraftQuotaKind,
+  userId: string,
+  options: { store?: AiUsageStore; now?: () => Date } = {},
+): Promise<number> {
+  return recordDailyAiQuotaUsage(userId, { ...QUOTAS[kind], ...options });
 }

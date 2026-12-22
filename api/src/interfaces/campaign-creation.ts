@@ -77,7 +77,123 @@ export interface CreateDemandGenAdInput {
     validateOnly: boolean;
 }
 
+export interface CreateGoogleAdsDemandGenCampaignFlowInput {
+    budget: {
+        name: string;
+        amount: number;
+        period?: "DAILY" | "CUSTOM_PERIOD";
+    };
+    campaign: {
+        name: string;
+        biddingStrategy: "MAXIMIZE_CLICKS" | "TARGET_CPA" | "MAXIMIZE_CONVERSIONS" | "TARGET_ROAS";
+        biddingOptions?: BiddingOptions;
+        startDate?: string;
+        endDate?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+    };
+    adGroup: {
+        name: string;
+        audienceResourceNames?: string[];
+        channelControls?: {
+            youtubeInFeed?: boolean;
+            youtubeInStream?: boolean;
+            youtubeShorts?: boolean;
+            discover?: boolean;
+            gmail?: boolean;
+            display?: boolean;
+            maps?: boolean;
+        };
+    };
+    ad: {
+        format: "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL";
+        finalUrl: string;
+        businessName: string;
+        headlines?: string[];
+        descriptions?: string[];
+        marketingImageAssetResourceNames?: string[];
+        squareMarketingImageAssetResourceNames?: string[];
+        portraitMarketingImageAssetResourceNames?: string[];
+        tallPortraitMarketingImageAssetResourceNames?: string[];
+        logoAssetResourceNames?: string[];
+        youtubeVideoAssetResourceNames?: string[];
+        carouselCardAssetResourceNames?: string[];
+        callToActionText?: string;
+        adName?: string;
+        headline?: string;
+        description?: string;
+    };
+    locations?: GoogleAdsLocationTargetInput[];
+    languageResourceNames?: Array<{ languageConstantResourceName: string }>;
+    demographics?: Array<{ resourceName: string }>;
+    validateOnly?: boolean;
+    confirm?: boolean;
+}
 
+export interface GoogleAdsDemandGenCampaignFlowResult {
+    validateOnly: boolean;
+    operationCount: number;
+    temporaryResourceNames: {
+        budget: string;
+        campaign: string;
+        adGroup: string;
+        ad: string | null;
+    };
+    createdResources: {
+        budget: string;
+        campaign: string;
+        adGroup: string;
+        ad: string;
+        locationCriteria: string[];
+        languageCriteria: string[];
+        audienceCriteria: string[];
+    } | null;
+    googleResponse: GoogleAdsBulkMutateResponse;
+}
+
+export interface CreateGoogleAdsAppCampaignFlowInput {
+    budget: { name: string; amount: number; period?: "DAILY" | "CUSTOM_PERIOD" };
+    campaign: {
+        name: string;
+        subtype: "APP_CAMPAIGN" | "APP_CAMPAIGN_FOR_ENGAGEMENT" | "APP_CAMPAIGN_FOR_PRE_REGISTRATION";
+        appId: string;
+        appStore: "GOOGLE_APP_STORE" | "APPLE_APP_STORE";
+        biddingStrategy: "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MAXIMIZE_CONVERSION_VALUE" | "TARGET_ROAS";
+        biddingOptions?: BiddingOptions;
+        startDate?: string;
+        endDate?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+        selectiveConversionActionResourceNames?: string[];
+    };
+    adGroup: {
+        name: string;
+        audienceResourceNames?: string[];
+    };
+    assets: {
+        headlineAssets: string[];
+        descriptionAssets: string[];
+        imageAssetResourceNames: string[];
+        youtubeVideoAssetResourceNames: string[];
+    };
+    locations?: GoogleAdsLocationTargetInput[];
+    languages?: Array<{ languageConstantResourceName: string }>;
+    validateOnly?: boolean;
+    confirm?: boolean;
+}
+
+export interface GoogleAdsAppCampaignFlowResult {
+    validateOnly: boolean;
+    operationCount: number;
+    temporaryResourceNames: { budget: string; campaign: string; adGroup: string };
+    createdResources: {
+        budget: string;
+        campaign: string;
+        adGroup: string;
+        locationCriteria: string[];
+        languageCriteria: string[];
+        audienceCriteria: string[];
+    } | null;
+    googleResponse: GoogleAdsBulkMutateResponse;
+}
 
 export interface PerformanceMaxAssetInput {
     assetResourceName: string;

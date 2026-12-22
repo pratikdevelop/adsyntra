@@ -37,6 +37,8 @@ export function createPerUserAiLimiter(options: {
 export interface AiUsageStore {
   /** Atomically increments and returns the new count for `key`. */
   increment(key: string, ttlMs: number): Promise<number>;
+  /** Reads the current count without charging the request. */
+  get?(key: string): Promise<number>;
 }
 
 export class InMemoryAiUsageStore implements AiUsageStore {
@@ -59,6 +61,15 @@ export class InMemoryAiUsageStore implements AiUsageStore {
     this.counters.set(key, { count: 1, expiresAt: now + ttlMs });
     return 1;
   }
+
+  async get(key: string): Promise<number> {
+    const entry = this.counters.get(key);
+    if (!entry || entry.expiresAt <= this.now()) {
+      this.counters.delete(key);
+      return 0;
+    }
+    return entry.count;
+  }
 }
 
 const sharedStore = new InMemoryAiUsageStore();
@@ -80,6 +91,52 @@ export interface DailyAiQuotaResult {
   allowed: boolean;
   limit: number;
   used: number;
+}
+
+function getDailyQuotaKey(userId: string, options: DailyAiQuotaOptions, current: Date) {
+  const day = current.toISOString().slice(0, 10);
+  const endOfDay = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + 1);
+  return {
+    key: `${options.scope}:${userId}:${day}`,
+    ttlMs: Math.max(endOfDay - current.getTime(), 1_000),
+    limit: readPositiveInteger(options.envVar, options.defaultLimit),
+  };
+}
+
+/**
+ * Checks the current allowance without consuming it. Call
+ * {@link recordDailyAiQuotaUsage} only after the model returns a validated result.
+ */
+export async function checkDailyAiQuota(
+  userId: string,
+  options: DailyAiQuotaOptions,
+): Promise<DailyAiQuotaResult> {
+  const store = options.store ?? sharedStore;
+  const current = (options.now ?? (() => new Date()))();
+  const { key, limit } = getDailyQuotaKey(userId, options, current);
+  try {
+    const used = store.get ? await store.get(key) : 0;
+    return { allowed: used < limit, limit, used };
+  } catch (error) {
+    console.error("[AI usage] Daily quota check failed:", error);
+    return { allowed: true, limit, used: 0 };
+  }
+}
+
+/** Charges one successful model result against the UTC-day allowance. */
+export async function recordDailyAiQuotaUsage(
+  userId: string,
+  options: DailyAiQuotaOptions,
+): Promise<number> {
+  const store = options.store ?? sharedStore;
+  const current = (options.now ?? (() => new Date()))();
+  const { key, ttlMs } = getDailyQuotaKey(userId, options, current);
+  try {
+    return await store.increment(key, ttlMs);
+  } catch (error) {
+    console.error("[AI usage] Daily quota recording failed:", error);
+    return 0;
+  }
 }
 
 /**

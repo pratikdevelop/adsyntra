@@ -33,7 +33,6 @@ const META_PLACEMENT_ALLOWLIST: Record<string, Set<string>> = {
     "story",
     "reels",
     "ig_search",
-    "explore_home",
   ]),
   messenger: new Set(["messenger_home", "sponsored_messages"]),
   audience_network: new Set(["classic", "instream_video", "rewarded_video"]),
@@ -530,7 +529,6 @@ function validateMetaManualPlacements(
     if (
       ["MESSENGER", "WHATSAPP"].includes(messagingType) &&
       (selectedPositions.instagram?.includes("ig_search") ||
-        selectedPositions.instagram?.includes("explore_home"))
     ) {
       throw new MetaCampaignPrerequisiteError(
         "Instagram Search and Explore Home placements are not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",

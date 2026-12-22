@@ -192,9 +192,9 @@ test("unchanged context reuses its stable source and preserves historical eviden
   );
 });
 
-test("unrelated budget, currency, contact, address, and service-area changes do not alter section fingerprints", async () => {
+test("budget, currency, contact and address changes are unrelated while service areas affect targeting suggestions only", async () => {
   const original = profileFixture();
-  const unrelatedChanges = profileFixture({
+  const changedProfile = profileFixture({
     monthlyAdBudget: 9000,
     currency: "EUR",
     businessEmail: "different@example.com",
@@ -207,11 +207,17 @@ test("unrelated budget, currency, contact, address, and service-area changes do 
   });
   const blueprint = blueprintFixture();
 
-  for (const section of ["targeting", "messaging"] as const) {
-    const before = await prepareAiCampaignSectionRefinementContext(original, blueprint, section);
-    const after = await prepareAiCampaignSectionRefinementContext(unrelatedChanges, blueprint, section);
-    assert.equal(before.metadata.fingerprint, after.metadata.fingerprint);
-  }
+  const targetingBefore = await prepareAiCampaignSectionRefinementContext(original, blueprint, "targeting");
+  const targetingAfter = await prepareAiCampaignSectionRefinementContext(changedProfile, blueprint, "targeting");
+  const messagingBefore = await prepareAiCampaignSectionRefinementContext(original, blueprint, "messaging");
+  const messagingAfter = await prepareAiCampaignSectionRefinementContext(changedProfile, blueprint, "messaging");
+
+  assert.notEqual(targetingBefore.metadata.fingerprint, targetingAfter.metadata.fingerprint);
+  assert.equal(messagingBefore.metadata.fingerprint, messagingAfter.metadata.fingerprint);
+  assert.match(
+    targetingAfter.profileContext.operationalServiceAreasForSuggestionsOnly as string[],
+    /France/,
+  );
 });
 
 test("targeting snapshots include explicit campaign locations but messaging snapshots do not", async () => {

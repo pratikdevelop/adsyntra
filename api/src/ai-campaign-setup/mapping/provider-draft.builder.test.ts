@@ -337,7 +337,7 @@ test("Search keyword recommendations use Phrase match and preserve advertiser-en
     ...blueprint.providerRecommendations.googleAds,
     recommended: true,
     campaignType: "SEARCH",
-    businessObjective: "TRAFFIC",
+    businessObjective: "WEBSITE_TRAFFIC",
     optimizationIntent: "CLICKS",
     creativeApproach: "RESPONSIVE_SEARCH",
     rationale: "Search keyword handoff fixture.",

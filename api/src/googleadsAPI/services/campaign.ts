@@ -313,6 +313,64 @@ export const getCampaigns = async (
             : new Error("Failed to retrieve Google Ads campaigns.");
     }
 };
+export async function updateGoogleAdsCampaignConfiguration(
+    userId: string,
+    campaignId: string,
+    customerId: string,
+    input: { name?: string; budgetResourceName?: string; startDateTime?: string; endDateTime?: string },
+    validateOnly = true,
+): Promise<{ validateOnly: boolean; googleResponse: unknown }> {
+    if (!/^\d+$/.test(campaignId) || !/^\d+$/.test(customerId)) {
+        throw new Error("A valid Google Ads campaign and customer ID is required.");
+    }
+    const accessToken = await getProviderAccessToken(userId, "googleAds");
+    const update: Record<string, unknown> = {
+        resourceName: `customers/${customerId}/campaigns/${campaignId}`,
+    };
+    const updateMask: string[] = [];
+    if (typeof input.name === "string" && input.name.trim()) {
+        update.name = input.name.trim();
+        updateMask.push("name");
+    }
+    if (typeof input.budgetResourceName === "string" && /^customers\/\d+\/campaignBudgets\/\d+$/.test(input.budgetResourceName)) {
+        update.campaignBudget = input.budgetResourceName;
+        updateMask.push("campaign_budget");
+    }
+    if (typeof input.startDateTime === "string") {
+        update.startDateTime = input.startDateTime;
+        updateMask.push("start_date_time");
+    }
+    if (typeof input.endDateTime === "string") {
+        update.endDateTime = input.endDateTime;
+        updateMask.push("end_date_time");
+    }
+    if (updateMask.length === 0) {
+        throw new Error("No supported Google Ads configuration fields were supplied.");
+    }
+    const response = await fetch(
+        `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/customers/${customerId}/campaigns:mutate`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                operations: [{
+                    updateMask: updateMask.join(","),
+                    update,
+                }],
+                validateOnly,
+            }),
+        },
+    );
+    const data = await response.json();
+    if (!response.ok) {
+        throw new Error(getGoogleApiErrorMessage(data, response.status));
+    }
+    return { validateOnly, googleResponse: data };
+}
+
 export const renameCampaign = async (
     userId: string,
     campaignId: any,

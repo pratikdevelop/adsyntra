@@ -13,12 +13,37 @@ export interface AiCampaignCreativeDraft {
   imageWidth: number;
   imageHeight: number;
   imageAspectRatio: string;
+  campaignImageAssets?: Array<{
+    assetId: string;
+    imageContentUrl: string;
+    imageMimeType: string;
+    imageWidth: number;
+    imageHeight: number;
+    imageAspectRatio: string;
+    platform: AiCampaignCreativePlatform;
+    capabilityId: string;
+    requirementId: string;
+    role: string;
+    assetIndex: number;
+    targetId?: string;
+  }>;
+  assetGenerationWarnings?: string[];
+  googleImageAssets?: Array<{
+    assetId: string;
+    imageContentUrl: string;
+    imageMimeType: string;
+    imageWidth: number;
+    imageHeight: number;
+    imageAspectRatio: string;
+    role: "LANDSCAPE" | "SQUARE";
+  }>;
   platforms: AiCampaignCreativePlatform[];
   previewPlatform: AiCampaignCreativePlatform;
   campaignType: string;
   campaignObjective?: string | null;
   googlePack?: {
     campaignType?: string;
+    subFormat?: string;
     formatLabel?: string;
     headlines?: string[];
     longHeadlines?: string[];
@@ -27,7 +52,14 @@ export interface AiCampaignCreativeDraft {
     validationWarnings?: string[];
   } | null;
   metaPack?: {
-    format?: string;
+    format?: "SINGLE_IMAGE" | "SINGLE_VIDEO" | "CAROUSEL";
+    carouselCards?: Array<{
+      id?: string;
+      headline: string;
+      description?: string;
+      imageUrl?: string;
+      destinationUrl?: string;
+    }>;
     primaryTexts?: string[];
     headlines?: string[];
     descriptions?: string[];

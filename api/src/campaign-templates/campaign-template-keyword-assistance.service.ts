@@ -1,15 +1,11 @@
-import axios from "axios";
-import {
-  GROQ_BASE_URL,
-  GROQ_TEXT_MODEL,
-} from "../types/ai-creative.types.js";
+import { generateJson, type AiJsonRequest } from "../ai/ai-model.adapter.js";
 import {
   validateModelCampaignTemplateKeywordSuggestions,
   type CampaignTemplateKeywordAssistanceRequest,
   type CampaignTemplateKeywordAssistanceResponse,
 } from "./campaign-template-keyword-assistance.validation.js";
 
-const GROQ_KEYWORD_ASSISTANCE_TIMEOUT_MS = 18_000;
+const AI_KEYWORD_ASSISTANCE_TIMEOUT_MS = 18_000;
 
 function buildSystemPrompt(mode: CampaignTemplateKeywordAssistanceRequest["mode"]): string {
   const task = mode === "REFINE_TEMPLATE_KEYWORDS"
@@ -59,44 +55,16 @@ function buildUserPayload(request: CampaignTemplateKeywordAssistanceRequest) {
 
 export async function assistCampaignTemplateKeywords(
   request: CampaignTemplateKeywordAssistanceRequest,
+  dependencies: { generateJson?: (request: AiJsonRequest) => Promise<unknown> } = {},
 ): Promise<CampaignTemplateKeywordAssistanceResponse> {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("AI keyword assistance is temporarily unavailable because the Groq API key is not configured.");
-  }
-
-  const response = await axios.post(
-    `${GROQ_BASE_URL}/chat/completions`,
-    {
-      model: GROQ_TEXT_MODEL,
-      messages: [
-        { role: "system", content: buildSystemPrompt(request.mode) },
-        { role: "user", content: JSON.stringify(buildUserPayload(request)) },
-      ],
-      temperature: 0.2,
-      max_tokens: 2_600,
-      response_format: { type: "json_object" },
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      timeout: GROQ_KEYWORD_ASSISTANCE_TIMEOUT_MS,
-    },
-  );
-
-  const raw = response.data?.choices?.[0]?.message?.content;
-  if (typeof raw !== "string") {
-    throw new Error("The AI provider returned an empty keyword assistance response.");
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error("The AI provider returned invalid JSON for keyword assistance.");
-  }
+  const callModel = dependencies.generateJson ?? generateJson;
+  const parsed = await callModel({
+    system: buildSystemPrompt(request.mode),
+    user: buildUserPayload(request),
+    temperature: 0.2,
+    maxTokens: 2_600,
+    timeoutMs: AI_KEYWORD_ASSISTANCE_TIMEOUT_MS,
+  });
 
   return validateModelCampaignTemplateKeywordSuggestions(parsed, request);
 }

@@ -33,7 +33,6 @@ const META_PLACEMENT_ALLOWLIST: Record<string, Set<string>> = {
     "story",
     "reels",
     "ig_search",
-    "explore_home",
   ]),
   messenger: new Set(["messenger_home", "sponsored_messages"]),
   audience_network: new Set(["classic", "instream_video", "rewarded_video"]),
@@ -529,11 +528,10 @@ function validateMetaManualPlacements(
     }
     if (
       ["MESSENGER", "WHATSAPP"].includes(messagingType) &&
-      (selectedPositions.instagram?.includes("ig_search") ||
-        selectedPositions.instagram?.includes("explore_home"))
+      selectedPositions.instagram?.includes("ig_search")
     ) {
       throw new MetaCampaignPrerequisiteError(
-        "Instagram Search and Explore Home placements are not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",
+        "Instagram Search placement is not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",
       );
     }
   }
@@ -573,20 +571,6 @@ export async function validateMetaCampaignPrerequisites(
     readString(destination, "messagingType", "messaging_type") ||
     readString(creative, "messagingDestinationType", "messaging_destination_type")
   ).toUpperCase();
-  const placements = readRecord(adSet, "placements");
-  const placementValidationTargeting: JsonRecord = { ...(targeting ?? {}) };
-  if (readString(placements, "mode").toUpperCase() === "MANUAL") {
-    const placementFields: Array<[string, string]> = [
-      ["publisherPlatforms", "publisherPlatforms"],
-      ["facebookPositions", "facebookPositions"],
-      ["instagramPositions", "instagramPositions"],
-      ["audienceNetworkPositions", "audienceNetworkPositions"],
-      ["messengerPositions", "messengerPositions"],
-    ];
-    for (const [source, target] of placementFields) {
-      if (placements && hasOwn(placements, source)) placementValidationTargeting[target] = placements[source];
-    }
-  }
   const placements = readRecord(adSet, "placements");
   const placementValidationTargeting: JsonRecord = { ...(targeting ?? {}) };
   if (readString(placements, "mode").toUpperCase() === "MANUAL") {

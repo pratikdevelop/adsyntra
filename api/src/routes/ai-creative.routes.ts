@@ -6,6 +6,7 @@ import { getAuth } from "@clerk/express";
 import {
     generateCreativeVariations,
 } from "../services/ai-creative.service.js";
+import { AiModelError } from "../ai/ai-model.adapter.js";
 
 import type {
     GenerateCreativeBody,
@@ -98,6 +99,38 @@ function classifyCreativeError(
         error instanceof Error
             ? error.message
             : "An unexpected creative generation error occurred.";
+    const statusCode = error && typeof error === "object" && "statusCode" in error
+        ? Number((error as { statusCode?: unknown }).statusCode)
+        : 0;
+    if (
+        error instanceof AiModelError ||
+        statusCode === 429 ||
+        statusCode === 502 ||
+        statusCode === 503 ||
+        statusCode === 504
+    ) {
+        const busy = error instanceof AiModelError && error.code === "BUSY";
+        const rateLimited = statusCode === 429 ||
+            (error instanceof AiModelError && error.code === "RATE_LIMITED");
+        return {
+            category: "PROVIDER",
+            statusCode: rateLimited ? 429 : statusCode || 503,
+            code: rateLimited
+                ? "AI_PROVIDER_RATE_LIMITED"
+                : busy
+                    ? "AI_MODEL_BUSY"
+                    : error instanceof AiModelError
+                        ? `AI_MODEL_${error.code}`
+                        : "AI_PROVIDER_UNAVAILABLE",
+            message: rateLimited
+                ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
+                : busy
+                    ? "AI generation is busy. Please retry shortly."
+                    : statusCode === 504
+                        ? "AI generation took too long. Please retry."
+                        : "AI generation is temporarily unavailable. Please retry.",
+        };
+    }
 
     // Configuration errors originate from the backend environment.
     // They should never be reported as client-side validation errors.
@@ -110,7 +143,7 @@ function classifyCreativeError(
             category: "CONFIGURATION",
             statusCode: 503,
             code: "AI_CREATIVE_CONFIGURATION_ERROR",
-            message,
+            message: "AI creative generation is temporarily unavailable. Please retry shortly.",
         };
     }
 
@@ -209,6 +242,17 @@ function sendCreativeError(
                 : String(error),
     });
 
+    const retryAfterSeconds = error && typeof error === "object" && "retryAfterSeconds" in error
+        ? Number((error as { retryAfterSeconds?: unknown }).retryAfterSeconds)
+        : Number.NaN;
+    if (classified.statusCode === 503 || classified.statusCode === 429) {
+        res.setHeader(
+            "Retry-After",
+            String(Number.isFinite(retryAfterSeconds)
+                ? Math.ceil(retryAfterSeconds)
+                : classified.statusCode === 503 ? 2 : 1),
+        );
+    }
     res.status(classified.statusCode).json({
         success: false,
         code: classified.code,

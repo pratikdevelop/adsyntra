@@ -16,6 +16,23 @@ export interface JsonSchemaNode {
 
 export const AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION = "1.0.0" as const;
 
+export function getAiCampaignBlueprintSectionSchema(
+  section: "targeting" | "messaging",
+): Record<string, unknown> {
+  const properties = (AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA as {
+    properties?: Record<string, unknown>;
+  }).properties;
+  const sectionSchema = properties?.[section];
+  if (!sectionSchema) {
+    throw new TypeError(`The canonical blueprint schema has no ${section} section.`);
+  }
+  return {
+    type: "object",
+    properties: { [section]: sectionSchema },
+    required: [section],
+    additionalProperties: false,
+  };
+}
 
 /**
  * Normalize the canonical blueprint schema to Groq's strict Structured Outputs

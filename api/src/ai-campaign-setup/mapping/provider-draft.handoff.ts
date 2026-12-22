@@ -97,7 +97,7 @@ function selectedLookupStrings(providerDraft: ProviderCampaignDraft, path: strin
   const values = selectedStrings(providerDraft, path);
   if (!values.length) return [];
   const allowed = new Set((field?.options ?? []).map((option) => option.value));
-  if (!allowed.size || values.some((value) => !allowed.has(value))) {
+  if (!field || allowed.size === 0 || values.some((value) => !allowed.has(value))) {
     throw new ProviderDraftHandoffError(
       "A selected account resource is no longer available in the latest lookup results. Reload the draft and select an available resource.",
       [path],
@@ -130,11 +130,9 @@ function mapGoogleConfiguration(
   delete campaign.channelType;
   delete campaign.optimizationIntent;
 
-  if (typeof campaign.name === "string" && typeof budget.name !== "string") {
-    budget.name = `${campaign.name} budget`;
-  }
   delete budget.currencyCode;
-  configuration.budget = budget;
+  if (Object.keys(budget).length) configuration.budget = budget;
+  else delete configuration.budget;
 
   const included = selectedLookupStrings(providerDraft, "locations.includedGeoTargetConstants");
   const excluded = selectedLookupStrings(providerDraft, "locations.excludedGeoTargetConstants");
@@ -238,8 +236,6 @@ function mapGoogleConfiguration(
     appendAssets(assetGroup.videos, "YOUTUBE_VIDEO");
     assetGroup.mediaAssets = mediaAssets;
 
-    const landscapeMarketingImages = selectedLookupStrings(providerDraft, "assetGroups[0].landscapeMarketingImages");
-    const squareMarketingImages = selectedLookupStrings(providerDraft, "assetGroups[0].squareMarketingImages");
     selectedLookupStrings(providerDraft, "assetGroups[0].videos");
     const assetGroupLogoNames = selectedLookupStrings(providerDraft, "assetGroups[0].mediaAssets.logoAssetResourceNames");
     const assetGroupLandscapeLogoNames = selectedLookupStrings(providerDraft, "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames");
@@ -340,16 +336,24 @@ function mapMetaConfiguration(
 
   selectedLookupStrings(providerDraft, "adSets[0].targeting.includedCustomAudiences");
   selectedLookupStrings(providerDraft, "adSets[0].targeting.excludedCustomAudiences");
-  const includedGeo = buildMetaGeoLocations(
-    selectedLookupStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds"),
-    "adSets[0].targeting.includedGeoResourceIds",
-  );
-  const excludedGeo = buildMetaGeoLocations(
-    selectedLookupStrings(providerDraft, "adSets[0].targeting.excludedGeoResourceIds"),
-    "adSets[0].targeting.excludedGeoResourceIds",
-  );
-  if (includedGeo) targeting.geo_locations = includedGeo;
-  if (excludedGeo) targeting.excluded_geo_locations = excludedGeo;
+  const includedGeoField = providerDraft.fields.find((field) => field.path === "adSets[0].targeting.includedGeoResourceIds");
+  const excludedGeoField = providerDraft.fields.find((field) => field.path === "adSets[0].targeting.excludedGeoResourceIds");
+  const includedGeoValues = selectedLookupStrings(providerDraft, "adSets[0].targeting.includedGeoResourceIds");
+  const excludedGeoValues = selectedLookupStrings(providerDraft, "adSets[0].targeting.excludedGeoResourceIds");
+  const includedGeo = includedGeoField
+    ? buildMetaGeoLocations(includedGeoValues, "adSets[0].targeting.includedGeoResourceIds")
+    : null;
+  const excludedGeo = excludedGeoField
+    ? buildMetaGeoLocations(excludedGeoValues, "adSets[0].targeting.excludedGeoResourceIds")
+    : null;
+  if (includedGeo) {
+    if ("includedGeoResourceIds" in includedGeo) targeting.includedGeoResourceIds = includedGeo.includedGeoResourceIds;
+    else targeting.geo_locations = includedGeo;
+  }
+  if (excludedGeo) {
+    if ("excludedGeoResourceIds" in excludedGeo) targeting.excludedGeoResourceIds = excludedGeo.excludedGeoResourceIds;
+    else targeting.excluded_geo_locations = excludedGeo;
+  }
 
   const locales = selectedMetaLocaleIds(providerDraft);
   if (locales.length) targeting.locales = locales;

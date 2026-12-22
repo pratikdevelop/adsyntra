@@ -256,8 +256,11 @@ router.get("/", (req: Request, res: Response) => {
 router.get("/:provider/:campaignType", (req: Request, res: Response) => {
   if (!requireAuthenticatedUser(req, res)) return;
 
-  const { provider, campaignType } = req.params;
-  if (!isCampaignProvider(provider)) {
+  const providerParam = req.params.provider;
+  const campaignTypeParam = req.params.campaignType;
+  const provider = Array.isArray(providerParam) ? providerParam[0] : providerParam;
+  const campaignType = Array.isArray(campaignTypeParam) ? campaignTypeParam[0] : campaignTypeParam;
+  if (!provider || !campaignType || !isCampaignProvider(provider)) {
     return res.status(400).json({
       success: false,
       message: "provider must be googleAds or metaAds.",

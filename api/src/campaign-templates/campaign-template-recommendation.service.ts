@@ -1,8 +1,5 @@
-import axios from "axios";
-import {
-  GROQ_BASE_URL,
-  GROQ_TEXT_MODEL,
-} from "../types/ai-creative.types.js";
+import { createHash } from "node:crypto";
+import { generateJsonText, isAiModelConfigured } from "../ai/ai-model.adapter.js";
 import {
   searchCampaignTemplates,
   type CampaignTemplateQuery,
@@ -148,6 +145,39 @@ function fallbackResult(
   };
 }
 
+const RANKING_MEMO_TTL_MS = 60_000;
+const RANKING_MEMO_MAX_ENTRIES = 100;
+const rankingMemo = new Map<string, { raw: string; expiresAt: number }>();
+
+function rankingMemoKey(facts: unknown, candidateIds: string[]): string {
+  return createHash("sha256").update(JSON.stringify({ facts, candidateIds })).digest("hex");
+}
+
+function readRankingMemo(key: string): string | undefined {
+  const entry = rankingMemo.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    rankingMemo.delete(key);
+    return undefined;
+  }
+  return entry.raw;
+}
+
+function writeRankingMemo(key: string, raw: string): void {
+  rankingMemo.delete(key);
+  rankingMemo.set(key, { raw, expiresAt: Date.now() + RANKING_MEMO_TTL_MS });
+  while (rankingMemo.size > RANKING_MEMO_MAX_ENTRIES) {
+    const oldest = rankingMemo.keys().next().value;
+    if (oldest === undefined) break;
+    rankingMemo.delete(oldest);
+  }
+}
+
+/** Test seam: clears the short-lived re-ranking memo. */
+export function clearRankingMemoForTests(): void {
+  rankingMemo.clear();
+}
+
 export interface CampaignTemplateAiRankingPayload {
   advertiserFacts: EvidenceFact[];
   eligibleCandidates: ReturnType<typeof templateCandidate>[];
@@ -164,12 +194,14 @@ export type CampaignTemplateAiRankingRequester = (
  */
 export async function searchCampaignTemplatesWithRecommendations(
   query: CampaignTemplateQuery,
-  dependencies: { requestRanking?: CampaignTemplateAiRankingRequester } = {},
+  dependencies: {
+    requestRanking?: CampaignTemplateAiRankingRequester;
+    userId?: string;
+  } = {},
 ): Promise<CampaignTemplateSearchResult> {
   const base = fallbackResult(searchCampaignTemplates(query), query);
-  const apiKey = process.env.GROQ_API_KEY?.trim();
   const requestRanking = dependencies.requestRanking;
-  if ((!apiKey && !requestRanking) || base.templates.length < 2 || query.query?.trim()) return base;
+  if ((!isAiModelConfigured() && !requestRanking) || base.templates.length < 2 || query.query?.trim()) return base;
 
   const facts = getEvidenceFacts(query);
   if (facts.length === 0) return base;
@@ -194,27 +226,20 @@ export async function searchCampaignTemplatesWithRecommendations(
     if (requestRanking) {
       raw = await requestRanking(userPayload);
     } else {
-      const response = await axios.post(
-        `${GROQ_BASE_URL}/chat/completions`,
-        {
-          model: GROQ_TEXT_MODEL,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: JSON.stringify(userPayload) },
-          ],
+      const memoKey = rankingMemoKey(facts, candidateIds);
+      raw = readRankingMemo(memoKey);
+      if (raw === undefined) {
+        raw = await generateJsonText({
+          system: systemPrompt,
+          user: userPayload as unknown as Record<string, unknown>,
           temperature: 0,
-          max_tokens: 700,
-          response_format: { type: "json_object" },
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          timeout: 4500,
-        },
-      );
-      raw = response.data?.choices?.[0]?.message?.content;
+          maxTokens: 700,
+          timeoutMs: 4_500,
+          feature: "campaign_template_ranking",
+          userId: dependencies.userId,
+        });
+        writeRankingMemo(memoKey, raw);
+      }
     }
     if (typeof raw !== "string") return base;
     const validated = validateAiTemplateRankingResponse(raw, candidateIds, facts);

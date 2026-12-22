@@ -3,6 +3,7 @@ import type {
   AiCampaignCapabilityResolution,
   AiCampaignSetupProvider,
 } from "../ai-campaign-setup.types.js";
+import type { BusinessProfile } from "../../models/business-profile.model.js";
 import { isMetaGuardedLiveCreateCandidate } from "../../campaign-capabilities/campaign-capability.enforcement.js";
 import { META_RESTRICTED_AUDIENCE_CATEGORIES } from "../../metaadsAPI/services/meta-special-ad-category.constants.js";
 
@@ -122,6 +123,101 @@ export interface AiProviderCampaignDrafts {
   providers: Record<AiCampaignSetupProvider, ProviderCampaignDraft>;
 }
 
+export function recommendDailyBudget(
+  profile: Pick<BusinessProfile, "monthlyAdBudget" | "currency"> | null,
+  accountCurrency: string | null | undefined,
+  selectedProviders: string[],
+): number | undefined {
+  const monthly = Number(profile?.monthlyAdBudget);
+  const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
+  const currency = String(accountCurrency ?? "").trim().toUpperCase();
+  if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
+  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
+  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
+  const amount = Math.round((monthly / count / 30.4) * 100) / 100;
+  return amount >= 0.01 ? amount : undefined;
+}
+
+function appendNoteOnce(existing: string | undefined, addition: string): string {
+  const preserved = (existing ?? "")
+    .split(addition)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [preserved, addition].filter(Boolean).join(" ");
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function fitSuggestedText(value: ProviderDraftFieldValue, maxLength: number): {
+  value: ProviderDraftFieldValue;
+  adjusted: boolean;
+} {
+  if (typeof value !== "string" && !Array.isArray(value)) return { value, adjusted: false };
+  let adjusted = false;
+  const fit = (text: string) => {
+    const characters = [...text.trim()];
+    if (characters.length <= maxLength) return text.trim();
+    adjusted = true;
+    const candidate = characters.slice(0, maxLength).join("");
+    const lastWordBoundary = candidate.lastIndexOf(" ");
+    return (lastWordBoundary >= Math.floor(maxLength * 0.6)
+      ? candidate.slice(0, lastWordBoundary)
+      : candidate).trim();
+  };
+  return {
+    value: Array.isArray(value) ? value.map(fit) : fit(value),
+    adjusted,
+  };
+}
+
+function fitPmaxHeadline(value: ProviderDraftFieldValue, maxLength: number): {
+  value: ProviderDraftFieldValue;
+  adjusted: boolean;
+} {
+  if (typeof value !== "string" && !Array.isArray(value)) return { value, adjusted: false };
+  let adjusted = false;
+  const fit = (text: string) => {
+    const original = text.trim();
+    if ([...original].length <= maxLength) return original;
+
+    const pending = [original];
+    const seen = new Set(pending);
+    const fitting: string[] = [];
+    while (pending.length) {
+      const candidate = pending.shift()!;
+      const leadIn = candidate.replace(/^(?:discover|explore|shop|find|browse)\s+/i, "").trim();
+      const phrasePrefix = candidate.match(
+        /^(.+?)\s+(?:for|in|with|at|near|across|through|from)\s+.+$/i,
+      )?.[1]?.trim();
+      const urgencyPrefix = candidate.replace(/\s+(?:today|now)$/i, "").trim();
+
+      for (const shortened of [leadIn, phrasePrefix, urgencyPrefix]) {
+        if (!shortened || shortened === candidate || seen.has(shortened)) continue;
+        seen.add(shortened);
+        if ([...shortened].length <= maxLength) {
+          if (shortened.split(/\s+/).length >= 2 && !/\b(?:a|an|and|for|in|of|the|to|with)$/i.test(shortened)) {
+            fitting.push(shortened);
+          }
+        } else {
+          pending.push(shortened);
+        }
+      }
+    }
+
+    const result = fitting.sort((left, right) => [...right].length - [...left].length)[0];
+    if (!result) return original;
+    adjusted = true;
+    return result;
+  };
+  return {
+    value: Array.isArray(value) ? value.map(fit) : fit(value),
+    adjusted,
+  };
+}
+
 function getConstraintErrors(
   value: ProviderDraftFieldValue,
   constraints: ProviderDraftField["constraints"] | undefined,
@@ -141,7 +237,7 @@ function getConstraintErrors(
       if (unsupported.length) errors.push(`Unsupported values: ${unsupported.join(", ")}.`);
     }
     if (constraints.maxLength !== undefined) {
-      const oversized = value.filter((item) => item.length > constraints.maxLength!);
+      const oversized = value.filter((item) => [...item].length > constraints.maxLength!);
       if (oversized.length) errors.push(`Each text item must be ${constraints.maxLength} characters or fewer.`);
     }
     return errors;
@@ -157,10 +253,10 @@ function getConstraintErrors(
   }
 
   if (typeof value === "string") {
-    if (constraints.minLength !== undefined && value.length < constraints.minLength) {
+    if (constraints.minLength !== undefined && [...value].length < constraints.minLength) {
       errors.push(`Enter at least ${constraints.minLength} characters.`);
     }
-    if (constraints.maxLength !== undefined && value.length > constraints.maxLength) {
+    if (constraints.maxLength !== undefined && [...value].length > constraints.maxLength) {
       errors.push(`Use no more than ${constraints.maxLength} characters.`);
     }
     if (constraints.acceptedValues?.length && !constraints.acceptedValues.includes(value)) {
@@ -179,17 +275,28 @@ function field(
   value: ProviderDraftFieldValue,
   options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen" | "source">> = {},
 ): ProviderDraftField {
-  const validationMessages = getConstraintErrors(value, options.constraints);
-  const missingValue = value === null || (Array.isArray(value) && value.length === 0);
+  const source = options.source ??
+    (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
+    requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
+    requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
+    value === null ? "NONE" : "USER_INPUT");
+  const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
+    ? path === "assetGroups[0].headlines"
+      ? fitPmaxHeadline(value, options.constraints.maxLength)
+      : fitSuggestedText(value, options.constraints.maxLength)
+    : { value, adjusted: false };
+  const normalizedValue = suggested.value;
+  const validationMessages = getConstraintErrors(normalizedValue, options.constraints);
+  const missingValue = normalizedValue === null || (Array.isArray(normalizedValue) && normalizedValue.length === 0);
   const state: ProviderDraftFieldState =
     requirement === "UNSUPPORTED" ? "BLOCKED" :
-    requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "LOOKUP_PENDING" :
+    requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "MISSING" :
     requirement === "SYSTEM_DERIVED" ? "SYSTEM_DERIVED" :
     missingValue ? "MISSING" :
     validationMessages.length ? "INVALID" : "PROPOSED";
   const blocking = requirement === "UNSUPPORTED" ||
     validationMessages.length > 0 ||
-    ((options.required ?? false) && (state === "MISSING" || state === "LOOKUP_PENDING" || state === "BLOCKED"));
+    ((options.required ?? false) && (state === "MISSING" || state === "BLOCKED"));
 
   return {
     path,
@@ -197,19 +304,24 @@ function field(
     resource,
     requirement,
     state,
-    value,
+    value: normalizedValue,
     required: options.required ?? false,
     blocking,
     requiresConfirmation: options.requiresConfirmation ?? requirement === "AI_PROPOSABLE",
     editable: options.editable ?? (resource !== "ASSET" && requirement !== "SYSTEM_DERIVED" && requirement !== "ACCOUNT_LOOKUP_REQUIRED" && requirement !== "UNSUPPORTED"),
-    source: options.source ??
-      (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
-      requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
-      requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-      value === null ? "NONE" : "USER_INPUT"),
+    source,
     ...(options.evidenceIds?.length ? { evidenceIds: options.evidenceIds } : {}),
     ...(options.constraints ? { constraints: options.constraints } : {}),
-    ...(options.note ? { note: options.note } : {}),
+    ...((options.note || suggested.adjusted)
+      ? {
+          note: [
+            options.note,
+            ...(suggested.adjusted
+              ? ["AI copy was shortened to fit the provider character limit; review it before use."]
+              : []),
+          ].filter(Boolean).join(" "),
+        }
+      : {}),
     ...(options.appliesWhen ? { appliesWhen: options.appliesWhen } : {}),
     ...(validationMessages.length ? { validationMessages } : {}),
   };
@@ -298,7 +410,7 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
       ...item,
       required: item.appliesWhen.required ?? true,
       state: missingValue
-        ? accountLookup ? "LOOKUP_PENDING" : "MISSING"
+        ? accountLookup ? "MISSING" : "MISSING"
         : errors.length ? "INVALID" : accountLookup ? "RESOLVED" : "PROPOSED",
       blocking: (item.appliesWhen.required ?? true) && missingValue || errors.length > 0,
       editable: accountLookup
@@ -315,7 +427,6 @@ function googleFields(
   capability: AiCampaignCapabilityResolution["providers"]["googleAds"],
 ): ProviderDraftField[] {
   const campaignType = capability.builderCampaignType ?? "";
-  const recommendation = blueprint.providerRecommendations.googleAds;
   const fields: ProviderDraftField[] = [
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
     field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
@@ -379,6 +490,10 @@ function googleFields(
     }),
     field("locations.excludedGeoTargetConstants", "Resolved excluded Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
       note: "Select provider-returned Google GeoTargetConstant resources matching the advertiser-confirmed excluded locations. The selected resources are converted into negative CampaignCriterion locations.",
+    }),
+    field("locations.geoTargetConstants", "Resolved Google geo-target resources", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+      required: false,
+      note: "Backward-compatible aggregate location field. Use includedGeoTargetConstants and excludedGeoTargetConstants for provider-specific positive and negative targeting.",
     }),
     field("proximities", "Proximity targeting", "TARGETING", "ADVERTISER_REQUIRED", [], {
       editable: false,
@@ -477,6 +592,82 @@ function googleFields(
         note: "Resolve selected languages to Google languageConstant resource names. Do not copy this field into Search, which does not expose manual language criteria in the current v26 workflow.",
       }),
       field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true, source: "BUSINESS_PROFILE" }),
+    );
+  } else if (campaignType === "DEMAND_GEN") {
+    fields.push(
+      field("adGroup.name", "Demand Gen Ad Group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Demand Gen", { required: true }),
+      field("adCreativeDraft.format", "Demand Gen creative format", "AD", "ADVERTISER_REQUIRED", "MULTI_ASSET", {
+        required: true,
+        constraints: { acceptedValues: ["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"] },
+        requiresConfirmation: true,
+        note: "Choose one explicit Demand Gen format. Multi-asset, video-responsive and carousel ads must not be mixed.",
+      }),
+      field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
+      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("adCreativeDraft.headlines", "Demand Gen headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+        constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("adCreativeDraft.descriptions", "Demand Gen descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+        constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("adCreativeDraft.marketingImageAssetResourceNames", "Demand Gen landscape image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 1, maxItems: 20 },
+        note: "Select provider-owned Google Ads image Asset resources or attach private library images for server-side upload.",
+      }),
+      field("adCreativeDraft.squareMarketingImageAssetResourceNames", "Demand Gen square image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 1, maxItems: 20 },
+      }),
+      field("adCreativeDraft.youtubeVideoAssetResourceNames", "Demand Gen YouTube video Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 1, maxItems: 10 },
+        note: "Required for responsive-video ads. Use provider-owned YouTube Asset resources, not free-text video concepts.",
+      }),
+      field("adCreativeDraft.carouselCardAssetResourceNames", "Demand Gen carousel card Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        constraints: { minItems: 2, maxItems: 10 },
+        note: "Use provider-owned Demand Gen carousel card Asset resources.",
+      }),
+      field("adGroup.audienceCriteria", "Demand Gen eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Optional Google Audience or account-owned User List resources resolved through authenticated account lookups.",
+      }),
+      field("languages", "Demand Gen language targeting", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
+        note: "Resolve selected languages to Google languageConstant resource names.",
+      }),
+    );
+  } else if (campaignType === "APP") {
+    fields.push(
+      field("campaign.advertisingChannelSubType", "Google App campaign subtype", "CAMPAIGN", "ADVERTISER_REQUIRED", "APP_CAMPAIGN", {
+        required: true,
+        constraints: { acceptedValues: ["APP_CAMPAIGN", "APP_CAMPAIGN_FOR_ENGAGEMENT", "APP_CAMPAIGN_FOR_PRE_REGISTRATION"] },
+        requiresConfirmation: true,
+      }),
+      field("campaign.appCampaignSetting.appId", "App package or App Store ID", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        note: "Android package name or numeric iOS App Store app ID. Store identity must be validated before live creation.",
+      }),
+      field("campaign.appCampaignSetting.appStore", "App store", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: { acceptedValues: ["GOOGLE_APP_STORE", "APPLE_APP_STORE"] },
+      }),
+      field("campaign.selectiveConversionActions", "Selective in-app conversion actions", "CONVERSION", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Optional account-owned Google conversion actions; configuration must match the selected App subtype and goal.",
+      }),
+      field("ad.headlines", "App campaign headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
+        required: true,
+        constraints: { minItems: 2, maxItems: 5, maxLength: 30 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("ad.descriptions", "App campaign descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+        required: true,
+        constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("ad.imageAssetResourceNames", "App image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Select provider-owned image assets from the authenticated Google Ads account.",
+      }),
+      field("ad.youtubeVideoAssetResourceNames", "App YouTube video assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        note: "Use authenticated YouTube/video Asset resource names for supported App ad formats.",
+      }),
     );
   } else if (campaignType === "PERFORMANCE_MAX") {
     fields.push(
@@ -884,7 +1075,7 @@ function metaFields(
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.instagramPositions", "Instagram placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
-      constraints: { acceptedValues: ["stream", "story", "explore_home", "reels", "profile_feed", "ig_search", "profile_reels"] },
+      constraints: { acceptedValues: ["stream", "story", "reels", "profile_feed", "ig_search", "profile_reels"] },
       appliesWhen: { fieldPath: "adSets[0].placements.mode", equals: "MANUAL", required: false },
     }),
     field("adSets[0].placements.audienceNetworkPositions", "Audience Network placements", "AD_SET", "ADVERTISER_REQUIRED", [], {
@@ -926,7 +1117,10 @@ function applyProviderDraftCrossFieldRules(
     transform: (field: ProviderDraftField) => ProviderDraftField,
   ) => {
     const index = updated.findIndex((item) => item.path === path);
-    if (index >= 0) updated[index] = transform(updated[index]);
+    if (index >= 0) {
+    const current = updated[index];
+    if (current) updated[index] = transform(current);
+    }
   };
   const valueOf = (path: string): ProviderDraftFieldValue =>
     updated.find((item) => item.path === path)?.value ?? null;
@@ -1383,7 +1577,7 @@ function buildProviderDraft(
   const fields = provider === "googleAds"
     ? (campaignType ? googleFields(blueprint, capability) : [])
     : campaignType ? metaFields(blueprint, capability) : [];
-  if (provider === "googleAds" && !["SEARCH", "DISPLAY", "PERFORMANCE_MAX"].includes(campaignType ?? "")) {
+  if (provider === "googleAds" && !["SEARCH", "DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN", "APP"].includes(campaignType ?? "")) {
     if (status !== "NOT_SELECTED" && status !== "NOT_RECOMMENDED") status = "PREVIEW_ONLY";
     reasons.push("Complete provider-specific field coverage is not implemented for this Google campaign type; this draft is planning-only.");
   }
@@ -1429,10 +1623,10 @@ function buildProviderDraft(
       : ["Meta Ad Account", "Campaign", "Ad Set", "Ad Creative", "Ad"],
     fields: allFields,
     readiness: buildProviderDraftReadiness(status, allFields),
-    reasons,
+    reasons: uniqueStrings(reasons),
     liveCreateScope: provider === "googleAds"
       ? capability.createOperationStatus === "IMPLEMENTED_IN_SOURCE" &&
-        ["SEARCH", "DISPLAY", "PERFORMANCE_MAX"].includes(campaignType ?? "")
+        ["SEARCH", "DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN", "APP"].includes(campaignType ?? "")
         ? "REGISTRY_IMPLEMENTED" : "NOT_ENABLED"
       : isMetaGuardedLiveCandidate(blueprint, capability)
         ? "GUARDED_META_SINGLE_IMAGE" : "NOT_ENABLED",
@@ -1510,9 +1704,7 @@ export function bindSelectedAccountToProviderDraft(
       item.path === "adSets[0].budget.currencyCode"
     ) {
       if (!validCurrency) {
-        return accountChanged
-          ? { ...item, value: null, state: "LOOKUP_PENDING" as const, blocking: item.required, requiresConfirmation: false, editable: false, source: "ACCOUNT_LOOKUP" as const, validationMessages: undefined, note: "The newly selected account did not provide a valid currency. Refresh account discovery before validating the campaign." }
-          : item;
+        return { ...item, value: null, state: "LOOKUP_PENDING" as const, blocking: item.required, requiresConfirmation: false, editable: false, source: "ACCOUNT_LOOKUP" as const, validationMessages: undefined, note: "The newly selected account did not provide a valid currency. Refresh account discovery before validating the campaign." };
       }
       return {
         ...item,
@@ -1555,10 +1747,12 @@ export function bindSelectedAccountToProviderDraft(
     fields,
     readiness: buildProviderDraftReadiness(nextStatus, fields),
     accountConnectionRequired: false,
-    reasons: [
-      ...draft.reasons.filter((reason) => !/connect|select .*account/i.test(reason)),
+    reasons: uniqueStrings([
+      ...draft.reasons.filter((reason) =>
+        !/connect|select .*account|^selected account resolved:/i.test(reason),
+      ),
       `Selected account resolved: ${account.accountName.trim()}.`,
-    ],
+    ]),
   };
 }
 
@@ -1720,6 +1914,8 @@ export function applyProviderDraftRecommendations(
 ): ProviderCampaignDraft {
   const fields = providerDraft.fields.map((item) => {
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
+    const defaultValue = defaults[item.path];
+    if (defaultValue === undefined) return item;
     const conditionWillApply = item.appliesWhen && defaults[item.appliesWhen.fieldPath] === item.appliesWhen.equals;
     if (
       (!item.editable && !conditionWillApply) ||
@@ -1727,18 +1923,37 @@ export function applyProviderDraftRecommendations(
       item.requirement === "SYSTEM_DERIVED" || item.requirement === "UNSUPPORTED" ||
       item.resource === "ASSET" || item.source === "USER_INPUT"
     ) return item;
-    const value = validateEditableValue(item, defaults[item.path]);
+    const suggested = item.constraints?.maxLength !== undefined
+      ? item.path === "assetGroups[0].headlines"
+        ? fitPmaxHeadline(defaultValue, item.constraints.maxLength)
+        : fitSuggestedText(defaultValue, item.constraints.maxLength)
+      : { value: defaultValue, adjusted: false };
+    const value = validateEditableValue(item, suggested.value);
     const validationMessages = getConstraintErrors(value, item.constraints);
     const missingValue = value === null || (Array.isArray(value) && value.length === 0);
+    const noteAddition = item.resource === "BUDGET" && item.path.includes("budget")
+      ? "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend."
+      : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
+    let note = appendNoteOnce(item.note, noteAddition);
+    if (suggested.adjusted) {
+      note = appendNoteOnce(
+        note,
+        item.path === "assetGroups[0].headlines"
+          ? "AI-generated PMax headlines were shortened at phrase boundaries to fit the 30-character provider limit; review before use."
+          : "AI copy was shortened to fit the provider character limit; review it before use.",
+      );
+    }
     return {
       ...item,
       value,
       state: missingValue ? "MISSING" as const : validationMessages.length ? "INVALID" as const : "PROPOSED" as const,
       blocking: validationMessages.length > 0 || (item.required && missingValue),
       requiresConfirmation: !missingValue,
-      source: "AI_BLUEPRINT" as const,
+      source: item.resource === "BUDGET" && item.path.includes("budget")
+        ? "BUSINESS_PROFILE" as const
+        : "AI_BLUEPRINT" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
-      note: [item.note, "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving."].filter(Boolean).join(" "),
+      note,
     };
   });
   const resolved = applyProviderDraftCrossFieldRules(providerDraft.provider, resolveConditionalDraftFields(fields));
@@ -1746,6 +1961,7 @@ export function applyProviderDraftRecommendations(
     ...providerDraft,
     fields: resolved,
     readiness: buildProviderDraftReadiness(providerDraft.status, resolved),
+    reasons: uniqueStrings(providerDraft.reasons),
     providerMutationAllowed: false,
   };
 }
@@ -1764,6 +1980,18 @@ export function applyProviderDraftLookupOptions(
     const lookup = lookupByPath.get(item.path);
     if (!lookup) return item;
     const options = lookup.options.filter((option) => option.value && option.label);
+    const lookupStatusNote = options.length
+      ? `${options.length} eligible resource option(s) loaded from the selected account.`
+      : "No eligible resources were returned for the selected account.";
+    const preservedNote = (item.note ?? "")
+      .replace(/\d+ eligible resource option\(s\) loaded from the selected account\./g, "")
+      .replace(/No eligible resources were returned for the selected account\./g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const note = appendNoteOnce(
+      lookup.note ? appendNoteOnce(preservedNote, lookup.note) : preservedNote,
+      lookupStatusNote,
+    );
     const allowed = new Set(options.map((option) => option.value));
     const previousValue = item.value;
     const previousIsValid = item.source === "USER_INPUT" && (
@@ -1774,7 +2002,7 @@ export function applyProviderDraftLookupOptions(
     const defaultValue = lookup.defaultValue !== undefined
       ? lookup.defaultValue
       : lookup.autoSelectSingle !== false && options.length === 1
-        ? (Array.isArray(item.value) ? [options[0].value] : options[0].value)
+        ? (Array.isArray(item.value) ? [options[0]!.value] : options[0]!.value)
         : Array.isArray(item.value) ? [] : null;
     const value = previousIsValid ? previousValue : defaultValue;
     const hasValue = hasDraftValue(value);
@@ -1793,7 +2021,7 @@ export function applyProviderDraftLookupOptions(
       requiresConfirmation: false,
       source: previousIsValid ? "USER_INPUT" as const : "ACCOUNT_LOOKUP" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
-      note: [lookup.note, options.length ? `${options.length} eligible resource option(s) loaded from the selected account.` : "No eligible resources were returned for the selected account."].filter(Boolean).join(" "),
+      note,
     };
   });
   const resolved = applyProviderDraftCrossFieldRules(providerDraft.provider, resolveConditionalDraftFields(fields));
@@ -1801,6 +2029,7 @@ export function applyProviderDraftLookupOptions(
     ...providerDraft,
     fields: resolved,
     readiness: buildProviderDraftReadiness(providerDraft.status, resolved),
+    reasons: uniqueStrings(providerDraft.reasons),
     providerMutationAllowed: false,
   };
 }

@@ -413,7 +413,7 @@ router.get("/google/:accountId/invoices/:invoiceId/download", async (req: Reques
       issueMonth,
     });
     res.setHeader("Content-Type", file.contentType);
-    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename ?? "invoice.pdf"}"`);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(Buffer.from(file.bytes));
   } catch (error) {
@@ -443,7 +443,7 @@ router.get("/meta/:accountId/invoices/:invoiceId/download", async (req: Request,
 
     const file = await downloadMetaBillingInvoice({ userId, accountId, businessId, invoiceId });
     res.setHeader("Content-Type", file.contentType);
-    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename ?? "invoice.pdf"}"`);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(Buffer.from(file.bytes));
   } catch (error) {

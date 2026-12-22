@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { Types } from "mongoose";
 import { getAuth } from "@clerk/express";
-import { rateLimit } from "express-rate-limit";
+import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import { imageSize } from "image-size";
 
 import BusinessProfileModel from "../models/business-profile.model.js";
@@ -10,27 +10,33 @@ import {
   createUploadedAsset,
   deleteAsset,
 } from "../services/asset-library.service.js";
-import { generateCreativeVariations } from "../services/ai-creative.service.js";
+import {
+  generateCreativeVariations,
+  generateOnboardingCampaignAssets,
+} from "../services/ai-creative.service.js";
 import {
   buildOnboardingCreativePrompt,
   parseOnboardingCreativeImageDataUrl,
+  resolveOnboardingCreativeAssetPlan,
   resolveOnboardingCreativeAspectRatio,
   resolveOnboardingCreativeCampaignType,
   resolveOnboardingCreativePlatforms,
 } from "../ai-campaign-setup/ai-campaign-creative.js";
 import type { OnboardingCreativePlatform } from "../ai-campaign-setup/ai-campaign-creative.js";
-import type { GeneratedVariation } from "../types/ai-creative.types.js";
+import type {
+  CreativeAssetGenerationRequest,
+  CreativeGenerationTarget,
+  GeneratedMedia,
+  GeneratedVariation,
+  GoogleDemandGenFormat,
+} from "../types/ai-creative.types.js";
+import { getGroqRetryDelaySeconds } from "../services/groq-rate-limit.js";
+import { AiModelError } from "../ai/ai-model.adapter.js";
 
 const router = Router();
-const aiCreativeLimiter = rateLimit({
-  windowMs: 60_000,
+const aiCreativeLimiter = createPerUserAiLimiter({
   limit: 4,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many AI creative generation requests. Please wait before retrying.",
-  },
+  message: "Too many AI creative generation requests. Please wait before retrying.",
 });
 
 function getAuthenticatedUserId(req: Request): string | null {
@@ -73,6 +79,70 @@ function getCreativeDescription(
   ).slice(0, 300);
 }
 
+interface SavedOnboardingImageAsset {
+  id: string;
+  contentUrl: string | null;
+  mimeType: string;
+  width: number;
+  height: number;
+  aspectRatio: string;
+  extension: "jpg" | "png";
+}
+
+async function saveOnboardingImageAsset(input: {
+  ownerUserId: string;
+  name: string;
+  fileName: string;
+  media: GeneratedMedia;
+  prompt: string;
+  platformTargets: OnboardingCreativePlatform[];
+}): Promise<SavedOnboardingImageAsset> {
+  if (input.media.isPlaceholder) {
+    throw new Error("Image generation is temporarily unavailable.");
+  }
+
+  const parsedImage = parseOnboardingCreativeImageDataUrl(input.media.url);
+  if (parsedImage.mimeType !== input.media.mimeType) {
+    throw new Error("The generated image could not be validated. Please retry.");
+  }
+  const dimensions = imageSize(parsedImage.buffer);
+  const extension = parsedImage.mimeType === "image/jpeg" ? "jpg" : "png";
+  if (
+    dimensions.type !== extension ||
+    !dimensions.width ||
+    !dimensions.height ||
+    dimensions.width !== input.media.width ||
+    dimensions.height !== input.media.height
+  ) {
+    throw new Error("The generated image could not be validated. Please retry.");
+  }
+
+  const asset = await createUploadedAsset({
+    ownerUserId: input.ownerUserId,
+    name: input.name.slice(0, 150),
+    kind: "IMAGE",
+    originalFileName: `${input.fileName}.${extension}`,
+    mimeType: parsedImage.mimeType,
+    buffer: parsedImage.buffer,
+    width: dimensions.width,
+    height: dimensions.height,
+    aspectRatio: input.media.aspectRatio,
+    origin: "AI_STUDIO",
+    prompt: input.prompt,
+    platformTargets: input.platformTargets,
+  });
+
+  return {
+    id: asset.id,
+    contentUrl: asset.contentUrl,
+    mimeType: parsedImage.mimeType,
+    width: dimensions.width,
+    height: dimensions.height,
+    aspectRatio: input.media.aspectRatio,
+    extension,
+  };
+}
+
 function buildCreativeSaveRecord(input: {
   variation: GeneratedVariation;
   asset: { id: string; contentUrl: string | null };
@@ -84,9 +154,21 @@ function buildCreativeSaveRecord(input: {
   model: string;
   imageProvider: string;
   blueprint: Record<string, unknown>;
+  campaignImageAssets: Array<SavedOnboardingImageAsset & {
+    platform: OnboardingCreativePlatform;
+    capabilityId: string;
+    requirementId: string;
+    role: string;
+    assetIndex: number;
+    targetId?: string;
+  }>;
+  assetGenerationWarnings: string[];
 }) {
   const media = input.variation.media;
   if (!media) throw new Error("The generated creative did not include image media.");
+  const metaCarouselAssets = input.campaignImageAssets
+    .filter((image) => image.capabilityId === "meta-carousel")
+    .sort((left, right) => left.assetIndex - right.assetIndex);
 
   return {
     id: input.variation.id,
@@ -107,6 +189,40 @@ function buildCreativeSaveRecord(input: {
     imageWidth: media.width,
     imageHeight: media.height,
     imageAspectRatio: input.previewAspectRatio,
+    ...(input.campaignImageAssets.length > 0
+      ? {
+          campaignImageAssets: input.campaignImageAssets.map((image) => ({
+            assetId: image.id,
+            imageContentUrl: image.contentUrl || `/api/assets/${image.id}/content`,
+            imageMimeType: image.mimeType,
+            imageWidth: image.width,
+            imageHeight: image.height,
+            imageAspectRatio: image.aspectRatio,
+            platform: image.platform,
+            capabilityId: image.capabilityId,
+            requirementId: image.requirementId,
+            role: image.role,
+            assetIndex: image.assetIndex,
+            ...(image.targetId ? { targetId: image.targetId } : {}),
+          })),
+        }
+      : {}),
+    ...(input.campaignImageAssets.some((image) => image.platform === "googleAds")
+      ? {
+          googleImageAssets: input.campaignImageAssets
+            .filter((image) => image.platform === "googleAds" && ["LANDSCAPE_IMAGE", "SQUARE_IMAGE"].includes(image.role))
+            .map((image) => ({
+              assetId: image.id,
+              imageContentUrl: image.contentUrl || `/api/assets/${image.id}/content`,
+              imageMimeType: image.mimeType,
+              imageWidth: image.width,
+              imageHeight: image.height,
+              imageAspectRatio: image.aspectRatio,
+              role: image.role === "LANDSCAPE_IMAGE" ? "LANDSCAPE" as const : "SQUARE" as const,
+            })),
+        }
+      : {}),
+    assetGenerationWarnings: input.assetGenerationWarnings,
     platforms: input.platforms,
     previewPlatform: input.platforms.includes("metaAds") ? "metaAds" : "googleAds",
     campaignType: input.campaignType,
@@ -127,9 +243,21 @@ function buildCreativeSaveRecord(input: {
     metaPack: input.variation.metaPack
       ? {
           ...input.variation.metaPack,
+          ...(metaCarouselAssets.length > 0
+            ? {
+                format: "CAROUSEL" as const,
+                carouselCards: metaCarouselAssets.map((image, index) => ({
+                  id: image.id,
+                  headline: input.variation.metaPack?.headlines[index] ?? input.variation.headline,
+                  description: input.variation.metaPack?.descriptions[index] ?? getCreativeDescription(input.variation, input.blueprint),
+                  imageUrl: image.contentUrl || `/api/assets/${image.id}/content`,
+                  destinationUrl: input.variation.metaPack?.destinationUrl,
+                })),
+              }
+            : {}),
           mediaUrl: undefined,
           thumbnailUrl: undefined,
-          carouselCards: [],
+          ...(metaCarouselAssets.length > 0 ? {} : { carouselCards: [] }),
         }
       : null,
     generatedAt: input.variation.generatedAt || new Date().toISOString(),
@@ -154,7 +282,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
   const requestId = new Types.ObjectId().toString();
   const startedAt = new Date();
   let generationClaimed = false;
-  let createdAssetId: string | null = null;
+  const createdAssetIds: string[] = [];
 
   try {
     const run = await OnboardingRunModel.findOne({
@@ -176,8 +304,21 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     }
 
     const generationState = asRecord(currentDraft.creativeGeneration);
-    if (generationState.status === "FAILED") {
+    const retryDelaySeconds = getGroqRetryDelaySeconds(
+      generationState.lastError,
+      generationState.completedAt,
+    );
+    if (generationState.status === "FAILED" && retryDelaySeconds === null) {
       return sendError(res, 409, "AI creative generation has already been attempted for this campaign draft.");
+    }
+    if (generationState.status === "FAILED" && retryDelaySeconds !== null && retryDelaySeconds > 0) {
+        res.setHeader("Retry-After", String(retryDelaySeconds));
+        return sendError(
+          res,
+          429,
+          `AI generation is temporarily rate-limited. Retry in approximately ${retryDelaySeconds} seconds.`,
+          "AI_PROVIDER_RATE_LIMITED",
+        );
     }
     if (generationState.status === "GENERATING") {
       return sendError(res, 409, "The single AI creative is already being generated.");
@@ -198,6 +339,12 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         "aiCampaignDraft": { $exists: true, $ne: null },
         $or: [
           { "aiCampaignDraft.creativeGeneration.status": { $exists: false } },
+          {
+            "aiCampaignDraft.creativeGeneration.status": "FAILED",
+            "aiCampaignDraft.creativeGeneration.lastError": {
+              $regex: "AI_PROVIDER_RATE_LIMITED|Groq copy generation failed",
+            },
+          },
         ],
       },
       {
@@ -252,8 +399,26 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const aspectRatio = resolveOnboardingCreativeAspectRatio(platforms, campaignType);
     const providerDrafts = asRecord(savedDraft.providerDrafts);
     const providerDraftRecords = asRecord(providerDrafts.providers);
+    const googleProviderDraft = asRecord(providerDraftRecords.googleAds);
     const metaProviderDraft = asRecord(providerDraftRecords.metaAds);
+    const firstMetaAd = Array.isArray(metaProviderDraft.ads)
+      ? asRecord(metaProviderDraft.ads[0])
+      : {};
+    const firstMetaCreative = asRecord(firstMetaAd.creative);
     const campaignObjective = nonEmptyString(metaProviderDraft.objective ?? metaProviderDraft.campaignObjective) || null;
+    const providerRecommendations = asRecord(blueprint.providerRecommendations);
+    const googleRecommendation = asRecord(providerRecommendations.googleAds);
+    const metaRecommendation = asRecord(providerRecommendations.metaAds);
+    const googleCreativeApproach = nonEmptyString(
+      googleProviderDraft.creativeApproach ?? googleRecommendation.creativeApproach,
+    );
+    const metaCreativeApproach = nonEmptyString(
+      firstMetaCreative.format ?? metaProviderDraft.creativeApproach ?? metaRecommendation.creativeApproach,
+    );
+    const demandGenFormat: GoogleDemandGenFormat =
+      /carousel/i.test(googleCreativeApproach) ? "CAROUSEL"
+        : /video/i.test(googleCreativeApproach) ? "VIDEO_RESPONSIVE"
+          : "MULTI_ASSET";
     const marketing = asRecord(profile.marketingContext);
     const strategy = asRecord(blueprint.strategy);
     const messaging = asRecord(blueprint.messaging);
@@ -288,6 +453,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       aspectRatio,
       googleAspectRatio: aspectRatio,
       campaignType,
+      demandGenFormat,
       platforms,
       numberOfVariations: 1,
       brandContext: {
@@ -305,40 +471,137 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     }
     const variation = generated.variations[0];
     if (!variation?.media || variation.media.isPlaceholder) {
-      throw new Error("A real generated image is not available. Configure the image provider before creating this creative.");
+      throw new Error("Image generation is temporarily unavailable.");
     }
 
-    const parsedImage = parseOnboardingCreativeImageDataUrl(variation.media.url);
-    if (parsedImage.mimeType !== variation.media.mimeType) {
-      throw new Error("The generated image MIME type did not match the creative metadata.");
-    }
-    const dimensions = imageSize(parsedImage.buffer);
-    const expectedType = parsedImage.mimeType === "image/jpeg" ? "jpg" : "png";
-    if (
-      dimensions.type !== expectedType ||
-      !dimensions.width ||
-      !dimensions.height ||
-      dimensions.width !== variation.media.width ||
-      dimensions.height !== variation.media.height
-    ) {
-      throw new Error("The generated image file did not pass image validation.");
-    }
-
-    const asset = await createUploadedAsset({
+    const asset = await saveOnboardingImageAsset({
       ownerUserId: clerkUserId,
-      name: `${profile.businessName} — AI campaign creative`.slice(0, 150),
-      kind: "IMAGE",
-      originalFileName: `adsyntra-ai-creative-${variation.id}.${expectedType}`,
-      mimeType: parsedImage.mimeType,
-      buffer: parsedImage.buffer,
-      width: dimensions.width,
-      height: dimensions.height,
-      aspectRatio,
-      origin: "AI_STUDIO",
+      name: `${profile.businessName} — AI campaign creative`,
+      fileName: `adsyntra-ai-creative-${variation.id}`,
+      media: variation.media,
       prompt,
       platformTargets: platforms,
     });
-    createdAssetId = asset.id;
+    createdAssetIds.push(asset.id);
+
+    const assetPlan = resolveOnboardingCreativeAssetPlan({
+      platforms,
+      googleCampaignType: campaignType,
+      googleCreativeApproach,
+      googleObjective: nonEmptyString(googleRecommendation.objective) || undefined,
+      metaCreativeApproach,
+      metaObjective: nonEmptyString(metaProviderDraft.objective ?? metaRecommendation.objective) || undefined,
+    });
+    const creativeTargets: CreativeGenerationTarget[] = [
+      ...new Map(assetPlan.map((item) => {
+        const key = `${item.capabilityId}:${item.targetId ?? ""}`;
+        return [key, {
+          capabilityId: item.capabilityId,
+          ...(item.targetId ? { targetId: item.targetId } : {}),
+          platform: item.platform,
+          campaignType: item.campaignType,
+          ...(item.providerObjective ? { providerObjective: item.providerObjective } : {}),
+          adFormat: item.adFormat,
+        } satisfies CreativeGenerationTarget] as const;
+      })).values(),
+    ];
+    const assetRequests: CreativeAssetGenerationRequest[] = assetPlan.map((item) => ({
+      capabilityId: item.capabilityId,
+      ...(item.targetId ? { targetId: item.targetId } : {}),
+      requirementId: item.requirementId,
+      requestedCount: item.requestedCount,
+      mediaType: "IMAGE",
+      aspectRatio: item.aspectRatio,
+    }));
+    const campaignImageAssets: Array<SavedOnboardingImageAsset & {
+      platform: OnboardingCreativePlatform;
+      capabilityId: string;
+      requirementId: string;
+      role: string;
+      assetIndex: number;
+      targetId?: string;
+    }> = [];
+    if (assetRequests.length > 0) {
+      const generatedAssets = await generateOnboardingCampaignAssets({
+        prompt,
+        productHint: productOrService || undefined,
+        businessName: profile.businessName,
+        style: nonEmptyString(messaging.tone, "Modern, polished, brand-led advertising"),
+        platforms,
+        campaignType,
+        creativeTargets,
+        assetRequests,
+      });
+      if (
+        generatedAssets.failedAssetCount > 0 ||
+        generatedAssets.generatedAssetCount !== generatedAssets.requestedAssetCount
+      ) {
+        throw new Error(
+          `Could not generate the complete ${campaignType} image set (${generatedAssets.generatedAssetCount}/${generatedAssets.requestedAssetCount} images). Please retry.`,
+        );
+      }
+
+      for (const generatedAsset of generatedAssets.generatedAssets) {
+        const plannedAsset = assetPlan.find((item) =>
+          item.capabilityId === generatedAsset.capabilityId &&
+          item.targetId === generatedAsset.targetId &&
+          item.requirementId === generatedAsset.requirementId,
+        );
+        if (!plannedAsset) {
+          throw new Error("A generated image did not match the campaign requirements. Please retry.");
+        }
+        const savedImage = await saveOnboardingImageAsset({
+          ownerUserId: clerkUserId,
+          name: generatedAsset.name,
+          fileName: `adsyntra-${plannedAsset.platform}-${variation.id}-${generatedAsset.requirementId}-${generatedAsset.assetIndex}`,
+          media: generatedAsset.media,
+          prompt: generatedAsset.prompt,
+          platformTargets: [plannedAsset.platform],
+        });
+        createdAssetIds.push(savedImage.id);
+        campaignImageAssets.push({
+          ...savedImage,
+          platform: plannedAsset.platform,
+          capabilityId: generatedAsset.capabilityId,
+          requirementId: generatedAsset.requirementId,
+          role: generatedAsset.role,
+          assetIndex: generatedAsset.assetIndex,
+          ...(generatedAsset.targetId ? { targetId: generatedAsset.targetId } : {}),
+        });
+      }
+    }
+
+    const assetGenerationWarnings: string[] = [];
+    if (platforms.includes("googleAds") && campaignType === "PERFORMANCE_MAX") {
+      assetGenerationWarnings.push(
+        "Google Ads logos and YouTube videos must be selected from authenticated account assets; this image set does not create provider-owned resources.",
+      );
+    }
+    if (platforms.includes("googleAds") && campaignType === "DEMAND_GEN") {
+      assetGenerationWarnings.push(
+        "Demand Gen business logos and provider-owned asset uploads still need confirmation in the connected Google Ads account; the current onboarding campaign draft does not yet provide a complete Demand Gen create flow.",
+      );
+      if (demandGenFormat === "VIDEO_RESPONSIVE") {
+        assetGenerationWarnings.push(
+          "Demand Gen video creatives require a real video asset; the current image generator cannot produce campaign-ready video.",
+        );
+      }
+    }
+    if (platforms.includes("metaAds") && /carousel/i.test(metaCreativeApproach)) {
+      assetGenerationWarnings.push(
+        "The Meta carousel images are saved as ordered review assets. The current guarded onboarding campaign-create flow supports Single Image only.",
+      );
+    }
+    if (platforms.includes("metaAds") && /video|catalog/i.test(metaCreativeApproach)) {
+      assetGenerationWarnings.push(
+        "This Meta video or catalog format has no complete onboarding media-generation integration; only the standard preview creative was generated.",
+      );
+    }
+    if (platforms.includes("googleAds") && ["APP", "SHOPPING", "HOTEL"].includes(campaignType)) {
+      assetGenerationWarnings.push(
+        `${campaignType} has no complete provider-specific onboarding asset workflow yet; the generated preview is not a complete campaign asset set.`,
+      );
+    }
 
     const creative = buildCreativeSaveRecord({
       variation,
@@ -351,6 +614,8 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       model: generated.model,
       imageProvider: generated.imageProvider,
       blueprint,
+      campaignImageAssets,
+      assetGenerationWarnings,
     });
 
     const completedAt = new Date();
@@ -377,10 +642,12 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     ).exec();
 
     if (!savedRun) {
-      await deleteAsset(clerkUserId, asset.id).catch((cleanupError) => {
-        console.error("Failed to clean up an unreferenced onboarding creative asset:", cleanupError);
-      });
-      createdAssetId = null;
+      await Promise.all(createdAssetIds.map(async (assetId) => {
+        await deleteAsset(clerkUserId, assetId).catch((cleanupError) => {
+          console.error("Failed to clean up an unreferenced onboarding creative asset:", cleanupError);
+        });
+      }));
+      createdAssetIds.length = 0;
       return sendError(res, 409, "The campaign draft changed while the creative was generated. Reload the draft and try again.");
     }
 
@@ -394,13 +661,37 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const statusCode = error && typeof error === "object" && "statusCode" in error
       ? Number((error as { statusCode?: unknown }).statusCode)
       : 0;
-    const message = error instanceof Error ? error.message : "Unable to generate this AI creative right now.";
+    const rawCode = error && typeof error === "object" && "code" in error &&
+      typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : "";
+    const retryAfterSeconds = error && typeof error === "object" && "retryAfterSeconds" in error
+      ? Number((error as { retryAfterSeconds?: unknown }).retryAfterSeconds)
+      : Number.NaN;
+    const message = statusCode === 409 && error instanceof Error
+      ? error.message
+      : statusCode === 429
+        ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
+        : statusCode === 503
+          ? "AI creative generation is temporarily unavailable. Please retry shortly."
+          : "Unable to generate the required AI creative assets right now. Please retry.";
+    const code = statusCode === 429
+      ? "AI_PROVIDER_RATE_LIMITED"
+      : rawCode === "AI_MODEL_BUSY"
+        ? "AI_MODEL_BUSY"
+        : statusCode === 503
+          ? "AI_PROVIDER_UNAVAILABLE"
+          : statusCode === 409
+            ? "AI_CREATIVE_CONFLICT"
+            : error instanceof AiModelError
+              ? "AI_MODEL_REQUEST_FAILED"
+              : "AI_CREATIVE_GENERATION_FAILED";
 
-    if (createdAssetId) {
-      await deleteAsset(clerkUserId, createdAssetId).catch((cleanupError) => {
+    await Promise.all(createdAssetIds.map(async (assetId) => {
+      await deleteAsset(clerkUserId, assetId).catch((cleanupError) => {
         console.error("Failed to clean up a failed onboarding creative asset:", cleanupError);
       });
-    }
+    }));
 
     if (generationClaimed) {
       await OnboardingRunModel.findOneAndUpdate(
@@ -414,7 +705,9 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
           $set: {
             "aiCampaignDraft.creativeGeneration.status": "FAILED",
             "aiCampaignDraft.creativeGeneration.completedAt": new Date(),
-            "aiCampaignDraft.creativeGeneration.lastError": message.slice(0, 500),
+            "aiCampaignDraft.creativeGeneration.lastError": statusCode === 429
+              ? `AI_PROVIDER_RATE_LIMITED retry after ${Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : 0}s`
+              : message.slice(0, 500),
           },
         },
         { new: true },
@@ -423,15 +716,26 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       });
     }
 
-    console.error("Failed to generate onboarding AI creative:", error);
-    if (statusCode === 409) return sendError(res, 409, message);
-    if (/GROQ_API_KEY|POLLINATIONS_API_KEY|IMAGE_PROVIDER/.test(message)) {
-      return sendError(res, 503, "AI creative generation is not configured. Check the text and image provider credentials.");
+    console.error("Failed to generate onboarding AI creative:", {
+      code,
+      statusCode: statusCode || 502,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (statusCode === 409) return sendError(res, 409, message, code);
+    if (statusCode === 429) {
+      if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(Math.ceil(retryAfterSeconds)));
+      }
+      return sendError(res, 429, message, code);
     }
-    if (/AI creative generation failed|Pollinations image generation failed|Groq copy generation failed/.test(message)) {
-      return sendError(res, 502, message);
+    if (statusCode === 503) {
+      res.setHeader(
+        "Retry-After",
+        String(Number.isFinite(retryAfterSeconds) ? Math.ceil(retryAfterSeconds) : 2),
+      );
+      return sendError(res, 503, message, code);
     }
-    return sendError(res, 502, message || "Unable to generate this AI creative right now.");
+    return sendError(res, statusCode === 409 ? 409 : 502, message, code);
   }
 });
 

@@ -850,7 +850,7 @@ export default function OnboardingAiCampaignPage() {
             </div>
           )}
 
-          {blueprint && (
+          {blueprint && profile && (
             <div className="mt-5 space-y-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-violet-800">AI draft · Not published</span>

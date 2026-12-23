@@ -6665,7 +6665,10 @@ router.post(
                 {
                     _id: campaignId,
                     ownerUserId: userId,
-                    "providers.metaAds.recoveryRetryCount": { $lt: 3 },
+                    $or: [
+                        { "providers.metaAds.recoveryRetryCount": { $lt: 3 } },
+                        { "providers.metaAds.recoveryRetryCount": { $exists: false } },
+                    ],
                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
                     "providers.metaAds.lastError": metaProvider.lastError ?? null,
                 },
@@ -7614,7 +7617,10 @@ router.post(
                 {
                     _id: campaignId,
                     ownerUserId: userId,
-                    "providers.metaAds.recoveryRetryCount": { $lt: 3 },
+                    $or: [
+                        { "providers.metaAds.recoveryRetryCount": { $lt: 3 } },
+                        { "providers.metaAds.recoveryRetryCount": { $exists: false } },
+                    ],
                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
                     "providers.metaAds.lastError": metaProvider.lastError ?? null,
                 },

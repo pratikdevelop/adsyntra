@@ -6222,7 +6222,7 @@ router.get(
             const adSet = isRecord(config.adSet) ? config.adSet : {};
             const campaignConfig = isRecord(config.campaign) ? config.campaign : {};
             const lastError = String(meta.lastError ?? "");
-            const failedStep = /during\\s+creative/i.test(lastError) ? "Ad Creative"
+            const failedStep = /during\s+creative/i.test(lastError) ? "Ad Creative"
                 : /during\\s+ad/i.test(lastError) ? "Ad Set"
                 : "Campaign setup";
             const retryCount = Number(meta.adSetRetryCount ?? 0);

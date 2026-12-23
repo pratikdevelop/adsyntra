@@ -5219,6 +5219,25 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 const requestedMetaDestinationType = isRecord(requestedMetaDestination)
                     ? String(getConfigValue(requestedMetaDestination, "type") ?? "WEBSITE").trim().toUpperCase()
                     : "WEBSITE";
+                const requestedMetaExistingPostId = typeof metaCreativeDraft.existingPostId === "string"
+                    ? metaCreativeDraft.existingPostId.trim()
+                    : "";
+                const isMetaExistingPostCreative = Boolean(requestedMetaExistingPostId);
+                if (isMetaExistingPostCreative) {
+                    const selectedPageId = String(getConfigValue(metaCreativeDraft, "pageId", "page_id") ?? "").trim();
+                    const postMatch = /^(\\d+)_(\\d+)$/.exec(requestedMetaExistingPostId);
+                    if (
+                        requestedMetaCreativeFormat !== "SINGLE_IMAGE" ||
+                        requestedMetaDestinationType !== "WEBSITE" ||
+                        !selectedPageId ||
+                        !postMatch ||
+                        postMatch[1] !== selectedPageId
+                    ) {
+                        throw new CampaignRequestValidationError(
+                            "Select a valid published post belonging to the selected Facebook Page. Existing posts currently support Website Single Image creatives.",
+                        );
+                    }
+                }
 
                 const requestedCatalogConfig = isRecord(metaConfiguration.catalog)
                     ? metaConfiguration.catalog
@@ -5468,7 +5487,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     description?: string;
                 }> = [];
 
-                const selectedMetaMedia = isMetaCatalogCreative ? [] : selectedAssetReferences.filter(
+                const selectedMetaMedia = (isMetaCatalogCreative || isMetaExistingPostCreative) ? [] : selectedAssetReferences.filter(
                     (reference) =>
                         reference.intendedPlatforms.includes("metaAds") &&
                         reference.providerUploadRequired &&

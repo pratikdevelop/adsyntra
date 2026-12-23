@@ -322,7 +322,7 @@ function getBudgetSuggestion(profile: BusinessProfile, accountCurrency?: string)
     profile.description ?? "",
   ].join(" ").toLowerCase();
   const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
-    /e-?commerce|online\\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
+    /e-?commerce|online\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
   const ranges: Record<string, { minimum: number; maximum: number }> = currencyCode === "USD"
     ? { ONLINE: { minimum: 300, maximum: 600 }, OTHER: { minimum: 150, maximum: 300 } }
     : currencyCode === "INR"
@@ -901,6 +901,13 @@ export default function OnboardingAiCampaignPage() {
                       const accountResolved = accountField?.state === "RESOLVED" && Boolean(accountField.value);
                       const accountReason = providerDraft.reasons.find((reason) => /^selected account resolved:/i.test(reason));
                       const accountName = accountReason?.replace(/^selected account resolved:\s*/i, "");
+                      const accountCurrencyField = providerDraft.fields.find((item) =>
+                        ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(item.path) &&
+                        item.state === "RESOLVED",
+                      );
+                      const currencyCode = typeof accountCurrencyField?.value === "string"
+                        ? accountCurrencyField.value
+                        : undefined;
                       const fieldGroups = providerDraft.fields.reduce<Record<string, ProviderDraftFieldView[]>>((groups, field) => {
                         const resource = field.resource || "OTHER";
                         (groups[resource] ??= []).push(field);

@@ -6323,8 +6323,8 @@ router.get(
                     status: meta.creationStatus,
                     message: humanMessage,
                     retryCount,
-                    retryLimit: 3,
-                    retryAllowed: retryCount < 3 && (
+                    retryLimit: 10,
+                    retryAllowed: retryCount < 10 && (
                         (failedStep === "Ad Set" && retryableMissingAdSet) ||
                         (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
                     ),
@@ -6540,13 +6540,13 @@ router.post(
             }
 
             const retryCount = Number(metaProvider.recoveryRetryCount ?? 0);
-            if (retryCount >= 3) {
+            if (retryCount >= 10) {
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_AD_SET_RETRY_LIMIT_REACHED",
                     message: "The three available Ad Set retries have been used. Continue in campaign recovery support rather than retrying again here.",
                     retryCount,
-                    retryLimit: 3,
+                    retryLimit: 10,
                 });
             }
 
@@ -6734,7 +6734,7 @@ router.post(
                     _id: campaignId,
                     ownerUserId: userId,
                     $or: [
-                        { "providers.metaAds.recoveryRetryCount": { $lt: 3 } },
+                        { "providers.metaAds.recoveryRetryCount": { $lt: 10 } },
                         { "providers.metaAds.recoveryRetryCount": { $exists: false } },
                     ],
                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
@@ -6751,7 +6751,7 @@ router.post(
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
                     message: "Another recovery attempt is already running or the three-attempt limit has been reached. Refresh campaign recovery before continuing.",
                     retryCount,
-                    retryLimit: 3,
+                    retryLimit: 10,
                 });
             }
             metaProvider.recoveryRetryCount = retryCount + 1;
@@ -7037,13 +7037,13 @@ router.post(
             }
 
             const recoveryRetryCount = Number(metaProvider.recoveryRetryCount ?? 0);
-            if (recoveryRetryCount >= 3) {
+            if (recoveryRetryCount >= 10) {
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
-                    message: "The three available Meta recovery attempts have been used. Review the campaign in Ads Manager or contact support before another action.",
+                    message: "The ten available Meta recovery attempts have been used. Review the campaign in Ads Manager or contact support before another action.",
                     retryCount: recoveryRetryCount,
-                    retryLimit: 3,
+                    retryLimit: 10,
                 });
             }
 
@@ -7719,7 +7719,7 @@ router.post(
                     _id: campaignId,
                     ownerUserId: userId,
                     $or: [
-                        { "providers.metaAds.recoveryRetryCount": { $lt: 3 } },
+                        { "providers.metaAds.recoveryRetryCount": { $lt: 10 } },
                         { "providers.metaAds.recoveryRetryCount": { $exists: false } },
                     ],
                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
@@ -7736,7 +7736,7 @@ router.post(
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
                     message: "Another recovery attempt is already running or the three-attempt limit has been reached. Refresh campaign recovery before continuing.",
                     retryCount: recoveryRetryCount,
-                    retryLimit: 3,
+                    retryLimit: 10,
                 });
             }
             metaProvider.configuration = updatedConfiguration;

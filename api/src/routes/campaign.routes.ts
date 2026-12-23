@@ -6444,6 +6444,9 @@ router.post(
 
             // Inspect the saved resource inventory before deciding whether this
             // request may create the missing Ad Set.
+            const resources = Array.isArray(metaProvider.resources)
+                ? metaProvider.resources
+                : [];
 
             const existingAdSet = resources.some((item: any) => {
                 if (!isRecord(item)) return false;

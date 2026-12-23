@@ -110,8 +110,8 @@ export default function CampaignRetryPage() {
         name: name.trim(),
         targeting,
         ...(billingEvent ? { billing_event: billingEvent } : {}),
-        ...(dailyBudget.trim() ? { dailyBudgetAmount: Number(dailyBudget) } : {}),
-        ...(lifetimeBudget.trim() ? { lifetimeBudgetAmount: Number(lifetimeBudget) } : {}),
+        ...(recovery.settings.budgetLevel === "AD_SET" && dailyBudget.trim() ? { dailyBudgetAmount: Number(dailyBudget) } : {}),
+        ...(recovery.settings.budgetLevel === "AD_SET" && lifetimeBudget.trim() ? { lifetimeBudgetAmount: Number(lifetimeBudget) } : {}),
         ...(startTime ? { startTime: new Date(startTime).toISOString() } : {}),
         ...(endTime ? { endTime: new Date(endTime).toISOString() } : {}),
       };
@@ -183,13 +183,19 @@ export default function CampaignRetryPage() {
             <label className="block text-sm font-semibold text-slate-700">Ad Set name
               <input value={name} onChange={e => setName(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
             </label>
+            {recovery.settings.budgetLevel === "AD_SET" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-semibold text-slate-700">Daily budget
+                  <input type="number" min="0.01" step="0.01" value={dailyBudget} onChange={e => setDailyBudget(e.target.value)} placeholder="Keep saved budget" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                </label>
+                <label className="block text-sm font-semibold text-slate-700">Lifetime budget
+                  <input type="number" min="0.01" step="0.01" value={lifetimeBudget} onChange={e => setLifetimeBudget(e.target.value)} placeholder="Keep saved budget" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                </label>
+              </div>
+            ) : (
+              <p className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">This campaign uses a campaign-level budget. The existing campaign budget is preserved while the missing Ad Set is recovered.</p>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-semibold text-slate-700">Daily budget
-                <input type="number" min="0.01" step="0.01" value={dailyBudget} onChange={e => setDailyBudget(e.target.value)} placeholder="Keep saved budget" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
-              </label>
-              <label className="block text-sm font-semibold text-slate-700">Lifetime budget
-                <input type="number" min="0.01" step="0.01" value={lifetimeBudget} onChange={e => setLifetimeBudget(e.target.value)} placeholder="Keep saved budget" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
-              </label>
               <label className="block text-sm font-semibold text-slate-700">Start time
                 <input type="datetime-local" value={startTime} onChange={e => setStartTime(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
               </label>

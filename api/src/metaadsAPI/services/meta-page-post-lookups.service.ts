@@ -1,5 +1,8 @@
 import { getMetaGraphApiVersion } from "../../config/meta.js";
-import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
+import {
+  getAccessiblePageAccessToken,
+  MetaInstantFormLookupError,
+} from "./meta-instant-form-lookups.service.js";
 
 export interface MetaPagePost {
   id: string;
@@ -74,7 +77,15 @@ export async function listMetaPagePostsForPage(
 
   // Reuse the same secure Page-token resolver already used by the Instant
   // Form lookup. Tokens stay server-side and never enter the response.
-  const pageAccessToken = await getAccessiblePageAccessToken(userId, pageId);
+  let pageAccessToken: string;
+  try {
+    pageAccessToken = await getAccessiblePageAccessToken(userId, pageId);
+  } catch (error) {
+    if (error instanceof MetaInstantFormLookupError) {
+      throw new MetaPagePostLookupError(error.message, error.statusCode, error.details);
+    }
+    throw error;
+  }
   const apiVersion = getMetaGraphApiVersion();
   const url = new URL(`https://graph.facebook.com/${apiVersion}/${pageId}/posts`);
   url.searchParams.set("fields", "id,message,permalink_url,created_time,full_picture");

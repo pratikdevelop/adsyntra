@@ -7691,7 +7691,9 @@ router.post(
                             : retryMessagingDestination?.type === "INSTAGRAM_DIRECT"
                                 ? "INSTAGRAM_MESSAGE"
                                 : "WHATSAPP_MESSAGE"
-                        : requireConfigString(effectiveCreativeConfig, ["callToAction", "call_to_action"], "Meta Creative call to action")) as CreateMetaAdsAdCreativeInput["callToAction"],
+                        : retryExistingPostId
+                            ? optionalConfigString(effectiveCreativeConfig, ["callToAction", "call_to_action"], "Meta Creative call to action") ?? "LEARN_MORE"
+                            : requireConfigString(effectiveCreativeConfig, ["callToAction", "call_to_action"], "Meta Creative call to action")) as CreateMetaAdsAdCreativeInput["callToAction"],
 
                 validateOnly: false,
                 confirm: true,

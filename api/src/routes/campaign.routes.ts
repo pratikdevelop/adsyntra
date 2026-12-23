@@ -6661,9 +6661,30 @@ router.post(
             // Claim the retry before contacting Meta.
             // This prevents a second simultaneous request from creating
             // another Ad Set for the same saved Campaign.
+            const retryClaim = await CampaignModel.updateOne(
+                {
+                    _id: campaignId,
+                    ownerUserId: userId,
+                    "providers.metaAds.recoveryRetryCount": { $lt: 3 },
+                    "providers.metaAds.creationStatus": metaProvider.creationStatus,
+                    "providers.metaAds.lastError": metaProvider.lastError ?? null,
+                },
+                {
+                    $inc: { "providers.metaAds.recoveryRetryCount": 1 },
+                    $set: { "providers.metaAds.creationStatus": "adset_retry_in_progress" },
+                },
+            ).exec();
+            if (retryClaim.matchedCount !== 1) {
+                return res.status(429).json({
+                    success: false,
+                    errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
+                    message: "Another recovery attempt is already running or the three-attempt limit has been reached. Refresh campaign recovery before continuing.",
+                    retryCount,
+                    retryLimit: 3,
+                });
+            }
             metaProvider.recoveryRetryCount = retryCount + 1;
-            metaProvider.creationStatus =
-                "adset_retry_in_progress";
+            metaProvider.creationStatus = "adset_retry_in_progress";
 
             // Persist the corrected billing event for subsequent steps.
             metaProvider.configuration = {
@@ -7589,10 +7610,31 @@ router.post(
                 };
             }
 
+            const creativeRetryClaim = await CampaignModel.updateOne(
+                {
+                    _id: campaignId,
+                    ownerUserId: userId,
+                    "providers.metaAds.recoveryRetryCount": { $lt: 3 },
+                    "providers.metaAds.creationStatus": metaProvider.creationStatus,
+                    "providers.metaAds.lastError": metaProvider.lastError ?? null,
+                },
+                {
+                    $inc: { "providers.metaAds.recoveryRetryCount": 1 },
+                    $set: { "providers.metaAds.creationStatus": "creative_retry_in_progress" },
+                },
+            ).exec();
+            if (creativeRetryClaim.matchedCount !== 1) {
+                return res.status(429).json({
+                    success: false,
+                    errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
+                    message: "Another recovery attempt is already running or the three-attempt limit has been reached. Refresh campaign recovery before continuing.",
+                    retryCount: recoveryRetryCount,
+                    retryLimit: 3,
+                });
+            }
             metaProvider.configuration = updatedConfiguration;
             metaProvider.recoveryRetryCount = recoveryRetryCount + 1;
-            metaProvider.creationStatus =
-                "creative_retry_in_progress";
+            metaProvider.creationStatus = "creative_retry_in_progress";
 
             campaign.markModified("providers.metaAds");
             await campaign.save();

@@ -237,10 +237,13 @@ export function isRetryableMetaAdSetFailure(
   lastError: string | null | undefined,
 ): boolean {
   const message = String(lastError ?? "");
-  if (!/during ad set/i.test(message)) return false;
-  if (creationStatus === "partial") return true;
-  return creationStatus === "needs_attention" &&
-    /during ad set:\s*objective is not defined\b/i.test(message);
+  if (creationStatus === "partial") return /during ad set/i.test(message);
+  const knownInitialReferenceError =
+    /^\s*(?:ReferenceError:\s*)?objective is not defined\s*$/i.test(message);
+  return creationStatus === "needs_attention" && (
+    /during ad set:\s*objective is not defined\b/i.test(message) ||
+    knownInitialReferenceError
+  );
 }
 
 function toMetaMinorCurrencyUnits(amount: number, currency: string): string {

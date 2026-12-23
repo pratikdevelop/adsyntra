@@ -2052,7 +2052,7 @@ export function applyProviderDraftRecommendations(
       ? "Suggested deterministically from the saved Business Profile and selected ad account currency. A matching monthly amount is used as entered; when it is missing or in another currency, the lower end of a currency-specific starter range is used without converting the saved amount. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
     const baseNote = isBudgetField
-      ? (item.note ?? "").replace(/Advertiser must enter a budget\\. The model must not set spend\\.?/gi, "").trim()
+      ? (item.note ?? "").replaceAll("Advertiser must enter a budget. The model must not set spend.", "").trim()
       : item.note;
     let note = appendNoteOnce(baseNote, noteAddition);
     if (suggested.adjusted) {

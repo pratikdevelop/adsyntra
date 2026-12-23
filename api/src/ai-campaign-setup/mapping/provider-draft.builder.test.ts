@@ -186,6 +186,31 @@ test("applies AI budget and bidding recommendations as editable draft values", (
   assert.equal(fieldByPath(recommended, "campaign.biddingStrategy").value, "MAXIMIZE_CONVERSIONS");
 });
 
+test("applies Meta daily budget suggestions as confirmation-required Business Profile values", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LINK_CLICKS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const recommended = applyProviderDraftRecommendations(draft, {
+    "campaign.budgetMode": "CAMPAIGN_DAILY",
+    "campaign.dailyBudgetAmount": 246.71,
+  });
+  const budget = fieldByPath(recommended, "campaign.dailyBudgetAmount");
+  assert.equal(budget.value, 246.71);
+  assert.equal(budget.source, "BUSINESS_PROFILE");
+  assert.equal(budget.state, "PROPOSED");
+  assert.equal(budget.requiresConfirmation, true);
+  assert.match(budget.note ?? "", /selected ad account currency/);
+});
+
 test("derives a daily budget from a matching Business Profile budget and splits it across selected providers", () => {
   const profile = {
     monthlyAdBudget: 2_000,

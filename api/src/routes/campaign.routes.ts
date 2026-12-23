@@ -6324,7 +6324,7 @@ router.get(
                     message: humanMessage,
                     retryCount,
                     retryLimit: 10,
-                    retryAllowed: retryCount < 10 && (
+                    retryAllowed: false && retryCount < 10 && (
                         (failedStep === "Ad Set" && retryableMissingAdSet) ||
                         (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
                     ),
@@ -6367,6 +6367,12 @@ router.get(
 router.post(
     "/:campaignId/meta/ad-set/retry",
     async (req: Request, res: Response) => {
+        return res.status(423).json({
+            success: false,
+            errorCode: "META_RECOVERY_DISABLED_PENDING_VERIFICATION",
+            message: "Meta campaign recovery is temporarily disabled until verification is complete. No retry or resume operation was performed.",
+        });
+
         try {
             const { userId } = getAuth(req);
 
@@ -6925,6 +6931,12 @@ router.post(
 router.post(
     "/:campaignId/meta/creative/retry",
     async (req: any, res: Response) => {
+        return res.status(423).json({
+            success: false,
+            errorCode: "META_RECOVERY_DISABLED_PENDING_VERIFICATION",
+            message: "Meta campaign recovery is temporarily disabled until verification is complete. No retry or resume operation was performed.",
+        });
+
         try {
             const { userId } = getAuth(req);
 
@@ -8321,6 +8333,12 @@ router.post(
     async (req: Request, res: Response) => {
         let claimedCampaign: any = null;
         let retryClaimed = false;
+
+        return res.status(423).json({
+            success: false,
+            errorCode: "META_RECOVERY_DISABLED_PENDING_VERIFICATION",
+            message: "Meta campaign recovery is temporarily disabled until verification is complete. No retry or resume operation was performed.",
+        });
 
         try {
             const { userId } = getAuth(req);

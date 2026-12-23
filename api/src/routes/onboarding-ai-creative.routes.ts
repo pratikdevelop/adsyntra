@@ -35,7 +35,6 @@ import { AiModelError } from "../ai/ai-model.adapter.js";
 import {
   AI_ONBOARDING_CREATIVE_GENERATION_LEASE_MS,
   canRecoverOnboardingCreativeGeneration,
-  isOnboardingCreativeGenerationLeaseExpired,
 } from "../ai-campaign-setup/onboarding-creative-generation.js";
 
 const router = Router();
@@ -313,7 +312,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       generationState.lastError,
       generationState.completedAt,
     );
-    const generationLeaseExpired = isOnboardingCreativeGenerationLeaseExpired({
+    const canRecoverLegacyGeneration = canRecoverOnboardingCreativeGeneration({
       status: typeof generationState.status === "string" ? generationState.status : null,
       startedAt: generationState.startedAt instanceof Date || typeof generationState.startedAt === "string"
         ? generationState.startedAt
@@ -331,21 +330,8 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         "AI_PROVIDER_RATE_LIMITED",
       );
     }
-    if (generationState.status === "GENERATING" && !generationLeaseExpired) {
+    if (generationState.status === "GENERATING" && !canRecoverLegacyGeneration) {
       return sendError(res, 409, "The single AI creative is still being generated.");
-    }
-
-    const canRecoverLegacyGeneration = canRecoverOnboardingCreativeGeneration({
-      status: typeof generationState.status === "string" ? generationState.status : null,
-      startedAt: generationState.startedAt instanceof Date || typeof generationState.startedAt === "string"
-        ? generationState.startedAt
-        : null,
-    });
-    if (
-      generationState.status === "SUCCEEDED" &&
-      !canRecoverLegacyGeneration
-    ) {
-      return sendError(res, 409, "The saved creative preview is not available. Reload the draft before retrying.");
     }
 
     if (!currentDraft.blueprint) {

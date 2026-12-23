@@ -6306,12 +6306,46 @@ router.post(
             // Accept an explicit candidate here; the shared server-side
             // capability matrix validates it after the saved objective and
             // optimization goal have been loaded.
+            const editableAdSet = isRecord(body.adSet) ? body.adSet : {};
+            const billingEventInput = editableAdSet.billing_event ?? body.billing_event;
             const billingEventOverride =
-                body.billing_event === undefined
+                billingEventInput === undefined
                     ? undefined
-                    : typeof body.billing_event === "string" && body.billing_event.trim().length > 0
-                        ? body.billing_event.trim().toUpperCase()
+                    : typeof billingEventInput === "string" && billingEventInput.trim().length > 0
+                        ? billingEventInput.trim().toUpperCase()
                         : null;
+            const adSetOverrides: Record<string, unknown> = {};
+            if (editableAdSet.name !== undefined) {
+                if (typeof editableAdSet.name !== "string" || !editableAdSet.name.trim()) {
+                    return res.status(400).json({ success: false, message: "Ad Set name must be a non-empty string." });
+                }
+                adSetOverrides.name = editableAdSet.name.trim();
+            }
+            for (const key of ["targeting", "placements"] as const) {
+                if (editableAdSet[key] !== undefined) {
+                    if (!isRecord(editableAdSet[key])) {
+                        return res.status(400).json({ success: false, message: `Ad Set ${key} must be an object.` });
+                    }
+                    adSetOverrides[key] = editableAdSet[key];
+                }
+            }
+            for (const key of ["dailyBudgetAmount", "lifetimeBudgetAmount"] as const) {
+                if (editableAdSet[key] !== undefined) {
+                    const value = editableAdSet[key];
+                    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+                        return res.status(400).json({ success: false, message: `Ad Set ${key} must be a positive number.` });
+                    }
+                    adSetOverrides[key] = value;
+                }
+            }
+            for (const key of ["startTime", "endTime"] as const) {
+                if (editableAdSet[key] !== undefined) {
+                    if (typeof editableAdSet[key] !== "string") {
+                        return res.status(400).json({ success: false, message: `Ad Set ${key} must be an ISO date string.` });
+                    }
+                    adSetOverrides[key] = editableAdSet[key];
+                }
+            }
 
             if (billingEventOverride === null) {
                 return res.status(400).json({
@@ -6518,6 +6552,10 @@ router.post(
                 typeof adSetConfig.optimization_goal === "string"
                     ? adSetConfig.optimization_goal.trim().toUpperCase()
                     : "";
+            const effectiveAdSetConfig = {
+                ...adSetConfig,
+                ...adSetOverrides,
+            };
 
             const storedBillingEvent =
                 typeof adSetConfig.billing_event === "string"
@@ -6574,7 +6612,7 @@ router.post(
             }
 
             const adSetInput = {
-                ...adSetConfig,
+                ...effectiveAdSetConfig,
 
                 campaignId: existingCampaignId,
 
@@ -6605,7 +6643,7 @@ router.post(
             metaProvider.configuration = {
                 ...configuration,
                 adSet: {
-                    ...adSetConfig,
+                    ...effectiveAdSetConfig,
                     billing_event: effectiveBillingEvent,
                 },
             };

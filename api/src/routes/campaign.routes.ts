@@ -6225,7 +6225,15 @@ router.get(
             const creative = isRecord(config.creative) ? config.creative
                 : isRecord(ad.creativeDraft) ? ad.creativeDraft : {};
             const lastError = String(meta.lastError ?? "");
-            const failedStep = /during\s+creative/i.test(lastError) ? "Ad Creative"
+            const resources = Array.isArray(meta.resources) ? meta.resources : [];
+            const hasResource = (type: string) => resources.some((item: unknown) => {
+                if (!isRecord(item)) return false;
+                return String(item.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase() === type.toLowerCase() &&
+                    typeof (item.resourceId ?? item.id) === "string" && String(item.resourceId ?? item.id).trim().length > 0;
+            });
+            const hasAdSet = hasResource("adset");
+            const hasCreative = hasResource("creative");
+            const failedStep = /during\s+creative/i.test(lastError) || (!lastError && hasAdSet && !hasCreative) ? "Ad Creative"
                 : /during\s+ad set/i.test(lastError) ? "Ad Set"
                 : /during\s+ad\b/i.test(lastError) ? "Ad"
                 : "Campaign setup";
@@ -6256,7 +6264,7 @@ router.get(
                     retryLimit: 3,
                     retryAllowed: retryCount < 3 && (
                         (failedStep === "Ad Set" && isRetryableMetaAdSetFailure(meta.creationStatus, meta.lastError)) ||
-                        (failedStep === "Ad Creative" && meta.creationStatus === "partial" && /during\s+creative/i.test(lastError))
+                        (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
                     ),
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
@@ -6940,10 +6948,12 @@ router.post(
                 });
             }
 
-            // Only allow retry after an actual Creative failure.
+            // Allow a failed Creative retry, or the next missing Creative
+            // immediately after a successful Ad Set recovery. The resource
+            // existence checks below still prevent duplicate creation.
             if (
                 metaProvider.creationStatus !== "partial" ||
-                !metaProvider.lastError?.toLowerCase().includes("during creative")
+                (Boolean(metaProvider.lastError) && !metaProvider.lastError?.toLowerCase().includes("during creative"))
             ) {
                 return res.status(409).json({
                     success: false,

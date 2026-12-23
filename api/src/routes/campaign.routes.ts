@@ -6225,7 +6225,7 @@ router.get(
             const failedStep = /during\s+creative/i.test(lastError) ? "Ad Creative"
                 : /during\\s+ad/i.test(lastError) ? "Ad Set"
                 : "Campaign setup";
-            const retryCount = Number(meta.adSetRetryCount ?? 0);
+            const retryCount = Number(meta.recoveryRetryCount ?? 0);
             const capabilities = failedStep === "Ad Set" && typeof campaignConfig.objective === "string" &&
                 typeof adSet.optimization_goal === "string"
                 ? getMetaAdsBillingCapabilities({
@@ -6444,7 +6444,7 @@ router.post(
                 });
             }
 
-            const retryCount = Number(metaProvider.adSetRetryCount ?? 0);
+            const retryCount = Number(metaProvider.recoveryRetryCount ?? 0);
             if (retryCount >= 3) {
                 return res.status(429).json({
                     success: false,
@@ -6635,7 +6635,7 @@ router.post(
             // Claim the retry before contacting Meta.
             // This prevents a second simultaneous request from creating
             // another Ad Set for the same saved Campaign.
-            metaProvider.adSetRetryCount = retryCount + 1;
+            metaProvider.recoveryRetryCount = retryCount + 1;
             metaProvider.creationStatus =
                 "adset_retry_in_progress";
 
@@ -6911,6 +6911,17 @@ router.post(
             const liveCreationBlockReason = getMetaCatalogLiveCreationBlockReason(metaProvider.configuration);
             if (liveCreationBlockReason) {
                 return res.status(403).json({ success: false, message: liveCreationBlockReason });
+            }
+
+            const recoveryRetryCount = Number(metaProvider.recoveryRetryCount ?? 0);
+            if (recoveryRetryCount >= 3) {
+                return res.status(429).json({
+                    success: false,
+                    errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
+                    message: "The three available Meta recovery attempts have been used. Review the campaign in Ads Manager or contact support before another action.",
+                    retryCount: recoveryRetryCount,
+                    retryLimit: 3,
+                });
             }
 
             // Only allow retry after an actual Creative failure.
@@ -7551,6 +7562,7 @@ router.post(
             }
 
             metaProvider.configuration = updatedConfiguration;
+            metaProvider.recoveryRetryCount = recoveryRetryCount + 1;
             metaProvider.creationStatus =
                 "creative_retry_in_progress";
 

@@ -9,7 +9,7 @@ const providers: Provider[] = ["googleAds", "metaAds"];
 const EMPTY_STRING_LIST: string[] = [];
 export function resolveSavedGoogleKeywordPrefill(executableValue: unknown, themeValue: unknown): string[] {
   const normalize = (value: unknown): string[] => {
-    const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\\n,]/) : [];
+    const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\n,]/) : [];
     return values.map((item) => String(item).trim()).filter(Boolean);
   };
   const executable = normalize(executableValue);

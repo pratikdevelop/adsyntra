@@ -6247,11 +6247,15 @@ router.get(
                 : /during\s+ad\b/i.test(lastError) ? "Ad"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
-            const capabilities = failedStep === "Ad Set" && typeof campaignConfig.objective === "string" &&
+            const recoveryCampaignObjective =
+                typeof campaignConfig.objective === "string" && campaignConfig.objective.trim()
+                    ? campaignConfig.objective.trim()
+                    : String(meta.providerObjective ?? "").trim();
+            const capabilities = failedStep === "Ad Set" && recoveryCampaignObjective &&
                 typeof adSet.optimization_goal === "string"
                 ? getMetaAdsBillingCapabilities({
                     adAccountId: meta.accountId,
-                    campaignObjective: campaignConfig.objective,
+                    campaignObjective: recoveryCampaignObjective,
                     optimizationGoal: adSet.optimization_goal,
                 })
                 : null;
@@ -6538,16 +6542,15 @@ router.post(
             }
 
             const campaignObjective =
-                campaignConfig.objective;
+                typeof campaignConfig.objective === "string" && campaignConfig.objective.trim()
+                    ? campaignConfig.objective.trim()
+                    : String(metaProvider.providerObjective ?? "").trim();
 
-            if (
-                typeof campaignObjective !== "string" ||
-                !campaignObjective.trim()
-            ) {
+            if (!campaignObjective) {
                 return res.status(422).json({
                     success: false,
                     message:
-                        "Saved Meta campaign objective is missing.",
+                        "Saved Meta campaign objective is missing from both the campaign configuration and provider record.",
                 });
             }
 
@@ -6702,6 +6705,10 @@ router.post(
             // Persist the corrected billing event for subsequent steps.
             metaProvider.configuration = {
                 ...configuration,
+                campaign: {
+                    ...campaignConfig,
+                    objective: campaignObjective,
+                },
                 adSet: {
                     ...effectiveAdSetConfig,
                     billing_event: effectiveBillingEvent,

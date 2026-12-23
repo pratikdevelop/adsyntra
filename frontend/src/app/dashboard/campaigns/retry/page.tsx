@@ -165,6 +165,29 @@ export default function CampaignRetryPage() {
     return () => controller.abort();
   }, [campaignId, getToken, isLoaded, isSignedIn]);
 
+  useEffect(() => {
+    if (!recovery || recovery.failedStep !== "Ad Creative" || !useExistingPagePost || !pageId.trim()) return;
+    let active = true;
+    setPagePostsLoading(true);
+    setPagePostsError("");
+    requestMetaRecoveryPagePosts(getToken, pageId.trim())
+      .then(result => {
+        if (!active) return;
+        setPagePosts(result.posts);
+        setPagePostsNextCursor(result.nextCursor);
+        if (existingPostId && !existingPostId.startsWith(pageId.trim() + "_")) {
+          setExistingPostId("");
+        }
+      })
+      .catch(err => {
+        if (active) setPagePostsError(err instanceof Error ? err.message : "Unable to load Facebook Page posts.");
+      })
+      .finally(() => {
+        if (active) setPagePostsLoading(false);
+      });
+    return () => { active = false; };
+  }, [recovery?.failedStep, useExistingPagePost, pageId, getToken]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!recovery || !campaignId || !recovery.retryAllowed || retryRemaining <= 0) return;

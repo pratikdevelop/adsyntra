@@ -5,6 +5,36 @@ import { useAuth } from "@clerk/nextjs";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
+type MetaRecoveryPagePost = {
+  id: string;
+  message: string;
+  permalinkUrl: string | null;
+  createdTime: string | null;
+};
+
+async function requestMetaRecoveryPagePosts(
+  getToken: () => Promise<string | null>,
+  pageId: string,
+  after?: string,
+): Promise<{ posts: MetaRecoveryPagePost[]; nextCursor: string | null }> {
+  const token = await getToken();
+  if (!token) throw new Error("Please sign in again.");
+  const url = new URL(`${API_BASE_URL}/api/campaigns/lookups/meta/pages/${encodeURIComponent(pageId)}/posts`);
+  if (after) url.searchParams.set("after", after);
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.success !== true) {
+    throw new Error(payload.message || "Unable to load published posts for this Facebook Page.");
+  }
+  return {
+    posts: Array.isArray(payload.posts) ? payload.posts as MetaRecoveryPagePost[] : [],
+    nextCursor: payload.pagination?.nextCursor ?? null,
+  };
+}
+
 type RecoveryDetails = {
   campaignName: string;
   platformLabel: string;
@@ -17,6 +47,9 @@ type RecoveryDetails = {
   creativeSettings: {
     name: string;
     pageId: string;
+    format: string;
+    destinationType: string;
+    existingPostId: string;
     primaryText: string;
     headline: string;
     description: string;
@@ -56,6 +89,12 @@ export default function CampaignRetryPage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [creativeName, setCreativeName] = useState("");
   const [pageId, setPageId] = useState("");
+  const [useExistingPagePost, setUseExistingPagePost] = useState(false);
+  const [existingPostId, setExistingPostId] = useState("");
+  const [pagePosts, setPagePosts] = useState<MetaRecoveryPagePost[]>([]);
+  const [pagePostsLoading, setPagePostsLoading] = useState(false);
+  const [pagePostsError, setPagePostsError] = useState("");
+  const [pagePostsNextCursor, setPagePostsNextCursor] = useState<string | null>(null);
   const [primaryText, setPrimaryText] = useState("");
   const [headline, setHeadline] = useState("");
   const [description, setDescription] = useState("");
@@ -108,6 +147,8 @@ export default function CampaignRetryPage() {
         setTargetingText(JSON.stringify(value.settings.targeting ?? {}, null, 2));
         setCreativeName(value.creativeSettings?.name ?? "");
         setPageId(value.creativeSettings?.pageId ?? "");
+        setUseExistingPagePost(Boolean(value.creativeSettings?.existingPostId));
+        setExistingPostId(value.creativeSettings?.existingPostId ?? "");
         setPrimaryText(value.creativeSettings?.primaryText ?? "");
         setHeadline(value.creativeSettings?.headline ?? "");
         setDescription(value.creativeSettings?.description ?? "");
@@ -135,6 +176,15 @@ export default function CampaignRetryPage() {
       if (!token) throw new Error("Please sign in again.");
       let requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad-set/retry`;
       let requestBody: Record<string, unknown>;
+      if (recovery.failedStep === "Ad Creative" && useExistingPagePost) {
+        if (
+          recovery.creativeSettings.format.toUpperCase() !== "SINGLE_IMAGE" ||
+          recovery.creativeSettings.destinationType.toUpperCase() !== "WEBSITE" ||
+          !existingPostId.startsWith(pageId.trim() + "_")
+        ) {
+          throw new Error("Choose a published post belonging to the saved Facebook Page. Existing Page posts currently support Website Single Image creatives.");
+        }
+      }
       if (recovery.failedStep === "Ad Set") {
         let targeting: Record<string, unknown>;
         try {
@@ -161,11 +211,12 @@ export default function CampaignRetryPage() {
           creative: {
             ...(creativeName.trim() ? { name: creativeName.trim() } : {}),
             ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
-            ...(primaryText.trim() ? { primaryText: primaryText.trim() } : {}),
-            ...(headline.trim() ? { headline: headline.trim() } : {}),
-            ...(description.trim() ? { description: description.trim() } : {}),
-            ...(imageUrl.trim() ? { imageUrl: imageUrl.trim() } : {}),
-            ...(destinationUrl.trim() ? { destinationUrl: destinationUrl.trim() } : {}),
+            ...(useExistingPagePost ? { existingPostId } : {}),
+            ...(!useExistingPagePost && primaryText.trim() ? { primaryText: primaryText.trim() } : {}),
+            ...(!useExistingPagePost && headline.trim() ? { headline: headline.trim() } : {}),
+            ...(!useExistingPagePost && description.trim() ? { description: description.trim() } : {}),
+            ...(!useExistingPagePost && imageUrl.trim() ? { imageUrl: imageUrl.trim() } : {}),
+            ...(!useExistingPagePost && destinationUrl.trim() ? { destinationUrl: destinationUrl.trim() } : {}),
             ...(callToAction.trim() ? { callToAction: callToAction.trim() } : {}),
           },
         };
@@ -285,12 +336,86 @@ export default function CampaignRetryPage() {
             </div>
             <label className="block text-sm font-semibold text-slate-700">Creative name<input value={creativeName} onChange={e => setCreativeName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <label className="block text-sm font-semibold text-slate-700">Facebook Page ID<input value={pageId} onChange={e => setPageId(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Primary text<textarea value={primaryText} onChange={e => setPrimaryText(e.target.value)} required rows={3} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Headline<input value={headline} onChange={e => setHeadline(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Description<input value={description} onChange={e => setDescription(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Image URL<input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+
+            <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={useExistingPagePost}
+                  disabled={recovery.creativeSettings.format.toUpperCase() !== "SINGLE_IMAGE" || recovery.creativeSettings.destinationType.toUpperCase() !== "WEBSITE" || !pageId.trim()}
+                  onChange={event => {
+                    setUseExistingPagePost(event.target.checked);
+                    setExistingPostId("");
+                    setPagePosts([]);
+                    setPagePostsNextCursor(null);
+                    setPagePostsError("");
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                />
+                <span>Use an existing published Facebook Page post</span>
+              </label>
+              <p className="mt-2 text-xs leading-5 text-slate-600">
+                Meta will use the selected post's published copy, image and destination. This is available for Single Image + Website creatives.
+              </p>
+              {useExistingPagePost && (
+                <div className="mt-3 space-y-2">
+                  <label className="block text-sm font-semibold text-slate-700">Published Page post *</label>
+                  <select
+                    value={existingPostId}
+                    onChange={e => setExistingPostId(e.target.value)}
+                    disabled={pagePostsLoading || !pagePosts.length}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  >
+                    <option value="">{pagePostsLoading ? "Loading Page posts..." : pagePosts.length ? "Select a published post" : "No Page posts loaded"}</option>
+                    {pagePosts.map(post => (
+                      <option key={post.id} value={post.id}>
+                        {post.createdTime ? new Date(post.createdTime).toLocaleString() : "Date unavailable"} · {post.message.replace(/\s+/g, " ").slice(0, 100) || "Post without text"} · {post.id}
+                      </option>
+                    ))}
+                  </select>
+                  {pagePostsError && <p role="alert" className="text-xs text-red-700">{pagePostsError}</p>}
+                  {existingPostId && pagePosts.find(post => post.id === existingPostId)?.permalinkUrl && (
+                    <a
+                      href={pagePosts.find(post => post.id === existingPostId)!.permalinkUrl!}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-blue-700 hover:underline"
+                    >
+                      View original Facebook post
+                    </a>
+                  )}
+                  {pagePostsNextCursor && (
+                    <button
+                      type="button"
+                      disabled={pagePostsLoading}
+                      onClick={async () => {
+                        setPagePostsLoading(true);
+                        setPagePostsError("");
+                        try {
+                          const result = await requestMetaRecoveryPagePosts(getToken, pageId, pagePostsNextCursor ?? undefined);
+                          setPagePosts(current => [...current, ...result.posts.filter(post => !current.some(item => item.id === post.id))]);
+                          setPagePostsNextCursor(result.nextCursor);
+                        } catch (err) {
+                          setPagePostsError(err instanceof Error ? err.message : "Unable to load more Page posts.");
+                        } finally {
+                          setPagePostsLoading(false);
+                        }
+                      }}
+                      className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                    >
+                      {pagePostsLoading ? "Loading..." : "Load more Page posts"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <label className="block text-sm font-semibold text-slate-700">Primary text<textarea value={primaryText} onChange={e => setPrimaryText(e.target.value)} required={!useExistingPagePost} disabled={useExistingPagePost} rows={3} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Headline<input value={headline} onChange={e => setHeadline(e.target.value)} required={!useExistingPagePost} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Description<input value={description} onChange={e => setDescription(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Image URL<input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} disabled={useExistingPagePost} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <button type="submit" disabled={saving || !recovery.retryAllowed || retryRemaining <= 0} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
             {!recovery.retryAllowed || retryRemaining <= 0 ? <p className="text-sm font-semibold text-amber-800">The retry limit has been reached or this step is not safe to retry automatically.</p> : <p className="text-xs text-slate-500">You have {retryRemaining} retry attempt{retryRemaining === 1 ? "" : "s"} remaining.</p>}
           </form>

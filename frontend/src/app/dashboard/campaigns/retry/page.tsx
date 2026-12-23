@@ -106,6 +106,7 @@ export default function CampaignRetryPage() {
     () => Math.max(0, (recovery?.retryLimit ?? 10) - (recovery?.retryCount ?? 0)),
     [recovery],
   );
+  const retryDisabled = saving || !recovery?.retryAllowed || retryRemaining <= 0;
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("campaignId")?.trim() ?? "";
@@ -440,8 +441,8 @@ export default function CampaignRetryPage() {
             <label className="block text-sm font-semibold text-slate-700">Image URL<input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} disabled={useExistingPagePost} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <button type="submit" disabled={saving || !recovery.retryAllowed || retryRemaining <= 0} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
-            {!recovery.retryAllowed || retryRemaining <= 0 ? <p className="text-sm font-semibold text-amber-800">The retry limit has been reached or this step is not safe to retry automatically.</p> : <p className="text-xs text-slate-500">You have {retryRemaining} retry attempt{retryRemaining === 1 ? "" : "s"} remaining.</p>}
+            <button type="submit" disabled={retryDisabled} aria-disabled={retryDisabled} title={retryDisabled ? "Retry is disabled until the campaign recovery safety checks pass." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 disabled:text-slate-100 disabled:opacity-100">{saving ? "Retrying Creative…" : retryRemaining <= 0 ? "Retry limit reached" : !recovery.retryAllowed ? "Ad Creative retry unavailable" : "Save settings & retry Ad Creative"}</button>
+            {!recovery.retryAllowed ? <p role="status" className="text-sm font-semibold text-amber-800">Retry is disabled because the server could not confirm that this Ad Creative is safe to retry. {retryRemaining} of {recovery.retryLimit} attempts remain; review the campaign in Ads Manager or contact support before continuing.</p> : retryRemaining <= 0 ? <p role="status" className="text-sm font-semibold text-amber-800">All {recovery.retryLimit} recovery attempts have been used. Review the campaign in Ads Manager or contact support.</p> : <p className="text-xs text-slate-500">You have {retryRemaining} retry attempt{retryRemaining === 1 ? "" : "s"} remaining.</p>}
           </form>
         ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-6">

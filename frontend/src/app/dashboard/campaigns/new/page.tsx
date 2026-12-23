@@ -10037,7 +10037,11 @@ function CampaignBuilder({
       const responseRoot = asObject(responseData);
 
       if (!response.ok || responseRoot.success !== true) {
-        if (String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention") {
+        if (
+          response.status === 429 ||
+          responseRoot.errorCode === "META_RECOVERY_RETRY_LIMIT_REACHED" ||
+          String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention"
+        ) {
           setMetaRetryNeedsAttention(true);
         }
         throw new Error(
@@ -23241,6 +23245,15 @@ function CampaignBuilder({
                                         : `Retry failed ${metaRetryAction === "ad-set" ? "Ad Set" : "Creative"} step`}
                                     </button>
                                   </div>
+                                )}
+
+                                {metaRetryNeedsAttention && providerKey === "metaAds" && (
+                                  <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                                    The automatic retry limit has been reached or the provider result needs reconciliation. Continue in the guided recovery page; the existing campaign will be reused.
+                                    <Link className="ml-1 font-semibold underline" href={/^[a-fA-F0-9]{24}$/.test(String(liveApiResponse?.campaign?.id ?? "")) ? `/dashboard/campaigns/retry?campaignId=${encodeURIComponent(String(liveApiResponse?.campaign?.id))}` : "/dashboard/campaigns"}>
+                                      Open campaign recovery
+                                    </Link>
+                                  </p>
                                 )}
 
                                 {isMetaCampaignCreateWithoutRemoteId && (

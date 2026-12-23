@@ -3226,6 +3226,22 @@ export async function createMetaAdsAdCreative(
     );
   }
 
+  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page Post ID must be a string when supplied explicitly.",
+      400,
+    );
+  }
+  const existingPostId = typeof input.existingPostId === "string"
+    ? input.existingPostId.trim()
+    : "";
+  if (existingPostId && (creativeFormat !== "SINGLE_IMAGE" || destinationType !== "WEBSITE")) {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page-post mode currently supports Single Image format with a Website destination.",
+      400,
+    );
+  }
+
   const messagingDestinationType = destinationType === "MESSAGING" ? input.messagingDestinationType : undefined;
   const messagingDestinationId = destinationType === "MESSAGING" ? input.messagingDestinationId?.trim() : undefined;
   let whatsappNumber: string | undefined;
@@ -3277,25 +3293,15 @@ export async function createMetaAdsAdCreative(
   const headline = input.headline?.trim();
   const description = input.description?.trim();
 
-  if (!primaryText || !headline) {
+  if (!existingPostId && (!primaryText || !headline)) {
     throw new MetaAdsCampaignCreationError(
-      "Primary text and headline are required.",
+      "Primary text and headline are required when creating a new Page post creative.",
       400,
     );
   }
 
-  // 5. Validate image and destination.
-  // Existing Page-post mode is available only when a caller explicitly
-  // supplies an existingPostId. Never silently substitute a demo Page Post.
-  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
-    throw new MetaAdsCampaignCreationError(
-      "Existing Page Post ID must be a string when supplied explicitly.",
-      400,
-    );
-  }
-  const existingPostId = typeof input.existingPostId === "string"
-    ? input.existingPostId.trim()
-    : "";
+  // Existing Page-post mode is explicit opt-in. The selected post supplies
+  // its own copy, media, destination and CTA through object_story_id.
   const normalizedCarouselCards = creativeFormat === "CAROUSEL"
     ? normalizeMetaCarouselCards(input.carouselCards)
     : undefined;

@@ -6221,9 +6221,13 @@ router.get(
             const config = isRecord(meta.configuration) ? meta.configuration : {};
             const adSet = isRecord(config.adSet) ? config.adSet : {};
             const campaignConfig = isRecord(config.campaign) ? config.campaign : {};
+            const ad = isRecord(config.ad) ? config.ad : {};
+            const creative = isRecord(config.creative) ? config.creative
+                : isRecord(ad.creativeDraft) ? ad.creativeDraft : {};
             const lastError = String(meta.lastError ?? "");
             const failedStep = /during\s+creative/i.test(lastError) ? "Ad Creative"
-                : /during\\s+ad/i.test(lastError) ? "Ad Set"
+                : /during\s+ad set/i.test(lastError) ? "Ad Set"
+                : /during\s+ad\b/i.test(lastError) ? "Ad"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
             const capabilities = failedStep === "Ad Set" && typeof campaignConfig.objective === "string" &&
@@ -6250,8 +6254,20 @@ router.get(
                     message: humanMessage,
                     retryCount,
                     retryLimit: 3,
-                    retryAllowed: failedStep === "Ad Set" && retryCount < 3 &&
-                        isRetryableMetaAdSetFailure(meta.creationStatus, meta.lastError),
+                    retryAllowed: retryCount < 3 && (
+                        (failedStep === "Ad Set" && isRetryableMetaAdSetFailure(meta.creationStatus, meta.lastError)) ||
+                        (failedStep === "Ad Creative" && meta.creationStatus === "partial" && /during\s+creative/i.test(lastError))
+                    ),
+                    creativeSettings: {
+                        name: typeof creative.name === "string" ? creative.name : "",
+                        pageId: typeof creative.pageId === "string" ? creative.pageId : "",
+                        primaryText: typeof creative.primaryText === "string" ? creative.primaryText : "",
+                        headline: typeof creative.headline === "string" ? creative.headline : "",
+                        description: typeof creative.description === "string" ? creative.description : "",
+                        imageUrl: typeof creative.imageUrl === "string" ? creative.imageUrl : "",
+                        destinationUrl: typeof creative.destinationUrl === "string" ? creative.destinationUrl : "",
+                        callToAction: typeof creative.callToAction === "string" ? creative.callToAction : "",
+                    },
                     settings: {
                         name: typeof adSet.name === "string" ? adSet.name : "",
                         budgetLevel: String(campaignConfig.budgetLevel ?? adSet.budgetLevel ?? "CAMPAIGN"),

@@ -6236,7 +6236,7 @@ router.get(
             const hasCampaign = Boolean(meta.providerCampaignId?.trim()) || hasResource("campaign");
             // The initial execution persisted this known Ad Set logger ReferenceError
             // without the "during Ad Set" stage prefix that retries add themselves.
-            const knownInitialAdSetReferenceError = /^\s*(?:ReferenceError:\s*)?objective is not defined\s*$/i.test(lastError);
+            const knownInitialAdSetReferenceError = /\bobjective is not defined\b/i.test(lastError);
             const failedStep = /during\s+creative/i.test(lastError) || (!lastError && hasAdSet && !hasCreative) ? "Ad Creative"
                 : /during\s+ad set/i.test(lastError) || (knownInitialAdSetReferenceError && hasCampaign && !hasAdSet) ? "Ad Set"
                 : /during\s+ad\b/i.test(lastError) ? "Ad"

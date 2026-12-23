@@ -6791,7 +6791,7 @@ router.post(
                     ? "needs_attention"
                     : "partial";
 
-                metaProvider.lastError = message;
+                metaProvider.lastError = `Meta Ad Set retry failed during Ad Set: ${message}`;
                 metaProvider.lastSyncedAt = new Date();
 
                 campaign.markModified("providers.metaAds");
@@ -7727,7 +7727,7 @@ router.post(
                     ? "needs_attention"
                     : "partial";
 
-                metaProvider.lastError = message;
+                metaProvider.lastError = `Meta Creative retry failed during Creative: ${message}`;
                 metaProvider.lastSyncedAt = new Date();
 
                 campaign.markModified("providers.metaAds");

@@ -79,6 +79,7 @@ import type {
 import {
     searchMetaLocations,
     searchMetaDetailedTargeting,
+    searchMetaLocales,
     MetaTargetingSearchError,
 } from "../metaadsAPI/services/targeting.js";
 import {
@@ -7737,6 +7738,42 @@ router.get(
                     ? error.statusCode
                     : 502;
 
+            return res.status(statusCode).json({
+                success: false,
+                message: getErrorMessage(error),
+            });
+        }
+    },
+);
+
+router.get(
+    "/meta/targeting/locales",
+    async (req: any, res: Response) => {
+        const { userId } = getAuth(req);
+        if (!userId) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required.",
+            });
+        }
+        try {
+            const limit = typeof req.query.limit === "string"
+                ? Number(req.query.limit)
+                : 100;
+            const result = await searchMetaLocales(userId, { limit });
+            return res.status(200).json({
+                success: true,
+                data: result.locales.map((locale) => ({
+                    id: locale.id,
+                    name: locale.name,
+                    locale: locale.name,
+                })),
+            });
+        } catch (error) {
+            const statusCode =
+                error instanceof MetaTargetingSearchError
+                    ? error.statusCode
+                    : 502;
             return res.status(statusCode).json({
                 success: false,
                 message: getErrorMessage(error),

@@ -119,6 +119,7 @@ import {
   shouldRunDefaultCampaignAssetSelection,
 } from "@/features/campaign-builder/onboarding-asset-handoff";
 import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
+import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import type {
@@ -2325,6 +2326,7 @@ type SavedAiDraftField = {
   path: string;
   value: unknown;
   source?: string;
+  state?: string;
   requiresConfirmation?: boolean;
   options?: Array<{ value: string; label: string }>;
 };
@@ -2356,9 +2358,16 @@ function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds
   return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
 }
 
-function readSavedAiUserField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
+function readSavedAiConfirmedField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
   const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
-  return field?.source === "USER_INPUT" ? field.value : undefined;
+  if (!field) return undefined;
+  if (field.source === "USER_INPUT") return field.value;
+  if (
+    field.source === "ACCOUNT_LOOKUP" &&
+    field.state === "RESOLVED" &&
+    field.requiresConfirmation !== true
+  ) return field.value;
+  return undefined;
 }
 
 function readSavedAiReviewValues(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): string[] {
@@ -2382,30 +2391,6 @@ function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown
   else if (typeof value === "boolean") params.set(key, String(value));
   else if (Array.isArray(value) && value.every((item) => typeof item === "string") && value.length) {
     params.set(key, value.join("\n"));
-  }
-}
-
-function appendConfirmedMetaLocations(params: URLSearchParams, prefix: string, value: unknown): void {
-  if (!Array.isArray(value)) return;
-  const grouped: Record<"country" | "region" | "city" | "zip", string[]> = {
-    country: [],
-    region: [],
-    city: [],
-    zip: [],
-  };
-  for (const item of value) {
-    if (typeof item !== "string") continue;
-    const match = /^(country|region|city|zip):([A-Za-z0-9._-]{1,100})$/.exec(item.trim());
-    if (!match) continue;
-    const type = match[1] as keyof typeof grouped;
-    const key = match[2];
-    if (type === "country" && !/^[A-Za-z]{2}$/.test(key)) continue;
-    if (type !== "country" && !/^\d+$/.test(key)) continue;
-    if (type === "city") continue;
-    grouped[type].push(type === "country" ? key.toUpperCase() : key);
-  }
-  for (const [type, keys] of Object.entries(grouped)) {
-    appendAiDraftParam(params, `${prefix}${type[0]?.toUpperCase()}${type.slice(1)}`, [...new Set(keys)]);
   }
 }
 
@@ -2446,8 +2431,8 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
   const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
   const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
-  const confirmedG = (fieldPath: string) => readSavedAiUserField(run, "googleAds", fieldPath);
-  const confirmedM = (fieldPath: string) => readSavedAiUserField(run, "metaAds", fieldPath);
+  const confirmedG = (fieldPath: string) => readSavedAiConfirmedField(run, "googleAds", fieldPath);
+  const confirmedM = (fieldPath: string) => readSavedAiConfirmedField(run, "metaAds", fieldPath);
   appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
   appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
   appendAiDraftParam(params, "googleLocationSuggestions", readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"));
@@ -2457,6 +2442,7 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "metaExcludedLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.excludedGeoLocations"));
   appendAiDraftParam(params, "metaAudienceSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.audienceThemes"));
   appendAiDraftParam(params, "metaLanguageSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.locales"));
+  appendAiDraftParam(params, "metaLocaleResourceIds", confirmedM("adSets[0].targeting.locales"));
 
   appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
   appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
@@ -3024,6 +3010,8 @@ function CampaignBuilder({
   const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(prefill.metaLifetimeBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
   const [metaStartTime, setMetaStartTime] = useState(prefill.metaStartTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
   const [metaEndTime, setMetaEndTime] = useState(prefill.metaEndTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
+  const [metaLocaleResourceIds, setMetaLocaleResourceIds] = useState(prefill.metaLocaleResourceIds);
+  const [metaLocaleOptions, setMetaLocaleOptions] = useState<MetaCampaignLookupOption[]>([]);
   const [metaOptimizationGoal, setMetaOptimizationGoal] = useState(prefill.metaOptimizationGoal);
   const [metaBillingEvent, setMetaBillingEvent] = useState(prefill.metaBillingEvent);
   const [metaBillingLookupState, setMetaBillingLookupState] =
@@ -3036,7 +3024,7 @@ function CampaignBuilder({
   const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
   const [metaCountries, setMetaCountries] = useState(prefill.metaCountries);
   const [metaRegionKeys, setMetaRegionKeys] = useState(prefill.metaRegionKeys);
-  const [metaCityKeys, setMetaCityKeys] = useState("");
+  const [metaCityKeys, setMetaCityKeys] = useState(prefill.metaCityKeys);
   const [metaZipKeys, setMetaZipKeys] = useState(prefill.metaZipKeys);
   const [metaCityRadius, setMetaCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaCityRadius);
   const [metaCityDistanceUnit, setMetaCityDistanceUnit] = useState<
@@ -3044,7 +3032,7 @@ function CampaignBuilder({
   >("kilometer");
   const [metaExcludedCountries, setMetaExcludedCountries] = useState(prefill.metaExcludedCountries);
   const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState(prefill.metaExcludedRegionKeys);
-  const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState("");
+  const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState(prefill.metaExcludedCityKeys);
   const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState(prefill.metaExcludedZipKeys);
   const [metaExcludedCityRadius, setMetaExcludedCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaExcludedCityRadius);
   const [metaExcludedCityDistanceUnit, setMetaExcludedCityDistanceUnit] =
@@ -6416,6 +6404,32 @@ function CampaignBuilder({
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
     if (!isLoaded || !isSignedIn || !selectedAccountId) {
+      setMetaLocaleOptions([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMetaLocales = async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
+        const options = await fetchMetaCampaignLookupOptions(
+          API_BASE_URL,
+          token,
+          "meta/targeting/locales",
+          { limit: "100" },
+        );
+        if (!cancelled) setMetaLocaleOptions(options);
+      } catch {
+        if (!cancelled) setMetaLocaleOptions([]);
+      }
+    };
+    void loadMetaLocales();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId]);
+
+  useEffect(() => {
+    const selectedAccountId = connections.metaAds.selectedAccountId;
+    if (!isLoaded || !isSignedIn || !selectedAccountId) {
       setMetaCustomAudienceOptions([]);
       setMetaSavedAudienceOptions([]);
       setMetaSelectedSavedAudience(null);
@@ -9477,6 +9491,13 @@ function CampaignBuilder({
                 geo_locations: executionGeoLocations,
                 ...(Object.keys(executionExcludedGeoLocations).length > 0 && {
                   excluded_geo_locations: executionExcludedGeoLocations,
+                }),
+                ...(metaLocaleResourceIds.trim() && {
+                  locales: [...new Set(metaLocaleResourceIds
+                    .split(/[\n,]+/)
+                    .map((id) => id.trim())
+                    .filter((id) => /^\d+$/.test(id))
+                    .map((id) => Number(id)))],
                 }),
                 ...(!metaHasRestrictedAudienceSpecialCategory && {
                   age_min: Number(metaAgeMin),
@@ -16997,6 +17018,34 @@ function CampaignBuilder({
                       Search Meta's location and audience catalogues below. Selected country codes and geo keys are inserted into the provider targeting fields; the API resource IDs are never invented.
                     </p>
                     <div className="mt-4 space-y-4">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <label className={labelClass}>Confirmed Meta locale IDs</label>
+                        <input
+                          value={metaLocaleResourceIds}
+                          onChange={(e) => {
+                            setMetaLocaleResourceIds(e.target.value);
+                            clearPreview();
+                          }}
+                          placeholder="Numeric Meta adlocale IDs, one per line or comma-separated"
+                          className={inputClass}
+                        />
+                        <p className="mt-1 text-xs text-slate-500">
+                          AI language proposals are shown separately and are not activated here until their numeric provider locale IDs are confirmed.
+                        </p>
+                        {metaLocaleOptions.length > 0 && metaLocaleResourceIds.trim() && (
+                          <p className="mt-2 text-xs text-slate-600">
+                            Selected locale names:{" "}
+                            {metaLocaleResourceIds
+                              .split(/[\n,]+/)
+                              .map((id) => id.trim())
+                              .filter(Boolean)
+                              .map((id) => metaLocaleOptions.find((option) => getMetaLookupId(option) === id))
+                              .filter(Boolean)
+                              .map((option) => getMetaLookupLabel(option!))
+                              .join(", ") || "No matching account lookup locale names loaded."}
+                          </p>
+                        )}
+                      </div>
                       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                         <label className={labelClass}>Saved Audience template (optional)</label>
                         <Autocomplete

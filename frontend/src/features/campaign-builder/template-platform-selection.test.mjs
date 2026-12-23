@@ -179,7 +179,13 @@ test("saved AI draft prefill keeps confirmed provider targeting and account bind
     metaLanguageSuggestions: "Hindi",
     metaCountry: "US",
     metaRegion: "123",
+    metaCity: "456",
+    metaZip: "94103",
+    metaExcludedCountry: "CA",
+    metaExcludedRegion: "321",
+    metaExcludedCity: "654",
     metaExcludedZip: "90210",
+    metaLocaleResourceIds: "29\n1000",
     metaAgeMin: "25",
     metaAgeMax: "54",
     metaGender: "WOMEN",
@@ -202,7 +208,13 @@ test("saved AI draft prefill keeps confirmed provider targeting and account bind
   assert.equal(prefill.metaLanguageSuggestions, values.metaLanguageSuggestions);
   assert.equal(prefill.metaCountries, values.metaCountry);
   assert.equal(prefill.metaRegionKeys, values.metaRegion);
+  assert.equal(prefill.metaCityKeys, values.metaCity);
+  assert.equal(prefill.metaZipKeys, values.metaZip);
+  assert.equal(prefill.metaExcludedCountries, values.metaExcludedCountry);
+  assert.equal(prefill.metaExcludedRegionKeys, values.metaExcludedRegion);
+  assert.equal(prefill.metaExcludedCityKeys, values.metaExcludedCity);
   assert.equal(prefill.metaExcludedZipKeys, values.metaExcludedZip);
+  assert.equal(prefill.metaLocaleResourceIds, values.metaLocaleResourceIds);
   assert.equal(prefill.metaAgeMin, values.metaAgeMin);
   assert.equal(prefill.metaAgeMax, values.metaAgeMax);
   assert.equal(prefill.metaGender, values.metaGender);

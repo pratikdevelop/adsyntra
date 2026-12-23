@@ -569,15 +569,26 @@ async function enrichSelectedAccountDraft(
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "CREATIVE", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
     ]);
-    const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
+    const googleLocationsField = draft.fields.find((item) => item.path === "campaign.targeting.locations");
+    const proposedGoogleLocations = googleLocationsField?.value;
     const savedGoogleNames = Array.isArray(proposedGoogleLocations)
       ? proposedGoogleLocations.filter((item): item is string => typeof item === "string")
       : [];
-    const includedGoogleNames = profileLocationSuggestions.length
-      ? profileLocationSuggestions
-      : savedGoogleNames.length
-        ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
-        : blueprint.targeting.includedLocations.map((item) => item.name);
+    const explicitlySelectedGoogleNames = googleLocationsField?.source === "USER_INPUT"
+      ? savedGoogleNames
+        .filter((item) => !item.toLowerCase().startsWith("exclude:"))
+        .filter((item) => item.trim())
+      : [];
+    const profileExplicitLocations = (profile?.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
+    const includedGoogleNames = explicitlySelectedGoogleNames.length
+      ? explicitlySelectedGoogleNames
+      : profileExplicitLocations.length
+        ? profileExplicitLocations
+        : profileLocationSuggestions.length
+          ? profileLocationSuggestions
+          : savedGoogleNames.length
+            ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
+            : blueprint.targeting.includedLocations.map((item) => item.name);
     const excludedGoogleNames = savedGoogleNames.length
       ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim())
       : blueprint.targeting.excludedLocations.map((item) => item.name);
@@ -701,11 +712,20 @@ async function enrichSelectedAccountDraft(
   const savedMetaIncludedNames = Array.isArray(metaIncludedValue)
     ? metaIncludedValue.filter((item): item is string => typeof item === "string")
     : [];
-  const metaIncludedNames = profileLocationSuggestions.length
-    ? profileLocationSuggestions
-    : savedMetaIncludedNames.length
-      ? savedMetaIncludedNames
-      : blueprint.targeting.includedLocations.map((item) => item.name);
+  const metaIncludedLocationsField = draft.fields.find((item) => item.path === "adSets[0].targeting.includedGeoLocations");
+  const explicitlySelectedMetaNames = metaIncludedLocationsField?.source === "USER_INPUT"
+    ? savedMetaIncludedNames
+    : [];
+  const profileExplicitLocations = (profile?.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
+  const metaIncludedNames = explicitlySelectedMetaNames.length
+    ? explicitlySelectedMetaNames
+    : profileExplicitLocations.length
+      ? profileExplicitLocations
+      : profileLocationSuggestions.length
+        ? profileLocationSuggestions
+        : savedMetaIncludedNames.length
+          ? savedMetaIncludedNames
+          : blueprint.targeting.includedLocations.map((item) => item.name);
   const metaExcludedNames = Array.isArray(metaExcludedValue) && metaExcludedValue.length
     ? metaExcludedValue.filter((item): item is string => typeof item === "string")
     : blueprint.targeting.excludedLocations.map((item) => item.name);

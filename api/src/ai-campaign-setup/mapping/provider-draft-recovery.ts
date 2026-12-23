@@ -3,6 +3,36 @@ export interface ProviderLanguageOption {
   label: string;
 }
 
+export type ProviderLookupOption = ProviderLanguageOption;
+
+/**
+ * Resolve only one exact City result in the advertiser's explicitly supplied
+ * country. Ambiguous, regional, and non-city results stay unselected.
+ */
+export function selectUniqueExactCityResourceValues(
+  locationNames: string[],
+  options: ProviderLookupOption[],
+  countryCode: string | null | undefined,
+): string[] {
+  const country = String(countryCode ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) return [];
+  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+  const selected: string[] = [];
+  for (const requestedName of locationNames) {
+    const expected = normalize(requestedName);
+    if (!expected) continue;
+    const matches = options.filter((option) => {
+      const parts = option.label.split("·").map((part) => part.trim());
+      const labelName = (parts[0] ?? "").split(",")[0]?.trim() ?? "";
+      const type = parts.some((part) => part.toLowerCase() === "city");
+      const countryMatch = parts.some((part) => part.toUpperCase() === country);
+      return type && countryMatch && normalize(labelName) === expected;
+    });
+    if (matches.length === 1) selected.push(matches[0]!.value);
+  }
+  return [...new Set(selected)];
+}
+
 const LANGUAGE_NAME_ALIASES: Record<string, string[]> = {
   en: ["english"], hi: ["hindi"], bn: ["bengali"], ta: ["tamil"], te: ["telugu"],
   mr: ["marathi"], gu: ["gujarati"], kn: ["kannada"], ml: ["malayalam"], pa: ["punjabi"],

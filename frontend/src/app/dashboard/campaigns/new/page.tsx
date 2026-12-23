@@ -118,7 +118,7 @@ import {
   resolveOnboardingCampaignAssets,
   shouldRunDefaultCampaignAssetSelection,
 } from "@/features/campaign-builder/onboarding-asset-handoff";
-import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
+import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
@@ -2465,7 +2465,7 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
   appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));
   appendAiDraftParam(params, "googleTargetRoas", g("campaign.biddingOptions.targetRoas"));
-  appendAiDraftParam(params, "googleKeywordLines", g("keywords.positive"));
+  appendAiDraftParam(params, "googleKeywordLines", resolveSavedGoogleKeywordPrefill(g("keywords.positive"), g("keywords.themes")));
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));

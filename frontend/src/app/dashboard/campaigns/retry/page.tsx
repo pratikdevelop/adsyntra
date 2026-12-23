@@ -177,8 +177,16 @@ export default function CampaignRetryPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The Ad Set could not be created. Review the settings and try again.");
-      setNotice(payload.message || "The Meta Ad Set was created under the existing campaign.");
-      setRecovery(current => current ? { ...current, retryAllowed: false, status: "partial" } : current);
+      setNotice(payload.message || "The failed Meta resource was created under the existing campaign.");
+      const refreshed = await fetch(`${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const refreshedPayload = await refreshed.json().catch(() => ({}));
+      if (refreshed.ok && refreshedPayload.recovery) {
+        setRecovery(refreshedPayload.recovery as RecoveryDetails);
+      } else {
+        setRecovery(current => current ? { ...current, retryAllowed: false, status: "partial" } : current);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "The recovery attempt failed.");
       try {

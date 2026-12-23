@@ -134,7 +134,7 @@ export function recommendDailyBudget(
   if (!profile || !/^[A-Z]{3}$/.test(currency)) return undefined;
 
   const profileCurrency = String(profile.currency ?? "").trim().toUpperCase();
-  const hasExplicitMonthlyBudget = profile.monthlyAdBudget !== undefined && profile.monthlyAdBudget !== null;
+  const hasExplicitMonthlyBudget = typeof profile.monthlyAdBudget === "number";
   const monthly = Number(profile.monthlyAdBudget);
   if (hasExplicitMonthlyBudget && Number.isFinite(monthly) && monthly === 0) return undefined;
   const hasMatchingProfileBudget =

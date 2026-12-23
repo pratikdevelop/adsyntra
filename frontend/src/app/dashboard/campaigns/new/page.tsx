@@ -2603,7 +2603,7 @@ function CampaignEntry({ search }: { search: string }) {
         );
         const recoveryCampaignId = recoveryProvider ? draftStatuses[recoveryProvider]?.campaignId : null;
         if (recoveryProvider && typeof recoveryCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(recoveryCampaignId)) {
-          window.location.replace(`/dashboard/campaigns/retry?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
+          window.location.replace(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
           return;
         }
         if (
@@ -23250,7 +23250,7 @@ function CampaignBuilder({
                                 {metaRetryNeedsAttention && providerKey === "metaAds" && (
                                   <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                                     The automatic retry limit has been reached or the provider result needs reconciliation. Continue in the guided recovery page; the existing campaign will be reused.
-                                    <Link className="ml-1 font-semibold underline" href={/^[a-fA-F0-9]{24}$/.test(String(liveApiResponse?.campaign?.id ?? "")) ? `/dashboard/campaigns/retry?campaignId=${encodeURIComponent(String(liveApiResponse?.campaign?.id))}` : "/dashboard/campaigns"}>
+                                    <Link className="ml-1 font-semibold underline" href={/^[a-fA-F0-9]{24}$/.test(String(liveApiResponse?.campaign?.id ?? "")) ? `/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(String(liveApiResponse?.campaign?.id))}` : "/dashboard/campaigns"}>
                                       Open campaign recovery
                                     </Link>
                                   </p>

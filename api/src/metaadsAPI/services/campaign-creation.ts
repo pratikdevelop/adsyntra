@@ -232,6 +232,17 @@ export class MetaAdsCampaignCreationError extends Error {
   }
 }
 
+export function isRetryableMetaAdSetFailure(
+  creationStatus: string | null | undefined,
+  lastError: string | null | undefined,
+): boolean {
+  const message = String(lastError ?? "");
+  if (!/during ad set/i.test(message)) return false;
+  if (creationStatus === "partial") return true;
+  return creationStatus === "needs_attention" &&
+    /during ad set:\\s*objective is not defined\\b/i.test(message);
+}
+
 function toMetaMinorCurrencyUnits(amount: number, currency: string): string {
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new MetaAdsCampaignCreationError(
@@ -2980,7 +2991,7 @@ export async function createMetaAdsAdSet(
     provider: "metaAds",
     apiVersion: context.apiVersion,
     mode: input.validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
-    objective,
+    objective: input.campaignObjective,
     optimizationGoal,
     billingEvent,
     destinationType: objectiveValidation.destinationType ?? null,

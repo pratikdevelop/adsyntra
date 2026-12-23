@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   getReviewableLanguageCandidates,
   prioritizeLocationSuggestions,
+  selectUniqueExactCityResourceValues,
   suggestedLanguageOptionValues,
 } from "./provider-draft-recovery.js";
 
@@ -49,4 +50,26 @@ test("location suggestions prioritize explicit and confirmed choices over servic
     }),
     ["City C"],
   );
+});
+
+test("exact city lookup preselects only unique city resources in the explicit country", () => {
+  const options = [
+    { value: "geoTargetConstants/1", label: "Indore,Indore,Madhya Pradesh,India · IN · City" },
+    { value: "city:2", label: "Bhopal · city · IN" },
+    { value: "region:3", label: "Indore · region · IN" },
+    { value: "city:4", label: "Indore · city · US" },
+  ];
+  assert.deepEqual(
+    selectUniqueExactCityResourceValues(["Indore", "Bhopal"], options, "IN"),
+    ["geoTargetConstants/1", "city:2"],
+  );
+  assert.deepEqual(
+    selectUniqueExactCityResourceValues(["Indore"], [
+      ...options,
+      { value: "city:5", label: "Indore · city · IN" },
+    ], "IN"),
+    [],
+  );
+  assert.deepEqual(selectUniqueExactCityResourceValues(["Indore"], options, "US"), ["city:4"]);
+  assert.deepEqual(selectUniqueExactCityResourceValues(["Indore"], options, undefined), []);
 });

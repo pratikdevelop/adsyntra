@@ -37,6 +37,7 @@ export interface BusinessProfileFields {
   productPriceRange?: string;
   monthlyAdBudget?: number;
   targetLocations?: string[];
+  preferredLanguages?: string[];
   landingPageUrl?: string;
   competitorWebsites?: string[];
   businessEmail: string;

@@ -21327,7 +21327,7 @@ function CampaignBuilder({
                             const summary = post.message.trim().replace(/\s+/g, " ").slice(0, 110);
                             return (
                               <option key={post.id} value={post.id}>
-                                {created} · {summary || "Post without text"} · {post.id}
+                                {created} · {summary || "Post without text"}
                               </option>
                             );
                           })}

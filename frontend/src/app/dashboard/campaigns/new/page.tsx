@@ -21450,7 +21450,11 @@ function CampaignBuilder({
                       className={inputClass}
                     />
                   </div>
-                  {metaDestinationType === "MESSAGING" ? (
+                  {metaUseExistingPagePost ? (
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+                      The selected published Page post supplies its own call to action and destination.
+                    </div>
+                  ) : metaDestinationType === "MESSAGING" ? (
                     <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
                       AdSyntra selects the native {metaMessagingType === "MESSENGER" ? "Send Message" : metaMessagingType === "INSTAGRAM_DIRECT" ? "Send Instagram Message" : "Send WhatsApp Message"} call to action for this destination.
                     </div>

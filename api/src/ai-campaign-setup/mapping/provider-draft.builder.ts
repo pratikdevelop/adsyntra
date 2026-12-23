@@ -151,7 +151,7 @@ export function recommendDailyBudget(
       profile.description ?? "",
     ].join(" ").toLowerCase();
     const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
-      /e-?commerce|online\\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
+      /e-?commerce|online\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
     const starterRanges: Record<string, { minimum: number; maximum: number }> = {
       INR: onlineRetail
         ? { minimum: 15_000, maximum: 30_000 }
@@ -2047,7 +2047,8 @@ export function applyProviderDraftRecommendations(
     const value = validateEditableValue(item, suggested.value);
     const validationMessages = getConstraintErrors(value, item.constraints);
     const missingValue = value === null || (Array.isArray(value) && value.length === 0);
-    const noteAddition = item.resource === "BUDGET" && item.path.includes("budget")
+    const isBudgetField = item.resource === "BUDGET" && item.path.toLowerCase().includes("budget");
+    const noteAddition = isBudgetField
       ? "Suggested deterministically from the saved Business Profile and selected ad account currency. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend. If profile and account currencies differ, no currency conversion is performed."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
     let note = appendNoteOnce(item.note, noteAddition);
@@ -2065,7 +2066,7 @@ export function applyProviderDraftRecommendations(
       state: missingValue ? "MISSING" as const : validationMessages.length ? "INVALID" as const : "PROPOSED" as const,
       blocking: validationMessages.length > 0 || (item.required && missingValue),
       requiresConfirmation: !missingValue,
-      source: item.resource === "BUDGET" && item.path.includes("budget")
+      source: isBudgetField
         ? "BUSINESS_PROFILE" as const
         : "AI_BLUEPRINT" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,

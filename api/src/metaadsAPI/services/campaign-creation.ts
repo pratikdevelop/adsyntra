@@ -3215,6 +3215,16 @@ export async function createMetaAdsAdCreative(
       400,
     );
   }
+  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page Post ID must be a string when supplied explicitly.",
+      400,
+    );
+  }
+  const existingPostId = typeof input.existingPostId === "string"
+    ? input.existingPostId.trim()
+    : "";
+
   if (existingPostId) {
     const postMatch = /^(\d+)_(\d+)$/.exec(existingPostId);
     if (!postMatch) {
@@ -3241,15 +3251,6 @@ export async function createMetaAdsAdCreative(
     );
   }
 
-  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
-    throw new MetaAdsCampaignCreationError(
-      "Existing Page Post ID must be a string when supplied explicitly.",
-      400,
-    );
-  }
-  const existingPostId = typeof input.existingPostId === "string"
-    ? input.existingPostId.trim()
-    : "";
   if (existingPostId && (creativeFormat !== "SINGLE_IMAGE" || destinationType !== "WEBSITE")) {
     throw new MetaAdsCampaignCreationError(
       "Existing Page-post mode currently supports Single Image format with a Website destination.",

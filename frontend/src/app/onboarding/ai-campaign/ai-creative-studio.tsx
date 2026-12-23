@@ -312,8 +312,19 @@ export default function AiCreativeStudio({
     initialCreative?.campaignImageAssets?.[0]?.assetId ?? initialCreative?.googleImageAssets?.[0]?.assetId ?? initialCreative?.imageAssetId ?? "",
   );
   const initialRequestStarted = useRef(false);
+  const mountedRef = useRef(false);
+  const onDraftUpdatedRef = useRef(onDraftUpdated);
 
-  const generateCreative = useCallback(async (isCancelled: () => boolean = () => false) => {
+  useEffect(() => {
+    onDraftUpdatedRef.current = onDraftUpdated;
+  }, [onDraftUpdated]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const generateCreative = useCallback(async () => {
     try {
       setGenerating(true);
       setError("");
@@ -336,28 +347,29 @@ export default function AiCreativeStudio({
       if (!response.ok || !payload.draft || !payload.creative) {
         throw new Error(payload.message || `AI creative generation failed (HTTP ${response.status}).`);
       }
-      if (isCancelled()) return;
+      if (!mountedRef.current) return;
       setCreative(payload.creative);
       setPreviewPlatform(payload.creative.previewPlatform ?? payload.creative.platforms[0] ?? "metaAds");
       setSelectedCampaignImageAssetId(
         payload.creative.campaignImageAssets?.[0]?.assetId ?? payload.creative.googleImageAssets?.[0]?.assetId ?? payload.creative.imageAssetId,
       );
-      onDraftUpdated(payload.draft);
+      onDraftUpdatedRef.current(payload.draft);
     } catch (generationError) {
-      if (!isCancelled()) {
+      if (mountedRef.current) {
         setError(generationError instanceof Error ? generationError.message : "Unable to create the AI campaign draft.");
       }
     } finally {
-      if (!isCancelled()) setGenerating(false);
+      if (mountedRef.current) setGenerating(false);
     }
-  }, [getToken, onDraftUpdated, runId]);
+  }, [getToken, runId]);
 
   useEffect(() => {
     if (initialRequestStarted.current || initialCreative || initialGeneration?.status === "FAILED") return;
     initialRequestStarted.current = true;
-    let cancelled = false;
-    void generateCreative(() => cancelled);
-    return () => { cancelled = true; };
+    // Do not cancel the result handler on a parent render. The parent can
+    // re-render while templates or account context load; the server generation
+    // continues and its saved result must still reach this component.
+    void generateCreative();
   }, [generateCreative, initialCreative, initialGeneration?.status]);
 
   const rateLimitFailure = /Groq copy generation failed \(429\)/i.test(

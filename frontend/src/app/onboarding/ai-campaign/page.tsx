@@ -161,13 +161,25 @@ interface BusinessProfileResponse {
 }
 interface OnboardingRunResponse {
   success?: boolean;
-  run?: { mode?: string; primaryGoal?: string; selectedProviders?: string[]; aiCampaignDraft?: DraftEnvelope | null } | null;
+  run?: {
+    mode?: string;
+    primaryGoal?: string;
+    selectedProviders?: string[];
+    aiCampaignDraft?: DraftEnvelope | null;
+    aiCampaignDraftRetry?: {
+      status?: "GENERATING" | "FAILED" | "SUCCEEDED";
+      requestId?: string;
+      lastError?: string | null;
+    };
+  } | null;
   message?: string;
 }
 interface DraftResponse {
   success?: boolean;
   draft?: DraftEnvelope;
   message?: string;
+  code?: string;
+  retryInProgress?: boolean;
 }
 
 function labelProvider(provider: string): string {
@@ -348,6 +360,10 @@ export default function OnboardingAiCampaignPage() {
   const [draft, setDraft] = useState<DraftEnvelope | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [retryingSuggestions, setRetryingSuggestions] = useState(false);
+  const [suggestionRetryUsed, setSuggestionRetryUsed] = useState(false);
+  const [suggestionRetryRequestId, setSuggestionRetryRequestId] = useState<string | null>(null);
+  const [suggestionRetryError, setSuggestionRetryError] = useState("");
   const [continuing, setContinuing] = useState(false);
   const [resolvingAccounts, setResolvingAccounts] = useState(false);
   const [providerPreflightLoading, setProviderPreflightLoading] = useState(false);
@@ -459,6 +475,12 @@ export default function OnboardingAiCampaignPage() {
         if (!runResponse.ok || !runPayload.run) throw new Error(runPayload.message || "Unable to load your onboarding session.");
         if (runPayload.run.mode !== "beginner") throw new Error("This AI draft step is available only in beginner onboarding.");
         if (!profileResponse.ok || !profilePayload.profile) throw new Error(profilePayload.message || "Save your Business Profile before generating a campaign draft.");
+        const retryState = runPayload.run.aiCampaignDraftRetry;
+        setSuggestionRetryUsed(retryState?.status === "SUCCEEDED");
+        setSuggestionRetryRequestId(
+          retryState?.status === "GENERATING" ? retryState.requestId ?? null : null,
+        );
+        setRetryingSuggestions(retryState?.status === "GENERATING");
         const business = profilePayload.profile;
         setProfile(business);
 
@@ -542,7 +564,7 @@ export default function OnboardingAiCampaignPage() {
             hasResolvedCurrency;
         });
 
-        if (afterConnections || hasBoundAccountNeedsRefresh) {
+        if ((afterConnections || hasBoundAccountNeedsRefresh) && retryState?.status !== "GENERATING") {
           setResolvingAccounts(true);
           try {
             const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {
@@ -573,6 +595,121 @@ export default function OnboardingAiCampaignPage() {
 
     void load();
   }, [afterConnections, getToken, isLoaded, isSignedIn, runId]);
+
+  const retryAiSuggestions = async () => {
+    if (!runId || !draft || retryingSuggestions || suggestionRetryUsed) return;
+    const requestId = suggestionRetryRequestId ?? crypto.randomUUID();
+    setSuggestionRetryRequestId(requestId);
+    setRetryingSuggestions(true);
+    setSuggestionRetryError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in before retrying AI suggestions.");
+      const response = await fetch(
+        `${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft/retry`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ requestId }),
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({})) as DraftResponse;
+      if (!response.ok) {
+        if (payload.code === "AI_CAMPAIGN_RETRY_USED") {
+          setSuggestionRetryUsed(true);
+          setSuggestionRetryRequestId(null);
+        } else if (payload.code === "AI_CAMPAIGN_RETRY_FAILED") {
+          setSuggestionRetryRequestId(null);
+        }
+        throw new Error(payload.message || `Unable to retry AI suggestions (HTTP ${response.status}).`);
+      }
+      if (payload.draft) {
+        setDraft(payload.draft);
+        setSuggestionRetryUsed(true);
+        setSuggestionRetryRequestId(null);
+        setRetryingSuggestions(false);
+      } else if (payload.retryInProgress) {
+        setRetryingSuggestions(true);
+      } else {
+        throw new Error("The retry response did not include an updated draft.");
+      }
+    } catch (error) {
+      setSuggestionRetryError(error instanceof Error ? error.message : "Unable to retry AI suggestions.");
+      setRetryingSuggestions(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !runId || !retryingSuggestions || !suggestionRetryRequestId) return;
+    let cancelled = false;
+    const poll = async () => {
+      const deadline = Date.now() + 5 * 60 * 1000;
+      while (!cancelled && Date.now() < deadline) {
+        try {
+          const token = await getToken();
+          if (!token) throw new Error("Please sign in to check the retry status.");
+          const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}`, {
+            headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+            cache: "no-store",
+          });
+          const payload = await response.json().catch(() => ({})) as OnboardingRunResponse;
+          if (!response.ok || !payload.run) throw new Error(payload.message || "Unable to check retry status.");
+          const retryState = payload.run.aiCampaignDraftRetry;
+          if (retryState?.status === "SUCCEEDED") {
+            const draftResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify({}),
+              cache: "no-store",
+            });
+            const draftPayload = await draftResponse.json().catch(() => ({})) as DraftResponse;
+            if (!draftResponse.ok || !draftPayload.draft) {
+              throw new Error(draftPayload.message || "Unable to load the updated saved draft.");
+            }
+            if (!cancelled) {
+              setDraft(draftPayload.draft);
+              setSuggestionRetryUsed(true);
+              setSuggestionRetryRequestId(null);
+              setRetryingSuggestions(false);
+            }
+            return;
+          }
+          if (retryState?.status === "FAILED" || retryState?.status !== "GENERATING") {
+            if (!cancelled) {
+              setSuggestionRetryRequestId(null);
+              setRetryingSuggestions(false);
+              if (retryState?.status === "FAILED") {
+                setSuggestionRetryError(retryState.lastError || "The retry did not complete. Your saved draft is unchanged.");
+              }
+            }
+            return;
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setSuggestionRetryError(error instanceof Error ? error.message : "Unable to check retry status.");
+            setRetryingSuggestions(false);
+          }
+          return;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      }
+      if (!cancelled) {
+        setSuggestionRetryError("The retry is taking longer than expected. You can check again without using another attempt.");
+        setRetryingSuggestions(false);
+      }
+    };
+    void poll();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn, retryingSuggestions, runId, suggestionRetryRequestId]);
 
   const finishOnboarding = async (openDraftInBuilder = false) => {
     try {
@@ -1070,6 +1207,33 @@ export default function OnboardingAiCampaignPage() {
           )}
         </section>
 
+        {draft && (
+          <section className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Want another set of AI suggestions?</p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  You have one retry. Your confirmed settings, edits, account selections, budget and creative assets will be kept.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void retryAiSuggestions()}
+                disabled={retryingSuggestions || suggestionRetryUsed || generating || continuing}
+                className="shrink-0 rounded-xl border border-blue-300 bg-white px-4 py-2.5 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {retryingSuggestions ? "Retrying suggestions…" : "Retry AI Suggestions"}
+              </button>
+            </div>
+            {suggestionRetryUsed && (
+              <p className="mt-3 text-xs text-slate-600">Your one-time retry has been used.</p>
+            )}
+            {suggestionRetryError && (
+              <p role="alert" className="mt-3 text-sm text-red-700">{suggestionRetryError}</p>
+            )}
+          </section>
+        )}
+
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Link
             href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
@@ -1077,19 +1241,19 @@ export default function OnboardingAiCampaignPage() {
           >
             {afterConnections ? "Back to Connectivity" : "Back to Business Details"}
           </Link>
-          <button type="button" onClick={() => void finishOnboarding(true)} disabled={!draft || continuing || resolvingAccounts || generating} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" onClick={() => void finishOnboarding(true)} disabled={!draft || continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
             {continuing ? "Opening Campaign Builder…" : "Continue with AI draft in Campaign Builder"}
           </button>
         </div>
         {!afterConnections ? (
           <div className="mt-3 flex justify-end">
-            <button type="button" onClick={() => void continueToConnections()} disabled={continuing || resolvingAccounts || generating} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="button" onClick={() => void continueToConnections()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
               {continuing ? "Opening account setup…" : "Connect ad accounts first"}
             </button>
           </div>
         ) : (
           <div className="mt-3 flex justify-end">
-            <button type="button" onClick={() => void finishOnboarding()} disabled={continuing || resolvingAccounts || generating} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="button" onClick={() => void finishOnboarding()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
               {continuing ? "Opening Campaign Creation…" : "Finish onboarding · Go to Campaign Creation"}
             </button>
           </div>

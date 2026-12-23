@@ -24,6 +24,8 @@ interface BusinessProfile {
   businessModel?: string;
   websiteUrl?: string;
   currency?: string;
+  countryCode?: string;
+  timezone?: string;
   brandName?: string;
   productPriceRange?: string;
   monthlyAdBudget?: number;
@@ -1235,10 +1237,9 @@ export default function OnboardingAiCampaignPage() {
               })()}
               {(() => {
                 const targeting = getCampaignLocationSuggestions(profile, blueprint);
-                const languages = [...new Set([
-                  ...(profile.preferredLanguages ?? []).map(languageLabel),
-                  ...(blueprint.targeting.languageCodes ?? []).map(languageLabel),
-                ].map((item) => item.trim()).filter(Boolean))];
+                const preferredLanguages = [...new Set((profile.preferredLanguages ?? []).map(languageLabel))];
+                const evidencedLanguages = [...new Set((blueprint.targeting.languageCodes ?? []).map(languageLabel))];
+                const languages = [...new Set([...preferredLanguages, ...evidencedLanguages])];
                 return (
                   <div className="rounded-xl border border-slate-200 p-4">
                     <h3 className="text-sm font-bold text-slate-900">Targeting suggestions from your Business Profile</h3>
@@ -1251,15 +1252,28 @@ export default function OnboardingAiCampaignPage() {
                         <p className="mt-1 text-[10px] leading-4 text-slate-500">{targeting.source}. Provider location IDs still require an account lookup and advertiser confirmation.</p>
                       </div>
                       <div>
-                        <p className="text-[11px] font-semibold text-slate-700">Ad languages</p>
-                        {languages.length
-                          ? <p className="mt-1 text-xs leading-5 text-slate-600">{languages.join(", ")}</p>
-                          : <p className="mt-1 text-xs leading-5 text-slate-500">No preferred language is saved and no clear language evidence was found in the supplied website/business context.</p>}
+                        <p className="text-[11px] font-semibold text-slate-700">Preferred ad languages</p>
+                        {preferredLanguages.length
+                          ? <p className="mt-1 text-xs leading-5 text-slate-600">{preferredLanguages.join(", ")}</p>
+                          : <p className="mt-1 text-xs leading-5 text-slate-500">No advertiser language preference is saved.</p>}
+                        {evidencedLanguages.length > 0 && (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">Also evidenced from supplied business/website context: {evidencedLanguages.join(", ")}</p>
+                        )}
+                        {!languages.length && <p className="mt-1 text-xs leading-5 text-slate-500">No language evidence was supplied. Add customer languages in Business Details if appropriate.</p>}
                         <p className="mt-1 text-[10px] leading-4 text-slate-500">Language is never guessed from country or address. Only provider-supported options can be selected. The current Google Search draft does not expose manual language criteria; eligible Google campaign types and Meta use account-supported language/locale lookups.</p>
                       </div>
                     </div>
-                    {profile.address?.locality && !profile.targetLocations?.length && !profile.serviceAreas?.length && (
-                      <p className="mt-3 text-[10px] leading-4 text-slate-500">Registered business address ({[profile.address.locality, profile.address.administrativeArea, profile.address.countryCode].filter(Boolean).join(", ")}) is operational information and is not automatically treated as a campaign target market.</p>
+                    {(profile.address?.locality || profile.countryCode || profile.timezone || profile.serviceAreas?.length) && (
+                      <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                        <p className="text-[11px] font-semibold text-slate-700">Other Business Profile location context</p>
+                        {profile.address?.locality && (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">Registered business address: {[profile.address.locality, profile.address.administrativeArea, profile.address.countryCode].filter(Boolean).join(", ")}</p>
+                        )}
+                        {profile.countryCode && <p className="mt-1 text-xs leading-5 text-slate-600">Business country: {profile.countryCode}</p>}
+                        {profile.timezone && <p className="mt-1 text-xs leading-5 text-slate-600">Business time zone: {profile.timezone}</p>}
+                        {profile.serviceAreas?.length ? <p className="mt-1 text-xs leading-5 text-slate-600">Operational service areas: {profile.serviceAreas.join(", ")}</p> : null}
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">Address and country are profile context, not automatic ad targeting. Review or enter preferred campaign markets separately.</p>
+                      </div>
                     )}
                   </div>
                 );

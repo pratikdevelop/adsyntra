@@ -98,5 +98,8 @@ test("Meta Ad Set retry allows the known pre-request objective ReferenceError on
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "ReferenceError: objective is not defined at createMetaAdsAdSet (campaign-creation.ts:2980:5)"), true);
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Ad Set: socket timeout"), false);
   assert.equal(isRetryableMetaAdSetFailure("partial", "Creation failed during Ad Set: provider rejected request"), true);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", "1234567890", false), true);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", "1234567890", true), false);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", null, false), false);
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Creative: objective is not defined"), false);
 });

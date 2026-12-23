@@ -6544,7 +6544,7 @@ router.post(
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_AD_SET_RETRY_LIMIT_REACHED",
-                    message: "The three available Ad Set retries have been used. Continue in campaign recovery support rather than retrying again here.",
+                    message: "The ten available Ad Set retries have been used. Continue in campaign recovery support rather than retrying again here.",
                     retryCount,
                     retryLimit: 10,
                 });
@@ -6749,7 +6749,7 @@ router.post(
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
-                    message: "Another recovery attempt is already running or the three-attempt limit has been reached. Refresh campaign recovery before continuing.",
+                    message: "Another recovery attempt is already running or the ten-attempt limit has been reached. Refresh campaign recovery before continuing.",
                     retryCount,
                     retryLimit: 10,
                 });
@@ -7734,7 +7734,7 @@ router.post(
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
-                    message: "Another recovery attempt is already running or the three-attempt limit has been reached. Refresh campaign recovery before continuing.",
+                    message: "Another recovery attempt is already running or the ten-attempt limit has been reached. Refresh campaign recovery before continuing.",
                     retryCount: recoveryRetryCount,
                     retryLimit: 10,
                 });

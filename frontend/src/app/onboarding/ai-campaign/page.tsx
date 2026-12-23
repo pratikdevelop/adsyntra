@@ -28,6 +28,9 @@ interface BusinessProfile {
   productPriceRange?: string;
   monthlyAdBudget?: number;
   targetLocations?: string[];
+  preferredLanguages?: string[];
+  serviceAreas?: string[];
+  address?: { locality?: string; administrativeArea?: string; countryCode?: string };
   landingPageUrl?: string;
   competitorWebsites?: string[];
   description?: string;
@@ -65,6 +68,7 @@ interface Blueprint {
   targeting: {
     geoStatus: string;
     includedLocations?: Array<{ name: string }>;
+    languageCodes?: string[];
     notes?: string[];
   };
   messaging: {
@@ -263,6 +267,7 @@ function profileDescription(profile: BusinessProfile): string {
     profile.productPriceRange ? `Product/service price range: ${profile.productPriceRange}` : "",
     profile.monthlyAdBudget !== undefined ? `Monthly advertising budget: ${profile.monthlyAdBudget} ${profile.currency ?? ""}` : "",
     profile.targetLocations?.length ? `Preferred campaign target locations: ${profile.targetLocations.slice(0, 8).join(", ").slice(0, 500)}` : "",
+    profile.preferredLanguages?.length ? `Preferred ad languages: ${profile.preferredLanguages.slice(0, 12).join(", ")}` : "",
     profile.landingPageUrl ? `Preferred landing page: ${profile.landingPageUrl.slice(0, 250)}` : "",
     profile.competitorWebsites?.length ? `Competitor website references: ${profile.competitorWebsites.slice(0, 3).map((url) => url.slice(0, 180)).join(", ")}` : "",
     marketing?.productOrService ? `Products or services: ${marketing.productOrService}` : "",
@@ -344,6 +349,36 @@ function getBudgetSuggestion(profile: BusinessProfile, accountCurrency?: string)
       ? { profileCurrencyMismatch: profileCurrency }
       : {}),
   };
+}
+
+function languageLabel(value: string): string {
+  const labels: Record<string, string> = {
+    en: "English", hi: "Hindi", bn: "Bengali", ta: "Tamil", te: "Telugu",
+    mr: "Marathi", gu: "Gujarati", kn: "Kannada", ml: "Malayalam", pa: "Punjabi",
+    es: "Spanish", fr: "French", de: "German", pt: "Portuguese", ar: "Arabic",
+    zh: "Chinese", ja: "Japanese", ko: "Korean", it: "Italian", ru: "Russian",
+  };
+  const normalized = value.trim();
+  return labels[normalized.toLowerCase()] ?? normalized;
+}
+
+function getCampaignLocationSuggestions(
+  profile: BusinessProfile,
+  blueprint: Blueprint,
+): { locations: string[]; source: string } {
+  const explicit = (profile.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
+  if (explicit.length) return { locations: [...new Set(explicit)], source: "Preferred locations explicitly selected in Business Profile" };
+
+  const operationalAreas = (profile.serviceAreas ?? []).map((item) => item.trim()).filter(Boolean);
+  if (["SERVICE_AREA", "HYBRID"].includes(profile.businessModel ?? "") && operationalAreas.length) {
+    return { locations: [...new Set(operationalAreas)], source: "Operational service areas supplied in Business Profile; confirm these are ad markets" };
+  }
+
+  const blueprintLocations = (blueprint.targeting.includedLocations ?? [])
+    .map((item) => item.name.trim())
+    .filter(Boolean);
+  if (blueprintLocations.length) return { locations: [...new Set(blueprintLocations)], source: "AI suggestions from the supplied business and website evidence" };
+  return { locations: [], source: "No campaign locations have been supplied or evidenced" };
 }
 
 function formatBudgetAmount(amount: number, currencyCode: string): string {
@@ -1163,8 +1198,39 @@ export default function OnboardingAiCampaignPage() {
                   </div>
                 );
               })()}
+              {(() => {
+                const targeting = getCampaignLocationSuggestions(profile, blueprint);
+                const languages = [...new Set([
+                  ...(profile.preferredLanguages ?? []).map(languageLabel),
+                  ...(blueprint.targeting.languageCodes ?? []).map(languageLabel),
+                ].map((item) => item.trim()).filter(Boolean))];
+                return (
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="text-sm font-bold text-slate-900">Targeting suggestions from your Business Profile</h3>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-700">Campaign locations</p>
+                        {targeting.locations.length
+                          ? <p className="mt-1 text-xs leading-5 text-slate-600">{targeting.locations.join(", ")}</p>
+                          : <p className="mt-1 text-xs leading-5 text-slate-500">Not supplied. Add preferred campaign locations or service areas in Business Profile.</p>}
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">{targeting.source}. Provider location IDs still require an account lookup and advertiser confirmation.</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-700">Ad languages</p>
+                        {languages.length
+                          ? <p className="mt-1 text-xs leading-5 text-slate-600">{languages.join(", ")}</p>
+                          : <p className="mt-1 text-xs leading-5 text-slate-500">No preferred language is saved and no clear language evidence was found in the supplied website/business context.</p>}
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">Language is never guessed from country or address. Only provider-supported options can be selected.</p>
+                      </div>
+                    </div>
+                    {profile.address?.locality && !profile.targetLocations?.length && !profile.serviceAreas?.length && (
+                      <p className="mt-3 text-[10px] leading-4 text-slate-500">Registered business address ({[profile.address.locality, profile.address.administrativeArea, profile.address.countryCode].filter(Boolean).join(", ")}) is operational information and is not automatically treated as a campaign target market.</p>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-                Configured campaign budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set — advertiser confirmation required" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Provider currency: {blueprint.campaignDefaults.currencyCode || "Waiting for connected account currency"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}
+                Blueprint default budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set — advertiser confirmation required" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Resolved ad account currency: {getResolvedAccountCurrencies(draft).join(", ") || "Not resolved"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}. Account-specific budget suggestions are displayed in the provider details above.
               </div>
             </div>
           )}

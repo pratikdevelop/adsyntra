@@ -103,7 +103,7 @@ export default function CampaignRetryPage() {
   const [callToAction, setCallToAction] = useState("");
 
   const retryRemaining = useMemo(
-    () => Math.max(0, (recovery?.retryLimit ?? 3) - (recovery?.retryCount ?? 0)),
+    () => Math.max(0, (recovery?.retryLimit ?? 10) - (recovery?.retryCount ?? 0)),
     [recovery],
   );
 

@@ -57,6 +57,7 @@ import {
 import {
   getReviewableLanguageCandidates,
   prioritizeLocationSuggestions,
+  selectUniqueExactCityResourceValues,
   suggestedLanguageOptionValues,
 } from "../ai-campaign-setup/mapping/provider-draft-recovery.js";
 import type {
@@ -579,6 +580,10 @@ async function enrichSelectedAccountDraft(
         .filter((item) => !item.toLowerCase().startsWith("exclude:"))
         .filter((item) => item.trim())
       : [];
+    const explicitlySelectedGoogleExcludedNames = googleLocationsField?.source === "USER_INPUT"
+      ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:"))
+        .map((item) => item.replace(/^exclude:/i, "").trim()).filter(Boolean)
+      : [];
     const profileExplicitLocations = (profile?.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
     const includedGoogleNames = explicitlySelectedGoogleNames.length
       ? explicitlySelectedGoogleNames
@@ -608,6 +613,16 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
+    const preselectedGoogleIncludedResources = selectUniqueExactCityResourceValues(
+      [...explicitlySelectedGoogleNames, ...profileExplicitLocations],
+      includedGeoOptions,
+      profile?.countryCode,
+    );
+    const preselectedGoogleExcludedResources = selectUniqueExactCityResourceValues(
+      explicitlySelectedGoogleExcludedNames,
+      excludedGeoOptions,
+      profile?.countryCode,
+    );
     const suggestedGoogleLanguages = suggestedLanguageOptionValues(languageHints, languageOptions);
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
@@ -685,8 +700,8 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "adCreativeDraft.carouselCardAssetResourceNames", options: googleCarouselCardOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen carousel cards. Select 2–10 native DEMAND_GEN_CAROUSEL_CARD assets already owned by the selected Google Ads customer." },
       { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
-      { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
-      { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
+      { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: preselectedGoogleIncludedResources, autoSelectSingle: false, note: "Exact, unique City matches for explicitly selected Business Profile locations in the same country are preselected. Review before creation; ambiguous matches remain unselected." },
+      { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: preselectedGoogleExcludedResources, autoSelectSingle: false, note: "Only explicitly selected exclusions with an exact, unique City match in the same country are preselected." }
       { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: `Targetable language constants returned by the selected Google Ads customer. Suggestions come only from explicit Business Profile preferences or website language evidence; country and location are never used to infer a language. ${suggestedGoogleLanguages.length ? "Review and confirm the suggested language before using it." : "No language is selected; English may be considered as a reviewable starting option when available."}` },
     ]);
     return applyGoogleDraftRecommendations(withResources, blueprint, profile, dailyBudget);
@@ -726,8 +741,12 @@ async function enrichSelectedAccountDraft(
         : savedMetaIncludedNames.length
           ? savedMetaIncludedNames
           : blueprint.targeting.includedLocations.map((item) => item.name);
-  const metaExcludedNames = Array.isArray(metaExcludedValue) && metaExcludedValue.length
+  const metaExcludedLocationsField = draft.fields.find((item) => item.path === "adSets[0].targeting.excludedGeoLocations");
+  const explicitlySelectedMetaExcludedNames = metaExcludedLocationsField?.source === "USER_INPUT" && Array.isArray(metaExcludedValue)
     ? metaExcludedValue.filter((item): item is string => typeof item === "string")
+    : [];
+  const metaExcludedNames = explicitlySelectedMetaExcludedNames.length
+    ? explicitlySelectedMetaExcludedNames
     : blueprint.targeting.excludedLocations.map((item) => item.name);
   const searchMetaGeoOptions = async (names: string[]) => {
     const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
@@ -756,6 +775,16 @@ async function enrichSelectedAccountDraft(
       ),
     )),
   ]);
+  const preselectedMetaIncludedResources = selectUniqueExactCityResourceValues(
+    [...explicitlySelectedMetaNames, ...profileExplicitLocations],
+    includedGeoOptions,
+    profile?.countryCode,
+  );
+  const preselectedMetaExcludedResources = selectUniqueExactCityResourceValues(
+    explicitlySelectedMetaExcludedNames,
+    excludedGeoOptions,
+    profile?.countryCode,
+  );
   const suggestedMetaLanguages = suggestedLanguageOptionValues(languageHints, localeOptions);
   const flexibleSpecOptions = detailedTargetingResults
     .flatMap((result) => result?.results ?? [])
@@ -798,8 +827,8 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].creative.image", options: metaImageOptions, defaultValue: undefined, autoSelectSingle: false, note: "Image hashes returned by the selected Meta Ad Account. Choose an image already uploaded to this account; no image upload is performed during onboarding preflight. Upload missing media to the account before returning to this picker." },
     { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
     { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
-    { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed included locations. Review exact geography before selection." },
-    { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed exclusions. Review exact geography before selection." },
+    { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: preselectedMetaIncludedResources, autoSelectSingle: false, note: "Exact, unique City matches for explicitly selected Business Profile locations in the same country are preselected. Review before creation; ambiguous matches remain unselected." },
+    { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: preselectedMetaExcludedResources, autoSelectSingle: false, note: "Only explicitly selected exclusions with an exact, unique City match in the same country are preselected." }
     { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: suggestedMetaLanguages, autoSelectSingle: false, requiresConfirmation: suggestedMetaLanguages.length > 0, note: `Locale IDs returned by Meta adlocale targeting search. Suggestions come only from explicit Business Profile preferences or website language evidence; country and location are never used to infer a language. ${suggestedMetaLanguages.length ? "Review and confirm the suggested locale before using it." : "No locale is selected; English may be considered as a reviewable starting option when available."}` },
     { fieldPath: "adSets[0].targeting.flexibleSpec", options: flexibleSpecOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-returned interests and behaviors based on reviewed audience themes. Select only relevant, policy-eligible options; demographic/protected categories are not suggested here." },
     { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },

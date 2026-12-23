@@ -81,6 +81,9 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "keywords.matchType").blocking, true);
   assert.equal(fieldByPath(search, "keywords.themes").requirement, "AI_PROPOSABLE");
   assert.equal(fieldByPath(search, "keywords.positive").requirement, "ADVERTISER_REQUIRED");
+  assert.deepEqual(fieldByPath(search, "keywords.positive").value, blueprint.strategy.keywordThemes);
+  assert.equal(fieldByPath(search, "keywords.positive").source, "AI_BLUEPRINT");
+  assert.equal(fieldByPath(search, "keywords.positive").requiresConfirmation, true);
   assert.ok(search.fields.some((item) => item.path === "ad.headlines"));
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
 });

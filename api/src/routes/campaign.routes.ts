@@ -2040,7 +2040,7 @@ function buildMetaCampaignBundleInput(
             creativeConfig,
             ["name"],
             "Meta Creative name",
-        ) ?? `\${adName} Creative`;
+        ) ?? `${adName} Creative`;
     const existingPostId = optionalConfigString(
         creativeConfig,
         ["existingPostId", "existing_post_id"],

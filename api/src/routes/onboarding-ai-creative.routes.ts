@@ -32,6 +32,11 @@ import type {
 } from "../types/ai-creative.types.js";
 import { getGroqRetryDelaySeconds } from "../services/groq-rate-limit.js";
 import { AiModelError } from "../ai/ai-model.adapter.js";
+import {
+  AI_ONBOARDING_CREATIVE_GENERATION_LEASE_MS,
+  canRecoverOnboardingCreativeGeneration,
+  isOnboardingCreativeGenerationLeaseExpired,
+} from "../ai-campaign-setup/onboarding-creative-generation.js";
 
 const router = Router();
 const aiCreativeLimiter = createPerUserAiLimiter({
@@ -308,20 +313,39 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       generationState.lastError,
       generationState.completedAt,
     );
+    const generationLeaseExpired = isOnboardingCreativeGenerationLeaseExpired({
+      status: typeof generationState.status === "string" ? generationState.status : null,
+      startedAt: generationState.startedAt instanceof Date || typeof generationState.startedAt === "string"
+        ? generationState.startedAt
+        : null,
+    });
     if (generationState.status === "FAILED" && retryDelaySeconds === null) {
-      return sendError(res, 409, "AI creative generation has already been attempted for this campaign draft.");
+      return sendError(res, 409, "AI creative generation failed previously. Retry the creative from this draft to create a new preview.");
     }
     if (generationState.status === "FAILED" && retryDelaySeconds !== null && retryDelaySeconds > 0) {
-        res.setHeader("Retry-After", String(retryDelaySeconds));
-        return sendError(
-          res,
-          429,
-          `AI generation is temporarily rate-limited. Retry in approximately ${retryDelaySeconds} seconds.`,
-          "AI_PROVIDER_RATE_LIMITED",
-        );
+      res.setHeader("Retry-After", String(retryDelaySeconds));
+      return sendError(
+        res,
+        429,
+        `AI generation is temporarily rate-limited. Retry in approximately ${retryDelaySeconds} seconds.`,
+        "AI_PROVIDER_RATE_LIMITED",
+      );
     }
-    if (generationState.status === "GENERATING") {
-      return sendError(res, 409, "The single AI creative is already being generated.");
+    if (generationState.status === "GENERATING" && !generationLeaseExpired) {
+      return sendError(res, 409, "The single AI creative is still being generated.");
+    }
+
+    const canRecoverLegacyGeneration = canRecoverOnboardingCreativeGeneration({
+      status: typeof generationState.status === "string" ? generationState.status : null,
+      startedAt: generationState.startedAt instanceof Date || typeof generationState.startedAt === "string"
+        ? generationState.startedAt
+        : null,
+    });
+    if (
+      generationState.status === "SUCCEEDED" &&
+      !canRecoverLegacyGeneration
+    ) {
+      return sendError(res, 409, "The saved creative preview is not available. Reload the draft before retrying.");
     }
 
     if (!currentDraft.blueprint) {
@@ -339,6 +363,23 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         "aiCampaignDraft": { $exists: true, $ne: null },
         $or: [
           { "aiCampaignDraft.creativeGeneration.status": { $exists: false } },
+          // A prior process may have generated the asset but failed before it
+          // could persist aiCreative into the onboarding draft.
+          { "aiCampaignDraft.creativeGeneration.status": "SUCCEEDED" },
+          // Recover an abandoned generation lease, but never pre-empt a fresh
+          // request still working on the same onboarding run.
+          {
+            "aiCampaignDraft.creativeGeneration.status": "GENERATING",
+            $or: [
+              { "aiCampaignDraft.creativeGeneration.startedAt": { $exists: false } },
+              { "aiCampaignDraft.creativeGeneration.startedAt": null },
+              {
+                "aiCampaignDraft.creativeGeneration.startedAt": {
+                  $lte: new Date(startedAt.getTime() - AI_ONBOARDING_CREATIVE_GENERATION_LEASE_MS),
+                },
+              },
+            ],
+          },
           {
             "aiCampaignDraft.creativeGeneration.status": "FAILED",
             "aiCampaignDraft.creativeGeneration.lastError": {

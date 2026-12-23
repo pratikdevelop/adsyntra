@@ -136,3 +136,51 @@ test("flat copy and provider settings cannot leak into an added manual branch", 
   assert.equal(googleOnly.pmax.targetingSuggestions.recommendationOnly, true);
   assert.equal(googleOnly.pmax.businessName, "[Brand Name]");
 });
+
+test("saved AI draft prefill keeps confirmed provider targeting and account bindings editable", () => {
+  const values = {
+    providers: "googleAds,metaAds",
+    googleDraftAccountId: "123-456-7890",
+    googleLocationSuggestions: "Mumbai",
+    googleAudienceSuggestions: "home buyers",
+    googleLanguageSuggestions: "English",
+    googleGeoTargetResources: "geoTargetConstants/21167",
+    googleExcludedGeoTargetResources: "geoTargetConstants/21168",
+    googleLanguageResourceNames: "languageConstants/1000",
+    pmaxAudienceResourceNames: "customers/1234567890/audiences/42",
+    metaDraftAccountId: "987654321",
+    metaLocationSuggestions: "Indore",
+    metaExcludedLocationSuggestions: "Ujjain",
+    metaAudienceSuggestions: "local shoppers",
+    metaLanguageSuggestions: "Hindi",
+    metaCountry: "US",
+    metaRegion: "123",
+    metaExcludedZip: "90210",
+    metaAgeMin: "25",
+    metaAgeMax: "54",
+    metaGender: "WOMEN",
+    metaCustomConversionId: "123456789",
+  };
+  const prefill = templatePrefill(restore(dual, "", values));
+
+  assert.equal(prefill.googleDraftAccountId, values.googleDraftAccountId);
+  assert.equal(prefill.googleLocationSuggestions, values.googleLocationSuggestions);
+  assert.equal(prefill.googleAudienceSuggestions, values.googleAudienceSuggestions);
+  assert.equal(prefill.googleLanguageSuggestions, values.googleLanguageSuggestions);
+  assert.equal(prefill.googleGeoTargetResources, values.googleGeoTargetResources);
+  assert.equal(prefill.googleExcludedGeoTargetResources, values.googleExcludedGeoTargetResources);
+  assert.equal(prefill.googleLanguageResourceNames, values.googleLanguageResourceNames);
+  assert.equal(prefill.googlePmaxAudienceResourceNames, values.pmaxAudienceResourceNames);
+  assert.equal(prefill.metaDraftAccountId, values.metaDraftAccountId);
+  assert.equal(prefill.metaLocationSuggestions, values.metaLocationSuggestions);
+  assert.equal(prefill.metaExcludedLocationSuggestions, values.metaExcludedLocationSuggestions);
+  assert.equal(prefill.metaAudienceSuggestions, values.metaAudienceSuggestions);
+  assert.equal(prefill.metaLanguageSuggestions, values.metaLanguageSuggestions);
+  assert.equal(prefill.metaCountries, values.metaCountry);
+  assert.equal(prefill.metaRegionKeys, values.metaRegion);
+  assert.equal(prefill.metaExcludedZipKeys, values.metaExcludedZip);
+  assert.equal(prefill.metaAgeMin, values.metaAgeMin);
+  assert.equal(prefill.metaAgeMax, values.metaAgeMax);
+  assert.equal(prefill.metaGender, values.metaGender);
+  assert.equal(prefill.metaCustomConversionId, values.metaCustomConversionId);
+});

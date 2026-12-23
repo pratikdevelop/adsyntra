@@ -204,6 +204,7 @@ function buildProfileEvidenceSummary(profile: BusinessProfile): string {
     profile.productPriceRange?.trim() ? `Product/service price range (user-provided, not independently verified): ${profile.productPriceRange.trim()}` : "",
     profile.monthlyAdBudget !== undefined ? `Monthly advertising budget (user-provided): ${profile.monthlyAdBudget} ${profile.currency}` : "",
     profile.targetLocations?.length ? `Preferred campaign target locations (explicitly user-selected): ${profile.targetLocations.slice(0, 8).join(", ").slice(0, 500)}` : "",
+    profile.preferredLanguages?.length ? `Preferred campaign languages (explicitly user-selected): ${profile.preferredLanguages.slice(0, 8).join(", ").slice(0, 300)}` : "",
     profile.landingPageUrl?.trim() ? `Preferred campaign landing page supplied by user: ${profile.landingPageUrl.trim().slice(0, 250)}` : "",
     profile.competitorWebsites?.length ? `Competitor website URLs supplied by user as research references only (not fetched or verified): ${profile.competitorWebsites.slice(0, 3).map((url) => url.slice(0, 180)).join(", ")}` : "",
     profile.websiteUrl?.trim() ? `Website supplied by user: ${profile.websiteUrl.trim().slice(0, 250)}` : "No website URL was provided.",

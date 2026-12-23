@@ -95,6 +95,10 @@ const businessProfileSchema = new Schema<BusinessProfile>(
       type: [{ type: String, trim: true, maxlength: 160 }],
       default: [],
     },
+    preferredLanguages: {
+      type: [{ type: String, trim: true, maxlength: 80 }],
+      default: [],
+    },
     landingPageUrl: {
       type: String,
       trim: true,

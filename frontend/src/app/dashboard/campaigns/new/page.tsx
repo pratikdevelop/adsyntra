@@ -2313,7 +2313,13 @@ function CampaignNavigation() {
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
 
-type SavedAiDraftField = { path: string; value: unknown };
+type SavedAiDraftField = {
+  path: string;
+  value: unknown;
+  source?: string;
+  requiresConfirmation?: boolean;
+  options?: Array<{ value: string; label: string }>;
+};
 type SavedAiProviderDraft = { status?: string; fields?: SavedAiDraftField[] };
 type SavedAiDraftRun = {
   _id?: string;
@@ -2342,12 +2348,56 @@ function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds
   return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
 }
 
+function readSavedAiUserField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
+  const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
+  return field?.source === "USER_INPUT" ? field.value : undefined;
+}
+
+function readSavedAiReviewValues(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): string[] {
+  const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
+  if (!field || field.source === "USER_INPUT") return [];
+  const values = Array.isArray(field.value) ? field.value : field.value == null ? [] : [field.value];
+  return values.flatMap((value) => {
+    if (typeof value === "string") {
+      return [field.options?.find((option) => option.value === value)?.label ?? value];
+    }
+    if (value && typeof value === "object" && "name" in value && typeof value.name === "string") {
+      return [value.name];
+    }
+    return [];
+  }).map((value) => value.trim()).filter(Boolean);
+}
+
 function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown): void {
   if (typeof value === "string" && value.trim()) params.set(key, value.trim());
   else if (typeof value === "number" && Number.isFinite(value)) params.set(key, String(value));
   else if (typeof value === "boolean") params.set(key, String(value));
   else if (Array.isArray(value) && value.every((item) => typeof item === "string") && value.length) {
     params.set(key, value.join("\n"));
+  }
+}
+
+function appendConfirmedMetaLocations(params: URLSearchParams, prefix: string, value: unknown): void {
+  if (!Array.isArray(value)) return;
+  const grouped: Record<"country" | "region" | "city" | "zip", string[]> = {
+    country: [],
+    region: [],
+    city: [],
+    zip: [],
+  };
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const match = /^(country|region|city|zip):([A-Za-z0-9._-]{1,100})$/.exec(item.trim());
+    if (!match) continue;
+    const type = match[1] as keyof typeof grouped;
+    const key = match[2];
+    if (type === "country" && !/^[A-Za-z]{2}$/.test(key)) continue;
+    if (type !== "country" && !/^\d+$/.test(key)) continue;
+    if (type === "city") continue;
+    grouped[type].push(type === "country" ? key.toUpperCase() : key);
+  }
+  for (const [type, keys] of Object.entries(grouped)) {
+    appendAiDraftParam(params, `${prefix}${type[0]?.toUpperCase()}${type.slice(1)}`, [...new Set(keys)]);
   }
 }
 
@@ -2388,6 +2438,17 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
   const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
   const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
+  const confirmedG = (fieldPath: string) => readSavedAiUserField(run, "googleAds", fieldPath);
+  const confirmedM = (fieldPath: string) => readSavedAiUserField(run, "metaAds", fieldPath);
+  appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
+  appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
+  appendAiDraftParam(params, "googleLocationSuggestions", readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"));
+  appendAiDraftParam(params, "googleAudienceSuggestions", readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"));
+  appendAiDraftParam(params, "googleLanguageSuggestions", readSavedAiReviewValues(run, "googleAds", "languages"));
+  appendAiDraftParam(params, "metaLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"));
+  appendAiDraftParam(params, "metaExcludedLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.excludedGeoLocations"));
+  appendAiDraftParam(params, "metaAudienceSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.audienceThemes"));
+  appendAiDraftParam(params, "metaLanguageSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.locales"));
 
   appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
   appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
@@ -2399,6 +2460,11 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleDefaultCpcBid", g("campaign.biddingOptions.cpcBidCeiling") ?? g("adGroup.defaultCpcBidAmount"));
   appendAiDraftParam(params, "googleSearchPartners", g("campaign.networkSettings.targetSearchNetwork"));
   appendAiDraftParam(params, "googleDisplayExpansion", g("campaign.networkSettings.targetContentNetwork"));
+  appendAiDraftParam(params, "googleGeoTargetResources", confirmedG("locations.includedGeoTargetConstants"));
+  appendAiDraftParam(params, "googleExcludedGeoTargetResources", confirmedG("locations.excludedGeoTargetConstants"));
+  appendAiDraftParam(params, "googleLanguageResourceNames", confirmedG("languages"));
+  appendAiDraftParam(params, "googleAdGroupUserLists", confirmedG("adGroup.audienceCriteria"));
+  appendAiDraftParam(params, "pmaxAudienceResourceNames", confirmedG("assetGroups[0].audienceSignals"));
   appendAiDraftParam(params, "googleDailyBudget", usesCustomGoogleBudget ? null : g("budget.amount"));
   appendAiDraftParam(params, "googleCampaignTotalBudget", usesCustomGoogleBudget ? g("budget.amount") : null);
   appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
@@ -2409,7 +2475,6 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
-  appendAiDraftParam(params, "googleAdGroupUserLists", g("adGroup.audienceCriteria"));
   appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl"));
   appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
   appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
@@ -2449,15 +2514,38 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "metaInstagramActorId", m("ads[0].identity.instagramActorId"));
   appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
   appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
+  appendAiDraftParam(params, "metaCustomConversionId", confirmedM("ads[0].measurement.customConversionId"));
   appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
-  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", m("adSets[0].targeting.includedCustomAudiences"));
-  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", m("adSets[0].targeting.excludedCustomAudiences"));
-  appendAiDraftParam(params, "metaPlacementMode", m("adSets[0].placements.mode"));
-  appendAiDraftParam(params, "metaPublisherPlatforms", m("adSets[0].placements.publisherPlatforms"));
-  appendAiDraftParam(params, "metaFacebookPositions", m("adSets[0].placements.facebookPositions"));
-  appendAiDraftParam(params, "metaInstagramPositions", m("adSets[0].placements.instagramPositions"));
-  appendAiDraftParam(params, "metaAudienceNetworkPositions", m("adSets[0].placements.audienceNetworkPositions"));
-  appendAiDraftParam(params, "metaMessengerPositions", m("adSets[0].placements.messengerPositions"));
+  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", confirmedM("adSets[0].targeting.includedCustomAudiences"));
+  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", confirmedM("adSets[0].targeting.excludedCustomAudiences"));
+  appendConfirmedMetaLocations(params, "meta", confirmedM("adSets[0].targeting.includedGeoResourceIds"));
+  appendConfirmedMetaLocations(params, "metaExcluded", confirmedM("adSets[0].targeting.excludedGeoResourceIds"));
+  appendAiDraftParam(params, "metaAgeMin", confirmedM("adSets[0].targeting.ageMin"));
+  appendAiDraftParam(params, "metaAgeMax", confirmedM("adSets[0].targeting.ageMax"));
+  const confirmedGenders = confirmedM("adSets[0].targeting.genders");
+  appendAiDraftParam(params, "metaGender",
+    Array.isArray(confirmedGenders) && confirmedGenders.length === 1
+      ? confirmedGenders[0] === 1 || confirmedGenders[0] === "1" ? "MEN"
+        : confirmedGenders[0] === 2 || confirmedGenders[0] === "2" ? "WOMEN" : "ALL"
+      : "ALL");
+  const confirmedDetailedTargeting = confirmedM("adSets[0].targeting.flexibleSpec");
+  if (Array.isArray(confirmedDetailedTargeting)) {
+    appendAiDraftParam(
+      params,
+      "metaAudienceInterestIds",
+      confirmedDetailedTargeting.flatMap((item) => {
+        if (typeof item !== "string") return [];
+        const match = /^interest:(\d+):/.exec(item);
+        return match ? [match[1]!] : [];
+      }),
+    );
+  }
+  appendAiDraftParam(params, "metaPlacementMode", confirmedM("adSets[0].placements.mode"));
+  appendAiDraftParam(params, "metaPublisherPlatforms", confirmedM("adSets[0].placements.publisherPlatforms"));
+  appendAiDraftParam(params, "metaFacebookPositions", confirmedM("adSets[0].placements.facebookPositions"));
+  appendAiDraftParam(params, "metaInstagramPositions", confirmedM("adSets[0].placements.instagramPositions"));
+  appendAiDraftParam(params, "metaAudienceNetworkPositions", confirmedM("adSets[0].placements.audienceNetworkPositions"));
+  appendAiDraftParam(params, "metaMessengerPositions", confirmedM("adSets[0].placements.messengerPositions"));
   return {
     kind: "legacy",
     params,
@@ -2807,8 +2895,8 @@ function CampaignBuilder({
   ] = useState("");
   const [googleStartDate, setGoogleStartDate] = useState(prefill.googleStartDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
   const [googleEndDate, setGoogleEndDate] = useState(prefill.googleEndDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
-  const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState("");
-  const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState("");
+  const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState(prefill.googleGeoTargetResources);
+  const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState(prefill.googleExcludedGeoTargetResources);
   const [googleLocationTargetMode, setGoogleLocationTargetMode] =
     useState<"INCLUDE" | "EXCLUDE">("INCLUDE");
   const [googleProximityTargets, setGoogleProximityTargets] = useState<GoogleAdsProximityTargetInput[]>([]);
@@ -2830,7 +2918,7 @@ function CampaignBuilder({
   const [
     metaCustomConversionId,
     setMetaCustomConversionId,
-  ] = useState("");
+  ] = useState(prefill.metaCustomConversionId);
 
   const [
     metaCustomConversionsLoading,
@@ -2933,24 +3021,24 @@ function CampaignBuilder({
   );
   const [metaBidAmount, setMetaBidAmount] = useState(prefill.metaBidAmount || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
   const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
-  const [metaCountries, setMetaCountries] = useState("");
-  const [metaRegionKeys, setMetaRegionKeys] = useState("");
+  const [metaCountries, setMetaCountries] = useState(prefill.metaCountries);
+  const [metaRegionKeys, setMetaRegionKeys] = useState(prefill.metaRegionKeys);
   const [metaCityKeys, setMetaCityKeys] = useState("");
-  const [metaZipKeys, setMetaZipKeys] = useState("");
+  const [metaZipKeys, setMetaZipKeys] = useState(prefill.metaZipKeys);
   const [metaCityRadius, setMetaCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaCityRadius);
   const [metaCityDistanceUnit, setMetaCityDistanceUnit] = useState<
     "kilometer" | "mile"
   >("kilometer");
-  const [metaExcludedCountries, setMetaExcludedCountries] = useState("");
-  const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState("");
+  const [metaExcludedCountries, setMetaExcludedCountries] = useState(prefill.metaExcludedCountries);
+  const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState(prefill.metaExcludedRegionKeys);
   const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState("");
-  const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState("");
+  const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState(prefill.metaExcludedZipKeys);
   const [metaExcludedCityRadius, setMetaExcludedCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaExcludedCityRadius);
   const [metaExcludedCityDistanceUnit, setMetaExcludedCityDistanceUnit] =
     useState<"kilometer" | "mile">("kilometer");
-  const [metaAgeMin, setMetaAgeMin] = useState("18");
-  const [metaAgeMax, setMetaAgeMax] = useState("65");
-  const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">("ALL");
+  const [metaAgeMin, setMetaAgeMin] = useState(prefill.metaAgeMin || "18");
+  const [metaAgeMax, setMetaAgeMax] = useState(prefill.metaAgeMax || "65");
+  const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">(prefill.metaGender);
   const [metaSpecialAdCategories, setMetaSpecialAdCategories] = useState<
     string[]
   >([]);
@@ -2980,7 +3068,7 @@ function CampaignBuilder({
   const [metaAudienceNetworkPositions, setMetaAudienceNetworkPositions] =
     useState<string[]>(prefill.metaAudienceNetworkPositions.length ? prefill.metaAudienceNetworkPositions : ["classic", "rewarded_video"]);
   const [metaAudienceInterestIds, setMetaAudienceInterestIds] =
-    useState("");
+    useState(prefill.metaAudienceInterestIds);
   const [metaIncludedCustomAudienceIds, setMetaIncludedCustomAudienceIds] =
     useState(prefill.metaIncludedCustomAudienceIds);
   const [metaExcludedCustomAudienceIds, setMetaExcludedCustomAudienceIds] =
@@ -3019,7 +3107,7 @@ function CampaignBuilder({
   const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState<string>("");
   const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmaxSearchThemes || prefill.pmax?.searchThemes.join("\n") || "");
   const [pmaxAudienceResourceNames, setPmaxAudienceResourceNames] =
-    useState("");
+    useState(prefill.googlePmaxAudienceResourceNames);
   const [
     googleDemandGenAudienceResources,
     setGoogleDemandGenAudienceResources,
@@ -3334,6 +3422,15 @@ function CampaignBuilder({
     useState<CreativeAspectRatio>(prefill.googleCreativeAspectRatio);
   const campaignTemplateName = prefill.templateName;
   const creativeBriefFromTemplate = Boolean(prefill.creativePrompt);
+  const reviewableAiRecommendations = [
+    ["Google Ads location proposals", prefill.googleLocationSuggestions],
+    ["Google Ads audience proposals", prefill.googleAudienceSuggestions],
+    ["Google Ads language proposals", prefill.googleLanguageSuggestions],
+    ["Meta location proposals", prefill.metaLocationSuggestions],
+    ["Meta location exclusions to review", prefill.metaExcludedLocationSuggestions],
+    ["Meta audience proposals", prefill.metaAudienceSuggestions],
+    ["Meta language proposals", prefill.metaLanguageSuggestions],
+  ].filter(([, value]) => Boolean(value));
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
@@ -3947,6 +4044,9 @@ function CampaignBuilder({
         setMetaCustomConversionOptions(
           result.customConversions ?? [],
         );
+        if (result.customConversions?.some((conversion) => conversion.id === prefill.metaCustomConversionId)) {
+          setMetaCustomConversionId(prefill.metaCustomConversionId);
+        }
       } catch (error) {
         if (cancelled) return;
 
@@ -3976,6 +4076,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     getToken,
+    prefill.metaCustomConversionId,
   ]);
   // Only local drafts remain in browser storage. Live campaign rows always
   // come from the authenticated backend listing endpoint.
@@ -6096,6 +6197,13 @@ function CampaignBuilder({
 
         if (languages.status === "fulfilled") {
           setGoogleLanguageOptions(languages.value);
+          const confirmedLanguageResources = new Set(
+            prefill.googleLanguageResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setGoogleLanguageResources(languages.value.filter((option) => {
+            const resourceName = getGoogleLookupResourceName(option, "languageConstants");
+            return Boolean(resourceName && confirmedLanguageResources.has(resourceName));
+          }));
         } else {
           setGoogleLanguageOptions([]);
           setGoogleLanguageError(
@@ -6107,6 +6215,15 @@ function CampaignBuilder({
 
         if (audiences.status === "fulfilled") {
           setGoogleAudienceOptions(audiences.value);
+          const confirmedAudienceResources = new Set(
+            prefill.googlePmaxAudienceResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setPmaxAudienceResourceNames(audiences.value
+            .map((option) => getGoogleLookupResourceName(option))
+            .filter((resourceName): resourceName is string =>
+              Boolean(resourceName && confirmedAudienceResources.has(resourceName)),
+            )
+            .join("\n"));
         } else {
           setGoogleAudienceOptions([]);
           setGoogleAudienceError(audiences.reason instanceof Error ? audiences.reason.message : "Unable to load Google Ads Audiences.");
@@ -6137,6 +6254,15 @@ function CampaignBuilder({
 
         if (userLists.status === "fulfilled") {
           setGoogleUserListOptions(userLists.value);
+          const confirmedUserLists = new Set(
+            prefill.googleAdGroupUserLists.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setGoogleAdGroupUserLists(userLists.value
+            .map((option) => getGoogleLookupResourceName(option))
+            .filter((resourceName): resourceName is string =>
+              Boolean(resourceName && confirmedUserLists.has(resourceName)),
+            )
+            .join("\n"));
         } else {
           setGoogleUserListOptions([]);
           setGoogleUserListError(
@@ -6190,7 +6316,7 @@ function CampaignBuilder({
     return () => {
       cancelled = true;
     };
-  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId]);
+  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId, prefill.googleLanguageResourceNames]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -6226,7 +6352,14 @@ function CampaignBuilder({
         ]);
         if (cancelled) return;
         const [custom, saved] = results;
-        if (custom.status === "fulfilled") setMetaCustomAudienceOptions(custom.value);
+        if (custom.status === "fulfilled") {
+          setMetaCustomAudienceOptions(custom.value);
+          const accountAudienceIds = new Set(custom.value.map(getMetaLookupId).filter(Boolean));
+          const included = prefill.metaIncludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).filter((value) => accountAudienceIds.has(value));
+          const excluded = prefill.metaExcludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).filter((value) => accountAudienceIds.has(value));
+          setMetaIncludedCustomAudienceIds(included.join("\n"));
+          setMetaExcludedCustomAudienceIds(excluded.join("\n"));
+        }
         else setMetaAudienceError(custom.reason instanceof Error ? custom.reason.message : "Unable to load Meta Custom Audiences.");
         if (saved.status === "fulfilled") setMetaSavedAudienceOptions(saved.value);
         else setMetaAudienceError((current) => current || (saved.reason instanceof Error ? saved.reason.message : "Unable to load Meta Saved Audiences."));
@@ -6238,7 +6371,7 @@ function CampaignBuilder({
     };
     void loadMetaAudiences();
     return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId]);
+  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId, prefill.metaIncludedCustomAudienceIds, prefill.metaExcludedCustomAudienceIds]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -6977,6 +7110,26 @@ function CampaignBuilder({
       setError(
         "Select an active advertising account for every chosen platform.",
       );
+      return false;
+    }
+    if (
+      isOnboardingAiDraft &&
+      selectedPlatforms.includes("googleAds") &&
+      prefill.googleDraftAccountId &&
+      normalizeGoogleCustomerId(prefill.googleDraftAccountId) !==
+        normalizeGoogleCustomerId(connections.googleAds.selectedAccountId ?? "")
+    ) {
+      setError("The selected Google Ads account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
+      return false;
+    }
+    if (
+      isOnboardingAiDraft &&
+      selectedPlatforms.includes("metaAds") &&
+      prefill.metaDraftAccountId &&
+      prefill.metaDraftAccountId.replace(/\D/g, "") !==
+        String(connections.metaAds.selectedAccountId ?? "").replace(/\D/g, "")
+    ) {
+      setError("The selected Meta Ad Account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
       return false;
     }
     if (!campaignName.trim()) {
@@ -13958,6 +14111,22 @@ function CampaignBuilder({
           </p>
         </div>
       </Paper>
+
+      {isOnboardingAiDraft && reviewableAiRecommendations.length > 0 && (
+        <Alert severity="info" sx={{ mt: 2, borderRadius: 2 }}>
+          <p className="font-semibold">Saved AI recommendations to review</p>
+          <p className="mt-1 text-sm">
+            These proposals are not active targeting. Confirm locations and account-owned resources through the provider controls before using them.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            {reviewableAiRecommendations.map(([label, value]) => (
+              <li key={label}>
+                <strong>{label}:</strong> {String(value).split(/[\n,]+/).filter(Boolean).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
 
       {campaignAssetSelectionNotice && (
         <Alert

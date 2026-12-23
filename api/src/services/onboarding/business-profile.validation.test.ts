@@ -41,6 +41,7 @@ test("normalizes optional campaign planning details", () => {
     productPriceRange: "  ₹5,000–₹25,000  ",
     monthlyAdBudget: 12500.5,
     targetLocations: ["Indore", "Ujjain", " indore "],
+    preferredLanguages: ["English", "Hindi", " english "],
     landingPageUrl: "https://example.com/summer",
     competitorWebsites: ["https://competitor.example", "https://other.example/"],
   });
@@ -49,6 +50,7 @@ test("normalizes optional campaign planning details", () => {
   assert.equal(result.productPriceRange, "₹5,000–₹25,000");
   assert.equal(result.monthlyAdBudget, 12500.5);
   assert.deepEqual(result.targetLocations, ["Indore", "Ujjain"]);
+  assert.deepEqual(result.preferredLanguages, ["English", "Hindi"]);
   assert.equal(result.landingPageUrl, "https://example.com/summer");
   assert.deepEqual(result.competitorWebsites, [
     "https://competitor.example/",
@@ -78,6 +80,7 @@ test("preserves campaign planning details across partial profile updates", () =>
     productPriceRange: "₹5,000–₹25,000",
     monthlyAdBudget: 12500,
     targetLocations: ["Indore", "Ujjain"],
+    preferredLanguages: ["English", "Hindi"],
     landingPageUrl: "https://example.com/summer",
     competitorWebsites: ["https://competitor.example"],
   });
@@ -86,6 +89,7 @@ test("preserves campaign planning details across partial profile updates", () =>
   assert.equal(updated.brandName, "Example Home");
   assert.equal(updated.monthlyAdBudget, 12500);
   assert.deepEqual(updated.targetLocations, ["Indore", "Ujjain"]);
+  assert.deepEqual(updated.preferredLanguages, ["English", "Hindi"]);
   assert.deepEqual(updated.competitorWebsites, ["https://competitor.example/"]);
 });
 

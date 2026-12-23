@@ -890,9 +890,9 @@ test("Demand Gen format requires only its matching provider-owned creative asset
   assert.equal(landscape.appliesWhen?.equals, "MULTI_ASSET");
   assert.equal(square.required, true);
   assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
-  assert.equal(video.required, true);
+  assert.equal(video.required, false);
   assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
-  assert.equal(carousel.required, true);
+  assert.equal(carousel.required, false);
   assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
 });
 
@@ -1149,7 +1149,8 @@ test("Meta manual placement draft only exposes the v26.0 prerequisite allowlist"
   );
   assert.equal(draft.fields.some((item) => item.path.includes("threadsPositions")), false);
   assert.equal(draft.fields.some((item) => item.path.includes("whatsappPositions")), false);
-  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("explore_home"), true);
+  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("ig_search"), true);
+  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("explore_home"), false);
 });
 
 test("Meta Ad Set schedule requires an end later than the start", () => {

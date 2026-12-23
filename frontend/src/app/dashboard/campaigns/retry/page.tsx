@@ -56,7 +56,16 @@ export default function CampaignRetryPage() {
   }, []);
 
   useEffect(() => {
-    if (!campaignId || !isLoaded || !isSignedIn) return;
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setLoading(false);
+      return;
+    }
+    if (!campaignId) {
+      setLoading(false);
+      setError("A campaign recovery link is required. Open recovery from the saved campaign.");
+      return;
+    }
     const controller = new AbortController();
     async function load() {
       setLoading(true);

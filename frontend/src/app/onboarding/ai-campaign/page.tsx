@@ -255,6 +255,55 @@ function profileDescription(profile: BusinessProfile): string {
   return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
 }
 
+interface BudgetSuggestion {
+  currencyCode: string;
+  monthlyMinimum: number;
+  monthlyMaximum: number;
+  source: "USER_INPUT" | "STARTER_ESTIMATE";
+}
+
+function getBudgetSuggestion(profile: BusinessProfile): BudgetSuggestion | null {
+  const currencyCode = profile.currency?.trim().toUpperCase();
+  if (!currencyCode) return null;
+
+  const suppliedMonthlyBudget = Number(profile.monthlyAdBudget);
+  if (Number.isFinite(suppliedMonthlyBudget) && suppliedMonthlyBudget > 0) {
+    return {
+      currencyCode,
+      monthlyMinimum: suppliedMonthlyBudget,
+      monthlyMaximum: suppliedMonthlyBudget,
+      source: "USER_INPUT",
+    };
+  }
+
+  const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
+    /e-?commerce|online store|retail/i.test(profile.industry?.label ?? "") ||
+    /e-?commerce|online store/i.test(profile.description ?? "");
+  const ranges: Record<string, { minimum: number; maximum: number }> = currencyCode === "USD"
+    ? { ONLINE: { minimum: 300, maximum: 600 }, OTHER: { minimum: 150, maximum: 300 } }
+    : currencyCode === "INR"
+      ? { ONLINE: { minimum: 15_000, maximum: 30_000 }, OTHER: { minimum: 7_500, maximum: 15_000 } }
+      : {};
+
+  const range = ranges[onlineRetail ? "ONLINE" : "OTHER"];
+  if (!range) return null;
+
+  return {
+    currencyCode,
+    monthlyMinimum: range.minimum,
+    monthlyMaximum: range.maximum,
+    source: "STARTER_ESTIMATE",
+  };
+}
+
+function formatBudgetAmount(amount: number, currencyCode: string): string {
+  return new Intl.NumberFormat(currencyCode === "INR" ? "en-IN" : "en-US", {
+    style: "currency",
+    currency: currencyCode,
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
 export default function OnboardingAiCampaignPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
@@ -978,8 +1027,45 @@ export default function OnboardingAiCampaignPage() {
                 ) : <p className="mt-2 text-xs leading-5 text-amber-900">Review all suggested objectives, audience, geography and creative claims before using this draft.</p>}
                 {blueprint.review.warnings?.length ? <p className="mt-2 text-xs leading-5 text-amber-900">{blueprint.review.warnings.slice(0, 4).join(" ")}</p> : null}
               </div>
+              {profile && (() => {
+                const budget = getBudgetSuggestion(profile);
+                if (!budget) return null;
+                const dailyMinimum = budget.monthlyMinimum / 30.4;
+                const dailyMaximum = budget.monthlyMaximum / 30.4;
+                const isRange = budget.monthlyMinimum !== budget.monthlyMaximum;
+                return (
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-blue-700">
+                          {budget.source === "USER_INPUT" ? "Your monthly budget" : "Suggested starter test budget"}
+                        </p>
+                        <p className="mt-1 text-lg font-bold text-slate-950">
+                          {formatBudgetAmount(budget.monthlyMinimum, budget.currencyCode)}
+                          {isRange ? ` – ${formatBudgetAmount(budget.monthlyMaximum, budget.currencyCode)}` : ""}
+                          <span className="ml-1 text-xs font-medium text-slate-500">/ month</span>
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Approx. {formatBudgetAmount(dailyMinimum, budget.currencyCode)}
+                          {isRange ? ` – ${formatBudgetAmount(dailyMaximum, budget.currencyCode)}` : ""}
+                          {" / day"}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-blue-800">
+                        {budget.source === "USER_INPUT" ? "Based on your input" : "Planning estimate"}
+                      </span>
+                    </div>
+                    <p className="mt-3 text-[11px] leading-5 text-slate-600">
+                      {budget.source === "USER_INPUT"
+                        ? "This uses the monthly amount you entered in Business Profile."
+                        : "For an online store, use this as a modest initial testing range—not a performance guarantee. Start with the lower end and review results before scaling."}
+                      {" "}This is a planning suggestion in your selected currency. The connected ad account currency must be verified separately; no provider budget or spend is set automatically. Confirm the amount in Campaign Creation before publishing.
+                    </p>
+                  </div>
+                );
+              })()}
               <div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-                Budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Currency: {blueprint.campaignDefaults.currencyCode || "Waiting for real account currency"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}
+                Configured campaign budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set — advertiser confirmation required" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Provider currency: {blueprint.campaignDefaults.currencyCode || "Waiting for connected account currency"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}
               </div>
             </div>
           )}

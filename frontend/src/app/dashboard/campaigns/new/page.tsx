@@ -21189,6 +21189,13 @@ function CampaignBuilder({
                         setMetaInstagramActorId(
                           nextPage?.instagram_business_account?.id ?? "",
                         );
+                        setMetaExistingPostId("");
+                        setMetaPagePostOptions([]);
+                        setMetaPagePostsNextCursor(null);
+                        setMetaPagePostsError("");
+                        if (metaUseExistingPagePost && nextPageId) {
+                          void loadMetaPagePosts(nextPageId);
+                        }
                         clearPreview();
                       }}
                       disabled={metaPagesLoading || metaPageOptions.length === 0}
@@ -21258,7 +21265,108 @@ function CampaignBuilder({
                       </button>
                     )}
                   </div>
-                  <div>
+                  <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={metaUseExistingPagePost}
+                        disabled={!metaPageId || metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE"}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setMetaUseExistingPagePost(checked);
+                          setMetaExistingPostId("");
+                          setMetaPagePostOptions([]);
+                          setMetaPagePostsNextCursor(null);
+                          setMetaPagePostsError("");
+                          if (checked && metaPageId) void loadMetaPagePosts(metaPageId);
+                          clearPreview();
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                      />
+                      <span>Use an existing published Facebook Page post as the ad creative</span>
+                    </label>
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      Select one of the posts published by this Page. Meta will use the post's existing copy, media and link. This option is currently available for Single Image + Website creatives.
+                    </p>
+                    {metaUseExistingPagePost && (
+                      <div className="mt-3 space-y-2">
+                        <label className={labelClass}>Published Page post *</label>
+                        <select
+                          value={metaExistingPostId}
+                          onChange={(event) => {
+                            setMetaExistingPostId(event.target.value);
+                            clearPreview();
+                          }}
+                          disabled={metaPagePostsLoading || metaPagePostOptions.length === 0}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            {metaPagePostsLoading
+                              ? "Loading published Page posts..."
+                              : metaPagePostOptions.length
+                                ? "Select a published post"
+                                : "No published posts loaded"}
+                          </option>
+                          {metaPagePostOptions.map((post) => {
+                            const created = post.createdTime
+                              ? new Date(post.createdTime).toLocaleString()
+                              : "Date not returned";
+                            const summary = post.message.trim().replace(/\s+/g, " ").slice(0, 110);
+                            return (
+                              <option key={post.id} value={post.id}>
+                                {created} · {summary || "Post without text"} · {post.id}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        {metaPagePostsError && (
+                          <div className="space-y-1">
+                            <p className="text-xs text-red-600">{metaPagePostsError}</p>
+                            <button
+                              type="button"
+                              onClick={() => void loadMetaPagePosts(metaPageId)}
+                              disabled={metaPagePostsLoading}
+                              className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                            >
+                              Retry post lookup
+                            </button>
+                          </div>
+                        )}
+                        {metaExistingPostId && (() => {
+                          const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
+                          return selectedPost ? (
+                            <div className="rounded-lg border border-slate-200 bg-white p-3">
+                              <p className="text-xs font-semibold text-slate-800">Selected Page post</p>
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                                {selectedPost.message || "This post has no text. Meta will use its published content."}
+                              </p>
+                              {selectedPost.permalinkUrl && (
+                                <a
+                                  href={selectedPost.permalinkUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 inline-block text-xs font-semibold text-blue-700 hover:underline"
+                                >
+                                  View original Facebook post
+                                </a>
+                              )}
+                            </div>
+                          ) : null;
+                        })()}
+                        {metaPagePostsNextCursor && (
+                          <button
+                            type="button"
+                            onClick={() => void loadMetaPagePosts(metaPageId, metaPagePostsNextCursor ?? undefined)}
+                            disabled={metaPagePostsLoading}
+                            className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                          >
+                            {metaPagePostsLoading ? "Loading..." : "Load more Page posts"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                                    <div>
                     <label className={labelClass}>
                       Linked Instagram Professional Account (optional)
                     </label>
@@ -21289,27 +21397,29 @@ function CampaignBuilder({
                     </p>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className={labelClass}>Primary Text *</label>
+                    <label className={labelClass}>Primary Text {metaUseExistingPagePost ? "(from published Page post)" : "*"}</label>
                     <textarea
                       rows={4}
                       value={metaPrimaryText}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaPrimaryText(e.target.value);
                         clearPreview();
                       }}
-                      placeholder="Write the main message users will see in the ad..."
+                      placeholder={metaUseExistingPagePost ? "Meta will use the post's published copy." : "Write the main message users will see in the ad..."}
                       className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>{metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
+                    <label className={labelClass}>{metaUseExistingPagePost ? "Ad Headline (from published Page post)" : metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
                     <input
                       value={metaAdHeadline}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdHeadline(e.target.value);
                         clearPreview();
                       }}
-                      placeholder="A short compelling headline"
+                      placeholder={metaUseExistingPagePost ? "Meta will use the post's published headline." : "A short compelling headline"}
                       className={inputClass}
                     />
                   </div>
@@ -21319,6 +21429,7 @@ function CampaignBuilder({
                     </label>
                     <input
                       value={metaAdDescription}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdDescription(e.target.value);
                         clearPreview();
@@ -21371,7 +21482,7 @@ function CampaignBuilder({
                       </select>
                     </div>
                   )}
-                  {!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
+                  {!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
                     <div>
                       <label className={labelClass}>
                         Creative Image (Asset Library or HTTPS URL) *

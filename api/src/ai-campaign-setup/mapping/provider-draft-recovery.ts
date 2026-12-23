@@ -16,7 +16,7 @@ export function selectUniqueExactCityResourceValues(
 ): string[] {
   const country = String(countryCode ?? "").trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(country)) return [];
-  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
   const selected: string[] = [];
   for (const requestedName of locationNames) {
     const expected = normalize(requestedName);

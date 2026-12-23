@@ -358,17 +358,33 @@ function applyMetaDraftRecommendations(
   dailyBudget: number | undefined,
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {
-    "campaign.budgetMode": "CAMPAIGN_DAILY",
     "adSets[0].placements.mode": "AUTOMATIC",
     "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
   };
+  const budgetModeField = draft.fields.find((item) => item.path === "campaign.budgetMode");
+  const allowedBudgetModes = budgetModeField?.constraints?.acceptedValues ?? [];
+  const existingBudgetMode = budgetModeField?.source === "USER_INPUT" && typeof budgetModeField.value === "string"
+    ? budgetModeField.value
+    : undefined;
+  const budgetMode = existingBudgetMode && allowedBudgetModes.includes(existingBudgetMode)
+    ? existingBudgetMode
+    : allowedBudgetModes.includes("CAMPAIGN_DAILY")
+      ? "CAMPAIGN_DAILY"
+      : allowedBudgetModes.includes("AD_SET_DAILY")
+        ? "AD_SET_DAILY"
+        : undefined;
+  if (budgetMode) defaults["campaign.budgetMode"] = budgetMode;
+  if (dailyBudget !== undefined) {
+    if (budgetMode === "CAMPAIGN_DAILY") defaults["campaign.dailyBudgetAmount"] = dailyBudget;
+    if (budgetMode === "AD_SET_DAILY") defaults["adSets[0].dailyBudgetAmount"] = dailyBudget;
+  }
+
   const bidStrategyField = draft.fields.find((item) => item.path === "adSets[0].bidStrategy");
   const allowedBidStrategies = bidStrategyField?.constraints?.acceptedValues ?? [];
   const bidStrategy = allowedBidStrategies.includes("LOWEST_COST_WITHOUT_CAP")
     ? "LOWEST_COST_WITHOUT_CAP"
     : allowedBidStrategies[0];
   if (bidStrategy) defaults["adSets[0].bidStrategy"] = bidStrategy;
-  if (dailyBudget !== undefined) defaults["campaign.dailyBudgetAmount"] = dailyBudget;
   return applyProviderDraftRecommendations(draft, defaults);
 }
 

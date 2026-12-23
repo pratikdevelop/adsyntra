@@ -25,9 +25,10 @@ import CableOutlinedIcon from "@mui/icons-material/CableOutlined";
 import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
+import StorefrontRoundedIcon from "@mui/icons-material/StorefrontRounded";
 import { authenticatedApiRequest } from "@/lib/api";
 
-type SectionKey = "general" | "notifications" | "workspace" | "privacy";
+type SectionKey = "general" | "business" | "notifications" | "workspace" | "privacy";
 type UserSettings = {
   appearance: { theme: "system" | "light" | "dark" };
   localization: {
@@ -42,7 +43,46 @@ type UserSettings = {
   };
 };
 
+type BusinessProfile = {
+  businessName: string;
+  brandName?: string;
+  industry: { code: string; label: string };
+  businessModel: "STORE_FRONT" | "SERVICE_AREA" | "HYBRID" | "ONLINE_ONLY";
+  websiteUrl?: string;
+  landingPageUrl?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations: string[];
+  preferredLanguages: string[];
+  businessEmail: string;
+  phoneE164?: string;
+  countryCode: string;
+  timezone: string;
+  currency: string;
+  description?: string;
+  serviceAreas: string[];
+  address?: {
+    line1: string;
+    line2?: string;
+    locality: string;
+    administrativeArea?: string;
+    postalCode?: string;
+    countryCode: string;
+  };
+  marketingContext?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+  };
+};
+
 type ApiResponse = { success: boolean; message?: string; settings: UserSettings };
+type BusinessProfileApiResponse = {
+  success: boolean;
+  message?: string;
+  profile?: BusinessProfile | null;
+};
 type ToastState = { open: boolean; message: string; severity: "success" | "error" | "info" };
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -51,8 +91,35 @@ const DEFAULT_SETTINGS: UserSettings = {
   dashboard: { defaultDateRange: "30d", defaultProvider: "lastUsed", defaultLandingPage: "overview" },
 };
 
+const EMPTY_BUSINESS_PROFILE: BusinessProfile = {
+  businessName: "",
+  brandName: "",
+  industry: { code: "", label: "" },
+  businessModel: "ONLINE_ONLY",
+  websiteUrl: "",
+  landingPageUrl: "",
+  productPriceRange: "",
+  monthlyAdBudget: undefined,
+  targetLocations: [],
+  preferredLanguages: [],
+  businessEmail: "",
+  phoneE164: "",
+  countryCode: "IN",
+  timezone: "Asia/Kolkata",
+  currency: "INR",
+  description: "",
+  serviceAreas: [],
+  marketingContext: {
+    productOrService: "",
+    targetCustomer: "",
+    differentiator: "",
+    workflow: "",
+  },
+};
+
 const SECTIONS: Array<{ key: SectionKey; label: string; description: string; icon: typeof GeneralSettingsIcon }> = [
   { key: "general", label: "General", description: "Appearance & regional preferences", icon: GeneralSettingsIcon },
+  { key: "business", label: "Business", description: "Brand, website & advertising context", icon: StorefrontRoundedIcon },
   { key: "workspace", label: "Workspace", description: "Dashboard defaults", icon: DashboardCustomizeRoundedIcon },
   { key: "notifications", label: "Notifications", description: "Alerts and product updates", icon: NotificationsNoneRoundedIcon },
   { key: "privacy", label: "Data & privacy", description: "Your information and account data", icon: PrivacyTipOutlinedIcon },
@@ -75,8 +142,11 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState<SectionKey>("general");
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [savedSettings, setSavedSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(EMPTY_BUSINESS_PROFILE);
+  const [savedBusinessProfile, setSavedBusinessProfile] = useState<BusinessProfile>(EMPTY_BUSINESS_PROFILE);
+  const [hasBusinessProfile, setHasBusinessProfile] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [savingSection, setSavingSection] = useState<"general" | "workspace" | null>(null);
+  const [savingSection, setSavingSection] = useState<"general" | "business" | "workspace" | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>({ open: false, message: "", severity: "success" });
 
@@ -91,10 +161,35 @@ export default function SettingsPage() {
     try {
       const token = await getToken();
       if (!token) throw new Error("Your session has expired. Please sign in again.");
-      const response = await authenticatedApiRequest("/api/user-settings", token) as ApiResponse;
-      if (!response?.success || !response.settings) throw new Error("The settings service returned an invalid response.");
-      setSettings(response.settings);
-      setSavedSettings(response.settings);
+      const [settingsResponse, businessResponse] = await Promise.all([
+        authenticatedApiRequest("/api/user-settings", token) as Promise<ApiResponse>,
+        authenticatedApiRequest("/api/onboarding/business-profile", token) as Promise<BusinessProfileApiResponse>,
+      ]);
+      if (!settingsResponse?.success || !settingsResponse.settings) throw new Error("The settings service returned an invalid response.");
+      setSettings(settingsResponse.settings);
+      setSavedSettings(settingsResponse.settings);
+
+      if (businessResponse?.success && businessResponse.profile) {
+        const profile = {
+          ...EMPTY_BUSINESS_PROFILE,
+          ...businessResponse.profile,
+          industry: businessResponse.profile.industry ?? EMPTY_BUSINESS_PROFILE.industry,
+          targetLocations: businessResponse.profile.targetLocations ?? [],
+          preferredLanguages: businessResponse.profile.preferredLanguages ?? [],
+          serviceAreas: businessResponse.profile.serviceAreas ?? [],
+          marketingContext: {
+            ...EMPTY_BUSINESS_PROFILE.marketingContext,
+            ...(businessResponse.profile.marketingContext ?? {}),
+          },
+        };
+        setBusinessProfile(profile);
+        setSavedBusinessProfile(profile);
+        setHasBusinessProfile(true);
+      } else {
+        setBusinessProfile(EMPTY_BUSINESS_PROFILE);
+        setSavedBusinessProfile(EMPTY_BUSINESS_PROFILE);
+        setHasBusinessProfile(false);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to load your settings.";
       setLoadError(message);
@@ -126,14 +221,54 @@ export default function SettingsPage() {
 
   const sectionDirty = useMemo(() => ({
     general: JSON.stringify({ appearance: settings.appearance, localization: settings.localization }) !== JSON.stringify({ appearance: savedSettings.appearance, localization: savedSettings.localization }),
+    business: JSON.stringify(businessProfile) !== JSON.stringify(savedBusinessProfile),
     workspace: JSON.stringify(settings.dashboard) !== JSON.stringify(savedSettings.dashboard),
-  }), [settings, savedSettings]);
+  }), [settings, savedSettings, businessProfile, savedBusinessProfile]);
 
-  const saveSection = async (section: "general" | "workspace") => {
+  const saveSection = async (section: "general" | "business" | "workspace") => {
     setSavingSection(section);
     try {
       const token = await getToken();
       if (!token) throw new Error("Your session has expired. Please sign in again.");
+      if (section === "business") {
+        const payload = {
+          ...businessProfile,
+          monthlyAdBudget: businessProfile.monthlyAdBudget === undefined || Number.isNaN(businessProfile.monthlyAdBudget)
+            ? null
+            : businessProfile.monthlyAdBudget,
+          brandName: businessProfile.brandName?.trim() || null,
+          websiteUrl: businessProfile.websiteUrl?.trim() || null,
+          landingPageUrl: businessProfile.landingPageUrl?.trim() || null,
+          productPriceRange: businessProfile.productPriceRange?.trim() || null,
+          phoneE164: businessProfile.phoneE164?.trim() || null,
+          description: businessProfile.description?.trim() || null,
+        };
+        const response = await authenticatedApiRequest("/api/onboarding/business-profile", token, {
+          method: hasBusinessProfile ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        }) as BusinessProfileApiResponse;
+        if (!response?.success || !response.profile) {
+          throw new Error(response?.message || "The business profile could not be saved.");
+        }
+        const profile = {
+          ...EMPTY_BUSINESS_PROFILE,
+          ...response.profile,
+          industry: response.profile.industry ?? EMPTY_BUSINESS_PROFILE.industry,
+          targetLocations: response.profile.targetLocations ?? [],
+          preferredLanguages: response.profile.preferredLanguages ?? [],
+          serviceAreas: response.profile.serviceAreas ?? [],
+          marketingContext: {
+            ...EMPTY_BUSINESS_PROFILE.marketingContext,
+            ...(response.profile.marketingContext ?? {}),
+          },
+        };
+        setBusinessProfile(profile);
+        setSavedBusinessProfile(profile);
+        setHasBusinessProfile(true);
+        showToast(response.message || "Business profile saved.", "success");
+        return;
+      }
+
       const payload = section === "general"
         ? { appearance: settings.appearance, localization: settings.localization }
         : { dashboard: settings.dashboard };
@@ -167,13 +302,67 @@ export default function SettingsPage() {
     setSettings((current) => ({ ...current, dashboard: { ...current.dashboard, [key]: value } }));
   };
 
-  const discardSection = (section: "general" | "workspace") => {
+  const updateBusinessProfile = <K extends keyof BusinessProfile>(key: K, value: BusinessProfile[K]) => {
+    setBusinessProfile((current) => {
+      const next = { ...current, [key]: value };
+      if (key === "countryCode" && current.address) {
+        next.address = {
+          ...current.address,
+          countryCode: String(value).toUpperCase(),
+        };
+      }
+      return next;
+    });
+  };
+
+  const updateBusinessMarketingContext = (
+    key: "productOrService" | "targetCustomer" | "differentiator" | "workflow",
+    value: string,
+  ) => {
+    setBusinessProfile((current) => ({
+      ...current,
+      marketingContext: {
+        ...EMPTY_BUSINESS_PROFILE.marketingContext,
+        ...(current.marketingContext ?? {}),
+        [key]: value,
+      },
+    }));
+  };
+
+  const updateBusinessAddress = (
+    key: "line1" | "line2" | "locality" | "administrativeArea" | "postalCode",
+    value: string,
+  ) => {
+    setBusinessProfile((current) => ({
+      ...current,
+      address: {
+        line1: current.address?.line1 ?? "",
+        line2: current.address?.line2,
+        locality: current.address?.locality ?? "",
+        administrativeArea: current.address?.administrativeArea,
+        postalCode: current.address?.postalCode,
+        countryCode: current.countryCode,
+        [key]: value,
+      },
+    }));
+  };
+
+  const splitCsv = (value: string) => value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const discardSection = (section: "general" | "business" | "workspace") => {
     if (section === "general") {
       setSettings((current) => ({
         ...current,
         appearance: savedSettings.appearance,
         localization: savedSettings.localization,
       }));
+      return;
+    }
+    if (section === "business") {
+      setBusinessProfile(savedBusinessProfile);
       return;
     }
     setSettings((current) => ({ ...current, dashboard: savedSettings.dashboard }));
@@ -296,6 +485,71 @@ export default function SettingsPage() {
                 <div className="flex items-center gap-2">
                   {sectionDirty.general && <Button variant="text" color="inherit" disabled={savingSection !== null} onClick={() => discardSection("general")} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 700 }}>Discard</Button>}
                   <Button variant="contained" disableElevation startIcon={savingSection === "general" ? <CircularProgress size={16} color="inherit" /> : <SaveRoundedIcon />} disabled={!sectionDirty.general || savingSection !== null} onClick={() => void saveSection("general")} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 750, px: 2.5 }}>{savingSection === "general" ? "Saving…" : "Save changes"}</Button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeSection === "business" && (
+            <>
+              <SettingsCard title="Business details" description="These details are reused by campaign creation and AI planning. Keep them accurate and keep provider credentials in Provider Settings.">
+                {!hasBusinessProfile && (
+                  <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
+                    No saved business profile was found. Complete the required fields and save to create it.
+                  </Alert>
+                )}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField required fullWidth size="small" label="Business name" value={businessProfile.businessName} onChange={(event) => updateBusinessProfile("businessName", event.target.value)} inputProps={{ maxLength: 160 }} />
+                  <TextField fullWidth size="small" label="Brand name" value={businessProfile.brandName ?? ""} onChange={(event) => updateBusinessProfile("brandName", event.target.value)} inputProps={{ maxLength: 160 }} />
+                  <TextField required fullWidth size="small" label="Industry" value={businessProfile.industry.label} onChange={(event) => updateBusinessProfile("industry", { code: businessProfile.industry.code || "OTHER", label: event.target.value })} inputProps={{ maxLength: 120 }} />
+                  <TextField select required fullWidth size="small" label="Business model" value={businessProfile.businessModel} onChange={(event) => updateBusinessProfile("businessModel", event.target.value as BusinessProfile["businessModel"])}>
+                    <MenuItem value="STORE_FRONT">Storefront</MenuItem>
+                    <MenuItem value="SERVICE_AREA">Service area</MenuItem>
+                    <MenuItem value="HYBRID">Hybrid</MenuItem>
+                    <MenuItem value="ONLINE_ONLY">Online only</MenuItem>
+                  </TextField>
+                  <TextField fullWidth size="small" label="Website" value={businessProfile.websiteUrl ?? ""} onChange={(event) => updateBusinessProfile("websiteUrl", event.target.value)} inputProps={{ maxLength: 2048 }} helperText="Use a full HTTP or HTTPS URL." />
+                  <TextField fullWidth size="small" label="Landing page" value={businessProfile.landingPageUrl ?? ""} onChange={(event) => updateBusinessProfile("landingPageUrl", event.target.value)} inputProps={{ maxLength: 2048 }} />
+                  <TextField required fullWidth size="small" label="Business email" value={businessProfile.businessEmail} onChange={(event) => updateBusinessProfile("businessEmail", event.target.value)} inputProps={{ maxLength: 320 }} />
+                  <TextField fullWidth size="small" label="Phone" value={businessProfile.phoneE164 ?? ""} onChange={(event) => updateBusinessProfile("phoneE164", event.target.value)} helperText="International format, for example +919876543210." inputProps={{ maxLength: 16 }} />
+                  <TextField required fullWidth size="small" label="Country code" value={businessProfile.countryCode} onChange={(event) => updateBusinessProfile("countryCode", event.target.value.toUpperCase())} inputProps={{ maxLength: 2 }} helperText="Two-letter ISO country code." />
+                  <TextField required fullWidth size="small" label="Timezone" value={businessProfile.timezone} onChange={(event) => updateBusinessProfile("timezone", event.target.value)} helperText="IANA timezone, for example Asia/Kolkata." />
+                  <TextField required fullWidth size="small" label="Currency" value={businessProfile.currency} onChange={(event) => updateBusinessProfile("currency", event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} helperText="Three-letter ISO currency code." />
+                  <TextField fullWidth size="small" label="Typical product or service price range" value={businessProfile.productPriceRange ?? ""} onChange={(event) => updateBusinessProfile("productPriceRange", event.target.value)} inputProps={{ maxLength: 120 }} />
+                  <TextField fullWidth size="small" type="number" label="Monthly ad budget" value={businessProfile.monthlyAdBudget ?? ""} onChange={(event) => updateBusinessProfile("monthlyAdBudget", event.target.value === "" ? undefined : Number(event.target.value))} inputProps={{ min: 0, max: 1000000000, step: "0.01" }} />
+                  <TextField fullWidth size="small" label="Target locations" value={(businessProfile.targetLocations ?? []).join(", ")} onChange={(event) => updateBusinessProfile("targetLocations", splitCsv(event.target.value))} helperText="Comma-separated locations." />
+                  <TextField fullWidth size="small" label="Preferred languages" value={(businessProfile.preferredLanguages ?? []).join(", ")} onChange={(event) => updateBusinessProfile("preferredLanguages", splitCsv(event.target.value))} helperText="Comma-separated, for example English, Hindi." />
+                  <TextField fullWidth size="small" label="Service areas" value={(businessProfile.serviceAreas ?? []).join(", ")} onChange={(event) => updateBusinessProfile("serviceAreas", splitCsv(event.target.value))} helperText="Required for service-area businesses." />
+                  <TextField fullWidth multiline minRows={3} size="small" label="Business description" value={businessProfile.description ?? ""} onChange={(event) => updateBusinessProfile("description", event.target.value)} inputProps={{ maxLength: 2000 }} />
+                </div>
+              </SettingsCard>
+
+              <SettingsCard title="Marketing context" description="This context helps AI suggest relevant campaign strategy. It is planning information, not a guarantee of provider eligibility.">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField fullWidth multiline minRows={2} size="small" label="Products or services" value={businessProfile.marketingContext?.productOrService ?? ""} onChange={(event) => updateBusinessMarketingContext("productOrService", event.target.value)} inputProps={{ maxLength: 500 }} />
+                  <TextField fullWidth multiline minRows={2} size="small" label="Target customer" value={businessProfile.marketingContext?.targetCustomer ?? ""} onChange={(event) => updateBusinessMarketingContext("targetCustomer", event.target.value)} inputProps={{ maxLength: 500 }} />
+                  <TextField fullWidth multiline minRows={2} size="small" label="Differentiator" value={businessProfile.marketingContext?.differentiator ?? ""} onChange={(event) => updateBusinessMarketingContext("differentiator", event.target.value)} inputProps={{ maxLength: 500 }} />
+                  <TextField fullWidth multiline minRows={2} size="small" label="Sales or service workflow" value={businessProfile.marketingContext?.workflow ?? ""} onChange={(event) => updateBusinessMarketingContext("workflow", event.target.value)} inputProps={{ maxLength: 500 }} />
+                </div>
+              </SettingsCard>
+
+              {(businessProfile.businessModel === "STORE_FRONT" || businessProfile.businessModel === "HYBRID") && (
+                <SettingsCard title="Business address" description="Required for storefront and hybrid business profiles.">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField required fullWidth size="small" label="Address line 1" value={businessProfile.address?.line1 ?? ""} onChange={(event) => updateBusinessAddress("line1", event.target.value)} inputProps={{ maxLength: 200 }} />
+                    <TextField fullWidth size="small" label="Address line 2" value={businessProfile.address?.line2 ?? ""} onChange={(event) => updateBusinessAddress("line2", event.target.value)} inputProps={{ maxLength: 200 }} />
+                    <TextField required fullWidth size="small" label="City or locality" value={businessProfile.address?.locality ?? ""} onChange={(event) => updateBusinessAddress("locality", event.target.value)} inputProps={{ maxLength: 120 }} />
+                    <TextField fullWidth size="small" label="State or administrative area" value={businessProfile.address?.administrativeArea ?? ""} onChange={(event) => updateBusinessAddress("administrativeArea", event.target.value)} inputProps={{ maxLength: 120 }} />
+                    <TextField fullWidth size="small" label="Postal code" value={businessProfile.address?.postalCode ?? ""} onChange={(event) => updateBusinessAddress("postalCode", event.target.value)} inputProps={{ maxLength: 32 }} />
+                  </div>
+                </SettingsCard>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <div><Typography variant="body2" fontWeight={800}>Business profile</Typography><Typography variant="caption" color="text.secondary">{sectionDirty.business ? "You have unsaved changes." : "All changes are saved."}</Typography></div>
+                <div className="flex items-center gap-2">
+                  {sectionDirty.business && <Button variant="text" color="inherit" disabled={savingSection !== null} onClick={() => discardSection("business")} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 700 }}>Discard</Button>}
+                  <Button variant="contained" disableElevation startIcon={savingSection === "business" ? <CircularProgress size={16} color="inherit" /> : <SaveRoundedIcon />} disabled={!sectionDirty.business || savingSection !== null} onClick={() => void saveSection("business")} sx={{ borderRadius: 2, px: 2.5, textTransform: "none", fontWeight: 750 }}>{savingSection === "business" ? "Saving…" : "Save business details"}</Button>
                 </div>
               </div>
             </>

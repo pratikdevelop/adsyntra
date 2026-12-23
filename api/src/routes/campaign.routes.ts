@@ -6204,6 +6204,75 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
     }
 });
 
+router.get(
+    "/:campaignId/recovery",
+    async (req: Request, res: Response) => {
+        try {
+            const { userId } = getAuth(req);
+            if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
+            const campaignId = String(req.params.campaignId ?? "");
+            if (!/^[a-fA-F0-9]{24}$/.test(campaignId)) {
+                return res.status(400).json({ success: false, message: "Invalid campaign reference." });
+            }
+            const campaign = await CampaignModel.findOne({ _id: campaignId, ownerUserId: userId }).lean();
+            if (!campaign) return res.status(404).json({ success: false, message: "Campaign was not found." });
+            const meta = campaign.providers?.metaAds;
+            if (!meta) return res.status(409).json({ success: false, message: "This campaign has no Meta Ads recovery step." });
+            const config = isRecord(meta.configuration) ? meta.configuration : {};
+            const adSet = isRecord(config.adSet) ? config.adSet : {};
+            const campaignConfig = isRecord(config.campaign) ? config.campaign : {};
+            const lastError = String(meta.lastError ?? "");
+            const failedStep = /during\\s+creative/i.test(lastError) ? "Ad Creative"
+                : /during\\s+ad/i.test(lastError) ? "Ad Set"
+                : "Campaign setup";
+            const retryCount = Number(meta.adSetRetryCount ?? 0);
+            const capabilities = failedStep === "Ad Set" && typeof campaignConfig.objective === "string" &&
+                typeof adSet.optimization_goal === "string"
+                ? getMetaAdsBillingCapabilities({
+                    adAccountId: meta.accountId,
+                    campaignObjective: campaignConfig.objective,
+                    optimizationGoal: adSet.optimization_goal,
+                })
+                : null;
+            const humanMessage = /objective is not defined/i.test(lastError)
+                ? "The Ad Set setup stopped because of an internal configuration error. The existing Meta campaign is saved; only the missing Ad Set needs to be created."
+                : failedStep === "Ad Set"
+                    ? "Meta created the campaign, but could not finish setting up its Ad Set. Review the settings below and retry only this Ad Set."
+                    : "This Meta campaign needs attention before its remaining setup can continue.";
+            return res.json({
+                success: true,
+                recovery: {
+                    campaignName: campaign.name,
+                    provider: "metaAds",
+                    platformLabel: "Meta Ads",
+                    failedStep,
+                    status: meta.creationStatus,
+                    message: humanMessage,
+                    retryCount,
+                    retryLimit: 3,
+                    retryAllowed: failedStep === "Ad Set" && retryCount < 3 &&
+                        isRetryableMetaAdSetFailure(meta.creationStatus, meta.lastError),
+                    settings: {
+                        name: typeof adSet.name === "string" ? adSet.name : "",
+                        budgetLevel: String(campaignConfig.budgetLevel ?? adSet.budgetLevel ?? "CAMPAIGN"),
+                        dailyBudgetAmount: typeof adSet.dailyBudgetAmount === "number" ? adSet.dailyBudgetAmount : null,
+                        lifetimeBudgetAmount: typeof adSet.lifetimeBudgetAmount === "number" ? adSet.lifetimeBudgetAmount : null,
+                        startTime: typeof adSet.startTime === "string" ? adSet.startTime : "",
+                        endTime: typeof adSet.endTime === "string" ? adSet.endTime : "",
+                        optimizationGoal: typeof adSet.optimization_goal === "string" ? adSet.optimization_goal : "",
+                        billingEvent: typeof adSet.billing_event === "string" ? adSet.billing_event : "",
+                        targeting: isRecord(adSet.targeting) ? adSet.targeting : {},
+                    },
+                    availableBillingEvents: capabilities?.supportedBillingEvents ?? [],
+                },
+            });
+        } catch (error) {
+            console.error("Campaign recovery lookup failed:", getErrorMessage(error));
+            return res.status(500).json({ success: false, message: "Unable to load campaign recovery details." });
+        }
+    },
+);
+
 router.post(
     "/:campaignId/meta/ad-set/retry",
     async (req: Request, res: Response) => {

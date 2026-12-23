@@ -6958,7 +6958,7 @@ router.post(
                 });
             }
 
-            const liveCreationBlockReason = getMetaCatalogLiveCreationBlockReason(metaProvider.configuration);
+            const liveCreationBlockReason = getMetaLiveCreationBlockReason(metaProvider.configuration);
             if (liveCreationBlockReason) {
                 return res.status(403).json({ success: false, message: liveCreationBlockReason });
             }

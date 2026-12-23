@@ -562,7 +562,9 @@ function googleFields(
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "AI-generated high-intent search phrase candidates also prefill executable positive keywords with Phrase match. Review and edit them before campaign creation.",
       }),
-      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
+      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", blueprint.strategy.keywordThemes, {
+        source: "AI_BLUEPRINT",
+        requiresConfirmation: true,
         required: true,
         constraints: { minItems: 1, maxItems: 100 },
         note: "AI may prefill concrete, high-intent keyword candidates. Review or edit the phrases; the selected match type is applied to each keyword before provider creation.",

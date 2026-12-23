@@ -6250,7 +6250,9 @@ router.get(
                 ? "The Ad Set setup stopped because of an internal configuration error. The existing Meta campaign is saved; only the missing Ad Set needs to be created."
                 : failedStep === "Ad Set"
                     ? "Meta created the campaign, but could not finish setting up its Ad Set. Review the settings below and retry only this Ad Set."
-                    : "This Meta campaign needs attention before its remaining setup can continue.";
+                    : failedStep === "Ad Creative"
+                        ? "The Meta campaign and Ad Set are already saved, but the Ad Creative is missing. Review the creative text and destination below; only the creative will be retried."
+                        : "This Meta campaign needs attention before its remaining setup can continue.";
             return res.json({
                 success: true,
                 recovery: {

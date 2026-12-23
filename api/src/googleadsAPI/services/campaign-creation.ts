@@ -45,6 +45,11 @@ import type {
 
 
 import { buildBiddingConfig } from "../../utils/bidding.js";
+import {
+    ProviderHttpError,
+    requestProviderResponse,
+    type ProviderErrorClass,
+} from "../../services/provider-api-resilience.js";
 import { getGoogleAdsKeywordTextError } from "../../utils/google-ads-keyword.validation.js";
 import { imageSize } from "image-size";
 import { randomUUID } from "node:crypto";
@@ -94,6 +99,8 @@ export class GoogleAdsCreationError extends Error {
         message: string,
         public statusCode = 500,
         public details?: unknown,
+        public providerErrorClass?: ProviderErrorClass,
+        public retryAfterSeconds?: number | null,
     ) {
         super(message);
         this.name = "GoogleAdsCreationError";
@@ -1011,13 +1018,17 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
         );
     }
 
-    // 4. Validate logo assets
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
+
+    const validateOnly = resolveAssetValidateOnly(input);
+
+    // Live creation requires a provider-owned logo. Validate-only preflight may omit it.
 
     const logoImages = validateGoogleAdsAssetList(
         context,
-        input.logoAssetResourceNames,
+        input.logoAssetResourceNames ?? [],
         "Logo images",
-        1,
+        validateOnly ? 0 : 1,
         5,
     );
 
@@ -1067,10 +1078,11 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
             asset,
         })),
 
-        logoImages: logoImages.map((asset) => ({
-            asset,
-        })),
     };
+
+    if (logoImages.length > 0) {
+        adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+    }
 
     if (classicDisplayImages.length > 0) {
         adConfiguration[`classicDisplayImages`] = classicDisplayImages.map(
@@ -1081,10 +1093,6 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
     if (callToActionText) {
         adConfiguration[`callToActionText`] = callToActionText;
     }
-
-    // 8. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
 
     // 9. Create Demand Gen Multi Asset Ad
 
@@ -1155,36 +1163,45 @@ export async function createGoogleAdsDemandGenCarouselAd(
         );
     }
 
-    // 4. Validate logo asset
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
 
-    const logoImage = validateGoogleAdsAssetReference(
-        context,
-        input.logoAssetResourceName,
-        "Carousel logo",
-    );
+    const validateOnly = resolveAssetValidateOnly(input);
 
-    // 5. Validate carousel card assets
+    // Live creation requires a provider-owned logo and 2–10 cards.
+    // Validate-only preflight may omit both so the rest of the draft can be checked.
+
+    const logoResourceName = input.logoAssetResourceName?.trim();
+    const logoImage = logoResourceName
+        ? validateGoogleAdsAssetReference(context, logoResourceName, "Carousel logo")
+        : null;
+
+    if (!validateOnly && !logoImage) {
+        throw new GoogleAdsCreationError(
+            "Live Demand Gen carousel creation requires a provider-owned logo asset.",
+            400,
+        );
+    }
 
     const carouselCards = validateGoogleAdsAssetList(
         context,
-        input.carouselCardAssetResourceNames,
+        input.carouselCardAssetResourceNames ?? [],
         "Carousel cards",
-        2,
+        validateOnly ? 0 : 2,
         10,
     );
-
-    // 6. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
+    if (validateOnly && carouselCards.length === 1) {
+        throw new GoogleAdsCreationError(
+            "Demand Gen carousel preflight may omit cards or include 2–10 cards; a single card is not a valid carousel.",
+            400,
+        );
+    }
 
     // 7. Prepare carousel configuration
 
     const adConfiguration: any = {
         businessName,
 
-        logoImage: {
-            asset: logoImage,
-        },
+        ...(logoImage ? { logoImage: { asset: logoImage } } : {}),
 
         headline: {
             text: headline,
@@ -2967,9 +2984,12 @@ async function googleAdsMutate(
     resource: string,
     body: Record<string, unknown>,
 ): Promise<GoogleAdsMutateResponse> {
-    const response = await fetch(
-        `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/${resource}`,
-        {
+    let response: Response;
+    try {
+        response = await requestProviderResponse(
+            "googleAds",
+            `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/${resource}`,
+            {
             method: "POST",
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
@@ -2977,8 +2997,21 @@ async function googleAdsMutate(
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
-        },
-    );
+            },
+            { retrySafe: body.validateOnly === true },
+        );
+    } catch (error) {
+        if (error instanceof ProviderHttpError) {
+            throw new GoogleAdsCreationError(
+                error.message,
+                error.httpStatus,
+                undefined,
+                error.errorClass,
+                error.retryAfterSeconds,
+            );
+        }
+        throw error;
+    }
 
     const responseText = await response.text();
 
@@ -4530,9 +4563,55 @@ export async function createGoogleAdsAppCampaignFlow(
         "MAXIMIZE_CONVERSION_VALUE",
         "TARGET_ROAS",
     ];
+    const goalType = input.campaign.biddingStrategyGoalType;
+    const goalsBySubtype: Record<
+        typeof input.campaign.subtype,
+        readonly CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategyGoalType"][]
+    > = {
+        APP_CAMPAIGN: [
+            "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST",
+            "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+        ],
+        APP_CAMPAIGN_FOR_ENGAGEMENT: [
+            "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS",
+            "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+        ],
+        APP_CAMPAIGN_FOR_PRE_REGISTRATION: [
+            "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME",
+        ],
+    };
+    if (!goalsBySubtype[input.campaign.subtype].includes(goalType)) {
+        throw new GoogleAdsCreationError(
+            "The selected App campaign bidding goal is not supported for this campaign subtype.",
+            400,
+        );
+    }
     const biddingStrategy = input.campaign.biddingStrategy?.trim().toUpperCase();
     if (!biddingStrategy || !supportedStrategies.includes(biddingStrategy)) {
         throw new GoogleAdsCreationError("Unsupported Google App campaign bidding strategy.", 400);
+    }
+    const strategyByGoal: Record<
+        CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategyGoalType"],
+        readonly string[]
+    > = {
+        OPTIMIZE_INSTALLS_TARGET_INSTALL_COST: ["TARGET_CPA"],
+        OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST: ["MAXIMIZE_CONVERSIONS"],
+        OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST: ["TARGET_CPA"],
+        OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST: ["MAXIMIZE_CONVERSIONS"],
+        OPTIMIZE_IN_APP_CONVERSIONS: ["MAXIMIZE_CONVERSIONS"],
+        OPTIMIZE_RETURN_ON_ADVERTISING_SPEND: ["TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"],
+        OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME: ["MAXIMIZE_CONVERSIONS"],
+    };
+    if (!strategyByGoal[goalType].includes(biddingStrategy)) {
+        throw new GoogleAdsCreationError(
+            "The selected bidding strategy is incompatible with the App campaign bidding goal.",
+            400,
+        );
     }
     if (biddingStrategy === "TARGET_CPA" && !input.campaign.biddingOptions?.targetCpa) {
         throw new GoogleAdsCreationError("Target CPA is required for App campaigns using TARGET_CPA.", 400);
@@ -4577,6 +4656,7 @@ export async function createGoogleAdsAppCampaignFlow(
 
     const campaignResourceName = createGoogleAdsTemporaryResourceName(context, "campaigns", getNextTemporaryId());
     const adGroupResourceName = createGoogleAdsTemporaryResourceName(context, "adGroups", getNextTemporaryId());
+    const adResourceName = createGoogleAdsTemporaryResourceName(context, "adGroupAds", getNextTemporaryId());
     const startDate = normalizePmaxCampaignDate(input.campaign.startDate, "App campaign start date", false);
     const endDate = normalizePmaxCampaignDate(input.campaign.endDate, "App campaign end date", true);
     if (startDate && endDate && endDate.date <= startDate.date) {
@@ -4586,7 +4666,7 @@ export async function createGoogleAdsAppCampaignFlow(
     const biddingConfig = buildBiddingConfig(
         biddingStrategy,
         input.campaign.biddingOptions ?? {},
-        "DEMAND_GEN",
+        "APP",
     );
     const campaignPayload: Record<string, unknown> = {
         resourceName: campaignResourceName,
@@ -4599,6 +4679,7 @@ export async function createGoogleAdsAppCampaignFlow(
         appCampaignSetting: {
             appId: input.campaign.appId.trim(),
             appStore: input.campaign.appStore,
+            biddingStrategyGoalType: goalType,
         },
         ...biddingConfig,
     };
@@ -4623,10 +4704,20 @@ export async function createGoogleAdsAppCampaignFlow(
         },
     ];
 
+    const operationIndexes = {
+        budget: 0,
+        campaign: 1,
+        adGroup: 2,
+        locations: [] as number[],
+        languages: [] as number[],
+        audiences: [] as number[],
+        ad: -1,
+    };
     for (const location of input.locations ?? []) {
         if (!/^geoTargetConstants\/\d+$/.test(location.geoTargetConstantResourceName)) {
             throw new GoogleAdsCreationError("App campaign includes an invalid location resource.", 400);
         }
+        operationIndexes.locations.push(operations.length);
         operations.push({
             campaignCriterionOperation: {
                 create: {
@@ -4641,6 +4732,7 @@ export async function createGoogleAdsAppCampaignFlow(
         if (!/^languageConstants\/\d+$/.test(language.languageConstantResourceName)) {
             throw new GoogleAdsCreationError("App campaign includes an invalid language resource.", 400);
         }
+        operationIndexes.languages.push(operations.length);
         operations.push({
             adGroupCriterionOperation: {
                 create: {
@@ -4654,6 +4746,7 @@ export async function createGoogleAdsAppCampaignFlow(
         if (!/^customers\/[^/]+\/audiences\/\d+$/.test(audienceResourceName)) {
             throw new GoogleAdsCreationError("App campaign includes an invalid audience resource.", 400);
         }
+        operationIndexes.audiences.push(operations.length);
         operations.push({
             adGroupCriterionOperation: {
                 create: {
@@ -4671,22 +4764,56 @@ export async function createGoogleAdsAppCampaignFlow(
     }
     const imageResources = validateGoogleAdsAssetList(context, input.assets.imageAssetResourceNames, "App image assets", 0, 20);
     const videoResources = validateGoogleAdsAssetList(context, input.assets.youtubeVideoAssetResourceNames, "App YouTube video assets", 0, 20);
+    if (imageResources.length === 0 && videoResources.length === 0) {
+        throw new GoogleAdsCreationError("Google App campaigns require at least one image or YouTube video asset.", 400);
+    }
+    operationIndexes.ad = operations.length;
+    operations.push({
+        adGroupAdOperation: {
+            create: {
+                resourceName: adResourceName,
+                adGroup: adGroupResourceName,
+                status: "PAUSED",
+                ad: {
+                    finalUrls: [],
+                    appAd: {
+                        headlines: headlineAssets.map((text) => ({ text })),
+                        descriptions: descriptionAssets.map((text) => ({ text })),
+                        images: imageResources.map((asset) => ({ asset })),
+                        youtubeVideos: videoResources.map((asset) => ({ asset })),
+                    },
+                },
+            },
+        },
+    });
 
     const googleResponse = await googleAdsBulkMutate(context, {
         operations,
         validateOnly,
         confirm: input.confirm,
     });
-    const createdResources = validateOnly
-        ? null
-        : {
-            budget: getGoogleAdsBulkMutationResourceName(googleResponse, 0) ?? "",
-            campaign: getGoogleAdsBulkMutationResourceName(googleResponse, 1) ?? "",
-            adGroup: getGoogleAdsBulkMutationResourceName(googleResponse, 2) ?? "",
-            locationCriteria: [],
-            languageCriteria: [],
-            audienceCriteria: [],
-        };
+    const extractRequiredResource = (operationIndex: number, label: string): string => {
+        const resourceName = getGoogleAdsBulkMutationResourceName(googleResponse, operationIndex);
+        if (!resourceName) {
+            throw new GoogleAdsCreationError(
+                `Google Ads did not return the ${label} resource name.`,
+                502,
+                googleResponse,
+            );
+        }
+        return resourceName;
+    };
+    const extractMultipleResources = (indexes: number[], label: string): string[] =>
+        indexes.map((index) => extractRequiredResource(index, label));
+    const createdResources = validateOnly ? null : {
+        budget: extractRequiredResource(operationIndexes.budget, "App Campaign Budget"),
+        campaign: extractRequiredResource(operationIndexes.campaign, "App Campaign"),
+        adGroup: extractRequiredResource(operationIndexes.adGroup, "App Ad Group"),
+        ad: extractRequiredResource(operationIndexes.ad, "App Ad"),
+        locationCriteria: extractMultipleResources(operationIndexes.locations, "App Location Criterion"),
+        languageCriteria: extractMultipleResources(operationIndexes.languages, "App Language Criterion"),
+        audienceCriteria: extractMultipleResources(operationIndexes.audiences, "App Audience Criterion"),
+    };
     return {
         validateOnly,
         operationCount: operations.length,
@@ -4694,6 +4821,7 @@ export async function createGoogleAdsAppCampaignFlow(
             budget: budgetBuilt.resourceName,
             campaign: campaignResourceName,
             adGroup: adGroupResourceName,
+            ad: adResourceName,
         },
         createdResources,
         googleResponse,
@@ -4929,12 +5057,18 @@ export async function createGoogleAdsDemandGenCampaignFlow(
         adConfiguration.squareMarketingImages = squareImages.map((asset) => ({ asset }));
         adConfiguration.portraitMarketingImages = validateGoogleAdsAssetList(context, input.ad.portraitMarketingImageAssetResourceNames ?? [], "Demand Gen portrait images", 0, 20).map((asset) => ({ asset }));
         adConfiguration.tallPortraitMarketingImages = validateGoogleAdsAssetList(context, input.ad.tallPortraitMarketingImageAssetResourceNames ?? [], "Demand Gen tall portrait images", 0, 20).map((asset) => ({ asset }));
-        adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+        if (logoImages.length > 0) {
+            adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+        }
     } else if (adFormat === "VIDEO_RESPONSIVE") {
         const videos = validateGoogleAdsAssetList(context, input.ad.youtubeVideoAssetResourceNames ?? [], "Demand Gen YouTube videos", validateOnly ? 0 : 1, 10);
         const logos = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen video logos", validateOnly ? 0 : 1, 5);
-        adConfiguration.videos = videos.map((asset) => ({ asset }));
-        adConfiguration.logoImages = logos.map((asset) => ({ asset }));
+        if (videos.length > 0) {
+            adConfiguration.videos = videos.map((asset) => ({ asset }));
+        }
+        if (logos.length > 0) {
+            adConfiguration.logoImages = logos.map((asset) => ({ asset }));
+        }
         const headlines = validateDemandGenTextList(input.ad.headlines ?? [], "Demand Gen video headlines", 1, 5, 30);
         const descriptions = validateDemandGenTextList(input.ad.descriptions ?? [], "Demand Gen video descriptions", 1, 5, 90);
         adConfiguration.headlines = headlines.map((text) => ({ text }));
@@ -4950,10 +5084,20 @@ export async function createGoogleAdsDemandGenCampaignFlow(
         }
         const logos = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen carousel logos", validateOnly ? 0 : 1, 5);
         const cards = validateGoogleAdsAssetList(context, input.ad.carouselCardAssetResourceNames ?? [], "Demand Gen carousel cards", validateOnly ? 0 : 2, 10);
-        adConfiguration.logoImage = logos.length ? { asset: logos[0] } : {};
+        if (validateOnly && cards.length === 1) {
+            throw new GoogleAdsCreationError(
+                "Demand Gen carousel preflight may omit cards or include 2–10 cards; a single card is not a valid carousel.",
+                400,
+            );
+        }
+        if (logos.length > 0) {
+            adConfiguration.logoImage = { asset: logos[0] };
+        }
         adConfiguration.headline = { text: headline };
         adConfiguration.description = { text: description };
-        adConfiguration.carouselCards = cards.map((asset) => ({ asset }));
+        if (cards.length > 0) {
+            adConfiguration.carouselCards = cards.map((asset) => ({ asset }));
+        }
     }
     if (input.ad.callToActionText?.trim()) {
         adConfiguration.callToActionText = input.ad.callToActionText.trim().slice(0, 30);

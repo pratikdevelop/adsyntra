@@ -2,3 +2,9 @@ Learnig_API/
 
 # Uploaded assets and generated storage files
 # /api/storage/
+
+# Local conversation dumps and review artifacts
+/docs/chat.json
+/frontend/src/app/onboarding/ai-campaign/chat.json
+**/ARCHITECTURE_REVIEW.md
+/adsyntra-*.patch

@@ -65,6 +65,16 @@ function resolveGoogle(
 
   const capability = findGoogleCapability(recommendation.campaignType, capabilities);
   if (!capability) return empty("UNSUPPORTED", [`Campaign type '${recommendation.campaignType}' is not present in the current Google Ads capability registry.`]);
+  if (recommendation.campaignType === "APP") {
+    return empty("UNSUPPORTED", [
+      "Google App campaigns are not recommended by AI until subtype-specific App ad validation has completed live-account QA.",
+    ]);
+  }
+  if (recommendation.campaignType === "SHOPPING") {
+    return empty("UNSUPPORTED", [
+      "Google Shopping is not available for campaign creation. First link a Merchant Center account to the selected Google Ads customer, verify and claim the Merchant Center homepage, and configure a primary product data source with the Shopping ads destination enabled. Then rerun the read-only Shopping readiness check; campaign creation remains unavailable until its separate workflow is implemented.",
+    ]);
+  }
 
   const reasons: string[] = [];
   const allowedObjectives = toOptionList(capability.options?.businessObjectives);

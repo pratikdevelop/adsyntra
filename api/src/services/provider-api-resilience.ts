@@ -6,6 +6,21 @@ export function classifyProviderHttpError(status: number): ProviderErrorClass {
   return "terminal";
 }
 
+export class ProviderHttpError extends Error {
+  readonly errorClass: ProviderErrorClass;
+
+  constructor(
+    readonly provider: "googleAds" | "metaAds",
+    readonly httpStatus: number,
+    message: string,
+    readonly retryAfterSeconds: number | null = null,
+  ) {
+    super(message);
+    this.name = "ProviderHttpError";
+    this.errorClass = classifyProviderHttpError(httpStatus);
+  }
+}
+
 export function parseRetryAfterSeconds(response: Response | undefined): number | null {
   const raw = response?.headers?.get("retry-after");
   if (!raw) return null;
@@ -17,7 +32,12 @@ export function parseRetryAfterSeconds(response: Response | undefined): number |
 
 export async function withProviderRetry<T>(
   operation: () => Promise<T>,
-  options: { attempts?: number; baseDelayMs?: number; getStatus?: (error: unknown) => number | null } = {},
+  options: {
+    attempts?: number;
+    baseDelayMs?: number;
+    getStatus?: (error: unknown) => number | null;
+    getRetryAfterSeconds?: (error: unknown) => number | null;
+  } = {},
 ): Promise<T> {
   const attempts = Math.max(1, options.attempts ?? 3);
   const baseDelayMs = Math.max(100, options.baseDelayMs ?? 250);
@@ -30,8 +50,37 @@ export async function withProviderRetry<T>(
       const status = options.getStatus?.(error) ?? null;
       if (status === null || classifyProviderHttpError(status) === "terminal") throw error;
       if (attempt === attempts) throw error;
-      await new Promise((resolve) => setTimeout(resolve, baseDelayMs * 2 ** (attempt - 1)));
+      const retryAfterSeconds = options.getRetryAfterSeconds?.(error) ?? null;
+      const delayMs = retryAfterSeconds === null
+        ? baseDelayMs * 2 ** (attempt - 1)
+        : Math.max(baseDelayMs, retryAfterSeconds * 1_000);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
   throw lastError;
+}
+
+export async function requestProviderResponse(
+  provider: "googleAds" | "metaAds",
+  url: string | URL,
+  init: RequestInit,
+  options: { retrySafe: boolean; attempts?: number; fetcher?: typeof fetch },
+): Promise<Response> {
+  const fetcher = options.fetcher ?? fetch;
+  return withProviderRetry(async () => {
+    const response = await fetcher(url, init);
+    if (!response.ok) {
+      throw new ProviderHttpError(
+        provider,
+        response.status,
+        `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} returned HTTP ${response.status}.`,
+        parseRetryAfterSeconds(response),
+      );
+    }
+    return response;
+  }, {
+    attempts: options.retrySafe ? options.attempts ?? 3 : 1,
+    getStatus: (error) => error instanceof ProviderHttpError ? error.httpStatus : null,
+    getRetryAfterSeconds: (error) => error instanceof ProviderHttpError ? error.retryAfterSeconds : null,
+  });
 }

@@ -1954,6 +1954,14 @@ type GoogleMerchantCenterProduct = {
   thumbnailLink?: string;
 };
 
+type GoogleShoppingPrerequisiteReadiness = {
+  status: "READY" | "NOT_READY" | "UNABLE_TO_VERIFY";
+  merchantCenterId: string | null;
+  message: string;
+  nextSteps: string[];
+  limitations?: string[];
+};
+
 async function fetchGoogleMerchantCenterLookup<T>(
   apiBaseUrl: string,
   token: string,
@@ -2489,6 +2497,14 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "pmaxLongHeadline", g("assetGroups[0].longHeadlines"));
   appendAiDraftParam(params, "pmaxDescriptions", g("assetGroups[0].descriptions"));
   appendAiDraftParam(params, "pmaxSearchThemes", g("assetGroups[0].searchThemes"));
+  appendAiDraftParam(params, "googleDemandGenFormat", g("adCreativeDraft.format"));
+  appendAiDraftParam(params, "googleDemandGenLandscapeImageResources", g("adCreativeDraft.marketingImageAssetResourceNames"));
+  appendAiDraftParam(params, "googleDemandGenSquareImageResources", g("adCreativeDraft.squareMarketingImageAssetResourceNames"));
+  appendAiDraftParam(params, "googleDemandGenLogoResources", g("adCreativeDraft.logoAssetResourceNames"));
+  appendAiDraftParam(params, "googleDemandGenVideoResources", g("adCreativeDraft.youtubeVideoAssetResourceNames"));
+  appendAiDraftParam(params, "googleDemandGenCarouselCardResources", g("adCreativeDraft.carouselCardAssetResourceNames"));
+  appendAiDraftParam(params, "googleDemandGenCarouselHeadline", g("adCreativeDraft.headline"));
+  appendAiDraftParam(params, "googleDemandGenCarouselDescription", g("adCreativeDraft.description"));
 
   const budgetMode = String(m("campaign.budgetMode") ?? "");
   appendAiDraftParam(params, "metaOptimizationGoal", m("adSets[0].optimizationGoal"));
@@ -2985,9 +3001,6 @@ function CampaignBuilder({
   const [googleAppTargetRoas, setGoogleAppTargetRoas] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppTargetRoas);
   const [googleAppHeadlines, setGoogleAppHeadlines] = useState(prefill.googleHeadlines);
   const [googleAppDescriptions, setGoogleAppDescriptions] = useState(prefill.googleDescriptions);
-  const [googleAppImageUrls, setGoogleAppImageUrls] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppImageUrls);
-  const [googleAppYoutubeVideoIds, setGoogleAppYoutubeVideoIds] =
-    useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppYoutubeVideoIds);
   const [
     googleAppEngagementAudienceResource,
     setGoogleAppEngagementAudienceResource,
@@ -3235,7 +3248,7 @@ function CampaignBuilder({
   const [googleDisplayBusinessName, setGoogleDisplayBusinessName] = useState(prefill.googleBusinessName);
   const [googleDemandGenFormat, setGoogleDemandGenFormat] = useState<
     "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL" | "PRODUCT_FEED"
-  >("MULTI_ASSET");
+  >(prefill.googleDemandGenFormat);
   const [googleDemandGenProductHeadline, setGoogleDemandGenProductHeadline] =
     useState(prefill.googleHeadlines.split("\n")[0]?.trim() ?? "");
   const [
@@ -3248,6 +3261,20 @@ function CampaignBuilder({
     useState<"ALL_PRODUCTS" | "SELECTED_PRODUCTS">("ALL_PRODUCTS");
   const [googleDemandGenLogoUrl, setGoogleDemandGenLogoUrl] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenLogoUrl);
   const [googleDemandGenVideoIds, setGoogleDemandGenVideoIds] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenVideoIds);
+  const [googleDemandGenLandscapeImageResources, setGoogleDemandGenLandscapeImageResources] =
+    useState<string[]>(prefill.googleDemandGenLandscapeImageResources);
+  const [googleDemandGenSquareImageResources, setGoogleDemandGenSquareImageResources] =
+    useState<string[]>(prefill.googleDemandGenSquareImageResources);
+  const [googleDemandGenLogoResources, setGoogleDemandGenLogoResources] =
+    useState<string[]>(prefill.googleDemandGenLogoResources);
+  const [googleDemandGenVideoResources, setGoogleDemandGenVideoResources] =
+    useState<string[]>(prefill.googleDemandGenVideoResources);
+  const [googleDemandGenCarouselCardResources, setGoogleDemandGenCarouselCardResources] =
+    useState<string[]>(prefill.googleDemandGenCarouselCardResources);
+  const [googleDemandGenCarouselHeadline, setGoogleDemandGenCarouselHeadline] =
+    useState(prefill.googleDemandGenCarouselHeadline || prefill.googleHeadlines.split("\n")[0]?.trim() || "");
+  const [googleDemandGenCarouselDescription, setGoogleDemandGenCarouselDescription] =
+    useState(prefill.googleDemandGenCarouselDescription || prefill.googleDescriptions.split("\n")[0]?.trim() || "");
   const [googleDemandGenCarouselCards, setGoogleDemandGenCarouselCards] =
     useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDemandGenCarouselCards);
 
@@ -3299,6 +3326,12 @@ function CampaignBuilder({
   const [googleMerchantCenterOptions, setGoogleMerchantCenterOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [googleMerchantCenterLoading, setGoogleMerchantCenterLoading] = useState(false);
   const [googleMerchantCenterError, setGoogleMerchantCenterError] = useState("");
+  const [googleShoppingReadiness, setGoogleShoppingReadiness] =
+    useState<GoogleShoppingPrerequisiteReadiness | null>(null);
+  const [googleShoppingReadinessLoading, setGoogleShoppingReadinessLoading] =
+    useState(false);
+  const [googleShoppingReadinessError, setGoogleShoppingReadinessError] =
+    useState("");
 
   const [googleMerchantCenterLinks, setGoogleMerchantCenterLinks] =
     useState<GoogleMerchantCenterLink[]>([]);
@@ -4548,6 +4581,68 @@ function CampaignBuilder({
     connections.googleAds.selectedAccountId,
   ]);
 
+
+  useEffect(() => {
+    if (
+      !isLoaded ||
+      !isSignedIn ||
+      !connections.googleAds.connected ||
+      !connections.googleAds.selectedAccountId ||
+      googleCampaignType !== "SHOPPING"
+    ) {
+      setGoogleShoppingReadiness(null);
+      setGoogleShoppingReadinessError("");
+      setGoogleShoppingReadinessLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadShoppingReadiness = async () => {
+      setGoogleShoppingReadinessLoading(true);
+      setGoogleShoppingReadinessError("");
+      setGoogleShoppingReadiness(null);
+
+      try {
+        const token = await getToken();
+        if (!token) {
+          throw new Error("Unable to retrieve your Clerk authentication token.");
+        }
+        const readiness =
+          await fetchGoogleMerchantCenterLookup<GoogleShoppingPrerequisiteReadiness>(
+            API_BASE_URL,
+            token,
+            "shopping-readiness",
+            googleMerchantCenterId
+              ? { merchantCenterId: googleMerchantCenterId }
+              : {},
+          );
+        if (!cancelled) setGoogleShoppingReadiness(readiness);
+      } catch (error) {
+        if (!cancelled) {
+          setGoogleShoppingReadinessError(
+            error instanceof Error
+              ? error.message
+              : "Shopping prerequisites could not be checked.",
+          );
+        }
+      } finally {
+        if (!cancelled) setGoogleShoppingReadinessLoading(false);
+      }
+    };
+
+    void loadShoppingReadiness();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    getToken,
+    isLoaded,
+    isSignedIn,
+    connections.googleAds.connected,
+    connections.googleAds.selectedAccountId,
+    googleCampaignType,
+    googleMerchantCenterId,
+  ]);
 
   useEffect(() => {
     const needsMerchantCenter =
@@ -8157,87 +8252,96 @@ function CampaignBuilder({
           setError("Enter the Demand Gen business name.");
           return false;
         }
+        const demandGenLogoCount = googleDemandGenLogoResources.length;
+        if (
+          demandGenLogoCount > 5 ||
+          (executionMode === "LIVE" && demandGenLogoCount < 1)
+        ) {
+          setError(
+            "Live Demand Gen creation requires 1–5 square logo Asset resources selected from the connected Google Ads account in AI Campaign Setup. Validate-only preflight may omit the logo.",
+          );
+          return false;
+        }
+
+        const getAttachedDemandGenImageCount = (requirementId: string) =>
+          assetLibrary.filter((asset) => {
+            if (!attachedCreativeAssetIds.includes(asset.id)) return false;
+            const assignment = campaignAssetAssignments[asset.id];
+            return assignment?.platform === "googleAds" &&
+              assignment.capabilityId === "google-demand-gen-single-image" &&
+              assignment.requirementId === requirementId;
+          }).length;
+        const attachedDemandGenLandscapeCount =
+          getAttachedDemandGenImageCount("google-demand-gen-landscape-images");
+        const attachedDemandGenSquareCount =
+          getAttachedDemandGenImageCount("google-demand-gen-square-images");
+        const attachedDemandGenPortraitCount =
+          getAttachedDemandGenImageCount("google-demand-gen-portrait-images");
+        const attachedDemandGenTallPortraitCount =
+          getAttachedDemandGenImageCount("google-demand-gen-tall-portrait-images");
+        const attachedDemandGenCarouselCards = assetLibrary.filter((asset) => {
+          if (!attachedCreativeAssetIds.includes(asset.id)) return false;
+          const assignment = campaignAssetAssignments[asset.id];
+          return assignment?.platform === "googleAds" &&
+            assignment.capabilityId === "google-demand-gen-carousel" &&
+            assignment.requirementId === "google-demand-gen-carousel-card-images";
+        });
+
         if (googleDemandGenFormat === "MULTI_ASSET") {
-          const headlines = googleDisplayHeadlines
-            .split("\n")
-            .map((item) => item.trim())
-            .filter(Boolean);
-          const descriptions = googleDisplayDescriptions
-            .split("\n")
-            .map((item) => item.trim())
-            .filter(Boolean);
+          const headlines = googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean);
+          const descriptions = googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean);
+          const landscapeImageCount =
+            googleDemandGenLandscapeImageResources.length + attachedDemandGenLandscapeCount;
+          const squareImageCount =
+            googleDemandGenSquareImageResources.length + attachedDemandGenSquareCount;
           if (
-            !headlines.length ||
-            !descriptions.length ||
-            !isValidHttpUrl(googleDisplayImageUrl)
+            !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
+            !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90) ||
+            (landscapeImageCount + squareImageCount < 1) ||
+            landscapeImageCount > 20 || squareImageCount > 20 ||
+            attachedDemandGenPortraitCount > 20 || attachedDemandGenTallPortraitCount > 20
           ) {
             setError(
-              "Demand Gen multi-asset ads need headlines, descriptions and at least one valid image URL.",
+              "Demand Gen Multi-asset requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), at least one landscape or square marketing image, and no more than 20 assets in any individual image slot.",
             );
             return false;
           }
         } else if (googleDemandGenFormat === "PRODUCT_FEED") {
-          if (
-            !hasSelectedGoogleMerchantCenter(
-              googleMerchantCenterOptions,
-              googleMerchantCenterId,
-            ) ||
-            !googleDemandGenProductHeadline.trim() ||
-            !googleDemandGenProductDescription.trim() ||
-            !isValidHttpUrl(googleDemandGenProductLogoUrl)
-          ) {
-            setError(
-              "Demand Gen product ads require a linked Merchant Center ID, headline, description and valid square logo URL.",
-            );
-            return false;
-          }
+          setError("Demand Gen Product Feed is not enabled in the current campaign creation API. Choose Multi-asset, Responsive video, or Carousel.");
+          return false;
         } else if (googleDemandGenFormat === "VIDEO_RESPONSIVE") {
-          const headlines = googleDisplayHeadlines
-            .split("\n")
+          const headlines = googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean);
+          const descriptions = googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean);
+          const manualYoutubeVideoIds = googleDemandGenVideoIds
+            .split(/[\n,]+/)
             .map((item) => item.trim())
             .filter(Boolean);
-          const descriptions = googleDisplayDescriptions
-            .split("\n")
-            .map((item) => item.trim())
-            .filter(Boolean);
+          const youtubeVideoCount = googleDemandGenVideoResources.length + manualYoutubeVideoIds.length;
           if (
-            !googleDemandGenVideoIds.trim() ||
-            !isValidHttpUrl(googleDemandGenLogoUrl) ||
-            !headlines.length ||
-            !descriptions.length
+            manualYoutubeVideoIds.some((videoId) => !/^[A-Za-z0-9_-]{11}$/.test(videoId)) ||
+            (executionMode === "LIVE" && youtubeVideoCount < 1) || youtubeVideoCount > 10 ||
+            !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
+            !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90)
           ) {
             setError(
-              "Demand Gen video ads require at least one YouTube video ID, a valid logo image URL and headline/description assets.",
+              "Demand Gen Responsive video requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), and for live creation 1–10 YouTube video assets plus a selected Google Ads logo asset.",
             );
             return false;
           }
         } else {
-          const carouselHeadline = googleDisplayHeadlines
-            .split("\n")
-            .map((item) => item.trim())
-            .find(Boolean);
-          const carouselDescription = googleDisplayDescriptions
-            .split("\n")
-            .map((item) => item.trim())
-            .find(Boolean);
-          const cards = googleDemandGenCarouselCards
-            .split("\n")
-            .map((item) => item.trim())
-            .filter(Boolean);
+          const carouselCardCount =
+            googleDemandGenCarouselCardResources.length + attachedDemandGenCarouselCards.length;
           if (
-            !carouselHeadline ||
-            !carouselDescription ||
-            cards.length < 2 ||
-            cards.length > 10 ||
-            cards.some(
-              (item) =>
-                item.split("|").length < 3 ||
-                !isValidHttpUrl(item.split("|")[1]?.trim() || "") ||
-                !isValidHttpUrl(item.split("|")[2]?.trim() || ""),
-            )
+            !googleDemandGenCarouselHeadline.trim() ||
+            googleDemandGenCarouselHeadline.trim().length > 40 ||
+            !googleDemandGenCarouselDescription.trim() ||
+            googleDemandGenCarouselDescription.trim().length > 40 ||
+            carouselCardCount > 10 ||
+            carouselCardCount === 1 ||
+            (executionMode === "LIVE" && carouselCardCount < 2)
           ) {
             setError(
-              "Demand Gen Carousel requires a headline, description and 2–10 cards in the format: headline | image URL | final URL.",
+              "Demand Gen Carousel requires a headline and description (40 characters max each) and a selected Google Ads logo for live creation. Live creation requires 2–10 native carousel-card assets; validate-only preflight may omit all cards.",
             );
             return false;
           }
@@ -8254,24 +8358,6 @@ function CampaignBuilder({
         if (headlines.length < 2 || !descriptions.length) {
           setError(
             "App campaigns need at least two text headlines and one description for the selected App Ad draft.",
-          );
-          return false;
-        }
-        const imageUrls = googleAppImageUrls
-          .split(/[\n,]+/)
-          .map((v) => v.trim())
-          .filter(Boolean);
-        if (
-          !imageUrls.every(isValidHttpUrl) ||
-          imageUrls.length +
-          googleAppYoutubeVideoIds
-            .split(/[\n,]+/)
-            .map((v) => v.trim())
-            .filter(Boolean).length ===
-          0
-        ) {
-          setError(
-            "Add at least one valid image asset URL or YouTube video ID for the App Ad.",
           );
           return false;
         }
@@ -9203,6 +9289,11 @@ function CampaignBuilder({
                 format: googleDemandGenFormat,
                 finalUrl: googleDisplayFinalUrl.trim() || websiteUrl.trim(),
                 businessName: googleDisplayBusinessName.trim(),
+                marketingImageAssetResourceNames: googleDemandGenLandscapeImageResources,
+                squareMarketingImageAssetResourceNames: googleDemandGenSquareImageResources,
+                logoAssetResourceNames: googleDemandGenLogoResources,
+                youtubeVideoAssetResourceNames: googleDemandGenVideoResources,
+                carouselCardAssetResourceNames: googleDemandGenCarouselCardResources,
                 ...(googleDemandGenFormat === "MULTI_ASSET" && {
                   headlines: googleDisplayHeadlines
                     .split("\n")
@@ -9250,14 +9341,8 @@ function CampaignBuilder({
                         .map((v) => v.trim());
                       return { headline, imageUrl, finalUrl };
                     }),
-                  headline: googleDisplayHeadlines
-                    .split("\n")
-                    .map((item) => item.trim())
-                    .find(Boolean) ?? "",
-                  description: googleDisplayDescriptions
-                    .split("\n")
-                    .map((item) => item.trim())
-                    .find(Boolean) ?? "",
+                  headline: googleDemandGenCarouselHeadline.trim(),
+                  description: googleDemandGenCarouselDescription.trim(),
                 }),
                 status: "PAUSED",
                 apiResourceMapping:
@@ -9278,14 +9363,6 @@ function CampaignBuilder({
                   .filter(Boolean),
                 descriptions: googleAppDescriptions
                   .split("\n")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-                imageUrls: googleAppImageUrls
-                  .split(/[\n,]+/)
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-                youtubeVideoIds: googleAppYoutubeVideoIds
-                  .split(/[\n,]+/)
                   .map((item) => item.trim())
                   .filter(Boolean),
                 status: "PAUSED",
@@ -15015,6 +15092,37 @@ function CampaignBuilder({
                           </p>
                         )}
                     </div>
+                    {(googleShoppingReadinessLoading ||
+                      googleShoppingReadinessError ||
+                      googleShoppingReadiness) && (
+                      <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                        <p className="font-semibold">Read-only Shopping prerequisite check</p>
+                        {googleShoppingReadinessLoading && (
+                          <p className="mt-1">Checking Merchant Center homepage and product-source settings...</p>
+                        )}
+                        {googleShoppingReadinessError && (
+                          <p role="alert" className="mt-1 text-red-700">{googleShoppingReadinessError}</p>
+                        )}
+                        {googleShoppingReadiness && (
+                          <>
+                            <p className="mt-1">{googleShoppingReadiness.message}</p>
+                            {googleShoppingReadiness.nextSteps.length > 0 && (
+                              <ul className="mt-1 list-disc space-y-1 pl-5">
+                                {googleShoppingReadiness.nextSteps.map((step) => (
+                                  <li key={step}>{step}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {googleShoppingReadiness.limitations?.map((limitation) => (
+                              <p key={limitation} className="mt-1">{limitation}</p>
+                            ))}
+                          </>
+                        )}
+                        <p className="mt-1 font-medium">
+                          This check does not create a campaign; Shopping creation remains unavailable in AdSyntra.
+                        </p>
+                      </div>
+                    )}
                     <div>
                       <label className={labelClass}>
                         Shopping Campaign Priority *
@@ -20294,7 +20402,6 @@ function CampaignBuilder({
                           Responsive video ad
                         </option>
                         <option value="CAROUSEL">Carousel ad</option>
-                        <option value="PRODUCT_FEED">Product feed ad</option>
                       </select>
                     </div>
                     <div>
@@ -20324,6 +20431,9 @@ function CampaignBuilder({
                         className={inputClass}
                       />
                     </div>
+                    <p className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
+                      Account assets carried from AI Campaign Setup: {googleDemandGenLogoResources.length} logo(s), {googleDemandGenLandscapeImageResources.length + googleDemandGenSquareImageResources.length} marketing image(s), {googleDemandGenVideoResources.length} YouTube video(s), and {googleDemandGenCarouselCardResources.length} carousel card(s). Live Demand Gen creation requires account-owned assets; logo and format-specific assets must be selected and confirmed in AI Campaign Setup.
+                    </p>
                     {googleDemandGenFormat === "MULTI_ASSET" && (
                       <>
                         <div>
@@ -20350,18 +20460,9 @@ function CampaignBuilder({
                             className={inputClass}
                           />
                         </div>
-                        <div>
-                          <label className={labelClass}>Image URL *</label>
-                          <input
-                            type="url"
-                            value={googleDisplayImageUrl}
-                            onChange={(e) => {
-                              setGoogleDisplayImageUrl(e.target.value);
-                              clearPreview();
-                            }}
-                            className={inputClass}
-                          />
-                        </div>
+                        <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
+                          Select at least one landscape or square marketing Image Asset in AI Campaign Setup, or attach a compatible image through Creative Studio. A pasted image URL alone is not uploaded as a Google Ads Asset.
+                        </p>
                       </>
                     )}
                     {googleDemandGenFormat === "VIDEO_RESPONSIVE" && (
@@ -20382,7 +20483,7 @@ function CampaignBuilder({
                         </div>
                         <div>
                           <label className={labelClass}>
-                            Logo Image URL * (v24+)
+                            Legacy logo URL (not used for live creation)
                           </label>
                           <input
                             type="url"
@@ -20561,45 +20662,32 @@ function CampaignBuilder({
                     {googleDemandGenFormat === "CAROUSEL" && (
                       <>
                         <div>
-                          <label className={labelClass}>Carousel Headline *</label>
+                          <label className={labelClass}>Carousel Headline * (40 characters max)</label>
                           <input
-                            value={googleDisplayHeadlines
-                              .split("\n")
-                              .map((item) => item.trim())
-                              .find(Boolean) ?? ""}
-                            onChange={(e) => setGoogleDisplayHeadlines(e.target.value)}
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>Carousel Description *</label>
-                          <input
-                            value={googleDisplayDescriptions
-                              .split("\n")
-                              .map((item) => item.trim())
-                              .find(Boolean) ?? ""}
-                            onChange={(e) => setGoogleDisplayDescriptions(e.target.value)}
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>
-                            Carousel Cards * (2–10; one per line: headline | image
-                            URL | final URL)
-                          </label>
-                          <textarea
-                            rows={5}
-                            value={googleDemandGenCarouselCards}
+                            value={googleDemandGenCarouselHeadline}
                             onChange={(e) => {
-                              setGoogleDemandGenCarouselCards(e.target.value);
+                              setGoogleDemandGenCarouselHeadline(e.target.value);
                               clearPreview();
                             }}
-                            placeholder={
-                              "Explore products | https://cdn.example.com/card1.jpg | https://example.com/product1"
-                            }
+                            maxLength={40}
                             className={inputClass}
                           />
                         </div>
+                        <div>
+                          <label className={labelClass}>Carousel Description * (40 characters max)</label>
+                          <input
+                            value={googleDemandGenCarouselDescription}
+                            onChange={(e) => {
+                              setGoogleDemandGenCarouselDescription(e.target.value);
+                              clearPreview();
+                            }}
+                            maxLength={40}
+                            className={inputClass}
+                          />
+                        </div>
+                        <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
+                          Carousel cards must be native Demand Gen carousel-card Assets selected in AI Campaign Setup, or 2–10 compatible images attached through Creative Studio. URL-only card rows are not provider assets and cannot be used for live creation.
+                        </p>
                       </>
                     )}
                     <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
@@ -20642,34 +20730,9 @@ function CampaignBuilder({
                         className={inputClass}
                       />
                     </div>
-                    <div>
-                      <label className={labelClass}>
-                        Image Asset URLs (one per line)
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={googleAppImageUrls}
-                        onChange={(e) => {
-                          setGoogleAppImageUrls(e.target.value);
-                          clearPreview();
-                        }}
-                        className={inputClass}
-                      />
-                    </div>
-                    <div>
-                      <label className={labelClass}>
-                        YouTube Video IDs (optional; one per line)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={googleAppYoutubeVideoIds}
-                        onChange={(e) => {
-                          setGoogleAppYoutubeVideoIds(e.target.value);
-                          clearPreview();
-                        }}
-                        className={inputClass}
-                      />
-                    </div>
+                    <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
+                      Image and YouTube video assets are optional for this App campaign creation flow. The current form creates the required text assets; pasted media URLs or video IDs are not treated as Google Ads Asset resources.
+                    </p>
                     {googleAppSubtype === "APP_CAMPAIGN_FOR_ENGAGEMENT" && (
                       <>
                         <div>

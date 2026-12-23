@@ -35,9 +35,9 @@ const readOnly = (summary: string, limitations: string[] = []): CapabilityStatus
   ...(limitations.length ? { limitations } : {}),
 });
 
-const noConfigurationEdit = notImplemented(
-  "Full provider-native campaign settings editing is not connected as a complete workflow.",
-  ["Campaign rename and lifecycle actions are tracked separately."],
+const supportedConfigurationEdit = partial(
+  "The edit endpoint supports campaign name, budget and schedule fields for paused campaigns.",
+  ["Meta validation-only checks are local and are not confirmed by Meta; provider-specific campaign settings remain read-only."],
 );
 
 function googleOperations(create: CapabilityStatusDetail): Record<CampaignOperation, CapabilityStatusDetail> {
@@ -49,7 +49,7 @@ function googleOperations(create: CapabilityStatusDetail): Record<CampaignOperat
     pause: implemented("Campaign status management is present in the campaign route."),
     resume: implemented("Campaign status management is present in the campaign route."),
     delete: implemented("Campaign removal action is present in the campaign route."),
-    editConfiguration: noConfigurationEdit,
+    editConfiguration: supportedConfigurationEdit,
   };
 }
 
@@ -280,12 +280,15 @@ const googleCampaigns: CampaignCapabilityDefinition[] = [
     providerCampaignTypeKind: "NATIVE",
     hierarchy: ["Google Ads Customer", "Campaign (MULTI_CHANNEL)", "App Campaign Assets / Settings"],
     apiVersion: "v26",
-    operations: googleOperations(implemented("The global route has a feature-gated MULTI_CHANNEL App campaign workflow with store-aware app identity, subtype/goal, budget, targeting and asset validation.")),
+    operations: googleOperations(partial(
+      "Google App campaign creation has a validation-only draft flow, but live App campaign creation is not certified.",
+      ["An App ad is now included in the atomic request, but Google Ads subtype-specific goal and asset requirements require live-account QA; GOOGLE_APP_LIVE_CREATION_ENABLED remains off by default."],
+    )),
     features: {
       identityAndDestination: implemented("Android package and iOS App Store IDs are validated and mapped to the selected App campaign subtype."),
-      budget: implemented("Daily and custom-period App campaign budgets are included in the source workflow."),
-      bidding: implemented("App subtype-specific bidding and target CPA/ROAS fields are validated in the source workflow."),
-      creativeAssets: partial("App text, image and YouTube asset resource inputs are modeled and account-upload foundations exist; final App asset association requires live-account QA."),
+      budget: partial("Daily and custom-period App campaign budgets are included in the validation-only source workflow."),
+      bidding: partial("App subtype-specific bidding goal and strategy combinations are validated in the source workflow; provider acceptance requires live-account QA."),
+      creativeAssets: partial("App text, image and YouTube asset resources are attached to a paused App ad in the validation-only workflow; provider acceptance requires live-account QA."),
     },
     prerequisites: ["Valid Android package / Play listing or numeric iOS App Store identity.", "Campaign subtype and optimization goal supported for the selected app and account."],
   },
@@ -331,14 +334,14 @@ const metaCampaign: CampaignCapabilityDefinition = {
   hierarchy: ["Meta Ad Account", "Campaign", "Ad Set", "Ad"],
   apiVersion: "v26.0",
   operations: {
-    create: partial("The guarded non-catalog live-creation path supports Auction Single Image Website Sales (OFFSITE_CONVERSIONS), Website Traffic (LINK_CLICKS or LANDING_PAGE_VIEWS), Website Leads (OFFSITE_CONVERSIONS), and Page-owned Instant Form Leads (LEAD_GENERATION). Catalog Template Dynamic Product Ads use a separate environment-gated path.", ["All other objective/optimization/destination/format combinations are blocked from live creation. Single Video and Carousel are accepted by lower-level request validation but remain preview/validation-only behind the live-create gate.", "Live creation leaves new Campaign/Ad Set/Ad resources PAUSED.", "Catalog Dynamic Product Ads require META_CATALOG_LIVE_CREATION_ENABLED=true and separate Catalog/Product Set prerequisites; this does not enable other formats."]),
+    create: partial("The live-creation matrix supports Auction Single Image Website Sales/Traffic/Leads and Page-owned Instant Form Leads. Single Video and Website Carousel use separate default-off gates; Catalog Dynamic Product Ads remain separately gated.", ["Single Video requires a selected private Asset Library video, account-owned upload, completed Meta processing and an HTTPS thumbnail; enable only with META_VIDEO_LIVE_CREATION_ENABLED=true.", "Carousel requires 2–5 distinct private Asset Library images, account uploads and an ordered Website card payload; enable only with META_CAROUSEL_LIVE_CREATION_ENABLED=true.", "Awareness, Engagement/Messaging and App Promotion/App destinations remain PREVIEW_ONLY: objective-specific measurement, billing and provider-resource eligibility have not been completed and account-verified.", "Live creation leaves new Campaign/Ad Set/Ad resources PAUSED.", "Catalog Dynamic Product Ads require META_CATALOG_LIVE_CREATION_ENABLED=true and separate Catalog/Product Set prerequisites."]),
     list: implemented("Meta campaign listing is present in the campaign service."),
     read: implemented("Campaign/ad set/ad read and reporting foundations are present."),
     rename: implemented("Campaign rename action is present in the campaign route."),
     pause: implemented("Campaign status management is present in the campaign route."),
     resume: implemented("Campaign status management is present in the campaign route."),
     delete: implemented("Campaign delete action is present in the campaign route."),
-    editConfiguration: noConfigurationEdit,
+    editConfiguration: supportedConfigurationEdit,
   },
   features: {
     budget: implemented("Campaign-level and Ad Set-level budget configuration exists; currency minor units are used for Meta."),

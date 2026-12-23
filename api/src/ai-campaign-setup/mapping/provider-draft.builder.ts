@@ -126,17 +126,55 @@ export interface AiProviderCampaignDrafts {
 }
 
 export function recommendDailyBudget(
-  profile: Pick<BusinessProfile, "monthlyAdBudget" | "currency"> | null,
+  profile: Pick<BusinessProfile, "monthlyAdBudget" | "currency" | "businessModel" | "industry" | "description"> | null,
   accountCurrency: string | null | undefined,
   selectedProviders: string[],
 ): number | undefined {
-  const monthly = Number(profile?.monthlyAdBudget);
-  const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
   const currency = String(accountCurrency ?? "").trim().toUpperCase();
-  if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
-  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
-  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
-  const amount = Math.round((monthly / count / 30.4) * 100) / 100;
+  if (!profile || !/^[A-Z]{3}$/.test(currency)) return undefined;
+
+  const profileCurrency = String(profile.currency ?? "").trim().toUpperCase();
+  const hasExplicitMonthlyBudget = typeof profile.monthlyAdBudget === "number";
+  const monthly = Number(profile.monthlyAdBudget);
+  if (hasExplicitMonthlyBudget && Number.isFinite(monthly) && monthly === 0) return undefined;
+  const hasMatchingProfileBudget =
+    hasExplicitMonthlyBudget && Number.isFinite(monthly) && monthly > 0 && profileCurrency === currency;
+
+  let monthlyMinimum: number;
+  if (hasMatchingProfileBudget) {
+    monthlyMinimum = monthly;
+  } else {
+    // Reuse the same conservative starter ranges shown in the onboarding
+    // guidance, but calculate them in the selected ad account's currency.
+    // Never convert a profile amount across currencies without an FX decision.
+    const industryContext = [
+      profile.industry?.code ?? "",
+      profile.industry?.label ?? "",
+      profile.description ?? "",
+    ].join(" ").toLowerCase();
+    const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
+      /e-?commerce|online\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
+    const starterRanges: Record<string, { minimum: number; maximum: number }> = {
+      INR: onlineRetail
+        ? { minimum: 15_000, maximum: 30_000 }
+        : { minimum: 7_500, maximum: 15_000 },
+      USD: onlineRetail
+        ? { minimum: 300, maximum: 600 }
+        : { minimum: 150, maximum: 300 },
+    };
+    const starterRange = starterRanges[currency];
+    if (!starterRange) return undefined;
+    monthlyMinimum = starterRange.minimum;
+  }
+
+  const normalizedProviders = selectedProviders.map((value) =>
+    value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value,
+  );
+  const providerCount = Math.max(
+    1,
+    new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size,
+  );
+  const amount = Math.round((monthlyMinimum / providerCount / 30.4) * 100) / 100;
   return amount >= 0.01 ? amount : undefined;
 }
 
@@ -281,7 +319,7 @@ function field(
     (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
     requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
     requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-    value === null ? "NONE" : "USER_INPUT");
+    value === null || (Array.isArray(value) && value.length === 0) ? "NONE" : "USER_INPUT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
     ? path === "assetGroups[0].headlines"
       ? fitPmaxHeadline(value, options.constraints.maxLength)
@@ -447,7 +485,7 @@ function googleFields(
     field("budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { minValue: 0.01 },
-      note: "Advertiser must enter a budget. The model must not set spend.",
+      note: "Enter or confirm a budget in the connected account currency. This field does not authorize spend by itself.",
     }),
     field("budget.currencyCode", "Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
@@ -522,12 +560,12 @@ function googleFields(
       }),
       field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
-        note: "Research ideas only. Convert relevant themes into explicit keyword text before provider creation.",
+        note: "AI-generated high-intent search phrase candidates also prefill executable positive keywords with Phrase match. Review and edit them before campaign creation.",
       }),
       field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 100 },
-        note: "Enter concrete keyword text. The selected match type is applied to each keyword in the current Search create contract.",
+        note: "AI may prefill concrete, high-intent keyword candidates. Review or edit the phrases; the selected match type is applied to each keyword before provider creation.",
       }),
       field("keywords.negativeThemes", "Negative keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.negativeKeywordThemes),
       field("keywords.negative", "Executable negative keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
@@ -609,38 +647,57 @@ function googleFields(
       field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
       field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
       field("adCreativeDraft.headlines", "Demand Gen headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
-        required: true,
-        constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
+        required: false,
+        constraints: { maxItems: 5, maxLength: 30 },
         evidenceIds: blueprint.messaging.evidenceIds,
+        note: "Required for Multi-asset and responsive-video formats; the selected format is checked before provider preflight.",
       }),
       field("adCreativeDraft.descriptions", "Demand Gen descriptions", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions, {
+        required: false,
+        constraints: { maxItems: 5, maxLength: 90 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+        note: "Required for Multi-asset and responsive-video formats; the selected format is checked before provider preflight.",
+      }),
+      field("adCreativeDraft.headline", "Demand Gen carousel headline", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines[0] ?? null, {
         required: true,
-        constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL" },
+        constraints: { maxLength: 40 },
+        evidenceIds: blueprint.messaging.evidenceIds,
+      }),
+      field("adCreativeDraft.description", "Demand Gen carousel description", "AD", "AI_PROPOSABLE", blueprint.messaging.descriptions[0] ?? null, {
+        required: true,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL" },
+        constraints: { maxLength: 40 },
         evidenceIds: blueprint.messaging.evidenceIds,
       }),
       field("adCreativeDraft.marketingImageAssetResourceNames", "Demand Gen landscape image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET" },
-        constraints: { minItems: 1, maxItems: 20 },
-        note: "Required for Multi-asset format. Select provider-owned Google Ads image Asset resources or attach private library images for server-side upload.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET", required: false },
+        constraints: { maxItems: 20 },
+        note: "Optional individually for Multi-asset format; select a landscape image or a square image. The combined selection must contain at least one marketing image.",
       }),
       field("adCreativeDraft.squareMarketingImageAssetResourceNames", "Demand Gen square image assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET" },
-        constraints: { minItems: 1, maxItems: 20 },
-        note: "Required for Multi-asset format; select a provider-owned square image asset.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "MULTI_ASSET", required: false },
+        constraints: { maxItems: 20 },
+        note: "Optional individually for Multi-asset format; select a square image or a landscape image. The combined selection must contain at least one marketing image.",
+      }),
+      field("adCreativeDraft.logoAssetResourceNames", "Demand Gen logo assets", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
+        required: false,
+        constraints: { maxItems: 5 },
+        note: "Live creation requires 1–5 provider-owned square logo assets. Validate-only preflight may omit logos; select them before live creation.",
       }),
       field("adCreativeDraft.youtubeVideoAssetResourceNames", "Demand Gen YouTube video Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "VIDEO_RESPONSIVE" },
-        constraints: { minItems: 1, maxItems: 10 },
-        note: "Required for responsive-video ads. Use provider-owned YouTube Asset resources, not free-text video concepts.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "VIDEO_RESPONSIVE", required: false },
+        constraints: { maxItems: 10 },
+        note: "Live responsive-video creation requires at least one provider-owned YouTube Asset resource (or a YouTube ID uploaded during creation). Validate-only preflight may omit videos.",
       }),
       field("adCreativeDraft.carouselCardAssetResourceNames", "Demand Gen carousel card Asset resources", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", [], {
-        required: true,
-        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL" },
-        constraints: { minItems: 2, maxItems: 10 },
-        note: "Required for carousel format; use 2–10 provider-owned Demand Gen carousel card Asset resources.",
+        required: false,
+        appliesWhen: { fieldPath: "adCreativeDraft.format", equals: "CAROUSEL", required: false },
+        constraints: { maxItems: 10 },
+        note: "Live carousel creation requires 2–10 provider-owned Demand Gen carousel card Asset resources. Validate-only preflight may omit cards.",
       }),
       field("adGroup.audienceCriteria", "Demand Gen eligible account audiences", "TARGETING", "ACCOUNT_LOOKUP_REQUIRED", null, {
         note: "Optional Google Audience or account-owned User List resources resolved through authenticated account lookups.",
@@ -664,7 +721,22 @@ function googleFields(
         required: true,
         constraints: { acceptedValues: ["GOOGLE_APP_STORE", "APPLE_APP_STORE"] },
       }),
-      field("campaign.selectiveConversionActions", "Selective in-app conversion actions", "MEASUREMENT", "ACCOUNT_LOOKUP_REQUIRED", [], {
+      field("campaign.appCampaignSetting.biddingStrategyGoalType", "App campaign optimization goal", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: {
+          acceptedValues: [
+            "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST",
+            "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS",
+            "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+            "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME",
+          ],
+        },
+        note: "Choose a goal supported by the selected App subtype; the API rejects subtype/goal mismatches.",
+      }),
+      field("campaign.selectiveConversionActions", "Selective in-app conversion actions", "CONVERSION", "ACCOUNT_LOOKUP_REQUIRED", [], {
         note: "Optional account-owned Google conversion actions; configuration must match the selected App subtype and goal.",
       }),
       field("ad.headlines", "App campaign headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
@@ -1141,6 +1213,39 @@ function applyProviderDraftCrossFieldRules(
     updated.find((item) => item.path === path)?.value ?? null;
 
   if (provider === "googleAds") {
+    if (valueOf("campaign.channelType") === "DEMAND_GEN") {
+      const format = valueOf("adCreativeDraft.format");
+      const landscapeValue = valueOf("adCreativeDraft.marketingImageAssetResourceNames");
+      const squareValue = valueOf("adCreativeDraft.squareMarketingImageAssetResourceNames");
+      const headlineValue = valueOf("adCreativeDraft.headlines");
+      const descriptionValue = valueOf("adCreativeDraft.descriptions");
+      const headlineCount = Array.isArray(headlineValue) ? headlineValue.filter((value) => typeof value === "string" && value.trim()).length : 0;
+      const descriptionCount = Array.isArray(descriptionValue) ? descriptionValue.filter((value) => typeof value === "string" && value.trim()).length : 0;
+      const landscapeCount = Array.isArray(landscapeValue) ? landscapeValue.length : 0;
+      const squareCount = Array.isArray(squareValue) ? squareValue.length : 0;
+      const messages: string[] = [];
+      if (format === "MULTI_ASSET") {
+        if (landscapeCount + squareCount === 0) messages.push("Demand Gen multi-asset ads require at least one landscape or square marketing image.");
+        if (headlineCount < 1) messages.push("Demand Gen multi-asset ads require at least one headline.");
+        if (descriptionCount < 1) messages.push("Demand Gen multi-asset ads require at least one description.");
+      } else if (format === "VIDEO_RESPONSIVE") {
+        if (headlineCount < 1) messages.push("Demand Gen responsive-video ads require at least one headline.");
+        if (descriptionCount < 1) messages.push("Demand Gen responsive-video ads require at least one description.");
+      }
+      updateField("adCreativeDraft.format", (item) => {
+        const existingMessages = item.validationMessages?.filter((entry) => !entry.startsWith("Demand Gen ")) ?? [];
+        if (messages.length) {
+          return { ...item, state: "INVALID", blocking: true, validationMessages: [...existingMessages, ...messages] };
+        }
+        const hadDemandGenErrors = item.validationMessages?.some((entry) => entry.startsWith("Demand Gen ")) ?? false;
+        return {
+          ...item,
+          state: hadDemandGenErrors ? "PROPOSED" : item.state,
+          blocking: hadDemandGenErrors ? false : item.blocking,
+          validationMessages: existingMessages.length ? existingMessages : undefined,
+        };
+      });
+    }
     const finalUrlExpansion = valueOf("campaign.assetAutomation.finalUrlExpansionEnabled");
     const textCustomizationPath = "campaign.assetAutomation.textAssetCustomizationEnabled";
     if (finalUrlExpansion === true && valueOf(textCustomizationPath) === false) {
@@ -1928,7 +2033,15 @@ export function applyProviderDraftRecommendations(
   defaults: Record<string, ProviderDraftFieldValue>,
   options: { onlyMissing?: boolean } = {},
 ): ProviderCampaignDraft {
-  const fields = providerDraft.fields.map((item) => {
+  const legacyBudgetNote = "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend.";
+  const fields = providerDraft.fields.map((originalItem) => {
+    const cleanedNote = (originalItem.note ?? "")
+      .replaceAll(legacyBudgetNote, "")
+      .replaceAll("Advertiser must enter a budget. The model must not set spend.", "")
+      .trim();
+    const item = cleanedNote === originalItem.note
+      ? originalItem
+      : { ...originalItem, note: cleanedNote || undefined };
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
     const defaultValue = defaults[item.path];
     if (defaultValue === undefined) return item;
@@ -1953,8 +2066,9 @@ export function applyProviderDraftRecommendations(
     const value = validateEditableValue(item, suggested.value);
     const validationMessages = getConstraintErrors(value, item.constraints);
     const missingValue = value === null || (Array.isArray(value) && value.length === 0);
-    const noteAddition = item.resource === "BUDGET" && item.path.includes("budget")
-      ? "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend."
+    const isBudgetField = item.resource === "BUDGET" && /amount/i.test(item.path);
+    const noteAddition = isBudgetField
+      ? "Suggested deterministically from the saved Business Profile and selected ad account currency. A matching monthly amount is used as entered; when it is missing or in another currency, the lower end of a currency-specific starter range is used without converting the saved amount. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
     let note = appendNoteOnce(item.note, noteAddition);
     if (suggested.adjusted) {
@@ -1971,7 +2085,7 @@ export function applyProviderDraftRecommendations(
       state: missingValue ? "MISSING" as const : validationMessages.length ? "INVALID" as const : "PROPOSED" as const,
       blocking: validationMessages.length > 0 || (item.required && missingValue),
       requiresConfirmation: !missingValue,
-      source: item.resource === "BUDGET" && item.path.includes("budget")
+      source: isBudgetField
         ? "BUSINESS_PROFILE" as const
         : "AI_BLUEPRINT" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,

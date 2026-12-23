@@ -119,7 +119,15 @@ test("alternatives preserve catalog order, exclude the current starter and match
 test("flat copy and provider settings cannot leak into an added manual branch", () => {
   const values = {
     businessName: "Example", websiteUrl: "https://example.test", googleHeadlines: "[Offer]",
-    googleCampaignType: "DISPLAY", metaPrimaryText: "Original", metaOptimizationGoal: "LEAD_GENERATION",
+    googleCampaignType: "DEMAND_GEN", googleDemandGenFormat: "CAROUSEL",
+    googleDemandGenLandscapeImageResources: "customers/123/assets/1",
+    googleDemandGenSquareImageResources: "customers/123/assets/2",
+    googleDemandGenLogoResources: "customers/123/assets/3",
+    googleDemandGenVideoResources: "customers/123/assets/4",
+    googleDemandGenCarouselCardResources: "customers/123/assets/5\ncustomers/123/assets/6",
+    googleDemandGenCarouselHeadline: "Carousel headline",
+    googleDemandGenCarouselDescription: "Carousel description",
+    metaPrimaryText: "Original", metaOptimizationGoal: "LEAD_GENERATION",
   };
   const googleOnly = templatePrefill(restore(pmax, "", values));
   const metaOnly = templatePrefill(restore(allStarters.find(item => item.id === "general-app-promotion"), "", values));
@@ -130,6 +138,22 @@ test("flat copy and provider settings cannot leak into an added manual branch", 
   }
   assert.equal(googleOnly.businessName, "Example");
   assert.equal(googleOnly.googleHeadlines, "[Offer]");
+  assert.equal(googleOnly.googleDemandGenFormat, "CAROUSEL");
+  assert.deepEqual(googleOnly.googleDemandGenLandscapeImageResources, ["customers/123/assets/1"]);
+  assert.deepEqual(googleOnly.googleDemandGenSquareImageResources, ["customers/123/assets/2"]);
+  assert.deepEqual(googleOnly.googleDemandGenLogoResources, ["customers/123/assets/3"]);
+  assert.deepEqual(googleOnly.googleDemandGenVideoResources, ["customers/123/assets/4"]);
+  assert.deepEqual(googleOnly.googleDemandGenCarouselCardResources, ["customers/123/assets/5", "customers/123/assets/6"]);
+  assert.equal(googleOnly.googleDemandGenCarouselHeadline, "Carousel headline");
+  assert.equal(googleOnly.googleDemandGenCarouselDescription, "Carousel description");
+  assert.equal(metaOnly.googleDemandGenFormat, manual.googleDemandGenFormat);
+  assert.deepEqual(metaOnly.googleDemandGenLandscapeImageResources, []);
+  assert.deepEqual(metaOnly.googleDemandGenSquareImageResources, []);
+  assert.deepEqual(metaOnly.googleDemandGenLogoResources, []);
+  assert.deepEqual(metaOnly.googleDemandGenVideoResources, []);
+  assert.deepEqual(metaOnly.googleDemandGenCarouselCardResources, []);
+  assert.equal(metaOnly.googleDemandGenCarouselHeadline, "");
+  assert.equal(metaOnly.googleDemandGenCarouselDescription, "");
   assert.equal(metaOnly.metaPrimaryText, "Original");
   assert.equal(metaOnly.websiteUrl, values.websiteUrl);
   assert.equal(metaOnly.metaDestinationType, "APP");

@@ -12,6 +12,11 @@ import {
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
+import CampaignModel from "../models/campaign.model.js";
+import {
+  resolveOnboardingGateStatus,
+  type OnboardingGateDependencies,
+} from "../services/onboarding/onboarding-gate-status.service.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
 import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
@@ -311,10 +316,30 @@ async function metaLookup<T = Record<string, any>>(
   return Array.isArray(payload.data) ? payload.data : [];
 }
 
+function getProfileTargetLocationSuggestions(profile: BusinessProfile | null): string[] {
+  if (!profile) return [];
+  const explicitTargets = (profile.targetLocations ?? []).map((value) => value.trim()).filter(Boolean);
+  if (explicitTargets.length) return [...new Set(explicitTargets)].slice(0, 12);
+
+  const operationalAreas = (profile.serviceAreas ?? []).map((value) => value.trim()).filter(Boolean);
+  if (["SERVICE_AREA", "HYBRID"].includes(profile.businessModel) && operationalAreas.length) {
+    return [...new Set(operationalAreas)].slice(0, 12);
+  }
+  return [];
+}
+
+function getProfileLanguageHints(profile: BusinessProfile | null, blueprint: AiCampaignBlueprint): string[] {
+  return [...new Set([
+    ...(profile?.preferredLanguages ?? []),
+    ...blueprint.targeting.languageCodes,
+  ].map((value) => value.trim()).filter(Boolean))].slice(0, 12);
+}
+
 function applyGoogleDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
   profile: BusinessProfile | null,
+  dailyBudget?: number,
   onlyMissing = false,
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {};
@@ -353,6 +378,15 @@ function applyGoogleDraftRecommendations(
       ...excludedLocationProposals,
     ];
   }
+  if (draft.fields.some((item) => item.path === "campaign.budget.period")) {
+    defaults["campaign.budget.period"] = "DAILY";
+  }
+  if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
+  const searchKeywordCandidates = blueprint.strategy.keywordThemes.slice(0, 20);
+  if (searchKeywordCandidates.length > 0 && draft.fields.some((item) => item.path === "keywords.positive")) {
+    defaults["keywords.positive"] = searchKeywordCandidates;
+    defaults["keywords.matchType"] = "PHRASE";
+  }
   const audienceThemes = blueprint.targeting.audienceThemes.length
     ? blueprint.targeting.audienceThemes
     : blueprint.strategy.audiences.map((item) => item.name);
@@ -375,9 +409,11 @@ function applyMetaDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
   profile: BusinessProfile | null,
+  dailyBudget?: number,
   onlyMissing = false,
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {
+    "adSets[0].placements.mode": "AUTOMATIC",
     "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
   };
   const includedLocationField = draft.fields.find((item) => item.path === "adSets[0].targeting.includedGeoLocations");
@@ -409,6 +445,31 @@ function applyMetaDraftRecommendations(
   if (draft.fields.some((item) => item.path === "adSets[0].targeting.excludedGeoLocations")) {
     defaults["adSets[0].targeting.excludedGeoLocations"] = excludedLocations;
   }
+  if (dailyBudget !== undefined) {
+    const budgetModeField = draft.fields.find((item) => item.path === "campaign.budgetMode");
+    const allowedBudgetModes = budgetModeField?.constraints?.acceptedValues ?? [];
+    const existingBudgetMode = budgetModeField?.source === "USER_INPUT" && typeof budgetModeField.value === "string"
+      ? budgetModeField.value
+      : undefined;
+    const budgetMode = existingBudgetMode && allowedBudgetModes.includes(existingBudgetMode)
+      ? existingBudgetMode
+      : allowedBudgetModes.includes("CAMPAIGN_DAILY")
+        ? "CAMPAIGN_DAILY"
+        : allowedBudgetModes.includes("AD_SET_DAILY")
+          ? "AD_SET_DAILY"
+          : undefined;
+    if (budgetMode) {
+      defaults["campaign.budgetMode"] = budgetMode;
+      if (budgetMode === "CAMPAIGN_DAILY") defaults["campaign.dailyBudgetAmount"] = dailyBudget;
+      if (budgetMode === "AD_SET_DAILY") defaults["adSets[0].dailyBudgetAmount"] = dailyBudget;
+    }
+  }
+  const bidStrategyField = draft.fields.find((item) => item.path === "adSets[0].bidStrategy");
+  const allowedBidStrategies = bidStrategyField?.constraints?.acceptedValues ?? [];
+  const bidStrategy = allowedBidStrategies.includes("LOWEST_COST_WITHOUT_CAP")
+    ? "LOWEST_COST_WITHOUT_CAP"
+    : allowedBidStrategies[0];
+  if (bidStrategy) defaults["adSets[0].bidStrategy"] = bidStrategy;
   if (draft.fields.some((item) => item.path === "adSets[0].targeting.audienceThemes")) {
     const audienceThemes = blueprint.targeting.audienceThemes.length
       ? blueprint.targeting.audienceThemes
@@ -497,6 +558,12 @@ function applyBlueprintSectionToProviderDraft(
       ]) {
         if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.descriptions;
       }
+      if (hasField("adCreativeDraft.headline")) {
+        defaults["adCreativeDraft.headline"] = blueprint.messaging.headlines[0] ?? "";
+      }
+      if (hasField("adCreativeDraft.description")) {
+        defaults["adCreativeDraft.description"] = blueprint.messaging.descriptions[0] ?? "";
+      }
       if (firstLongHeadline && hasField("adCreativeDraft.longHeadline")) {
         defaults["adCreativeDraft.longHeadline"] = firstLongHeadline;
       }
@@ -563,40 +630,41 @@ async function enrichSelectedAccountDraft(
   blueprint: AiCampaignBlueprint,
   profile: BusinessProfile | null,
 ) {
+  const dailyBudget = recommendDailyBudget(profile, account.currency, selectedProviders);
+  const profileLocationSuggestions = getProfileTargetLocationSuggestions(profile);
+  const languageHints = getProfileLanguageHints(profile, blueprint);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets] = await Promise.all([
+    const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets, googleCreativeAssets] = await Promise.all([
       googleLookupRows(context, `SELECT user_list.resource_name, user_list.name, user_list.type, user_list.membership_status FROM user_list WHERE user_list.membership_status != 'CLOSED' ORDER BY user_list.name LIMIT 200`).catch(() => []),
       draft.campaignType === "PERFORMANCE_MAX"
         ? getGoogleAdsAudiences(context).then((result) => result.audiences).catch(() => [])
         : Promise.resolve([]),
-      draft.campaignType === "DISPLAY" || draft.campaignType === "PERFORMANCE_MAX"
+      ["DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN"].includes(draft.campaignType)
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "IMAGE", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
-      draft.campaignType === "PERFORMANCE_MAX"
+      ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(draft.campaignType)
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "VIDEO", limit: 100 }).then((result) => result.assets).catch(() => [])
+        : Promise.resolve([]),
+      draft.campaignType === "DEMAND_GEN"
+        ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "CREATIVE", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
-    const savedLocationNames = Array.isArray(proposedGoogleLocations)
+    const savedGoogleNames = Array.isArray(proposedGoogleLocations)
       ? proposedGoogleLocations.filter((item): item is string => typeof item === "string")
       : [];
-    const confirmedGoogleNames = draft.fields.find((item) => item.path === "campaign.targeting.locations")?.source === "USER_INPUT"
-      ? savedLocationNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
-      : [];
-    const includedGoogleNames = prioritizeLocationSuggestions({
-      explicitLocations: profile?.targetLocations ?? [],
-      confirmedLocations: [
-        ...confirmedGoogleNames,
-        ...selectedLookupOptionLabels(draft, "locations.includedGeoTargetConstants"),
-      ],
-      serviceAreas: profile?.serviceAreas ?? [],
-      evidenceLocations: blueprint.targeting.includedLocations.map((item) => item.name),
-    });
-    const excludedGoogleNames = [
-      ...savedLocationNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim()),
-      ...selectedLookupOptionLabels(draft, "locations.excludedGeoTargetConstants"),
-      ...blueprint.targeting.excludedLocations.map((item) => item.name),
+    const includedGoogleNames = profileLocationSuggestions.length
+      ? profileLocationSuggestions
+      : savedGoogleNames.length
+        ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
+        : blueprint.targeting.includedLocations.map((item) => item.name);
+    const excludedGoogleNames = savedGoogleNames.length
+      ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim())
+      : blueprint.targeting.excludedLocations.map((item) => item.name);
+    const googleLocationNames = [
+      ...includedGoogleNames,
+      ...excludedGoogleNames.map((item) => "Exclude: " + item),
     ];
     const resolveGoogleGeoOptions = async (names: string[]) => {
       const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
@@ -610,14 +678,7 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
-    const googleWebsiteEvidence = blueprint.research.sources
-      .filter((source) => source.kind.startsWith("WEBSITE_"))
-      .map((source) => [source.title, source.summary].filter(Boolean).join(" "));
-    const googleLanguageHints = getReviewableLanguageCandidates(
-      profile?.preferredLanguages ?? [],
-      googleWebsiteEvidence,
-    );
-    const suggestedGoogleLanguages = suggestedLanguageOptionValues(googleLanguageHints, languageOptions);
+    const suggestedGoogleLanguages = suggestedLanguageOptionValues(languageHints, languageOptions);
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
     const pmaxAudienceSignalOptions = pmaxAudiences
@@ -666,6 +727,17 @@ async function enrichSelectedAccountDraft(
         label: [item.name || item.videoId, item.videoId].filter(Boolean).join(" · "),
       }))
       .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+    const googleCarouselCardOptions = googleCreativeAssets
+      .filter((item) => item.assetType === "DEMAND_GEN_CAROUSEL_CARD" && item.resourceName)
+      .map((item) => ({
+        value: String(item.resourceName),
+        label: [
+          item.name,
+          item.providerCreative?.headlines?.[0],
+          item.providerCreative?.finalUrls?.[0],
+        ].filter(Boolean).join(" · "),
+      }))
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
     const withResources = applyProviderDraftLookupOptions(draft, [
       { fieldPath: "adGroup.audienceCriteria", options: audienceOptions, defaultValue: [], note: "Account-owned User Lists returned by Google Ads; choose only audiences appropriate to the campaign." },
       { fieldPath: "assetGroups[0].audienceSignals", options: pmaxAudienceSignalOptions, defaultValue: [], autoSelectSingle: false, note: "Reusable Google Ads Audience resources from the selected customer. These differ from User Lists and must be chosen explicitly for Performance Max signals." },
@@ -676,13 +748,18 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "assetGroups[0].mediaAssets.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets. The selected customer and resource type are verified by Google Ads preflight." },
       { fieldPath: "assetGroups[0].mediaAssets.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets for the selected Google Ads customer." },
       { fieldPath: "assetGroups[0].videos", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "YouTube videos available in the selected Google Ads customer. The selected resource name is passed as a YOUTUBE_VIDEO asset group attachment. Add missing videos to the account first, then reload the draft." },
+      { fieldPath: "adCreativeDraft.marketingImageAssetResourceNames", options: googleLandscapeImageOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen landscape marketing images owned by the selected Google Ads account." },
+      { fieldPath: "adCreativeDraft.squareMarketingImageAssetResourceNames", options: googleSquareImageOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen square marketing images owned by the selected Google Ads account." },
+      { fieldPath: "adCreativeDraft.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen logo images. At least one provider-owned square logo is required for live creation." },
+      { fieldPath: "adCreativeDraft.youtubeVideoAssetResourceNames", options: googleVideoOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen video-responsive format requires at least one provider-owned YouTube video asset." },
+      { fieldPath: "adCreativeDraft.carouselCardAssetResourceNames", options: googleCarouselCardOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen carousel cards. Select 2–10 native DEMAND_GEN_CAROUSEL_CARD assets already owned by the selected Google Ads customer." },
       { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: `Targetable language constants returned by the selected Google Ads customer. Suggestions come only from explicit Business Profile preferences or website language evidence; country and location are never used to infer a language. ${suggestedGoogleLanguages.length ? "Review and confirm the suggested language before using it." : "No language is selected; English may be considered as a reviewable starting option when available."}` },
     ]);
-    return applyGoogleDraftRecommendations(withResources, blueprint, profile, true);
+    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget, profileLocationSuggestions);
   }
 
   const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
@@ -702,27 +779,17 @@ async function enrichSelectedAccountDraft(
   ]);
   const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
   const metaExcludedValue = draftFieldValue(draft, "adSets[0].targeting.excludedGeoLocations");
-  const confirmedMetaIncludedNames = draft.fields.find((item) => item.path === "adSets[0].targeting.includedGeoLocations")?.source === "USER_INPUT" &&
-    Array.isArray(metaIncludedValue)
+  const savedMetaIncludedNames = Array.isArray(metaIncludedValue)
     ? metaIncludedValue.filter((item): item is string => typeof item === "string")
     : [];
-  const metaIncludedNames = prioritizeLocationSuggestions({
-    explicitLocations: profile?.targetLocations ?? [],
-    confirmedLocations: [
-      ...confirmedMetaIncludedNames,
-      ...selectedLookupOptionLabels(draft, "adSets[0].targeting.includedGeoResourceIds"),
-    ],
-    serviceAreas: profile?.serviceAreas ?? [],
-    evidenceLocations: blueprint.targeting.includedLocations.map((item) => item.name),
-  });
-  const metaExcludedNames = [
-    ...(draft.fields.find((item) => item.path === "adSets[0].targeting.excludedGeoLocations")?.source === "USER_INPUT" &&
-    Array.isArray(metaExcludedValue)
-      ? metaExcludedValue.filter((item): item is string => typeof item === "string")
-      : []),
-    ...selectedLookupOptionLabels(draft, "adSets[0].targeting.excludedGeoResourceIds"),
-    ...blueprint.targeting.excludedLocations.map((item) => item.name),
-  ];
+  const metaIncludedNames = profileLocationSuggestions.length
+    ? profileLocationSuggestions
+    : savedMetaIncludedNames.length
+      ? savedMetaIncludedNames
+      : blueprint.targeting.includedLocations.map((item) => item.name);
+  const metaExcludedNames = Array.isArray(metaExcludedValue) && metaExcludedValue.length
+    ? metaExcludedValue.filter((item): item is string => typeof item === "string")
+    : blueprint.targeting.excludedLocations.map((item) => item.name);
   const searchMetaGeoOptions = async (names: string[]) => {
     const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
     const results = await Promise.all(normalized.map(async (query) => Promise.all(["country", "region", "city", "zip"].map((type) => searchMetaLocations(userId, { query, type, limit: 25 }).catch(() => null)))));
@@ -750,14 +817,7 @@ async function enrichSelectedAccountDraft(
       ),
     )),
   ]);
-  const metaWebsiteEvidence = blueprint.research.sources
-    .filter((source) => source.kind.startsWith("WEBSITE_"))
-    .map((source) => [source.title, source.summary].filter(Boolean).join(" "));
-  const metaLanguageHints = getReviewableLanguageCandidates(
-    profile?.preferredLanguages ?? [],
-    metaWebsiteEvidence,
-  );
-  const suggestedMetaLanguages = suggestedLanguageOptionValues(metaLanguageHints, localeOptions);
+  const suggestedMetaLanguages = suggestedLanguageOptionValues(languageHints, localeOptions);
   const flexibleSpecOptions = detailedTargetingResults
     .flatMap((result) => result?.results ?? [])
     .filter((item) => ["interests", "behaviors"].includes(item.targetingField) && /^\d+$/.test(item.id))
@@ -849,7 +909,7 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: undefined, autoSelectSingle: false, note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
-  return applyMetaDraftRecommendations(next, blueprint, profile, true);
+  return applyMetaDraftRecommendations(next, blueprint, dailyBudget, profileLocationSuggestions);
 }
 
 async function lookupTargetingLocations(
@@ -972,6 +1032,45 @@ function buildProfileUpdate(
 /* -------------------------------------------------------------------------- */
 /* Shared business profile                                                    */
 /* -------------------------------------------------------------------------- */
+
+const onboardingGateDependencies: OnboardingGateDependencies = {
+  // Set ONBOARDING_ENFORCEMENT_ENABLED=false to switch the dashboard guard off quickly.
+  enforcementEnabled: () => process.env.ONBOARDING_ENFORCEMENT_ENABLED?.trim().toLowerCase() !== "false",
+  listRuns: async (clerkUserId) => {
+    const runs = await OnboardingRunModel.find({ clerkUserId })
+      .select("_id mode status currentStep updatedAt")
+      .sort({ updatedAt: -1 })
+      .limit(25)
+      .lean()
+      .exec();
+    return runs.map((run) => ({
+      id: String(run._id),
+      mode: run.mode,
+      status: run.status,
+      currentStep: run.currentStep ?? null,
+    }));
+  },
+  hasCampaigns: async (clerkUserId) => Boolean(await CampaignModel.exists({ ownerUserId: clerkUserId })),
+  hasConnectedAccount: async (clerkUserId) => Boolean(await AdAccountModel.exists({ userId: clerkUserId })),
+};
+
+/**
+ * Tells the frontend whether this advertiser must finish onboarding before using
+ * the dashboard (signup done but onboarding failed/abandoned), and where to resume.
+ */
+router.get("/status", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+  try {
+    const status = await resolveOnboardingGateStatus(clerkUserId, onboardingGateDependencies);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ success: true, ...status });
+  } catch (error) {
+    console.error("Failed to resolve onboarding status:", error);
+    return sendError(res, 500, "Unable to check your onboarding progress right now.");
+  }
+});
 
 router.get("/business-profile", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
@@ -1646,7 +1745,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
               startedAt: generationStartedAt,
               completedAt: new Date(),
               lastError: "The saved draft changed during section refinement; no section was overwritten.",
-            },
+            },>getProfileTargetLocationSuggestions
           },
         },
         { returnDocument: "after", runValidators: true },
@@ -1769,6 +1868,19 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         currency: account.currency,
         timezone: account.timezone,
       });
+      const blueprint = savedDraft.blueprint as AiCampaignBlueprint;
+      const selectedProviderList = run.selectedProviders ?? [provider];
+      const accountDailyBudget = recommendDailyBudget(
+        profile as BusinessProfile | null,
+        account.currency,
+        selectedProviderList,
+      );
+      const profileLocations = getProfileTargetLocationSuggestions(profile as BusinessProfile | null);
+      // Persist safe planning proposals before optional provider-resource lookups.
+      // A failed audience/asset/geography lookup must not discard a valid budget suggestion.
+      const suggestedAccountDraft = provider === "googleAds"
+        ? applyGoogleDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations)
+        : applyMetaDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations);
       try {
         nextProviders[provider] = await enrichSelectedAccountDraft(
           clerkUserId,
@@ -1780,17 +1892,21 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
             timezone: account.timezone,
             providerData: account.providerData as Record<string, unknown> | undefined,
           },
-          accountBoundDraft,
-          savedBlueprint,
+          suggestedAccountDraft,
+          blueprint,
+          selectedProviderList,
           profile as BusinessProfile | null,
         );
         resolvedProviders.push(provider);
       } catch (lookupError) {
-        nextProviders[provider] = accountBoundDraft;
-        pendingProviders.push({
-          provider,
-          reason: lookupError instanceof Error ? lookupError.message : "Connected account resources could not be loaded.",
-        });
+        const lookupMessage = lookupError instanceof Error
+          ? lookupError.message
+          : "Connected account resources could not be loaded.";
+        nextProviders[provider] = {
+          ...suggestedAccountDraft,
+          reasons: [...new Set([...suggestedAccountDraft.reasons, "Some account-resource lookups remain unresolved: " + lookupMessage])],
+        };
+        pendingProviders.push({ provider, reason: lookupMessage });
       }
     }
 

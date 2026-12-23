@@ -552,8 +552,8 @@ setProvidersManuallySelected(savedProviders.length > 0);
               <Field label="Preferred campaign target locations" hint="Separate locations with commas or new lines. These are campaign preferences, not your registered address.">
                 <textarea rows={3} maxLength={2000} value={targetLocationsText} onChange={(event) => setTargetLocationsText(event.target.value)} className={inputClass} placeholder="e.g. Indore, Ujjain, Bhopal" />
               </Field>
-              <Field label="Preferred campaign languages" hint="Optional languages you want ads to use. This is separate from your business country and does not activate language targeting.">
-                <textarea rows={2} maxLength={1600} value={preferredLanguagesText} onChange={(event) => setPreferredLanguagesText(event.target.value)} className={inputClass} placeholder="e.g. English, Hindi" />
+              <Field label="Preferred ad languages" hint="Optional languages you want ads to use. This is separate from your business country and does not activate language targeting.">
+                <textarea rows={2} maxLength={960} value={preferredLanguagesText} onChange={(event) => setPreferredLanguagesText(event.target.value)} className={inputClass} placeholder="e.g. English, Hindi" />
               </Field>
               <Field label="Landing page URL" hint="Optional. Use the page you want people to visit from an ad.">
                 <input type="url" maxLength={2048} value={landingPageUrl} onChange={(event) => setLandingPageUrl(event.target.value)} className={inputClass} placeholder="https://example.com/offer" />

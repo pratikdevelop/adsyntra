@@ -182,31 +182,84 @@ test("applies AI budget and bidding recommendations as editable draft values", (
   assert.equal(fieldByPath(recommended, "budget.amount").source, "BUSINESS_PROFILE");
   assert.equal(fieldByPath(recommended, "budget.amount").editable, true);
   assert.equal(fieldByPath(recommended, "budget.amount").requiresConfirmation, true);
-  assert.match(fieldByPath(recommended, "budget.amount").note ?? "", /user-provided monthly budget/);
+  assert.match(fieldByPath(recommended, "budget.amount").note ?? "", /saved Business Profile and selected ad account currency/);
   assert.equal(fieldByPath(recommended, "campaign.biddingStrategy").value, "MAXIMIZE_CONVERSIONS");
 });
 
-test("derives the provider daily budget only from a matching user monthly budget and selected accounts", () => {
+test("applies Meta daily budget suggestions as confirmation-required Business Profile values", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LINK_CLICKS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const recommended = applyProviderDraftRecommendations(draft, {
+    "campaign.budgetMode": "CAMPAIGN_DAILY",
+    "campaign.dailyBudgetAmount": 246.71,
+  });
+  const budget = fieldByPath(recommended, "campaign.dailyBudgetAmount");
+  assert.equal(budget.value, 246.71);
+  assert.equal(budget.source, "BUSINESS_PROFILE");
+  assert.equal(budget.state, "PROPOSED");
+  assert.equal(budget.requiresConfirmation, true);
+  assert.match(budget.note ?? "", /selected ad account currency/);
+});
+
+test("derives a daily budget from a matching Business Profile budget and splits it across selected providers", () => {
+  const profile = {
+    monthlyAdBudget: 2_000,
+    currency: "USD",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
   assert.equal(
-    recommendDailyBudget(
-      { monthlyAdBudget: 2_000, currency: "USD" },
-      "USD",
-      ["googleAds", "metaAds"],
-    ),
+    recommendDailyBudget(profile, "USD", ["googleAds", "metaAds"]),
     32.89,
   );
-  assert.equal(
-    recommendDailyBudget(
-      { monthlyAdBudget: 2_000, currency: "USD" },
-      "INR",
-      ["googleAds", "metaAds"],
-    ),
-    undefined,
-  );
-  assert.equal(
-    recommendDailyBudget(null, "USD", ["googleAds"]),
-    undefined,
-  );
+});
+
+test("suggests a conservative INR starter budget when no monthly budget was supplied", () => {
+  const onlineProfile = {
+    currency: "INR",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  const storefrontProfile = {
+    currency: "INR",
+    businessModel: "STORE_FRONT" as const,
+    industry: { code: "RETAIL", label: "Retail" },
+  };
+
+  assert.equal(recommendDailyBudget(onlineProfile, "INR", ["googleAds"]), 493.42);
+  assert.equal(recommendDailyBudget(storefrontProfile, "INR", ["googleAds"]), 246.71);
+});
+
+test("does not convert a profile budget when its currency differs from the selected account", () => {
+  const profile = {
+    monthlyAdBudget: 2_000,
+    currency: "USD",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  // Use the INR online-retail starter range instead of treating USD 2,000 as INR.
+  assert.equal(recommendDailyBudget(profile, "INR", ["googleAds", "metaAds"]), 246.71);
+  assert.equal(recommendDailyBudget(null, "USD", ["googleAds"]), undefined);
+});
+
+test("does not replace an explicit zero monthly budget with a starter estimate", () => {
+  const profile = {
+    monthlyAdBudget: 0,
+    currency: "INR",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  assert.equal(recommendDailyBudget(profile, "INR", ["googleAds"]), undefined);
 });
 
 test("repeated recommendation and account enrichment keeps notes and reasons idempotent", () => {
@@ -268,7 +321,7 @@ test("repeated recommendation and account enrichment keeps notes and reasons ide
   assert.equal(geoNote.split("1 eligible resource option(s) loaded from the selected account.").length - 1, 1);
   assert.deepEqual(fieldByPath(enriched, "locations.includedGeoTargetConstants").value, ["geoTargetConstants/101"]);
   assert.equal(fieldByPath(enriched, "locations.includedGeoTargetConstants").source, "USER_INPUT");
-  assert.equal(budgetNote.split("Estimated from the user-provided monthly budget").length - 1, 1);
+  assert.equal(budgetNote.split("Suggested deterministically from the saved Business Profile and selected ad account currency").length - 1, 1);
   assert.equal(enriched.reasons.filter((reason) => reason === "Selected account resolved: Selected account.").length, 1);
   assert.equal(enriched.reasons.filter((reason) => reason === "Keep this meaningful provider warning.").length, 1);
 });
@@ -329,6 +382,37 @@ test("section recommendations preserve advertiser copy, account binding, and unr
   assert.equal(fieldByPath(refreshed, "campaign.providerAccountId").value, "1234567890");
   assert.equal(fieldByPath(refreshed, "campaign.name").value, campaignNameBefore);
   assert.deepEqual(fieldByPath(refreshed, "keywords.themes").value, ["Updated targeting theme"]);
+});
+
+test("Search keyword recommendations use Phrase match and preserve advertiser-entered keywords", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "WEBSITE_TRAFFIC",
+    optimizationIntent: "CLICKS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search keyword handoff fixture.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const candidates = ["custom furniture store", "made to measure furniture"];
+  const suggested = applyProviderDraftRecommendations(draft, {
+    "keywords.positive": candidates,
+    "keywords.matchType": "PHRASE",
+  });
+
+  assert.deepEqual(fieldByPath(suggested, "keywords.positive").value, candidates);
+  assert.equal(fieldByPath(suggested, "keywords.matchType").value, "PHRASE");
+
+  const edited = updateProviderDraftField(suggested, "keywords.positive", ["custom furniture shop near me"]);
+  const refreshed = applyProviderDraftRecommendations(edited, {
+    "keywords.positive": ["AI replacement keyword"],
+    "keywords.matchType": "PHRASE",
+  });
+  assert.deepEqual(fieldByPath(refreshed, "keywords.positive").value, ["custom furniture shop near me"]);
+  assert.equal(fieldByPath(refreshed, "keywords.positive").source, "USER_INPUT");
 });
 
 test("AI language lookup suggestions are prefilled but remain pending advertiser confirmation", () => {
@@ -886,14 +970,72 @@ test("Demand Gen format requires only its matching provider-owned creative asset
   const video = fieldByPath(draft, "adCreativeDraft.youtubeVideoAssetResourceNames");
   const carousel = fieldByPath(draft, "adCreativeDraft.carouselCardAssetResourceNames");
 
-  assert.equal(landscape.required, true);
+  assert.equal(landscape.required, false);
   assert.equal(landscape.appliesWhen?.equals, "MULTI_ASSET");
-  assert.equal(square.required, true);
+  assert.equal(landscape.appliesWhen?.required, false);
+  assert.equal(square.required, false);
   assert.equal(square.appliesWhen?.equals, "MULTI_ASSET");
+  assert.equal(square.appliesWhen?.required, false);
+  const logo = fieldByPath(draft, "adCreativeDraft.logoAssetResourceNames");
+  assert.equal(logo.required, false);
+  assert.equal(logo.constraints?.maxItems, 5);
+  assert.match(logo.note ?? "", /Live creation requires 1–5/);
+  assert.equal(fieldByPath(draft, "adCreativeDraft.headline").appliesWhen?.equals, "CAROUSEL");
+  assert.equal(fieldByPath(draft, "adCreativeDraft.headline").constraints?.maxLength, 40);
+  assert.equal(fieldByPath(draft, "adCreativeDraft.description").appliesWhen?.equals, "CAROUSEL");
+  assert.equal(fieldByPath(draft, "adCreativeDraft.description").constraints?.maxLength, 40);
   assert.equal(video.required, false);
   assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
+  assert.equal(video.appliesWhen?.required, false);
+  assert.equal(video.constraints?.maxItems, 10);
   assert.equal(carousel.required, false);
   assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
+
+  const formatWithoutImages = fieldByPath(draft, "adCreativeDraft.format");
+  assert.equal(formatWithoutImages.state, "INVALID");
+  assert.equal(formatWithoutImages.blocking, true);
+  const withSquareImage = applyProviderDraftLookupOptions(draft, [{
+    fieldPath: "adCreativeDraft.squareMarketingImageAssetResourceNames",
+    options: [{ value: "customers/123/assets/456", label: "Square image" }],
+    defaultValue: ["customers/123/assets/456"],
+  }]);
+  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").state, "INVALID");
+  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").blocking, true);
+  assert.equal(
+    fieldByPath(withSquareImage, "adCreativeDraft.format").validationMessages?.some((message) => message.includes("marketing image")),
+    false,
+  );
+
+  const carouselDraft = updateProviderDraftField(draft, "adCreativeDraft.format", "CAROUSEL");
+  const carouselCardsField = fieldByPath(carouselDraft, "adCreativeDraft.carouselCardAssetResourceNames");
+  assert.equal(carouselCardsField.required, false);
+  assert.equal(carouselCardsField.appliesWhen?.required, false);
+  assert.equal(carouselCardsField.constraints?.maxItems, 10);
+  assert.match(carouselCardsField.note ?? "", /Live carousel creation requires 2–10/);
+  assert.equal(fieldByPath(carouselDraft, "adCreativeDraft.headline").required, true);
+  assert.equal(fieldByPath(carouselDraft, "adCreativeDraft.description").required, true);
+
+  const withCarouselAssets = applyProviderDraftLookupOptions(carouselDraft, [
+    {
+      fieldPath: "adCreativeDraft.logoAssetResourceNames",
+      options: [{ value: "customers/123/assets/900", label: "Square logo" }],
+      defaultValue: ["customers/123/assets/900"],
+    },
+    {
+      fieldPath: "adCreativeDraft.carouselCardAssetResourceNames",
+      options: [
+        { value: "customers/123/assets/901", label: "Card one" },
+        { value: "customers/123/assets/902", label: "Card two" },
+      ],
+      defaultValue: ["customers/123/assets/901", "customers/123/assets/902"],
+    },
+  ]);
+  assert.deepEqual(fieldByPath(withCarouselAssets, "adCreativeDraft.logoAssetResourceNames").value, ["customers/123/assets/900"]);
+  assert.deepEqual(fieldByPath(withCarouselAssets, "adCreativeDraft.carouselCardAssetResourceNames").value, [
+    "customers/123/assets/901",
+    "customers/123/assets/902",
+  ]);
+  assert.equal(fieldByPath(withCarouselAssets, "adCreativeDraft.carouselCardAssetResourceNames").state, "RESOLVED");
 });
 
 test("provider draft field paths stay unique for Google Search, Display, Performance Max and Meta", () => {

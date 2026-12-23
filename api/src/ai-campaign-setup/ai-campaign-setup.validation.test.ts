@@ -99,6 +99,56 @@ test("maps the trusted HYBRID Business Profile into initial blueprint business m
   }]);
 });
 
+test("suggests Business Profile service areas only as unconfirmed campaign locations when no explicit targets exist", () => {
+  const blueprint = blueprintFixture();
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: [],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+    trustedBusinessProfile: {
+      businessModel: "HYBRID",
+      serviceAreas: ["Indore", "Bhopal", "Indore"],
+      onlineWorkflow: true,
+    },
+  });
+
+  assert.deepEqual(validated.targeting.includedLocations.map((location) => location.name), ["Indore", "Bhopal"]);
+  assert.ok(validated.targeting.includedLocations.every((location) =>
+    location.countryCode === null && location.evidenceIds.includes("user-1")
+  ));
+  assert.equal(validated.targeting.geoStatus, "SUGGESTED_REQUIRES_CONFIRMATION");
+  assert.equal(validated.targeting.requiresUserConfirmation, true);
+  assert.ok(validated.review.requiredConfirmations.includes("GEO_TARGETING"));
+  assert.ok(validated.targeting.notes.some((note) => note.includes("service areas are unconfirmed location suggestions only")));
+  assert.ok(validated.review.warnings.some((warning) => warning.includes("not applied to provider targeting")));
+});
+
+test("explicit campaign locations take priority over Business Profile service areas", () => {
+  const blueprint = blueprintFixture();
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    targetingContext: {
+      selectedLocations: ["Ujjain"],
+      expansionRequested: false,
+      locationLookupResults: [],
+    },
+    trustedBusinessProfile: {
+      businessModel: "HYBRID",
+      serviceAreas: ["Indore", "Bhopal"],
+      onlineWorkflow: true,
+    },
+  });
+
+  assert.deepEqual(validated.targeting.includedLocations.map((location) => location.name), ["Ujjain"]);
+  assert.equal(validated.targeting.geoStatus, "CONFIRMED_FROM_EVIDENCE");
+  assert.equal(validated.targeting.requiresUserConfirmation, false);
+});
+
 test("targeting refinement does not normalize or overwrite the saved Business Profile section", () => {
   const blueprint = blueprintFixture();
   blueprint.businessProfile.businessModel = "OTHER";

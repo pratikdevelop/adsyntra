@@ -13,7 +13,11 @@ export class AiModelBusyError extends Error {
   }
 }
 
-type Waiter = (release: () => void) => void;
+type Waiter = {
+  resolve: (release: () => void) => void;
+  reject: (error: AiModelBusyError) => void;
+  timeout: ReturnType<typeof setTimeout>;
+};
 
 /** In-process implementation; the interface can be replaced by a shared gate. */
 export class InMemoryAiModelConcurrencyGate implements AiModelConcurrencyGate {
@@ -23,6 +27,7 @@ export class InMemoryAiModelConcurrencyGate implements AiModelConcurrencyGate {
   constructor(
     private readonly maxConcurrent: () => number,
     private readonly maxQueued = 4,
+    private readonly maxQueueWaitMs = configuredModelQueueMaxWaitMs(),
   ) {}
 
   acquire(): Promise<() => void> {
@@ -35,7 +40,19 @@ export class InMemoryAiModelConcurrencyGate implements AiModelConcurrencyGate {
       return Promise.reject(new AiModelBusyError());
     }
 
-    return new Promise((resolve) => this.queue.push(resolve));
+    return new Promise((resolve, reject) => {
+      const waiter: Waiter = {
+        resolve,
+        reject,
+        timeout: setTimeout(() => {
+          const queueIndex = this.queue.indexOf(waiter);
+          if (queueIndex === -1) return;
+          this.queue.splice(queueIndex, 1);
+          reject(new AiModelBusyError());
+        }, this.maxQueueWaitMs),
+      };
+      this.queue.push(waiter);
+    });
   }
 
   private createRelease(): () => void {
@@ -45,12 +62,18 @@ export class InMemoryAiModelConcurrencyGate implements AiModelConcurrencyGate {
       released = true;
       const next = this.queue.shift();
       if (next) {
-        next(this.createRelease());
+        clearTimeout(next.timeout);
+        next.resolve(this.createRelease());
       } else {
         this.active = Math.max(0, this.active - 1);
       }
     };
   }
+}
+
+function configuredModelQueueMaxWaitMs(): number {
+  const parsed = Number.parseInt(process.env.AI_MODEL_QUEUE_MAX_WAIT_MS ?? "", 10);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : 15_000;
 }
 
 function configuredModelConcurrency(): number {

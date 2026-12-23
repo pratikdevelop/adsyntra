@@ -93,6 +93,16 @@ test("preserves campaign planning details across partial profile updates", () =>
   assert.deepEqual(updated.competitorWebsites, ["https://competitor.example/"]);
 });
 
+test("validates the preferred ad-language list length", () => {
+  assert.throws(
+    () => parseBusinessProfile({
+      ...validProfile,
+      preferredLanguages: Array.from({ length: 13 }, (_, index) => `Language ${index + 1}`),
+    }),
+    /preferredLanguages must contain 12 items or fewer/,
+  );
+});
+
 test("requires a valid business email", () => {
   assert.throws(
     () => parseBusinessProfile({ ...validProfile, businessEmail: "" }),

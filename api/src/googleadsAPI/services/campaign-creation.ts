@@ -1011,13 +1011,17 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
         );
     }
 
-    // 4. Validate logo assets
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
+
+    const validateOnly = resolveAssetValidateOnly(input);
+
+    // Live creation requires a provider-owned logo. Validate-only preflight may omit it.
 
     const logoImages = validateGoogleAdsAssetList(
         context,
-        input.logoAssetResourceNames,
+        input.logoAssetResourceNames ?? [],
         "Logo images",
-        1,
+        validateOnly ? 0 : 1,
         5,
     );
 
@@ -1067,10 +1071,11 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
             asset,
         })),
 
-        logoImages: logoImages.map((asset) => ({
-            asset,
-        })),
     };
+
+    if (logoImages.length > 0) {
+        adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+    }
 
     if (classicDisplayImages.length > 0) {
         adConfiguration[`classicDisplayImages`] = classicDisplayImages.map(
@@ -1081,10 +1086,6 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
     if (callToActionText) {
         adConfiguration[`callToActionText`] = callToActionText;
     }
-
-    // 8. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
 
     // 9. Create Demand Gen Multi Asset Ad
 
@@ -1155,36 +1156,45 @@ export async function createGoogleAdsDemandGenCarouselAd(
         );
     }
 
-    // 4. Validate logo asset
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
 
-    const logoImage = validateGoogleAdsAssetReference(
-        context,
-        input.logoAssetResourceName,
-        "Carousel logo",
-    );
+    const validateOnly = resolveAssetValidateOnly(input);
 
-    // 5. Validate carousel card assets
+    // Live creation requires a provider-owned logo and 2–10 cards.
+    // Validate-only preflight may omit both so the rest of the draft can be checked.
+
+    const logoResourceName = input.logoAssetResourceName?.trim();
+    const logoImage = logoResourceName
+        ? validateGoogleAdsAssetReference(context, logoResourceName, "Carousel logo")
+        : null;
+
+    if (!validateOnly && !logoImage) {
+        throw new GoogleAdsCreationError(
+            "Live Demand Gen carousel creation requires a provider-owned logo asset.",
+            400,
+        );
+    }
 
     const carouselCards = validateGoogleAdsAssetList(
         context,
-        input.carouselCardAssetResourceNames,
+        input.carouselCardAssetResourceNames ?? [],
         "Carousel cards",
-        2,
+        validateOnly ? 0 : 2,
         10,
     );
-
-    // 6. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
+    if (validateOnly && carouselCards.length === 1) {
+        throw new GoogleAdsCreationError(
+            "Demand Gen carousel preflight may omit cards or include 2–10 cards; a single card is not a valid carousel.",
+            400,
+        );
+    }
 
     // 7. Prepare carousel configuration
 
     const adConfiguration: any = {
         businessName,
 
-        logoImage: {
-            asset: logoImage,
-        },
+        ...(logoImage ? { logoImage: { asset: logoImage } } : {}),
 
         headline: {
             text: headline,
@@ -4929,12 +4939,18 @@ export async function createGoogleAdsDemandGenCampaignFlow(
         adConfiguration.squareMarketingImages = squareImages.map((asset) => ({ asset }));
         adConfiguration.portraitMarketingImages = validateGoogleAdsAssetList(context, input.ad.portraitMarketingImageAssetResourceNames ?? [], "Demand Gen portrait images", 0, 20).map((asset) => ({ asset }));
         adConfiguration.tallPortraitMarketingImages = validateGoogleAdsAssetList(context, input.ad.tallPortraitMarketingImageAssetResourceNames ?? [], "Demand Gen tall portrait images", 0, 20).map((asset) => ({ asset }));
-        adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+        if (logoImages.length > 0) {
+            adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+        }
     } else if (adFormat === "VIDEO_RESPONSIVE") {
         const videos = validateGoogleAdsAssetList(context, input.ad.youtubeVideoAssetResourceNames ?? [], "Demand Gen YouTube videos", validateOnly ? 0 : 1, 10);
         const logos = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen video logos", validateOnly ? 0 : 1, 5);
-        adConfiguration.videos = videos.map((asset) => ({ asset }));
-        adConfiguration.logoImages = logos.map((asset) => ({ asset }));
+        if (videos.length > 0) {
+            adConfiguration.videos = videos.map((asset) => ({ asset }));
+        }
+        if (logos.length > 0) {
+            adConfiguration.logoImages = logos.map((asset) => ({ asset }));
+        }
         const headlines = validateDemandGenTextList(input.ad.headlines ?? [], "Demand Gen video headlines", 1, 5, 30);
         const descriptions = validateDemandGenTextList(input.ad.descriptions ?? [], "Demand Gen video descriptions", 1, 5, 90);
         adConfiguration.headlines = headlines.map((text) => ({ text }));
@@ -4950,10 +4966,20 @@ export async function createGoogleAdsDemandGenCampaignFlow(
         }
         const logos = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen carousel logos", validateOnly ? 0 : 1, 5);
         const cards = validateGoogleAdsAssetList(context, input.ad.carouselCardAssetResourceNames ?? [], "Demand Gen carousel cards", validateOnly ? 0 : 2, 10);
-        adConfiguration.logoImage = logos.length ? { asset: logos[0] } : {};
+        if (validateOnly && cards.length === 1) {
+            throw new GoogleAdsCreationError(
+                "Demand Gen carousel preflight may omit cards or include 2–10 cards; a single card is not a valid carousel.",
+                400,
+            );
+        }
+        if (logos.length > 0) {
+            adConfiguration.logoImage = { asset: logos[0] };
+        }
         adConfiguration.headline = { text: headline };
         adConfiguration.description = { text: description };
-        adConfiguration.carouselCards = cards.map((asset) => ({ asset }));
+        if (cards.length > 0) {
+            adConfiguration.carouselCards = cards.map((asset) => ({ asset }));
+        }
     }
     if (input.ad.callToActionText?.trim()) {
         adConfiguration.callToActionText = input.ad.callToActionText.trim().slice(0, 30);

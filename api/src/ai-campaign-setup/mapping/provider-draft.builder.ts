@@ -520,12 +520,12 @@ function googleFields(
       }),
       field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
-        note: "Research ideas only. Convert relevant themes into explicit keyword text before provider creation.",
+        note: "AI-generated high-intent search phrase candidates also prefill executable positive keywords with Phrase match. Review and edit them before campaign creation.",
       }),
       field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
         required: true,
         constraints: { minItems: 1, maxItems: 100 },
-        note: "Enter concrete keyword text. The selected match type is applied to each keyword in the current Search create contract.",
+        note: "AI may prefill concrete, high-intent keyword candidates. Review or edit the phrases; the selected match type is applied to each keyword before provider creation.",
       }),
       field("keywords.negativeThemes", "Negative keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.negativeKeywordThemes),
       field("keywords.negative", "Executable negative keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {

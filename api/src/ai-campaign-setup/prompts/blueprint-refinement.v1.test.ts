@@ -31,6 +31,7 @@ test("targeting refinement prompt contains only targeting-specific state", () =>
       businessName: blueprint.businessProfile.businessName,
       industryLabel: blueprint.businessProfile.industry.name,
       explicitlySelectedCampaignTargetLocations: ["United States"],
+      operationalServiceAreasForSuggestionsOnly: ["Indore", "Bhopal"],
     },
     currentSection: blueprint.targeting,
     strategyContext: {
@@ -45,8 +46,13 @@ test("targeting refinement prompt contains only targeting-specific state", () =>
   });
 
   assert.match(prompts.systemPrompt, /Preserve every explicitly selected campaign target location/);
-  assert.match(prompts.systemPrompt, /unless the advertiser explicitly requests expansion/);
-  assert.match(prompts.systemPrompt, /registered address/);
+  assert.match(prompts.systemPrompt, /explicit target locations always take priority over service-area suggestions/);
+  assert.match(prompts.systemPrompt, /unconfirmed location suggestions/);
+  assert.match(prompts.systemPrompt, /concrete, high-intent search keyword phrase candidates/);
+  assert.match(prompts.systemPrompt, /ISO 639-1 codes/);
+  assert.match(prompts.systemPrompt, /registered addresses/);
+  assert.match(prompts.userPrompt, /operationalServiceAreasForSuggestionsOnly/);
+  assert.match(prompts.userPrompt, /Indore, Bhopal/);
   assert.match(prompts.userPrompt, /current keyword/);
   assert.doesNotMatch(prompts.userPrompt, /UNRELATED_CAMPAIGN_DEFAULT_SENTINEL|UNRELATED_PROVIDER_SENTINEL|UNRELATED_REVIEW_SENTINEL/);
   assert.doesNotMatch(prompts.userPrompt, /campaignDefaults|providerRecommendations|currentValidatedBlueprint/);

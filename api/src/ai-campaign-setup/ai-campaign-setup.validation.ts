@@ -282,6 +282,20 @@ function normalizeTargetingLocations(
     source.kind === "USER_INPUT" &&
     (!context.refinementEvidence || activeIds.has(source.id)),
   );
+  // Operational service areas may seed suggestions only when no explicit
+  // campaign target locations have been selected. They never become confirmed
+  // geographic targeting without a separate advertiser confirmation.
+  const serviceAreaSuggestions = selectedLocations.length === 0
+    ? [...new Map((context.trustedBusinessProfile?.serviceAreas ?? [])
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .map((name) => [normalizedLocationName(name), name] as const))]
+      .map(([, name]) => name)
+      .slice(0, 10)
+    : [];
+  const serviceAreaByNormalizedName = new Map(
+    serviceAreaSuggestions.map((name) => [normalizedLocationName(name), name]),
+  );
   const lookupResults = targetingContext.locationLookupResults;
   const serverCreatedIds = new Set(targetingContext.serverCreatedEvidenceSourceIds ?? []);
   const resolvedLookup = (name: string) => {
@@ -340,6 +354,24 @@ function normalizeTargetingLocations(
       continue;
     }
 
+    const serviceAreaName = serviceAreaByNormalizedName.get(normalizedName);
+    if (serviceAreaName) {
+      if (!profileSource) {
+        issues.push({
+          path: `$.targeting.includedLocations[${index}].name`,
+          message: "Current user-provided service-area evidence is unavailable. Refresh the Business Profile context before suggesting these locations.",
+        });
+        continue;
+      }
+      included.push({
+        ...proposed,
+        name: serviceAreaName,
+        countryCode: null,
+        evidenceIds: [profileSource.id],
+      });
+      continue;
+    }
+
     if (!targetingContext.expansionRequested) {
       if (context.refinementEvidence?.section === "targeting") {
         discardedRefinementLocations.push(proposed.name);
@@ -347,7 +379,7 @@ function normalizeTargetingLocations(
       }
       issues.push({
         path: `$.targeting.includedLocations[${index}].name`,
-        message: `The proposed location '${proposed.name}' was not selected in the current Business Profile. Explicitly request market expansion and resolve the location before adding it.`,
+        message: `The proposed location '${proposed.name}' was not explicitly selected or provided as a service area in the current Business Profile. Request market expansion and resolve the location before adding it.`,
       });
       continue;
     }
@@ -421,7 +453,33 @@ function normalizeTargetingLocations(
       evidenceIds: [profileSource.id],
     });
   }
+  // On initial generation, seed the draft with saved service areas even if
+  // the model omitted them. This is a suggestion-only convenience, not targeting.
+  if (!context.refinementEvidence && profileSource) {
+    for (const name of serviceAreaSuggestions) {
+      if (included.some((item) => normalizedLocationName(item.name) === normalizedLocationName(name))) continue;
+      included.push({
+        name,
+        countryCode: null,
+        evidenceIds: [profileSource.id],
+      });
+    }
+  }
   blueprint.targeting.includedLocations = included;
+
+  const suggestedServiceAreas = included
+    .filter((item) => serviceAreaByNormalizedName.has(normalizedLocationName(item.name)))
+    .map((item) => item.name);
+  if (suggestedServiceAreas.length) {
+    addUniqueString(
+      blueprint.targeting.notes,
+      `Business Profile service areas are unconfirmed location suggestions only: ${[...new Set(suggestedServiceAreas)].join(", ")}. Review and resolve exact provider locations before campaign creation.`,
+    );
+    addUniqueString(
+      blueprint.review.warnings,
+      "Business Profile service areas are suggestions only and are not applied to provider targeting until the advertiser confirms them.",
+    );
+  }
 
   const hasExpansionSuggestions = included.some((item) =>
     !selectedByNormalizedName.has(normalizedLocationName(item.name)),

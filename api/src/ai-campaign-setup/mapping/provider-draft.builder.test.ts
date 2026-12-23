@@ -331,6 +331,37 @@ test("section recommendations preserve advertiser copy, account binding, and unr
   assert.deepEqual(fieldByPath(refreshed, "keywords.themes").value, ["Updated targeting theme"]);
 });
 
+test("Search keyword recommendations use Phrase match and preserve advertiser-entered keywords", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "WEBSITE_TRAFFIC",
+    optimizationIntent: "CLICKS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "Search keyword handoff fixture.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.googleAds;
+  const candidates = ["custom furniture store", "made to measure furniture"];
+  const suggested = applyProviderDraftRecommendations(draft, {
+    "keywords.positive": candidates,
+    "keywords.matchType": "PHRASE",
+  });
+
+  assert.deepEqual(fieldByPath(suggested, "keywords.positive").value, candidates);
+  assert.equal(fieldByPath(suggested, "keywords.matchType").value, "PHRASE");
+
+  const edited = updateProviderDraftField(suggested, "keywords.positive", ["custom furniture shop near me"]);
+  const refreshed = applyProviderDraftRecommendations(edited, {
+    "keywords.positive": ["AI replacement keyword"],
+    "keywords.matchType": "PHRASE",
+  });
+  assert.deepEqual(fieldByPath(refreshed, "keywords.positive").value, ["custom furniture shop near me"]);
+  assert.equal(fieldByPath(refreshed, "keywords.positive").source, "USER_INPUT");
+});
+
 test("AI language lookup suggestions are prefilled but remain pending advertiser confirmation", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

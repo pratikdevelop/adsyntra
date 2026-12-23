@@ -8107,11 +8107,12 @@ function CampaignBuilder({
             googleDemandGenCarouselHeadline.trim().length > 40 ||
             !googleDemandGenCarouselDescription.trim() ||
             googleDemandGenCarouselDescription.trim().length > 40 ||
-            carouselCardCount < 2 ||
-            carouselCardCount > 10
+            carouselCardCount > 10 ||
+            carouselCardCount === 1 ||
+            (executionMode === "LIVE" && carouselCardCount < 2)
           ) {
             setError(
-              "Demand Gen Carousel requires a headline and description (40 characters max each), a selected Google Ads logo, and 2–10 native carousel-card assets from the connected account or attached Asset Library cards.",
+              "Demand Gen Carousel requires a headline and description (40 characters max each) and a selected Google Ads logo for live creation. Live creation requires 2–10 native carousel-card assets; validate-only preflight may omit all cards.",
             );
             return false;
           }

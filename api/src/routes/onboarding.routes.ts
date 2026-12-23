@@ -331,8 +331,12 @@ function applyGoogleDraftRecommendations(
   }
   if (draft.fields.some((item) => item.path === "campaign.budget.period")) defaults["campaign.budget.period"] = "DAILY";
   if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
-  if (blueprint.strategy.primaryGoal === "SALES" || blueprint.strategy.primaryGoal === "LEADS") {
-    defaults["keywords.positive"] = blueprint.strategy.keywordThemes.slice(0, 20);
+  const searchKeywordCandidates = blueprint.strategy.keywordThemes.slice(0, 20);
+  if (
+    searchKeywordCandidates.length > 0 &&
+    draft.fields.some((item) => item.path === "keywords.positive")
+  ) {
+    defaults["keywords.positive"] = searchKeywordCandidates;
     defaults["keywords.matchType"] = "PHRASE";
   }
   const longHeadline = (blueprint.businessProfile.valueProposition || blueprint.businessProfile.offerings[0]?.summary || blueprint.messaging.angles[0] || "").trim().slice(0, 90);

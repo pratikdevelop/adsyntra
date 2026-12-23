@@ -192,9 +192,9 @@ test("unchanged context reuses its stable source and preserves historical eviden
   );
 });
 
-test("unrelated budget, currency, contact, address, and service-area changes do not alter section fingerprints", async () => {
+test("service-area changes refresh targeting context only, not messaging context", async () => {
   const original = profileFixture();
-  const unrelatedChanges = profileFixture({
+  const changedProfile = profileFixture({
     monthlyAdBudget: 9000,
     currency: "EUR",
     businessEmail: "different@example.com",
@@ -203,15 +203,21 @@ test("unrelated budget, currency, contact, address, and service-area changes do 
       locality: "Paris",
       countryCode: "FR",
     },
-    serviceAreas: ["France"],
+    serviceAreas: ["Indore", "Bhopal"],
   });
   const blueprint = blueprintFixture();
 
-  for (const section of ["targeting", "messaging"] as const) {
-    const before = await prepareAiCampaignSectionRefinementContext(original, blueprint, section);
-    const after = await prepareAiCampaignSectionRefinementContext(unrelatedChanges, blueprint, section);
-    assert.equal(before.metadata.fingerprint, after.metadata.fingerprint);
-  }
+  const targetingBefore = await prepareAiCampaignSectionRefinementContext(original, blueprint, "targeting");
+  const targetingAfter = await prepareAiCampaignSectionRefinementContext(changedProfile, blueprint, "targeting");
+  const messagingBefore = await prepareAiCampaignSectionRefinementContext(original, blueprint, "messaging");
+  const messagingAfter = await prepareAiCampaignSectionRefinementContext(changedProfile, blueprint, "messaging");
+
+  assert.notEqual(targetingBefore.metadata.fingerprint, targetingAfter.metadata.fingerprint);
+  assert.equal(messagingBefore.metadata.fingerprint, messagingAfter.metadata.fingerprint);
+  assert.deepEqual(
+    targetingAfter.profileContext.operationalServiceAreasForSuggestionsOnly,
+    ["Bhopal", "Indore"],
+  );
 });
 
 test("targeting snapshots include explicit campaign locations but messaging snapshots do not", async () => {
@@ -323,8 +329,10 @@ test("targeting refinement sends only active evidence and changes only targeting
   const original = structuredClone(existing);
   let capturedBody: Record<string, unknown> | undefined;
   let diagnostics: Record<string, unknown> | undefined;
+  const input = refinementInput("targeting", existing);
+  input.profile = profileFixture({ serviceAreas: ["Indore", "Bhopal"] });
   const generated = await generateOnboardingAiCampaignDraft(
-    refinementInput("targeting", existing),
+    input,
     {
       groqPost: fakeRefinementPost("targeting", (body) => { capturedBody = body; }),
       onRefinementPromptDiagnostics: (value) => { diagnostics = value as unknown as Record<string, unknown>; },
@@ -350,6 +358,13 @@ test("targeting refinement sends only active evidence and changes only targeting
   assert.equal(diagnostics?.reservedCompletionTokens, 1_800);
   assert.ok(Number(diagnostics?.estimatedRequestTokens) < 8_000);
   const prompts = bodyPrompts(capturedBody as Record<string, unknown>);
+  assert.match(prompts.system, /concrete, high-intent search keyword phrase candidates/i);
+  assert.match(prompts.system, /operationalServiceAreasForSuggestionsOnly may be proposed as unconfirmed location suggestions/i);
+  assert.match(prompts.user, /operationalServiceAreasForSuggestionsOnly/);
+  assert.deepEqual(
+    (payload.businessContext as Record<string, unknown>).operationalServiceAreasForSuggestionsOnly,
+    ["Bhopal", "Indore"],
+  );
   assert.doesNotMatch(prompts.user, /old-site-/);
   assert.ok(estimateGroqInputTokens(prompts.system, prompts.user) < 5_400);
 });

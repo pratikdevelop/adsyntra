@@ -6341,6 +6341,17 @@ router.post(
                 });
             }
 
+            const retryCount = Number(metaProvider.adSetRetryCount ?? 0);
+            if (retryCount >= 3) {
+                return res.status(429).json({
+                    success: false,
+                    errorCode: "META_AD_SET_RETRY_LIMIT_REACHED",
+                    message: "The three available Ad Set retries have been used. Continue in campaign recovery support rather than retrying again here.",
+                    retryCount,
+                    retryLimit: 3,
+                });
+            }
+
             // Verify the ad account still belongs to this user and is active.
             const account = await AdAccountModel.findOne({
                 userId,
@@ -6517,6 +6528,7 @@ router.post(
             // Claim the retry before contacting Meta.
             // This prevents a second simultaneous request from creating
             // another Ad Set for the same saved Campaign.
+            metaProvider.adSetRetryCount = retryCount + 1;
             metaProvider.creationStatus =
                 "adset_retry_in_progress";
 

@@ -93,6 +93,8 @@ test("Meta Carousel rejects unsupported destination values", async () => {
 test("Meta Ad Set retry allows the known pre-request objective ReferenceError only", () => {
   const known = "Meta Ads setup partially completed. Creation failed during Ad Set: objective is not defined";
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", known), true);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "objective is not defined"), true);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "ReferenceError: objective is not defined"), true);
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Ad Set: socket timeout"), false);
   assert.equal(isRetryableMetaAdSetFailure("partial", "Creation failed during Ad Set: provider rejected request"), true);
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Creative: objective is not defined"), false);

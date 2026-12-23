@@ -5225,7 +5225,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 const isMetaExistingPostCreative = Boolean(requestedMetaExistingPostId);
                 if (isMetaExistingPostCreative) {
                     const selectedPageId = String(getConfigValue(metaCreativeDraft, "pageId", "page_id") ?? "").trim();
-                    const postMatch = /^(\\d+)_(\\d+)$/.exec(requestedMetaExistingPostId);
+                    const postMatch = /^(\d+)_(\d+)$/.exec(requestedMetaExistingPostId);
                     if (
                         requestedMetaCreativeFormat !== "SINGLE_IMAGE" ||
                         requestedMetaDestinationType !== "WEBSITE" ||
@@ -7239,7 +7239,7 @@ router.post(
             if (retryExistingPostId && (
                 retryCreativeFormat !== "SINGLE_IMAGE" ||
                 retryDestinationType !== "WEBSITE" ||
-                !/^\\d+$/.test(retryPostSuffix)
+                !/^\d+$/.test(retryPostSuffix)
             )) {
                 return res.status(422).json({
                     success: false,
@@ -10180,7 +10180,7 @@ router.get(
         return res.status(401).json({ success: false, message: "Authentication required." });
       }
       const pageId = String(req.params.pageId ?? "").trim();
-      if (!/^\\d+$/.test(pageId)) {
+      if (!/^\d+$/.test(pageId)) {
         return res.status(400).json({ success: false, message: "A valid numeric Facebook Page ID is required." });
       }
       const afterValue = req.query.after;

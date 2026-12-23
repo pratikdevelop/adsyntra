@@ -175,13 +175,31 @@ function labelProvider(provider: string): string {
 function statusLabel(status?: string): string {
   return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
 }
-function providerFieldValueLabel(field: ProviderDraftFieldView): string {
+function providerFieldValueLabel(field: ProviderDraftFieldView, accountCurrency?: string): string {
   if (field.value === null) {
     return field.state === "NOT_APPLICABLE" ? "Not applicable" : "Not provided";
   }
   if (typeof field.value === "boolean") return field.value ? "Yes" : "No";
+  if (
+    typeof field.value === "number" &&
+    field.resource === "BUDGET" &&
+    /amount/i.test(field.path) &&
+    accountCurrency &&
+    /^[A-Z]{3}$/i.test(accountCurrency)
+  ) {
+    try {
+      return new Intl.NumberFormat(accountCurrency.toUpperCase() === "INR" ? "en-IN" : "en-US", {
+        style: "currency",
+        currency: accountCurrency.toUpperCase(),
+        maximumFractionDigits: 2,
+      }).format(field.value);
+    } catch {
+      return field.value.toLocaleString();
+    }
+  }
   const formatValue = (value: string | number) => {
     const rawValue = String(value);
+    if (field.path.toLowerCase().includes("currencycode")) return rawValue.toUpperCase();
     const option = field.options?.find((item) => item.value === rawValue);
     if (option) return option.label;
     return typeof value === "string" && /^[A-Z0-9_]+$/.test(value)
@@ -224,7 +242,8 @@ function providerFieldStateTone(state: string): string {
   if (["MISSING", "LOOKUP_PENDING", "PROPOSED"].includes(state)) return "bg-amber-50 text-amber-800";
   return "bg-slate-100 text-slate-600";
 }
-function providerFieldRequirementLabel(requirement: string): string {
+function providerFieldRequirementLabel(requirement: string, field?: ProviderDraftFieldView): string {
+  if (field && field.value !== null && field.requiresConfirmation) return "Confirm suggestion";
   const labels: Record<string, string> = {
     AI_PROPOSABLE: "AI suggestion",
     ADVERTISER_REQUIRED: "Your input",
@@ -260,14 +279,35 @@ interface BudgetSuggestion {
   monthlyMinimum: number;
   monthlyMaximum: number;
   source: "USER_INPUT" | "STARTER_ESTIMATE";
+  profileCurrencyMismatch?: string;
 }
 
-function getBudgetSuggestion(profile: BusinessProfile): BudgetSuggestion | null {
-  const currencyCode = profile.currency?.trim().toUpperCase();
-  if (!currencyCode) return null;
+function getResolvedAccountCurrencies(draft: DraftEnvelope | null): string[] {
+  const currencyPaths = new Set(["budget.currencyCode", "adSets[0].budget.currencyCode"]);
+  const currencies = Object.values(draft?.providerDrafts?.providers ?? {}).flatMap((providerDraft) =>
+    providerDraft.fields
+      .filter((field) =>
+        currencyPaths.has(field.path) &&
+        field.state === "RESOLVED" &&
+        typeof field.value === "string" &&
+        /^[A-Z]{3}$/i.test(field.value),
+      )
+      .map((field) => String(field.value).toUpperCase()),
+  );
+  return [...new Set(currencies)];
+}
+
+function getBudgetSuggestion(profile: BusinessProfile, accountCurrency?: string): BudgetSuggestion | null {
+  const profileCurrency = profile.currency?.trim().toUpperCase();
+  const currencyCode = (accountCurrency || profileCurrency || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currencyCode)) return null;
 
   const suppliedMonthlyBudget = Number(profile.monthlyAdBudget);
-  if (Number.isFinite(suppliedMonthlyBudget) && suppliedMonthlyBudget > 0) {
+  if (
+    Number.isFinite(suppliedMonthlyBudget) &&
+    suppliedMonthlyBudget > 0 &&
+    profileCurrency === currencyCode
+  ) {
     return {
       currencyCode,
       monthlyMinimum: suppliedMonthlyBudget,
@@ -276,9 +316,13 @@ function getBudgetSuggestion(profile: BusinessProfile): BudgetSuggestion | null 
     };
   }
 
+  const industryContext = [
+    profile.industry?.code ?? "",
+    profile.industry?.label ?? "",
+    profile.description ?? "",
+  ].join(" ").toLowerCase();
   const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
-    /e-?commerce|online store|retail/i.test(profile.industry?.label ?? "") ||
-    /e-?commerce|online store/i.test(profile.description ?? "");
+    /e-?commerce|online\\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
   const ranges: Record<string, { minimum: number; maximum: number }> = currencyCode === "USD"
     ? { ONLINE: { minimum: 300, maximum: 600 }, OTHER: { minimum: 150, maximum: 300 } }
     : currencyCode === "INR"
@@ -293,6 +337,12 @@ function getBudgetSuggestion(profile: BusinessProfile): BudgetSuggestion | null 
     monthlyMinimum: range.minimum,
     monthlyMaximum: range.maximum,
     source: "STARTER_ESTIMATE",
+    ...(Number.isFinite(suppliedMonthlyBudget) &&
+      suppliedMonthlyBudget > 0 &&
+      profileCurrency &&
+      profileCurrency !== currencyCode
+      ? { profileCurrencyMismatch: profileCurrency }
+      : {}),
   };
 }
 
@@ -482,7 +532,24 @@ export default function OnboardingAiCampaignPage() {
         if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
         let activeDraft = payload.draft;
 
-        if (afterConnections) {
+        const hasBoundAccountMissingBudget = Object.values(activeDraft.providerDrafts?.providers ?? {}).some((providerDraft) => {
+          const hasSelectedAccount = providerDraft.fields.some((field) =>
+            field.path === "campaign.providerAccountId" && Boolean(field.value),
+          );
+          const hasMissingBudget = providerDraft.fields.some((field) =>
+            ["budget.amount", "campaign.dailyBudgetAmount"].includes(field.path) &&
+            field.required &&
+            (field.value === null || field.state === "MISSING"),
+          );
+          const hasResolvedCurrency = providerDraft.fields.some((field) =>
+            ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&
+            field.state === "RESOLVED" &&
+            typeof field.value === "string",
+          );
+          return hasSelectedAccount && hasMissingBudget && hasResolvedCurrency;
+        });
+
+        if (afterConnections || hasBoundAccountMissingBudget) {
           setResolvingAccounts(true);
           try {
             const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {
@@ -909,10 +976,10 @@ export default function OnboardingAiCampaignPage() {
                                               </span>
                                             </div>
                                           </div>
-                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field)}</p>
+                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field, currencyCode)}</p>
                                           <div className="mt-2 flex flex-wrap gap-1.5">
                                             <span className="rounded-md bg-slate-100 px-2 py-1 text-[9px] font-medium text-slate-600">
-                                              {providerFieldRequirementLabel(field.requirement)}
+                                              {providerFieldRequirementLabel(field.requirement, field)}
                                             </span>
                                             <span className="rounded-md bg-blue-50 px-2 py-1 text-[9px] font-medium text-blue-700">
                                               {providerFieldSourceLabel(field.source)}
@@ -1028,7 +1095,11 @@ export default function OnboardingAiCampaignPage() {
                 {blueprint.review.warnings?.length ? <p className="mt-2 text-xs leading-5 text-amber-900">{blueprint.review.warnings.slice(0, 4).join(" ")}</p> : null}
               </div>
               {profile && (() => {
-                const budget = getBudgetSuggestion(profile);
+                const accountCurrencies = getResolvedAccountCurrencies(draft);
+                const budget = getBudgetSuggestion(
+                  profile,
+                  accountCurrencies.length === 1 ? accountCurrencies[0] : undefined,
+                );
                 if (!budget) return null;
                 const dailyMinimum = budget.monthlyMinimum / 30.4;
                 const dailyMaximum = budget.monthlyMaximum / 30.4;
@@ -1058,8 +1129,14 @@ export default function OnboardingAiCampaignPage() {
                     <p className="mt-3 text-[11px] leading-5 text-slate-600">
                       {budget.source === "USER_INPUT"
                         ? "This uses the monthly amount you entered in Business Profile."
-                        : "For an online store, use this as a modest initial testing range—not a performance guarantee. Start with the lower end and review results before scaling."}
-                      {" "}This is a planning suggestion in your selected currency. The connected ad account currency must be verified separately; no provider budget or spend is set automatically. Confirm the amount in Campaign Creation before publishing.
+                        : "This is a conservative starter range based on the saved business model and industry. It is a planning estimate, not a performance guarantee; start at the lower end and review results before scaling."}
+                      {budget.profileCurrencyMismatch
+                        ? ` Your saved monthly amount is in ${budget.profileCurrencyMismatch}, so it was not converted. This estimate uses the selected ad account currency (${budget.currencyCode}).`
+                        : ""}
+                      {accountCurrencies.length > 1
+                        ? " Selected advertising accounts use different currencies, so this card is general guidance; each provider field uses its own account currency."
+                        : ""}
+                      {" "}No provider spend is authorized automatically. Confirm or edit the proposed amount in Campaign Creation before publishing.
                     </p>
                   </div>
                 );

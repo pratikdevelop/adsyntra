@@ -239,7 +239,7 @@ export function isRetryableMetaAdSetFailure(
   const message = String(lastError ?? "");
   if (creationStatus === "partial") return /during ad set/i.test(message);
   const knownInitialReferenceError =
-    /^\s*(?:ReferenceError:\s*)?objective is not defined\s*$/i.test(message);
+    /\bobjective is not defined\b/i.test(message);
   return creationStatus === "needs_attention" && (
     /during ad set:\s*objective is not defined\b/i.test(message) ||
     knownInitialReferenceError

@@ -552,6 +552,8 @@ async function enrichSelectedAccountDraft(
   profile: BusinessProfile | null,
 ) {
   const dailyBudget = recommendDailyBudget(profile, account.currency, selectedProviders);
+  const profileLocationSuggestions = getProfileTargetLocationSuggestions(profile);
+  const languageHints = getProfileLanguageHints(profile, blueprint);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
     const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets, googleCreativeAssets] = await Promise.all([
@@ -570,9 +572,21 @@ async function enrichSelectedAccountDraft(
         : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
-    const googleLocationNames = Array.isArray(proposedGoogleLocations)
+    const savedGoogleNames = Array.isArray(proposedGoogleLocations)
       ? proposedGoogleLocations.filter((item): item is string => typeof item === "string")
-      : [...blueprint.targeting.includedLocations.map((item) => item.name), ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name)];
+      : [];
+    const includedGoogleNames = profileLocationSuggestions.length
+      ? profileLocationSuggestions
+      : savedGoogleNames.length
+        ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
+        : blueprint.targeting.includedLocations.map((item) => item.name);
+    const excludedGoogleNames = savedGoogleNames.length
+      ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim())
+      : blueprint.targeting.excludedLocations.map((item) => item.name);
+    const googleLocationNames = [
+      ...includedGoogleNames,
+      ...excludedGoogleNames.map((item) => "Exclude: " + item),
+    ];
     const includedGoogleNames = googleLocationNames.filter((item) => !item.toLowerCase().startsWith("exclude:")).map((item) => item.trim()).filter(Boolean);
     const excludedGoogleNames = googleLocationNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim()).filter(Boolean);
     const resolveGoogleGeoOptions = async (names: string[]) => {
@@ -587,7 +601,7 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
-    const suggestedGoogleLanguages = suggestedLanguageOptionValues(blueprint.targeting.languageCodes, languageOptions);
+    const suggestedGoogleLanguages = suggestedLanguageOptionValues(languageHints, languageOptions);
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
     const pmaxAudienceSignalOptions = pmaxAudiences
@@ -688,8 +702,17 @@ async function enrichSelectedAccountDraft(
   ]);
   const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
   const metaExcludedValue = draftFieldValue(draft, "adSets[0].targeting.excludedGeoLocations");
-  const metaIncludedNames = Array.isArray(metaIncludedValue) ? metaIncludedValue.filter((item): item is string => typeof item === "string") : blueprint.targeting.includedLocations.map((item) => item.name);
-  const metaExcludedNames = Array.isArray(metaExcludedValue) ? metaExcludedValue.filter((item): item is string => typeof item === "string") : blueprint.targeting.excludedLocations.map((item) => item.name);
+  const savedMetaIncludedNames = Array.isArray(metaIncludedValue)
+    ? metaIncludedValue.filter((item): item is string => typeof item === "string")
+    : [];
+  const metaIncludedNames = profileLocationSuggestions.length
+    ? profileLocationSuggestions
+    : savedMetaIncludedNames.length
+      ? savedMetaIncludedNames
+      : blueprint.targeting.includedLocations.map((item) => item.name);
+  const metaExcludedNames = Array.isArray(metaExcludedValue) && metaExcludedValue.length
+    ? metaExcludedValue.filter((item): item is string => typeof item === "string")
+    : blueprint.targeting.excludedLocations.map((item) => item.name);
   const searchMetaGeoOptions = async (names: string[]) => {
     const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
     const results = await Promise.all(normalized.map(async (query) => Promise.all(["country", "region", "city", "zip"].map((type) => searchMetaLocations(userId, { query, type, limit: 25 }).catch(() => null)))));
@@ -717,7 +740,7 @@ async function enrichSelectedAccountDraft(
       ),
     )),
   ]);
-  const suggestedMetaLanguages = suggestedLanguageOptionValues(blueprint.targeting.languageCodes, localeOptions);
+  const suggestedMetaLanguages = suggestedLanguageOptionValues(languageHints, localeOptions);
   const flexibleSpecOptions = detailedTargetingResults
     .flatMap((result) => result?.results ?? [])
     .filter((item) => ["interests", "behaviors"].includes(item.targetingField) && /^\d+$/.test(item.id))
@@ -809,7 +832,7 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: undefined, autoSelectSingle: false, note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
-  return applyMetaDraftRecommendations(next, blueprint, dailyBudget);
+  return applyMetaDraftRecommendations(next, blueprint, dailyBudget, profileLocationSuggestions);
 }
 
 async function lookupTargetingLocations(

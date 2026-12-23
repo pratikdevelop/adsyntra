@@ -6438,21 +6438,8 @@ router.post(
                 });
             }
 
-            // Only retry a failure that occurred during Ad Set creation.
-            if (!isRetryableMetaAdSetFailure(metaProvider.creationStatus, metaProvider.lastError)) {
-                return res.status(409).json({
-                    success: false,
-                    message:
-                        "Ad Set retry is allowed only when the previous Meta execution failed during Ad Set creation.",
-                    creationStatus: metaProvider.creationStatus,
-                    lastError: metaProvider.lastError ?? null,
-                });
-            }
-
-            // Protect against creating a duplicate Ad Set.
-            const resources = Array.isArray(metaProvider.resources)
-                ? metaProvider.resources
-                : [];
+            // Inspect the saved resource inventory before deciding whether this
+            // request may create the missing Ad Set.
 
             const existingAdSet = resources.some((item: any) => {
                 if (!isRecord(item)) return false;
@@ -6476,6 +6463,20 @@ router.post(
                     success: false,
                     message:
                         "An Ad Set ID is already stored. Refusing to create another Ad Set.",
+                });
+            }
+
+            if (!isRetryableMetaAdSetFailure(
+                metaProvider.creationStatus,
+                metaProvider.lastError,
+                existingCampaignId,
+                existingAdSet,
+            )) {
+                return res.status(409).json({
+                    success: false,
+                    message:
+                        "Ad Set retry is allowed only when the saved Meta Campaign exists and its Ad Set is still missing, or when a known Ad Set failure was recorded.",
+                    creationStatus: metaProvider.creationStatus,
                 });
             }
 

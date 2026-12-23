@@ -491,6 +491,11 @@ export function classifyAiCampaignDraftProviderOutcome(
   if (hasRemoteResources || status === "partial" || status === "needs_attention") {
     return "NEEDS_ATTENTION";
   }
+  // A provider left pending because execution never reached it has no remote
+  // resources and remains available for the next draft handoff.
+  if (status === "pending" || status === "not_started" || status === "available") {
+    return "AVAILABLE";
+  }
 
   const code = outcome.lastErrorStatusCode;
   if (status === "failed" && typeof code === "number" && code >= 400 && code < 500) {

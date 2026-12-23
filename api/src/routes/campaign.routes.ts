@@ -6970,6 +6970,7 @@ router.post(
                 "description",
                 "imageUrl",
                 "destinationUrl",
+                "existingPostId",
                 "callToAction",
             ]);
 
@@ -7225,6 +7226,26 @@ router.post(
             const retryDestinationType = isRecord(retryDestinationDraft)
                 ? String(getConfigValue(retryDestinationDraft, "type") ?? "WEBSITE").trim().toUpperCase()
                 : "WEBSITE";
+            const retryExistingPostId = optionalConfigString(
+                effectiveCreativeConfig,
+                ["existingPostId", "existing_post_id"],
+                "Meta existing Page post ID",
+            );
+            const retryPostSuffix = retryExistingPostId?.startsWith(
+                String(getConfigValue(effectiveCreativeConfig, "pageId", "page_id") ?? "").trim() + "_",
+            )
+                ? retryExistingPostId.slice(String(getConfigValue(effectiveCreativeConfig, "pageId", "page_id") ?? "").trim().length + 1)
+                : "";
+            if (retryExistingPostId && (
+                retryCreativeFormat !== "SINGLE_IMAGE" ||
+                retryDestinationType !== "WEBSITE" ||
+                !/^\\d+$/.test(retryPostSuffix)
+            )) {
+                return res.status(422).json({
+                    success: false,
+                    message: "Choose a published post belonging to the saved Facebook Page. Existing Page posts currently support Website Single Image creatives.",
+                });
+            }
             if (
                 !["SINGLE_IMAGE", "SINGLE_VIDEO"].includes(retryCreativeFormat) ||
                 !["WEBSITE", "INSTANT_FORM", "MESSAGING", "APP"].includes(retryDestinationType)
@@ -7358,7 +7379,7 @@ router.post(
                                 : undefined
                         );
 
-            if (retryDestinationType === "WEBSITE" && !destinationUrl) {
+            if (retryDestinationType === "WEBSITE" && !destinationUrl && !retryExistingPostId) {
                 return res.status(422).json({
                     success: false,
                     message:
@@ -7374,7 +7395,7 @@ router.post(
                 ? configuration.creativeAssetReferences
                 : [];
 
-            const selectedPrivateMetaImages = rawCreativeAssetReferences.filter(
+            const selectedPrivateMetaImages = (retryExistingPostId ? [] : rawCreativeAssetReferences).filter(
                 (item: unknown) =>
                     isRecord(item) &&
                     item.providerUploadRequired === true &&
@@ -7383,7 +7404,7 @@ router.post(
                     (item.kind === "IMAGE" || item.kind === "LOGO"),
             ) as Array<Record<string, unknown>>;
 
-            const selectedPrivateMetaVideos = rawCreativeAssetReferences.filter(
+            const selectedPrivateMetaVideos = (retryExistingPostId ? [] : rawCreativeAssetReferences).filter(
                 (item: unknown) =>
                     isRecord(item) &&
                     item.providerUploadRequired === true &&
@@ -7533,7 +7554,7 @@ router.post(
                 await campaign.save();
             }
 
-            if (retryCreativeFormat === "SINGLE_IMAGE" && !retryImageHash && !configuredImageUrl) {
+            if (retryCreativeFormat === "SINGLE_IMAGE" && !retryExistingPostId && !retryImageHash && !configuredImageUrl) {
                 return res.status(422).json({
                     success: false,
                     message: "Meta Creative image is missing. Select an Asset Library image or configure an HTTPS image URL before retrying.",
@@ -7623,17 +7644,23 @@ router.post(
                     "Meta Instagram Actor ID",
                 ),
 
-                primaryText: requireConfigString(
-                    effectiveCreativeConfig,
-                    ["primaryText", "message"],
-                    "Meta Creative primary text",
-                ),
+                existingPostId: retryExistingPostId ?? undefined,
 
-                headline: requireConfigString(
-                    effectiveCreativeConfig,
-                    ["headline", "name"],
-                    "Meta Creative headline",
-                ),
+                primaryText: retryExistingPostId
+                    ? optionalConfigString(effectiveCreativeConfig, ["primaryText", "message"], "Meta Creative primary text") ?? ""
+                    : requireConfigString(
+                        effectiveCreativeConfig,
+                        ["primaryText", "message"],
+                        "Meta Creative primary text",
+                    ),
+
+                headline: retryExistingPostId
+                    ? optionalConfigString(effectiveCreativeConfig, ["headline", "name"], "Meta Creative headline") ?? ""
+                    : requireConfigString(
+                        effectiveCreativeConfig,
+                        ["headline", "name"],
+                        "Meta Creative headline",
+                    ),
 
                 description: optionalConfigString(
                     effectiveCreativeConfig,

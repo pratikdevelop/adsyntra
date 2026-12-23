@@ -5701,6 +5701,19 @@ function CampaignBuilder({
   ]);
 
   useEffect(() => {
+    if (
+      metaUseExistingPagePost &&
+      (metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE")
+    ) {
+      setMetaUseExistingPagePost(false);
+      setMetaExistingPostId("");
+      setMetaPagePostOptions([]);
+      setMetaPagePostsNextCursor(null);
+      setMetaPagePostsError("");
+    }
+  }, [metaUseExistingPagePost, metaCreativeFormat, metaDestinationType]);
+
+  useEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn) {
       setAssetLibrary([]);

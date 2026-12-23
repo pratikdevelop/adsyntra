@@ -25,7 +25,7 @@ export interface ProviderCampaignData {
   deliveryStatus: string;
   resources: unknown[];
   /** Number of explicit user retries for the first missing Meta Ad Set. */
-  adSetRetryCount?: number;
+  recoveryRetryCount?: number;
   lastError?: string | null;
   lastErrorStatusCode?: number | null;
   lastSyncedAt?: Date | null;
@@ -140,7 +140,7 @@ const providerCampaignSchema = new Schema<ProviderCampaignData>(
       type: [Schema.Types.Mixed],
       default: [],
     },
-    adSetRetryCount: {
+    recoveryRetryCount: {
       type: Number,
       default: 0,
       min: 0,

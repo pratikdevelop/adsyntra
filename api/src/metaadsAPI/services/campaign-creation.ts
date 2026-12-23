@@ -3215,6 +3215,21 @@ export async function createMetaAdsAdCreative(
       400,
     );
   }
+  if (existingPostId) {
+    const postMatch = /^(\d+)_(\d+)$/.exec(existingPostId);
+    if (!postMatch) {
+      throw new MetaAdsCampaignCreationError(
+        "Existing post ID must use the PageID_PostID format.",
+        400,
+      );
+    }
+    if (postMatch[1] !== pageId) {
+      throw new MetaAdsCampaignCreationError(
+        "Existing post does not belong to the selected Facebook Page.",
+        400,
+      );
+    }
+  }
 
   // 3. Validate optional Instagram Actor ID
   const instagramActorId = input.instagramActorId?.trim();

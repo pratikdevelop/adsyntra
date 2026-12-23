@@ -359,10 +359,15 @@ function applyMetaDraftRecommendations(
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {
     "campaign.budgetMode": "CAMPAIGN_DAILY",
-    "adSets[0].bidStrategy": "LOWEST_COST_WITHOUT_CAP",
     "adSets[0].placements.mode": "AUTOMATIC",
     "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
   };
+  const bidStrategyField = draft.fields.find((item) => item.path === "adSets[0].bidStrategy");
+  const allowedBidStrategies = bidStrategyField?.constraints?.acceptedValues ?? [];
+  const bidStrategy = allowedBidStrategies.includes("LOWEST_COST_WITHOUT_CAP")
+    ? "LOWEST_COST_WITHOUT_CAP"
+    : allowedBidStrategies[0];
+  if (bidStrategy) defaults["adSets[0].bidStrategy"] = bidStrategy;
   if (dailyBudget !== undefined) defaults["campaign.dailyBudgetAmount"] = dailyBudget;
   return applyProviderDraftRecommendations(draft, defaults);
 }

@@ -323,10 +323,30 @@ async function metaLookup<T = Record<string, any>>(
   return Array.isArray(payload.data) ? payload.data : [];
 }
 
+function getProfileTargetLocationSuggestions(profile: BusinessProfile | null): string[] {
+  if (!profile) return [];
+  const explicitTargets = (profile.targetLocations ?? []).map((value) => value.trim()).filter(Boolean);
+  if (explicitTargets.length) return [...new Set(explicitTargets)].slice(0, 12);
+
+  const operationalAreas = (profile.serviceAreas ?? []).map((value) => value.trim()).filter(Boolean);
+  if (["SERVICE_AREA", "HYBRID"].includes(profile.businessModel) && operationalAreas.length) {
+    return [...new Set(operationalAreas)].slice(0, 12);
+  }
+  return [];
+}
+
+function getProfileLanguageHints(profile: BusinessProfile | null, blueprint: AiCampaignBlueprint): string[] {
+  return [...new Set([
+    ...(profile?.preferredLanguages ?? []),
+    ...blueprint.targeting.languageCodes,
+  ].map((value) => value.trim()).filter(Boolean))].slice(0, 12);
+}
+
 function applyGoogleDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
   dailyBudget: number | undefined,
+  profileLocationSuggestions: string[] = [],
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {};
   const bidding = draft.fields.find((item) => item.path === "campaign.biddingStrategy");
@@ -336,6 +356,12 @@ function applyGoogleDraftRecommendations(
   }
   if (draft.fields.some((item) => item.path === "campaign.budget.period")) defaults["campaign.budget.period"] = "DAILY";
   if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
+  if (profileLocationSuggestions.length && draft.fields.some((item) => item.path === "campaign.targeting.locations")) {
+    defaults["campaign.targeting.locations"] = [
+      ...profileLocationSuggestions,
+      ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
+    ];
+  }
   const searchKeywordCandidates = blueprint.strategy.keywordThemes.slice(0, 20);
   if (
     searchKeywordCandidates.length > 0 &&
@@ -356,11 +382,15 @@ function applyMetaDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
   dailyBudget: number | undefined,
+  profileLocationSuggestions: string[] = [],
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {
     "adSets[0].placements.mode": "AUTOMATIC",
     "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
   };
+  if (profileLocationSuggestions.length && draft.fields.some((item) => item.path === "adSets[0].targeting.includedGeoLocations")) {
+    defaults["adSets[0].targeting.includedGeoLocations"] = profileLocationSuggestions;
+  }
   const budgetModeField = draft.fields.find((item) => item.path === "campaign.budgetMode");
   const allowedBudgetModes = budgetModeField?.constraints?.acceptedValues ?? [];
   const existingBudgetMode = budgetModeField?.source === "USER_INPUT" && typeof budgetModeField.value === "string"

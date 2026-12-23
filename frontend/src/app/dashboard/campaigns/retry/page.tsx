@@ -393,7 +393,7 @@ export default function CampaignRetryPage() {
                     )}
                     {pagePosts.map(post => (
                       <option key={post.id} value={post.id}>
-                        {post.createdTime ? new Date(post.createdTime).toLocaleString() : "Date unavailable"} · {post.message.replace(/\s+/g, " ").slice(0, 100) || "Post without text"} · {post.id}
+                        {post.createdTime ? new Date(post.createdTime).toLocaleString() : "Date unavailable"} · {post.message.replace(/\s+/g, " ").slice(0, 100) || "Post without text"}
                       </option>
                     ))}
                   </select>

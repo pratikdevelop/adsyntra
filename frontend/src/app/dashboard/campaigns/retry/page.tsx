@@ -389,7 +389,7 @@ export default function CampaignRetryPage() {
                   >
                     <option value="">{pagePostsLoading ? "Loading Page posts..." : pagePosts.length ? "Select a published post" : "No Page posts loaded"}</option>
                     {existingPostId && !pagePosts.some(post => post.id === existingPostId) && (
-                      <option value={existingPostId}>Previously selected Page post · {existingPostId}</option>
+                      <option value={existingPostId}>Previously selected Page post (not in the latest results)</option>
                     )}
                     {pagePosts.map(post => (
                       <option key={post.id} value={post.id}>

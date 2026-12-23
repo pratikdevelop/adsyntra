@@ -240,7 +240,7 @@ export function isRetryableMetaAdSetFailure(
   if (!/during ad set/i.test(message)) return false;
   if (creationStatus === "partial") return true;
   return creationStatus === "needs_attention" &&
-    /during ad set:\\s*objective is not defined\\b/i.test(message);
+    /during ad set:\s*objective is not defined\b/i.test(message);
 }
 
 function toMetaMinorCurrencyUnits(amount: number, currency: string): string {

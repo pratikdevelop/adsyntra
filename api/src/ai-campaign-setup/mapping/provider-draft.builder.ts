@@ -2028,7 +2028,15 @@ export function applyProviderDraftRecommendations(
   providerDraft: ProviderCampaignDraft,
   defaults: Record<string, ProviderDraftFieldValue>,
 ): ProviderCampaignDraft {
-  const fields = providerDraft.fields.map((item) => {
+  const legacyBudgetNote = "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend.";
+  const fields = providerDraft.fields.map((originalItem) => {
+    const cleanedNote = (originalItem.note ?? "")
+      .replaceAll(legacyBudgetNote, "")
+      .replaceAll("Advertiser must enter a budget. The model must not set spend.", "")
+      .trim();
+    const item = cleanedNote === originalItem.note
+      ? originalItem
+      : { ...originalItem, note: cleanedNote || undefined };
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
     const defaultValue = defaults[item.path];
     if (defaultValue === undefined) return item;
@@ -2051,10 +2059,7 @@ export function applyProviderDraftRecommendations(
     const noteAddition = isBudgetField
       ? "Suggested deterministically from the saved Business Profile and selected ad account currency. A matching monthly amount is used as entered; when it is missing or in another currency, the lower end of a currency-specific starter range is used without converting the saved amount. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
-    const baseNote = isBudgetField
-      ? (item.note ?? "").replaceAll("Advertiser must enter a budget. The model must not set spend.", "").trim()
-      : item.note;
-    let note = appendNoteOnce(baseNote, noteAddition);
+    let note = appendNoteOnce(item.note, noteAddition);
     if (suggested.adjusted) {
       note = appendNoteOnce(
         note,

@@ -4,7 +4,7 @@ import { CAMPAIGN_STARTER_TEMPLATES as allStarters } from "../../../../api/src/c
 const starters = allStarters.filter(item => item.lifecycleStatus === "ACTIVE");
 import * as personalizers from "../campaign-template-picker/campaign-template-personalization.ts";
 import { prepareTemplateHandoff, resolveCampaignTemplate } from "../campaign-template-picker/campaign-template-handoff.ts";
-import { alternativeStarters, selectTemplatePlatforms, templatePrefill } from "./template-platform-selection.ts";
+import { alternativeStarters, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "./template-platform-selection.ts";
 
 const google = "googleAds";
 const meta = "metaAds";
@@ -219,4 +219,15 @@ test("saved AI draft prefill keeps confirmed provider targeting and account bind
   assert.equal(prefill.metaAgeMax, values.metaAgeMax);
   assert.equal(prefill.metaGender, values.metaGender);
   assert.equal(prefill.metaCustomConversionId, values.metaCustomConversionId);
+});
+
+test("saved Google keyword prefill falls back to AI themes only when executable keywords are empty", () => {
+  assert.deepEqual(
+    resolveSavedGoogleKeywordPrefill([], ["modern furniture", " Minimalist decor ", "modern furniture"]),
+    ["modern furniture", "Minimalist decor"],
+  );
+  assert.deepEqual(
+    resolveSavedGoogleKeywordPrefill("custom keyword\\nsecond keyword", ["AI theme"]),
+    ["custom keyword", "second keyword"],
+  );
 });

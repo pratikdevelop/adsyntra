@@ -6234,11 +6234,16 @@ router.get(
             const hasAdSet = hasResource("adset");
             const hasCreative = hasResource("creative");
             const hasCampaign = Boolean(meta.providerCampaignId?.trim()) || hasResource("campaign");
-            // The initial execution persisted this known Ad Set logger ReferenceError
-            // without the "during Ad Set" stage prefix that retries add themselves.
-            const knownInitialAdSetReferenceError = /\bobjective is not defined\b/i.test(lastError);
+            // Resource inventory identifies the next missing step even when the
+            // persisted provider error is generic or contains an opaque stack trace.
+            const retryableMissingAdSet = isRetryableMetaAdSetFailure(
+                meta.creationStatus,
+                meta.lastError,
+                meta.providerCampaignId,
+                hasAdSet,
+            );
             const failedStep = /during\s+creative/i.test(lastError) || (!lastError && hasAdSet && !hasCreative) ? "Ad Creative"
-                : /during\s+ad set/i.test(lastError) || (knownInitialAdSetReferenceError && hasCampaign && !hasAdSet) ? "Ad Set"
+                : /during\s+ad set/i.test(lastError) || (hasCampaign && !hasAdSet && retryableMissingAdSet) ? "Ad Set"
                 : /during\s+ad\b/i.test(lastError) ? "Ad"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
@@ -6269,7 +6274,7 @@ router.get(
                     retryCount,
                     retryLimit: 3,
                     retryAllowed: retryCount < 3 && (
-                        (failedStep === "Ad Set" && isRetryableMetaAdSetFailure(meta.creationStatus, meta.lastError)) ||
+                        (failedStep === "Ad Set" && retryableMissingAdSet) ||
                         (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
                     ),
                     creativeSettings: {

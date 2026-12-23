@@ -587,8 +587,6 @@ async function enrichSelectedAccountDraft(
       ...includedGoogleNames,
       ...excludedGoogleNames.map((item) => "Exclude: " + item),
     ];
-    const includedGoogleNames = googleLocationNames.filter((item) => !item.toLowerCase().startsWith("exclude:")).map((item) => item.trim()).filter(Boolean);
-    const excludedGoogleNames = googleLocationNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim()).filter(Boolean);
     const resolveGoogleGeoOptions = async (names: string[]) => {
       const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
       const results = await Promise.all(normalized.map((query) => searchGoogleAdsLocations(context, { query, locale: "en" }).catch(() => null)));

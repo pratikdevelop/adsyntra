@@ -2597,6 +2597,15 @@ function CampaignEntry({ search }: { search: string }) {
         if (!response.ok || !payload.run) {
           throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
         }
+        const draftStatuses = payload.run.aiCampaignDraftConsumption?.providers ?? {};
+        const recoveryProvider = (["googleAds", "metaAds"] as const).find(
+          (provider) => draftStatuses[provider]?.status === "NEEDS_ATTENTION",
+        );
+        const recoveryCampaignId = recoveryProvider ? draftStatuses[recoveryProvider]?.campaignId : null;
+        if (recoveryProvider && typeof recoveryCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(recoveryCampaignId)) {
+          window.location.replace(`/dashboard/campaigns/retry?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
+          return;
+        }
         if (
           !payload.run.aiCampaignDraft?.blueprint ||
           !payload.run.aiCampaignDraft.providerDrafts?.providers
@@ -14325,40 +14334,10 @@ function CampaignBuilder({
               Choose one platform or select Both to prepare campaigns for Google
               and Meta together.
             </p>
-            {isOnboardingAiDraft && (
-              <>
-                {(["googleAds", "metaAds"] as const).map((provider) => {
-                  const status = aiDraftProviderStatus(provider);
-                  if (!status || status === "AVAILABLE") return null;
-                  const providerName = provider === "googleAds" ? "Google Ads" : "Meta Ads";
-                  const savedCampaignId = aiDraftConsumption?.providers?.[provider]?.campaignId;
-                  const message = status === "SUCCEEDED"
-                    ? `${providerName} was already created from this draft and cannot be submitted again.`
-                    : status === "NEEDS_ATTENTION"
-                      ? `${providerName} has a partial or uncertain creation result. Full campaign resubmission is blocked; use the existing campaign recovery flow.`
-                      : `${providerName} is already being created from this draft. Wait for the operation to finish before retrying.`;
-                  return (
-                    <Alert key={provider} severity={status === "SUCCEEDED" ? "success" : "warning"} sx={{ mt: 2 }}>
-                      {message}{" "}
-                      {status === "NEEDS_ATTENTION" && (
-                        <Link
-                          className="font-semibold underline"
-                          href={typeof savedCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(savedCampaignId)
-                            ? `/dashboard/campaigns/retry?campaignId=${encodeURIComponent(savedCampaignId)}`
-                            : "/dashboard/campaigns"}
-                        >
-                          Open recovery tools
-                        </Link>
-                      )}
-                    </Alert>
-                  );
-                })}
-                {availableDraftPlatforms.length === 0 && (
-                  <Alert severity="info" sx={{ mt: 2 }}>
-                    No provider from this draft is available for a new campaign submission.
-                  </Alert>
-                )}
-              </>
+            {isOnboardingAiDraft && availableDraftPlatforms.length === 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                This draft has no remaining platform available for a new submission. Open the saved campaign to review its status.
+              </Alert>
             )}
 
             <Button size="small" onClick={refresh} disabled={loadingConnections || campaignSubmitting}>
@@ -14424,7 +14403,11 @@ function CampaignBuilder({
                     connection: [],
                   },
                 ] as const
-              ).map((option) => {
+              ).filter((option) => {
+                if (!isOnboardingAiDraft) return true;
+                if (option.mode === "both") return availableDraftPlatforms.length === 2;
+                return availableDraftPlatforms.includes(option.mode);
+              }).map((option) => {
                 const active = platformMode === option.mode;
                 const manual = availableDraftPlatforms.filter(key =>
                   !selection.supported.includes(key) && (option.mode === "both" || key === option.mode));

@@ -53,15 +53,15 @@ export interface MetaGuardedLiveCreateCandidateInput {
 
 /**
  * Shared, fail-closed objective/optimization/destination/format policy for the
- * only Meta Single Image create combinations connected end-to-end in AdSyntra.
- * Draft planning and the provider create gate must use this same function.
+ * Meta objective/optimization/destination/format combinations connected to a
+ * gated provider pipeline. Draft planning and the provider create gate share it.
  */
 export function isMetaGuardedLiveCreateCandidate(
   input: MetaGuardedLiveCreateCandidateInput,
 ): boolean {
   const buyingType = input.buyingType?.trim().toUpperCase() || "AUCTION";
   const creativeFormat = input.creativeFormat?.trim().toUpperCase() || "";
-  if (buyingType !== "AUCTION" || creativeFormat !== "SINGLE_IMAGE") return false;
+  if (buyingType !== "AUCTION") return false;
   return evaluateMetaCampaignMatrix({
   objective: input.objective,
   optimizationGoal: input.optimizationGoal,
@@ -81,8 +81,8 @@ export interface MetaLiveCreationSupportResult {
 
 /**
  * Live Meta template launch is deliberately narrower than Meta's full API
- * surface. Only the source-connected, account-validated Single Image flows
- * below are eligible. Other formats/objectives remain validation-only.
+ * surface. Formats in the matrix are allowed only when their default-off
+ * feature flag is explicitly enabled and their input passes these checks.
  *
  * Accepts both the route's persisted provider configuration and the direct
  * Campaign -> Ad Set -> Creative -> Ad service bundle shape.
@@ -126,9 +126,7 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
   if (!configuration || !campaign || !adSet || !creative) {
     return result(false, "A complete Meta Campaign, Ad Set and Creative configuration is required for live creation.");
   }
-  if (creativeFormat?.toUpperCase() !== "SINGLE_IMAGE") {
-    return result(false, "Live Meta template creation currently supports Single Image creatives only. Video, Carousel and Catalog formats remain validation/preview-only.");
-  }
+  if (!creativeFormat) return result(false, "Select a supported Meta creative format.");
   if (existingPostId) {
     return result(false, "Template launch must create a new Single Image Ad Creative. Existing Page-post mode is not supported by this launch path.");
   }
@@ -146,7 +144,7 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
     creativeFormat,
     buyingType,
   })) {
-    return result(false, "This Meta objective, optimization goal, destination, creative format or buying type is not enabled for live template launch. Use a supported Auction Single Image Website or Page-owned Instant Form setup.");
+    return result(false, "This Meta objective, optimization goal, destination, creative format or buying type is not enabled for live template launch.");
   }
 
   const pageId = readString(creative, "pageId", "page_id");
@@ -246,7 +244,7 @@ export function evaluateCampaignCreateGate(
         allowed: true,
         capability,
         reason: null,
-        warning: `${capability.label} is partially implemented. This request is validation-only; only the explicit Single Image Website/Instant Form subset is currently eligible for live template creation.${limitationText}`,
+        warning: `${capability.label} is partially implemented. This request validates configuration only and does not create provider resources. Video and Carousel live paths remain behind separate opt-in flags.${limitationText}`,
       };
     }
 
@@ -275,7 +273,7 @@ export function evaluateCampaignCreateGate(
           allowed: true,
           capability,
           reason: null,
-          warning: "Limited Meta live creation is enabled for a new Single Image creative with a supported Website or Page-owned Instant Form destination. Provider account resources are revalidated before each mutation; the created campaign remains PAUSED.",
+          warning: "The selected Meta combination passed the matrix and its default-off format gate. Provider resources are revalidated before each mutation; the created campaign remains PAUSED.",
         };
       }
       return {

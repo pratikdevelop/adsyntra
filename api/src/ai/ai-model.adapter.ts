@@ -295,7 +295,7 @@ function logModelCall(input: {
         ? input.error.providerStatus ?? null
         : null,
       providerMessage: input.error instanceof AiModelError
-        ? input.error.providerMessage ?? null
+        ? input.error.providerMessage?.slice(0, 500) ?? null
         : null,
     } : {}),
   }));

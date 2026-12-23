@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { authenticatedApiRequest } from "@/lib/api";
 
@@ -43,6 +43,11 @@ const PROVIDER_OPTIONS: Array<{
     mark: "M",
   },
 ];
+
+interface OnboardingGateStatusResponse {
+  state: "COMPLETE" | "IN_PROGRESS" | "NOT_STARTED";
+  resume?: { path: string };
+}
 
 function getRunId(run: OnboardingRun | undefined | null): string | null {
   const id = run?._id ?? run?.id;
@@ -93,6 +98,27 @@ export default function OnboardingWelcomePage() {
   const [selectedProviders, setSelectedProviders] = useState<OnboardingProvider[]>([]);
   const [startingMode, setStartingMode] = useState<OnboardingMode | null>(null);
   const [error, setError] = useState("");
+  const [gate, setGate] = useState<OnboardingGateStatusResponse | null>(null);
+
+  // Find out whether an earlier onboarding attempt can be resumed (for example after a
+  // network failure) and whether leaving for the dashboard is allowed yet.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const status = (await authenticatedApiRequest("/api/onboarding/status", token)) as OnboardingGateStatusResponse;
+        if (!cancelled) setGate(status);
+      } catch {
+        // Leave the welcome screen usable even if the status check fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, isLoaded, isSignedIn]);
 
   const toggleProvider = (provider: OnboardingProvider) => {
     setSelectedProviders((current) =>
@@ -181,19 +207,40 @@ export default function OnboardingWelcomePage() {
     <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-10 sm:px-6 lg:py-14">
       <div className="mx-auto max-w-5xl">
         <div className="mb-8 flex items-center justify-between">
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-slate-900"
-          >
-            <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
-              <path d="M12.5 4.5 7 10l5.5 5.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            Back to workspace
-          </Link>
+          {gate?.state === "COMPLETE" ? (
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-slate-900"
+            >
+              <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
+                <path d="M12.5 4.5 7 10l5.5 5.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Back to workspace
+            </Link>
+          ) : (
+            <span />
+          )}
           <span className="rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-semibold text-blue-700">
             AdSyntra onboarding
           </span>
         </div>
+
+        {gate?.state === "IN_PROGRESS" && gate.resume?.path && (
+          <div className="mx-auto mb-8 flex max-w-2xl flex-col items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-5 text-center sm:flex-row sm:text-left">
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-blue-900">Pick up where you left off</p>
+              <p className="mt-1 text-sm text-blue-800">
+                Your setup was not finished. Continue to get your workspace ready.
+              </p>
+            </div>
+            <Link
+              href={gate.resume.path}
+              className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+            >
+              Continue setup
+            </Link>
+          </div>
+        )}
 
         <header className="mx-auto mb-10 max-w-2xl text-center">
           <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-lg font-extrabold text-white shadow-lg shadow-blue-600/20">

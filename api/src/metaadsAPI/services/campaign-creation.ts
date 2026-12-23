@@ -3855,10 +3855,8 @@ export async function createMetaAdsCampaignForUser(
   const creativeFormat = String(input.creative.format ?? "").trim().toUpperCase();
   const isCatalogDynamicProductAd = creativeFormat === "CATALOG_TEMPLATE";
 
-  // The service layer is a second safety boundary. General live creation is
-  // restricted to the explicitly supported Single Image Website/Instant Form
-  // combinations. Video, Carousel and other Meta objective/destination paths
-  // remain validation-only until their end-to-end pipelines are completed.
+  // The service layer is a second safety boundary. The live matrix and its
+  // default-off format flags remain authoritative at the provider boundary.
   if (!validateOnly) {
     if (isCatalogDynamicProductAd) {
       if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {

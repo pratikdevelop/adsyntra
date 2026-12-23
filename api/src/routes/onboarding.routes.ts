@@ -12,6 +12,11 @@ import {
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
 import AdAccountModel from "../models/ad-account.model.js";
+import CampaignModel from "../models/campaign.model.js";
+import {
+  resolveOnboardingGateStatus,
+  type OnboardingGateDependencies,
+} from "../services/onboarding/onboarding-gate-status.service.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
 import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
@@ -876,6 +881,45 @@ function buildProfileUpdate(
 /* -------------------------------------------------------------------------- */
 /* Shared business profile                                                    */
 /* -------------------------------------------------------------------------- */
+
+const onboardingGateDependencies: OnboardingGateDependencies = {
+  // Set ONBOARDING_ENFORCEMENT_ENABLED=false to switch the dashboard guard off quickly.
+  enforcementEnabled: () => process.env.ONBOARDING_ENFORCEMENT_ENABLED?.trim().toLowerCase() !== "false",
+  listRuns: async (clerkUserId) => {
+    const runs = await OnboardingRunModel.find({ clerkUserId })
+      .select("_id mode status currentStep updatedAt")
+      .sort({ updatedAt: -1 })
+      .limit(25)
+      .lean()
+      .exec();
+    return runs.map((run) => ({
+      id: String(run._id),
+      mode: run.mode,
+      status: run.status,
+      currentStep: run.currentStep ?? null,
+    }));
+  },
+  hasCampaigns: async (clerkUserId) => Boolean(await CampaignModel.exists({ ownerUserId: clerkUserId })),
+  hasConnectedAccount: async (clerkUserId) => Boolean(await AdAccountModel.exists({ userId: clerkUserId })),
+};
+
+/**
+ * Tells the frontend whether this advertiser must finish onboarding before using
+ * the dashboard (signup done but onboarding failed/abandoned), and where to resume.
+ */
+router.get("/status", async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+  try {
+    const status = await resolveOnboardingGateStatus(clerkUserId, onboardingGateDependencies);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ success: true, ...status });
+  } catch (error) {
+    console.error("Failed to resolve onboarding status:", error);
+    return sendError(res, 500, "Unable to check your onboarding progress right now.");
+  }
+});
 
 router.get("/business-profile", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);

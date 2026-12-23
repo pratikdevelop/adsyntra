@@ -157,6 +157,14 @@ export interface CreateGoogleAdsAppCampaignFlowInput {
         subtype: "APP_CAMPAIGN" | "APP_CAMPAIGN_FOR_ENGAGEMENT" | "APP_CAMPAIGN_FOR_PRE_REGISTRATION";
         appId: string;
         appStore: "GOOGLE_APP_STORE" | "APPLE_APP_STORE";
+        biddingStrategyGoalType:
+            | "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST"
+            | "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST"
+            | "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST"
+            | "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST"
+            | "OPTIMIZE_IN_APP_CONVERSIONS"
+            | "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND"
+            | "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME";
         biddingStrategy: "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MAXIMIZE_CONVERSION_VALUE" | "TARGET_ROAS";
         biddingOptions?: BiddingOptions;
         startDate?: string;
@@ -183,11 +191,12 @@ export interface CreateGoogleAdsAppCampaignFlowInput {
 export interface GoogleAdsAppCampaignFlowResult {
     validateOnly: boolean;
     operationCount: number;
-    temporaryResourceNames: { budget: string; campaign: string; adGroup: string };
+    temporaryResourceNames: { budget: string; campaign: string; adGroup: string; ad: string };
     createdResources: {
         budget: string;
         campaign: string;
         adGroup: string;
+        ad: string;
         locationCriteria: string[];
         languageCriteria: string[];
         audienceCriteria: string[];

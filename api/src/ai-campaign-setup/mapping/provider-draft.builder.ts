@@ -681,6 +681,21 @@ function googleFields(
         required: true,
         constraints: { acceptedValues: ["GOOGLE_APP_STORE", "APPLE_APP_STORE"] },
       }),
+      field("campaign.appCampaignSetting.biddingStrategyGoalType", "App campaign optimization goal", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
+        required: true,
+        constraints: {
+          acceptedValues: [
+            "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST",
+            "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS",
+            "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+            "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME",
+          ],
+        },
+        note: "Choose a goal supported by the selected App subtype; the API rejects subtype/goal mismatches.",
+      }),
       field("campaign.selectiveConversionActions", "Selective in-app conversion actions", "CONVERSION", "ACCOUNT_LOOKUP_REQUIRED", [], {
         note: "Optional account-owned Google conversion actions; configuration must match the selected App subtype and goal.",
       }),

@@ -1954,6 +1954,14 @@ type GoogleMerchantCenterProduct = {
   thumbnailLink?: string;
 };
 
+type GoogleShoppingPrerequisiteReadiness = {
+  status: "READY" | "NOT_READY" | "UNABLE_TO_VERIFY";
+  merchantCenterId: string | null;
+  message: string;
+  nextSteps: string[];
+  limitations?: string[];
+};
+
 async function fetchGoogleMerchantCenterLookup<T>(
   apiBaseUrl: string,
   token: string,
@@ -3230,6 +3238,12 @@ function CampaignBuilder({
   const [googleMerchantCenterOptions, setGoogleMerchantCenterOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [googleMerchantCenterLoading, setGoogleMerchantCenterLoading] = useState(false);
   const [googleMerchantCenterError, setGoogleMerchantCenterError] = useState("");
+  const [googleShoppingReadiness, setGoogleShoppingReadiness] =
+    useState<GoogleShoppingPrerequisiteReadiness | null>(null);
+  const [googleShoppingReadinessLoading, setGoogleShoppingReadinessLoading] =
+    useState(false);
+  const [googleShoppingReadinessError, setGoogleShoppingReadinessError] =
+    useState("");
 
   const [googleMerchantCenterLinks, setGoogleMerchantCenterLinks] =
     useState<GoogleMerchantCenterLink[]>([]);
@@ -4466,6 +4480,68 @@ function CampaignBuilder({
     connections.googleAds.selectedAccountId,
   ]);
 
+
+  useEffect(() => {
+    if (
+      !isLoaded ||
+      !isSignedIn ||
+      !connections.googleAds.connected ||
+      !connections.googleAds.selectedAccountId ||
+      googleCampaignType !== "SHOPPING"
+    ) {
+      setGoogleShoppingReadiness(null);
+      setGoogleShoppingReadinessError("");
+      setGoogleShoppingReadinessLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadShoppingReadiness = async () => {
+      setGoogleShoppingReadinessLoading(true);
+      setGoogleShoppingReadinessError("");
+      setGoogleShoppingReadiness(null);
+
+      try {
+        const token = await getToken();
+        if (!token) {
+          throw new Error("Unable to retrieve your Clerk authentication token.");
+        }
+        const readiness =
+          await fetchGoogleMerchantCenterLookup<GoogleShoppingPrerequisiteReadiness>(
+            API_BASE_URL,
+            token,
+            "shopping-readiness",
+            googleMerchantCenterId
+              ? { merchantCenterId: googleMerchantCenterId }
+              : {},
+          );
+        if (!cancelled) setGoogleShoppingReadiness(readiness);
+      } catch (error) {
+        if (!cancelled) {
+          setGoogleShoppingReadinessError(
+            error instanceof Error
+              ? error.message
+              : "Shopping prerequisites could not be checked.",
+          );
+        }
+      } finally {
+        if (!cancelled) setGoogleShoppingReadinessLoading(false);
+      }
+    };
+
+    void loadShoppingReadiness();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    getToken,
+    isLoaded,
+    isSignedIn,
+    connections.googleAds.connected,
+    connections.googleAds.selectedAccountId,
+    googleCampaignType,
+    googleMerchantCenterId,
+  ]);
 
   useEffect(() => {
     const needsMerchantCenter =
@@ -14847,6 +14923,37 @@ function CampaignBuilder({
                           </p>
                         )}
                     </div>
+                    {(googleShoppingReadinessLoading ||
+                      googleShoppingReadinessError ||
+                      googleShoppingReadiness) && (
+                      <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                        <p className="font-semibold">Read-only Shopping prerequisite check</p>
+                        {googleShoppingReadinessLoading && (
+                          <p className="mt-1">Checking Merchant Center homepage and product-source settings...</p>
+                        )}
+                        {googleShoppingReadinessError && (
+                          <p role="alert" className="mt-1 text-red-700">{googleShoppingReadinessError}</p>
+                        )}
+                        {googleShoppingReadiness && (
+                          <>
+                            <p className="mt-1">{googleShoppingReadiness.message}</p>
+                            {googleShoppingReadiness.nextSteps.length > 0 && (
+                              <ul className="mt-1 list-disc space-y-1 pl-5">
+                                {googleShoppingReadiness.nextSteps.map((step) => (
+                                  <li key={step}>{step}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {googleShoppingReadiness.limitations?.map((limitation) => (
+                              <p key={limitation} className="mt-1">{limitation}</p>
+                            ))}
+                          </>
+                        )}
+                        <p className="mt-1 font-medium">
+                          This check does not create a campaign; Shopping creation remains unavailable in AdSyntra.
+                        </p>
+                      </div>
+                    )}
                     <div>
                       <label className={labelClass}>
                         Shopping Campaign Priority *

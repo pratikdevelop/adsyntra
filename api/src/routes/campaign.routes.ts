@@ -2,6 +2,7 @@ import { campaignAutoFix } from "../utils/campaign-autofix.js";
 import { hasUnsupportedAdvertisingClaims } from "../utils/advertising-claims.js";
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
+import { ProviderHttpError } from "../services/provider-api-resilience.js";
 import {
     GoogleAdsLookupError,
     searchGoogleAdsLocations,
@@ -83,6 +84,7 @@ import {
 import {
     getCampaigns as getGoogleCampaigns,
     renameCampaign as renameGoogleCampaign,
+    getGoogleAdsCampaignStatus,
     updateGoogleAdsStatus,
     removeGoogleAdsCampaign
     , updateGoogleAdsCampaignConfiguration
@@ -99,6 +101,7 @@ import {
 import {
     getCampaigns as getMetaCampaigns,
     renameCampaign as renameMetaCampaign,
+    getMetaAdsCampaignStatus,
     updateMetaAdsStatus,
     deleteMetaAdsCampaign
     , updateMetaAdsCampaignConfiguration
@@ -120,6 +123,7 @@ import {
     getGoogleAdsMerchantCenterLinks,
     getGoogleAdsHotelCenterLinks,
     getGoogleMerchantCenterDataSources,
+    getGoogleShoppingPrerequisiteReadiness,
     getGoogleMerchantCenterFeedLabels,
     getGoogleMerchantCenterProducts,
     registerGoogleMerchantCenterGcp
@@ -3842,6 +3846,9 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                         ? String((campaignDraft.app_campaign_setting as any).app_store ?? "").trim().toUpperCase()
                         : "";
                     const subtype = String(campaignDraft.advertising_channel_sub_type ?? "APP_CAMPAIGN").toUpperCase();
+                    const biddingStrategyGoalType = typeof campaignDraft.app_campaign_setting === "object"
+                        ? String((campaignDraft.app_campaign_setting as Record<string, unknown>).bidding_strategy_goal_type ?? "").trim().toUpperCase()
+                        : "";
                     if (!appId || !["GOOGLE_APP_STORE", "APPLE_APP_STORE"].includes(appStore)) {
                         throw new CampaignRequestValidationError(
                             "Google App campaigns require a valid store-aware app identity.",
@@ -3881,6 +3888,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                             subtype: subtype as CreateGoogleAdsAppCampaignFlowInput["campaign"]["subtype"],
                             appId,
                             appStore: appStore as "GOOGLE_APP_STORE" | "APPLE_APP_STORE",
+                            biddingStrategyGoalType: biddingStrategyGoalType as CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategyGoalType"],
                             biddingStrategy: biddingStrategy as CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategy"],
                             ...(targetCpa !== null ? { biddingOptions: { targetCpa } } : {}),
                             ...(targetRoas !== null ? { biddingOptions: { targetRoas } } : {}),
@@ -4879,6 +4887,8 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 const googleError = error as {
                     statusCode?: unknown;
                     details?: unknown;
+                    providerErrorClass?: unknown;
+                    retryAfterSeconds?: unknown;
                 };
 
                 const providerStatusCode =
@@ -4890,6 +4900,9 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
 
                 const providerErrorDetails =
                     googleError.details ?? null;
+                if (typeof googleError.retryAfterSeconds === "number") {
+                    res.setHeader("Retry-After", String(Math.ceil(googleError.retryAfterSeconds)));
+                }
 
                 const googleProvider = campaign.providers.googleAds;
 
@@ -4995,6 +5008,12 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     creationStatus: "failed",
                     error: message,
                     providerStatusCode,
+                    ...(typeof googleError.providerErrorClass === "string"
+                        ? { providerErrorClass: googleError.providerErrorClass }
+                        : {}),
+                    ...(typeof googleError.retryAfterSeconds === "number"
+                        ? { retryAfterSeconds: googleError.retryAfterSeconds }
+                        : {}),
                     providerErrorDetails,
                     uploadedImageAssets: uploadedGoogleDisplayAssets,
                     uploadedPmaxAssets: uploadedGooglePmaxAssets,
@@ -8389,6 +8408,15 @@ router.post(
     },
 );
 
+function parseEditIsoTime(value: unknown): number | null {
+    if (typeof value !== "string"
+        || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
+        return null;
+    }
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? timestamp : null;
+}
+
 router.post("/edit-configuration", async (req: Request, res: Response) => {
     const { userId } = getAuth(req);
     if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
@@ -8397,6 +8425,8 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
     const provider = body.provider;
     const validateOnly = body.validateOnly === undefined ? true : body.validateOnly;
     const confirm = body.confirm === true;
+    const requestId = req.get("x-request-id") ?? req.get("Idempotency-Key") ?? null;
+    const idempotencyKey = req.get("Idempotency-Key") ?? undefined;
     if (!Types.ObjectId.isValid(campaignId)) {
         return res.status(400).json({ success: false, message: "A valid campaign ID is required." });
     }
@@ -8409,9 +8439,51 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
     if (!validateOnly && !confirm) {
         return res.status(400).json({ success: false, message: "Live configuration edits require explicit confirmation." });
     }
+    const name = body.name === undefined ? undefined : typeof body.name === "string" ? body.name.trim() : null;
+    if (name === null || (name !== undefined && (!name || name.length > 255))) {
+        return res.status(400).json({ success: false, message: "Campaign name must contain between 1 and 255 characters." });
+    }
+    if (provider === "googleAds" && body.budgetResourceName !== undefined) {
+        return res.status(400).json({
+            success: false,
+            message: "Supply budgetAmount to update the campaign's own budget; budget resource names are not accepted.",
+        });
+    }
+    if (provider === "googleAds" && body.budgetAmount !== undefined
+        && (typeof body.budgetAmount !== "number" || !Number.isFinite(body.budgetAmount) || body.budgetAmount <= 0)) {
+        return res.status(400).json({ success: false, message: "budgetAmount must be a positive number in account currency." });
+    }
+    if (provider === "metaAds") {
+        for (const key of ["dailyBudgetMinor", "lifetimeBudgetMinor"] as const) {
+            const value = body[key];
+            if (value !== undefined && (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)) {
+                return res.status(400).json({ success: false, message: `${key} must be a positive integer in minor currency units.` });
+            }
+        }
+        if (body.dailyBudgetMinor !== undefined && body.lifetimeBudgetMinor !== undefined) {
+            return res.status(400).json({ success: false, message: "Choose either a daily budget or a lifetime budget, not both." });
+        }
+        for (const key of ["startTime", "endTime"] as const) {
+            if (body[key] !== undefined && parseEditIsoTime(body[key]) === null) {
+                return res.status(400).json({ success: false, message: `${key} must be a valid ISO 8601 date-time with a timezone.` });
+            }
+        }
+        if (body.startTime !== undefined && body.endTime !== undefined
+            && (parseEditIsoTime(body.endTime) as number) <= (parseEditIsoTime(body.startTime) as number)) {
+            return res.status(400).json({ success: false, message: "endTime must be later than startTime." });
+        }
+    }
+    if (provider === "googleAds" && body.startDateTime !== undefined && typeof body.startDateTime !== "string") {
+        return res.status(400).json({ success: false, message: "startDateTime must be a string." });
+    }
+    if (provider === "googleAds" && body.endDateTime !== undefined && typeof body.endDateTime !== "string") {
+        return res.status(400).json({ success: false, message: "endDateTime must be a string." });
+    }
+    let campaignForAudit: any = null;
     try {
         const campaign: any = await CampaignModel.findOne({ _id: campaignId, ownerUserId: userId }).exec();
         if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
+        campaignForAudit = campaign;
         const providerData = campaign.providers?.[provider];
         if (!providerData || !providerData.providerCampaignId) {
             return res.status(409).json({ success: false, message: "This campaign has no verified provider campaign ID. Resolve partial creation first." });
@@ -8419,8 +8491,18 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
         if (String(providerData.deliveryStatus ?? "").toUpperCase() !== "PAUSED") {
             return res.status(409).json({ success: false, message: "Configuration edits are allowed only while the campaign remains PAUSED." });
         }
-        const name = typeof body.name === "string" ? body.name.trim() : undefined;
         const resultProvider = String(provider);
+        if (!validateOnly) {
+            const currentStatus = resultProvider === "googleAds"
+                ? await getGoogleAdsCampaignStatus(userId, providerData.providerCampaignId, providerData.accountId)
+                : await getMetaAdsCampaignStatus(providerData.providerCampaignId, userId);
+            if (String(currentStatus ?? "").toUpperCase() !== "PAUSED") {
+                return res.status(409).json({
+                    success: false,
+                    message: "The provider campaign is not currently PAUSED. Refresh its status before editing.",
+                });
+            }
+        }
         if (resultProvider === "googleAds") {
             const result = await updateGoogleAdsCampaignConfiguration(
                 userId,
@@ -8428,31 +8510,61 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
                 providerData.accountId,
                 {
                     ...(name ? { name } : {}),
-                    ...(typeof body.budgetResourceName === "string" ? { budgetResourceName: body.budgetResourceName } : {}),
+                    ...(typeof body.budgetAmount === "number" ? { budgetAmount: body.budgetAmount } : {}),
                     ...(typeof body.startDateTime === "string" ? { startDateTime: body.startDateTime } : {}),
                     ...(typeof body.endDateTime === "string" ? { endDateTime: body.endDateTime } : {}),
+                    ...(idempotencyKey ? { idempotencyKey } : {}),
                 },
                 validateOnly,
             );
-            if (!validateOnly && name) providerData.providerStatus = "PAUSED";
+            if (!validateOnly) {
+                if (name) campaign.name = name;
+                const configuration = isRecord(providerData.configuration) ? { ...providerData.configuration } : {};
+                if (name) configuration.name = name;
+                if (typeof body.budgetAmount === "number") configuration.budgetAmount = body.budgetAmount;
+                if (typeof body.startDateTime === "string") configuration.startDateTime = body.startDateTime;
+                if (typeof body.endDateTime === "string") configuration.endDateTime = body.endDateTime;
+                providerData.configuration = configuration;
+                providerData.lastSyncedAt = new Date();
+            }
             appendCampaignAudit(campaign, {
                 actorUserId: userId,
                 action: "EDIT",
                 provider: "googleAds",
                 providerCampaignId: providerData.providerCampaignId,
-                requestId: typeof req.get("Idempotency-Key") === "string" ? req.get("Idempotency-Key") : null,
+                requestId,
                 outcome: "SUCCEEDED",
                 detail: validateOnly ? "Google configuration validation succeeded" : "Supported Google configuration fields updated",
             });
             campaign.markModified("providers.googleAds");
             await campaign.save();
-            return res.status(200).json({ success: true, validateOnly, data: result.googleResponse });
+            return res.status(200).json({ success: true, validateOnly, providerValidated: true, data: result.googleResponse });
         }
         if (validateOnly) {
+            const hasEditableValue = Boolean(name)
+                || body.dailyBudgetMinor !== undefined
+                || body.lifetimeBudgetMinor !== undefined
+                || body.startTime !== undefined
+                || body.endTime !== undefined;
+            if (!hasEditableValue) {
+                return res.status(400).json({ success: false, message: "Supply at least one supported Meta configuration field." });
+            }
+            appendCampaignAudit(campaign, {
+                actorUserId: userId,
+                action: "EDIT",
+                provider: "metaAds",
+                providerCampaignId: providerData.providerCampaignId,
+                requestId,
+                outcome: "SUCCEEDED",
+                detail: "Meta configuration passed local validation only; Meta does not expose provider-side validateOnly for these fields.",
+            });
+            campaign.markModified("providers.metaAds");
+            await campaign.save();
             return res.status(200).json({
                 success: true,
                 validateOnly: true,
-                data: { valid: true, message: "The supported Meta configuration fields passed local validation." },
+                providerValidated: false,
+                data: { valid: true, providerValidated: false, message: "Values passed local validation only; Meta did not validate or mutate this configuration." },
             });
         }
         const result = await updateMetaAdsCampaignConfiguration(
@@ -8464,6 +8576,7 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
                 ...(typeof body.lifetimeBudgetMinor === "number" ? { lifetimeBudgetMinor: body.lifetimeBudgetMinor } : {}),
                 ...(typeof body.startTime === "string" ? { startTime: body.startTime } : {}),
                 ...(typeof body.endTime === "string" ? { endTime: body.endTime } : {}),
+                ...(idempotencyKey ? { idempotencyKey } : {}),
             },
         );
         appendCampaignAudit(campaign, {
@@ -8471,14 +8584,73 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
             action: "EDIT",
             provider: "metaAds",
             providerCampaignId: providerData.providerCampaignId,
-            requestId: typeof req.get("Idempotency-Key") === "string" ? req.get("Idempotency-Key") : null,
+            requestId,
             outcome: "SUCCEEDED",
             detail: "Supported Meta campaign configuration fields updated",
         });
+        if (name) campaign.name = name;
+        const configuration = isRecord(providerData.configuration) ? { ...providerData.configuration } : {};
+        if (name) configuration.name = name;
+        if (typeof body.dailyBudgetMinor === "number") {
+            configuration.dailyBudgetMinor = body.dailyBudgetMinor;
+            delete configuration.lifetimeBudgetMinor;
+        }
+        if (typeof body.lifetimeBudgetMinor === "number") {
+            configuration.lifetimeBudgetMinor = body.lifetimeBudgetMinor;
+            delete configuration.dailyBudgetMinor;
+        }
+        if (typeof body.startTime === "string") configuration.startTime = body.startTime;
+        if (typeof body.endTime === "string") configuration.endTime = body.endTime;
+        providerData.configuration = configuration;
+        providerData.lastSyncedAt = new Date();
         campaign.markModified("providers.metaAds");
         await campaign.save();
         return res.status(200).json({ success: true, validateOnly: false, data: result.data });
     } catch (error) {
+        const errorName = error instanceof Error ? error.name : "UnknownError";
+        console.error("[Campaign configuration edit failed]", { requestId, provider, campaignId, errorName });
+        if (campaignForAudit) {
+            appendCampaignAudit(campaignForAudit, {
+                actorUserId: userId,
+                action: "EDIT",
+                provider: provider as "googleAds" | "metaAds",
+                providerCampaignId: campaignForAudit.providers?.[provider as "googleAds" | "metaAds"]?.providerCampaignId ?? null,
+                requestId,
+                outcome: "FAILED",
+                detail: "Provider configuration edit failed.",
+            });
+            try {
+                await campaignForAudit.save();
+            } catch (auditError) {
+                console.error("[Campaign configuration edit audit failed]", {
+                    requestId,
+                    campaignId,
+                    errorName: auditError instanceof Error ? auditError.name : "UnknownError",
+                });
+            }
+        }
+        if (error instanceof ProviderHttpError) {
+            if (error.retryAfterSeconds !== null) {
+                res.setHeader("Retry-After", String(Math.ceil(error.retryAfterSeconds)));
+            }
+            const statusCode = error.errorClass === "rate_limited"
+                ? 429
+                : error.errorClass === "retryable"
+                    ? 503
+                    : error.httpStatus >= 400 && error.httpStatus < 500 ? error.httpStatus : 502;
+            return res.status(statusCode).json({
+                success: false,
+                code: "PROVIDER_CONFIGURATION_EDIT_FAILED",
+                provider: error.provider,
+                providerErrorClass: error.errorClass,
+                retryAfterSeconds: error.retryAfterSeconds,
+                message: error.errorClass === "rate_limited"
+                    ? "The advertising provider is rate limiting this edit. Wait, then retry."
+                    : error.errorClass === "retryable"
+                        ? "The advertising provider is temporarily unavailable. Retry shortly."
+                        : "The advertising provider rejected the configuration edit.",
+            });
+        }
         return res.status(500).json({
             success: false,
             code: "CAMPAIGN_CONFIGURATION_EDIT_FAILED",
@@ -10565,6 +10737,17 @@ function readMerchantCenterQuery(
     const value = req.query[key];
     return typeof value === "string" ? value.trim() : "";
 }
+
+router.get(
+    "/lookups/google/shopping-readiness",
+    async (req, res) =>
+        withGoogleAdsLookup(req, res, (context) =>
+            getGoogleShoppingPrerequisiteReadiness(
+                context,
+                readMerchantCenterQuery(req, "merchantCenterId") || undefined,
+            ),
+        ),
+);
 
 // Merchant Center product data sources
 router.get(

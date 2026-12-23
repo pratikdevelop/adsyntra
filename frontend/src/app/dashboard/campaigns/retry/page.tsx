@@ -234,7 +234,8 @@ export default function CampaignRetryPage() {
           creative: {
             ...(creativeName.trim() ? { name: creativeName.trim() } : {}),
             ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
-            ...(useExistingPagePost ? { existingPostId } : {}),
+            existingPostId: useExistingPagePost ? existingPostId : "",
+
             ...(!useExistingPagePost && primaryText.trim() ? { primaryText: primaryText.trim() } : {}),
             ...(!useExistingPagePost && headline.trim() ? { headline: headline.trim() } : {}),
             ...(!useExistingPagePost && description.trim() ? { description: description.trim() } : {}),
@@ -390,6 +391,9 @@ export default function CampaignRetryPage() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
                   >
                     <option value="">{pagePostsLoading ? "Loading Page posts..." : pagePosts.length ? "Select a published post" : "No Page posts loaded"}</option>
+                    {existingPostId && !pagePosts.some(post => post.id === existingPostId) && (
+                      <option value={existingPostId}>Previously selected Page post · {existingPostId}</option>
+                    )}
                     {pagePosts.map(post => (
                       <option key={post.id} value={post.id}>
                         {post.createdTime ? new Date(post.createdTime).toLocaleString() : "Date unavailable"} · {post.message.replace(/\s+/g, " ").slice(0, 100) || "Post without text"} · {post.id}

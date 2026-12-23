@@ -66,6 +66,47 @@ test("Meta Carousel rejects insecure URLs, missing hashes and overlong headlines
   );
 });
 
+test("Existing Facebook Page post mode accepts PageID_PostID without requiring new creative copy or media", async () => {
+  const result = await createMetaAdsAdCreative(
+    {} as never,
+    {
+      name: "Existing Page post creative",
+      pageId: "1524303760757602",
+      existingPostId: "1524303760757602_1234567890",
+      format: "SINGLE_IMAGE",
+      destinationType: "WEBSITE",
+      primaryText: "",
+      headline: "",
+      callToAction: "SHOP_NOW",
+      validateOnly: true,
+    },
+  );
+  assert.equal(result.validateOnly, true);
+  assert.equal(result.creativeId, null);
+});
+
+test("Existing Facebook Page post mode rejects posts from another Page", async () => {
+  await assert.rejects(
+    createMetaAdsAdCreative(
+      {} as never,
+      {
+        name: "Wrong Page post",
+        pageId: "1524303760757602",
+        existingPostId: "999999999_1234567890",
+        format: "SINGLE_IMAGE",
+        destinationType: "WEBSITE",
+        primaryText: "",
+        headline: "",
+        callToAction: "SHOP_NOW",
+        validateOnly: true,
+      },
+    ),
+    (error: unknown) =>
+      error instanceof MetaAdsCampaignCreationError &&
+      /does not belong to the selected Facebook Page/.test(error.message),
+  );
+});
+
 test("Meta Carousel rejects non-Website destinations before provider creation", async () => {
   await assert.rejects(
     createMetaAdsAdCreative(

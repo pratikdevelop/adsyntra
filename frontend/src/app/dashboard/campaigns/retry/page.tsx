@@ -175,9 +175,6 @@ export default function CampaignRetryPage() {
         if (!active) return;
         setPagePosts(result.posts);
         setPagePostsNextCursor(result.nextCursor);
-        if (existingPostId && !existingPostId.startsWith(pageId.trim() + "_")) {
-          setExistingPostId("");
-        }
       })
       .catch(err => {
         if (active) setPagePostsError(err instanceof Error ? err.message : "Unable to load Facebook Page posts.");
@@ -359,7 +356,7 @@ export default function CampaignRetryPage() {
               <p className="mt-1 text-sm text-slate-600">Only the missing creative will be retried. The existing Meta Campaign and Ad Set will be reused.</p>
             </div>
             <label className="block text-sm font-semibold text-slate-700">Creative name<input value={creativeName} onChange={e => setCreativeName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Facebook Page ID<input value={pageId} onChange={e => setPageId(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Facebook Page ID<input value={pageId} onChange={e => { setPageId(e.target.value); setExistingPostId(""); setPagePosts([]); setPagePostsNextCursor(null); }} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
 
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">

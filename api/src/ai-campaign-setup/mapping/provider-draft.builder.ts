@@ -126,17 +126,55 @@ export interface AiProviderCampaignDrafts {
 }
 
 export function recommendDailyBudget(
-  profile: Pick<BusinessProfile, "monthlyAdBudget" | "currency"> | null,
+  profile: Pick<BusinessProfile, "monthlyAdBudget" | "currency" | "businessModel" | "industry" | "description"> | null,
   accountCurrency: string | null | undefined,
   selectedProviders: string[],
 ): number | undefined {
-  const monthly = Number(profile?.monthlyAdBudget);
-  const profileCurrency = String(profile?.currency ?? "").trim().toUpperCase();
   const currency = String(accountCurrency ?? "").trim().toUpperCase();
-  if (!Number.isFinite(monthly) || monthly <= 0 || !/^[A-Z]{3}$/.test(currency) || currency !== profileCurrency) return undefined;
-  const normalizedProviders = selectedProviders.map((value) => value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value);
-  const count = Math.max(1, new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size);
-  const amount = Math.round((monthly / count / 30.4) * 100) / 100;
+  if (!profile || !/^[A-Z]{3}$/.test(currency)) return undefined;
+
+  const profileCurrency = String(profile.currency ?? "").trim().toUpperCase();
+  const hasExplicitMonthlyBudget = typeof profile.monthlyAdBudget === "number";
+  const monthly = Number(profile.monthlyAdBudget);
+  if (hasExplicitMonthlyBudget && Number.isFinite(monthly) && monthly === 0) return undefined;
+  const hasMatchingProfileBudget =
+    hasExplicitMonthlyBudget && Number.isFinite(monthly) && monthly > 0 && profileCurrency === currency;
+
+  let monthlyMinimum: number;
+  if (hasMatchingProfileBudget) {
+    monthlyMinimum = monthly;
+  } else {
+    // Reuse the same conservative starter ranges shown in the onboarding
+    // guidance, but calculate them in the selected ad account's currency.
+    // Never convert a profile amount across currencies without an FX decision.
+    const industryContext = [
+      profile.industry?.code ?? "",
+      profile.industry?.label ?? "",
+      profile.description ?? "",
+    ].join(" ").toLowerCase();
+    const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
+      /e-?commerce|online\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
+    const starterRanges: Record<string, { minimum: number; maximum: number }> = {
+      INR: onlineRetail
+        ? { minimum: 15_000, maximum: 30_000 }
+        : { minimum: 7_500, maximum: 15_000 },
+      USD: onlineRetail
+        ? { minimum: 300, maximum: 600 }
+        : { minimum: 150, maximum: 300 },
+    };
+    const starterRange = starterRanges[currency];
+    if (!starterRange) return undefined;
+    monthlyMinimum = starterRange.minimum;
+  }
+
+  const normalizedProviders = selectedProviders.map((value) =>
+    value === "google" ? "googleAds" : value === "meta" ? "metaAds" : value,
+  );
+  const providerCount = Math.max(
+    1,
+    new Set(normalizedProviders.filter((value) => ["googleAds", "metaAds"].includes(value))).size,
+  );
+  const amount = Math.round((monthlyMinimum / providerCount / 30.4) * 100) / 100;
   return amount >= 0.01 ? amount : undefined;
 }
 
@@ -445,7 +483,7 @@ function googleFields(
     field("budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { minValue: 0.01 },
-      note: "Advertiser must enter a budget. The model must not set spend.",
+      note: "Enter or confirm a budget in the connected account currency. This field does not authorize spend by itself.",
     }),
     field("budget.currencyCode", "Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
@@ -1992,7 +2030,15 @@ export function applyProviderDraftRecommendations(
   providerDraft: ProviderCampaignDraft,
   defaults: Record<string, ProviderDraftFieldValue>,
 ): ProviderCampaignDraft {
-  const fields = providerDraft.fields.map((item) => {
+  const legacyBudgetNote = "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend.";
+  const fields = providerDraft.fields.map((originalItem) => {
+    const cleanedNote = (originalItem.note ?? "")
+      .replaceAll(legacyBudgetNote, "")
+      .replaceAll("Advertiser must enter a budget. The model must not set spend.", "")
+      .trim();
+    const item = cleanedNote === originalItem.note
+      ? originalItem
+      : { ...originalItem, note: cleanedNote || undefined };
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
     const defaultValue = defaults[item.path];
     if (defaultValue === undefined) return item;
@@ -2011,8 +2057,9 @@ export function applyProviderDraftRecommendations(
     const value = validateEditableValue(item, suggested.value);
     const validationMessages = getConstraintErrors(value, item.constraints);
     const missingValue = value === null || (Array.isArray(value) && value.length === 0);
-    const noteAddition = item.resource === "BUDGET" && item.path.includes("budget")
-      ? "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend."
+    const isBudgetField = item.resource === "BUDGET" && /amount/i.test(item.path);
+    const noteAddition = isBudgetField
+      ? "Suggested deterministically from the saved Business Profile and selected ad account currency. A matching monthly amount is used as entered; when it is missing or in another currency, the lower end of a currency-specific starter range is used without converting the saved amount. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
     let note = appendNoteOnce(item.note, noteAddition);
     if (suggested.adjusted) {
@@ -2029,7 +2076,7 @@ export function applyProviderDraftRecommendations(
       state: missingValue ? "MISSING" as const : validationMessages.length ? "INVALID" as const : "PROPOSED" as const,
       blocking: validationMessages.length > 0 || (item.required && missingValue),
       requiresConfirmation: !missingValue,
-      source: item.resource === "BUDGET" && item.path.includes("budget")
+      source: isBudgetField
         ? "BUSINESS_PROFILE" as const
         : "AI_BLUEPRINT" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,

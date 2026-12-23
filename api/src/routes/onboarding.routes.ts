@@ -323,10 +323,30 @@ async function metaLookup<T = Record<string, any>>(
   return Array.isArray(payload.data) ? payload.data : [];
 }
 
+function getProfileTargetLocationSuggestions(profile: BusinessProfile | null): string[] {
+  if (!profile) return [];
+  const explicitTargets = (profile.targetLocations ?? []).map((value) => value.trim()).filter(Boolean);
+  if (explicitTargets.length) return [...new Set(explicitTargets)].slice(0, 12);
+
+  const operationalAreas = (profile.serviceAreas ?? []).map((value) => value.trim()).filter(Boolean);
+  if (["SERVICE_AREA", "HYBRID"].includes(profile.businessModel) && operationalAreas.length) {
+    return [...new Set(operationalAreas)].slice(0, 12);
+  }
+  return [];
+}
+
+function getProfileLanguageHints(profile: BusinessProfile | null, blueprint: AiCampaignBlueprint): string[] {
+  return [...new Set([
+    ...(profile?.preferredLanguages ?? []),
+    ...blueprint.targeting.languageCodes,
+  ].map((value) => value.trim()).filter(Boolean))].slice(0, 12);
+}
+
 function applyGoogleDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
   dailyBudget: number | undefined,
+  profileLocationSuggestions: string[] = [],
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {};
   const bidding = draft.fields.find((item) => item.path === "campaign.biddingStrategy");
@@ -336,6 +356,12 @@ function applyGoogleDraftRecommendations(
   }
   if (draft.fields.some((item) => item.path === "campaign.budget.period")) defaults["campaign.budget.period"] = "DAILY";
   if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
+  if (profileLocationSuggestions.length && draft.fields.some((item) => item.path === "campaign.targeting.locations")) {
+    defaults["campaign.targeting.locations"] = [
+      ...profileLocationSuggestions,
+      ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
+    ];
+  }
   const searchKeywordCandidates = blueprint.strategy.keywordThemes.slice(0, 20);
   if (
     searchKeywordCandidates.length > 0 &&
@@ -356,14 +382,39 @@ function applyMetaDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
   dailyBudget: number | undefined,
+  profileLocationSuggestions: string[] = [],
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {
-    "campaign.budgetMode": "CAMPAIGN_DAILY",
-    "adSets[0].bidStrategy": "LOWEST_COST_WITHOUT_CAP",
     "adSets[0].placements.mode": "AUTOMATIC",
     "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
   };
-  if (dailyBudget !== undefined) defaults["campaign.dailyBudgetAmount"] = dailyBudget;
+  if (profileLocationSuggestions.length && draft.fields.some((item) => item.path === "adSets[0].targeting.includedGeoLocations")) {
+    defaults["adSets[0].targeting.includedGeoLocations"] = profileLocationSuggestions;
+  }
+  const budgetModeField = draft.fields.find((item) => item.path === "campaign.budgetMode");
+  const allowedBudgetModes = budgetModeField?.constraints?.acceptedValues ?? [];
+  const existingBudgetMode = budgetModeField?.source === "USER_INPUT" && typeof budgetModeField.value === "string"
+    ? budgetModeField.value
+    : undefined;
+  const budgetMode = existingBudgetMode && allowedBudgetModes.includes(existingBudgetMode)
+    ? existingBudgetMode
+    : allowedBudgetModes.includes("CAMPAIGN_DAILY")
+      ? "CAMPAIGN_DAILY"
+      : allowedBudgetModes.includes("AD_SET_DAILY")
+        ? "AD_SET_DAILY"
+        : undefined;
+  if (budgetMode) defaults["campaign.budgetMode"] = budgetMode;
+  if (dailyBudget !== undefined) {
+    if (budgetMode === "CAMPAIGN_DAILY") defaults["campaign.dailyBudgetAmount"] = dailyBudget;
+    if (budgetMode === "AD_SET_DAILY") defaults["adSets[0].dailyBudgetAmount"] = dailyBudget;
+  }
+
+  const bidStrategyField = draft.fields.find((item) => item.path === "adSets[0].bidStrategy");
+  const allowedBidStrategies = bidStrategyField?.constraints?.acceptedValues ?? [];
+  const bidStrategy = allowedBidStrategies.includes("LOWEST_COST_WITHOUT_CAP")
+    ? "LOWEST_COST_WITHOUT_CAP"
+    : allowedBidStrategies[0];
+  if (bidStrategy) defaults["adSets[0].bidStrategy"] = bidStrategy;
   return applyProviderDraftRecommendations(draft, defaults);
 }
 
@@ -501,6 +552,8 @@ async function enrichSelectedAccountDraft(
   profile: BusinessProfile | null,
 ) {
   const dailyBudget = recommendDailyBudget(profile, account.currency, selectedProviders);
+  const profileLocationSuggestions = getProfileTargetLocationSuggestions(profile);
+  const languageHints = getProfileLanguageHints(profile, blueprint);
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
     const [userListRows, pmaxAudiences, googleImageAssets, googleVideoAssets, googleCreativeAssets] = await Promise.all([
@@ -519,11 +572,21 @@ async function enrichSelectedAccountDraft(
         : Promise.resolve([]),
     ]);
     const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
-    const googleLocationNames = Array.isArray(proposedGoogleLocations)
+    const savedGoogleNames = Array.isArray(proposedGoogleLocations)
       ? proposedGoogleLocations.filter((item): item is string => typeof item === "string")
-      : [...blueprint.targeting.includedLocations.map((item) => item.name), ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name)];
-    const includedGoogleNames = googleLocationNames.filter((item) => !item.toLowerCase().startsWith("exclude:")).map((item) => item.trim()).filter(Boolean);
-    const excludedGoogleNames = googleLocationNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim()).filter(Boolean);
+      : [];
+    const includedGoogleNames = profileLocationSuggestions.length
+      ? profileLocationSuggestions
+      : savedGoogleNames.length
+        ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
+        : blueprint.targeting.includedLocations.map((item) => item.name);
+    const excludedGoogleNames = savedGoogleNames.length
+      ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim())
+      : blueprint.targeting.excludedLocations.map((item) => item.name);
+    const googleLocationNames = [
+      ...includedGoogleNames,
+      ...excludedGoogleNames.map((item) => "Exclude: " + item),
+    ];
     const resolveGoogleGeoOptions = async (names: string[]) => {
       const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
       const results = await Promise.all(normalized.map((query) => searchGoogleAdsLocations(context, { query, locale: "en" }).catch(() => null)));
@@ -536,7 +599,7 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
-    const suggestedGoogleLanguages = suggestedLanguageOptionValues(blueprint.targeting.languageCodes, languageOptions);
+    const suggestedGoogleLanguages = suggestedLanguageOptionValues(languageHints, languageOptions);
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
     const pmaxAudienceSignalOptions = pmaxAudiences
@@ -617,7 +680,7 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: "Targetable language constants returned by the selected Google Ads customer. AI suggestions are prefilled only when a unique provider option matches an evidenced language; confirm before use." },
     ]);
-    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget);
+    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget, profileLocationSuggestions);
   }
 
   const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
@@ -637,8 +700,17 @@ async function enrichSelectedAccountDraft(
   ]);
   const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
   const metaExcludedValue = draftFieldValue(draft, "adSets[0].targeting.excludedGeoLocations");
-  const metaIncludedNames = Array.isArray(metaIncludedValue) ? metaIncludedValue.filter((item): item is string => typeof item === "string") : blueprint.targeting.includedLocations.map((item) => item.name);
-  const metaExcludedNames = Array.isArray(metaExcludedValue) ? metaExcludedValue.filter((item): item is string => typeof item === "string") : blueprint.targeting.excludedLocations.map((item) => item.name);
+  const savedMetaIncludedNames = Array.isArray(metaIncludedValue)
+    ? metaIncludedValue.filter((item): item is string => typeof item === "string")
+    : [];
+  const metaIncludedNames = profileLocationSuggestions.length
+    ? profileLocationSuggestions
+    : savedMetaIncludedNames.length
+      ? savedMetaIncludedNames
+      : blueprint.targeting.includedLocations.map((item) => item.name);
+  const metaExcludedNames = Array.isArray(metaExcludedValue) && metaExcludedValue.length
+    ? metaExcludedValue.filter((item): item is string => typeof item === "string")
+    : blueprint.targeting.excludedLocations.map((item) => item.name);
   const searchMetaGeoOptions = async (names: string[]) => {
     const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
     const results = await Promise.all(normalized.map(async (query) => Promise.all(["country", "region", "city", "zip"].map((type) => searchMetaLocations(userId, { query, type, limit: 25 }).catch(() => null)))));
@@ -666,7 +738,7 @@ async function enrichSelectedAccountDraft(
       ),
     )),
   ]);
-  const suggestedMetaLanguages = suggestedLanguageOptionValues(blueprint.targeting.languageCodes, localeOptions);
+  const suggestedMetaLanguages = suggestedLanguageOptionValues(languageHints, localeOptions);
   const flexibleSpecOptions = detailedTargetingResults
     .flatMap((result) => result?.results ?? [])
     .filter((item) => ["interests", "behaviors"].includes(item.targetingField) && /^\d+$/.test(item.id))
@@ -758,7 +830,7 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: undefined, autoSelectSingle: false, note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
-  return applyMetaDraftRecommendations(next, blueprint, dailyBudget);
+  return applyMetaDraftRecommendations(next, blueprint, dailyBudget, profileLocationSuggestions);
 }
 
 async function lookupTargetingLocations(
@@ -1775,6 +1847,19 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         currency: account.currency,
         timezone: account.timezone,
       });
+      const blueprint = savedDraft.blueprint as AiCampaignBlueprint;
+      const selectedProviderList = run.selectedProviders ?? [provider];
+      const accountDailyBudget = recommendDailyBudget(
+        profile as BusinessProfile | null,
+        account.currency,
+        selectedProviderList,
+      );
+      const profileLocations = getProfileTargetLocationSuggestions(profile as BusinessProfile | null);
+      // Persist safe planning proposals before optional provider-resource lookups.
+      // A failed audience/asset/geography lookup must not discard a valid budget suggestion.
+      const suggestedAccountDraft = provider === "googleAds"
+        ? applyGoogleDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations)
+        : applyMetaDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations);
       try {
         nextProviders[provider] = await enrichSelectedAccountDraft(
           clerkUserId,
@@ -1786,18 +1871,21 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
             timezone: account.timezone,
             providerData: account.providerData as Record<string, unknown> | undefined,
           },
-          accountBoundDraft,
-          savedDraft.blueprint as AiCampaignBlueprint,
-          run.selectedProviders ?? [provider],
+          suggestedAccountDraft,
+          blueprint,
+          selectedProviderList,
           profile as BusinessProfile | null,
         );
         resolvedProviders.push(provider);
       } catch (lookupError) {
-        nextProviders[provider] = accountBoundDraft;
-        pendingProviders.push({
-          provider,
-          reason: lookupError instanceof Error ? lookupError.message : "Connected account resources could not be loaded.",
-        });
+        const lookupMessage = lookupError instanceof Error
+          ? lookupError.message
+          : "Connected account resources could not be loaded.";
+        nextProviders[provider] = {
+          ...suggestedAccountDraft,
+          reasons: [...new Set([...suggestedAccountDraft.reasons, "Some account-resource lookups remain unresolved: " + lookupMessage])],
+        };
+        pendingProviders.push({ provider, reason: lookupMessage });
       }
     }
 

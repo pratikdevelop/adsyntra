@@ -24,10 +24,15 @@ interface BusinessProfile {
   businessModel?: string;
   websiteUrl?: string;
   currency?: string;
+  countryCode?: string;
+  timezone?: string;
   brandName?: string;
   productPriceRange?: string;
   monthlyAdBudget?: number;
   targetLocations?: string[];
+  preferredLanguages?: string[];
+  serviceAreas?: string[];
+  address?: { locality?: string; administrativeArea?: string; countryCode?: string };
   landingPageUrl?: string;
   competitorWebsites?: string[];
   description?: string;
@@ -65,6 +70,7 @@ interface Blueprint {
   targeting: {
     geoStatus: string;
     includedLocations?: Array<{ name: string }>;
+    languageCodes?: string[];
     notes?: string[];
   };
   messaging: {
@@ -175,13 +181,31 @@ function labelProvider(provider: string): string {
 function statusLabel(status?: string): string {
   return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
 }
-function providerFieldValueLabel(field: ProviderDraftFieldView): string {
+function providerFieldValueLabel(field: ProviderDraftFieldView, accountCurrency?: string): string {
   if (field.value === null) {
     return field.state === "NOT_APPLICABLE" ? "Not applicable" : "Not provided";
   }
   if (typeof field.value === "boolean") return field.value ? "Yes" : "No";
+  if (
+    typeof field.value === "number" &&
+    field.resource === "BUDGET" &&
+    /amount/i.test(field.path) &&
+    accountCurrency &&
+    /^[A-Z]{3}$/i.test(accountCurrency)
+  ) {
+    try {
+      return new Intl.NumberFormat(accountCurrency.toUpperCase() === "INR" ? "en-IN" : "en-US", {
+        style: "currency",
+        currency: accountCurrency.toUpperCase(),
+        maximumFractionDigits: 2,
+      }).format(field.value);
+    } catch {
+      return field.value.toLocaleString();
+    }
+  }
   const formatValue = (value: string | number) => {
     const rawValue = String(value);
+    if (field.path.toLowerCase().includes("currencycode")) return rawValue.toUpperCase();
     const option = field.options?.find((item) => item.value === rawValue);
     if (option) return option.label;
     return typeof value === "string" && /^[A-Z0-9_]+$/.test(value)
@@ -224,7 +248,8 @@ function providerFieldStateTone(state: string): string {
   if (["MISSING", "LOOKUP_PENDING", "PROPOSED"].includes(state)) return "bg-amber-50 text-amber-800";
   return "bg-slate-100 text-slate-600";
 }
-function providerFieldRequirementLabel(requirement: string): string {
+function providerFieldRequirementLabel(requirement: string, field?: ProviderDraftFieldView): string {
+  if (field && field.value !== null && field.requiresConfirmation) return "Confirm suggestion";
   const labels: Record<string, string> = {
     AI_PROPOSABLE: "AI suggestion",
     ADVERTISER_REQUIRED: "Your input",
@@ -244,6 +269,7 @@ function profileDescription(profile: BusinessProfile): string {
     profile.productPriceRange ? `Product/service price range: ${profile.productPriceRange}` : "",
     profile.monthlyAdBudget !== undefined ? `Monthly advertising budget: ${profile.monthlyAdBudget} ${profile.currency ?? ""}` : "",
     profile.targetLocations?.length ? `Preferred campaign target locations: ${profile.targetLocations.slice(0, 8).join(", ").slice(0, 500)}` : "",
+    profile.preferredLanguages?.length ? `Preferred ad languages: ${profile.preferredLanguages.slice(0, 12).join(", ")}` : "",
     profile.landingPageUrl ? `Preferred landing page: ${profile.landingPageUrl.slice(0, 250)}` : "",
     profile.competitorWebsites?.length ? `Competitor website references: ${profile.competitorWebsites.slice(0, 3).map((url) => url.slice(0, 180)).join(", ")}` : "",
     marketing?.productOrService ? `Products or services: ${marketing.productOrService}` : "",
@@ -253,6 +279,119 @@ function profileDescription(profile: BusinessProfile): string {
     profile.description ? `Business description: ${profile.description.slice(0, 400)}` : "",
   ].filter(Boolean).join(". ");
   return value.length >= 20 ? value.slice(0, 2_000) : `Business profile for ${profile.businessName} in ${profile.industry?.label ?? "the selected industry"}.`;
+}
+
+interface BudgetSuggestion {
+  currencyCode: string;
+  monthlyMinimum: number;
+  monthlyMaximum: number;
+  source: "USER_INPUT" | "STARTER_ESTIMATE";
+  profileCurrencyMismatch?: string;
+}
+
+function getResolvedAccountCurrencies(draft: DraftEnvelope | null): string[] {
+  const currencyPaths = new Set(["budget.currencyCode", "adSets[0].budget.currencyCode"]);
+  const currencies = Object.values(draft?.providerDrafts?.providers ?? {}).flatMap((providerDraft) =>
+    providerDraft.fields
+      .filter((field) =>
+        currencyPaths.has(field.path) &&
+        field.state === "RESOLVED" &&
+        typeof field.value === "string" &&
+        /^[A-Z]{3}$/i.test(field.value),
+      )
+      .map((field) => String(field.value).toUpperCase()),
+  );
+  return [...new Set(currencies)];
+}
+
+function getBudgetSuggestion(profile: BusinessProfile, accountCurrency?: string): BudgetSuggestion | null {
+  const profileCurrency = profile.currency?.trim().toUpperCase();
+  const currencyCode = (accountCurrency || profileCurrency || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currencyCode)) return null;
+
+  const hasExplicitMonthlyBudget = typeof profile.monthlyAdBudget === "number";
+  const suppliedMonthlyBudget = Number(profile.monthlyAdBudget);
+  if (hasExplicitMonthlyBudget && Number.isFinite(suppliedMonthlyBudget) && suppliedMonthlyBudget === 0) return null;
+  if (
+    hasExplicitMonthlyBudget &&
+    Number.isFinite(suppliedMonthlyBudget) &&
+    suppliedMonthlyBudget > 0 &&
+    profileCurrency === currencyCode
+  ) {
+    return {
+      currencyCode,
+      monthlyMinimum: suppliedMonthlyBudget,
+      monthlyMaximum: suppliedMonthlyBudget,
+      source: "USER_INPUT",
+    };
+  }
+
+  const industryContext = [
+    profile.industry?.code ?? "",
+    profile.industry?.label ?? "",
+    profile.description ?? "",
+  ].join(" ").toLowerCase();
+  const onlineRetail = profile.businessModel === "ONLINE_ONLY" ||
+    /e-?commerce|online\s*(store|retail)|d2c|direct.to.consumer/.test(industryContext);
+  const ranges: Record<string, { minimum: number; maximum: number }> = currencyCode === "USD"
+    ? { ONLINE: { minimum: 300, maximum: 600 }, OTHER: { minimum: 150, maximum: 300 } }
+    : currencyCode === "INR"
+      ? { ONLINE: { minimum: 15_000, maximum: 30_000 }, OTHER: { minimum: 7_500, maximum: 15_000 } }
+      : {};
+
+  const range = ranges[onlineRetail ? "ONLINE" : "OTHER"];
+  if (!range) return null;
+
+  return {
+    currencyCode,
+    monthlyMinimum: range.minimum,
+    monthlyMaximum: range.maximum,
+    source: "STARTER_ESTIMATE",
+    ...(Number.isFinite(suppliedMonthlyBudget) &&
+      suppliedMonthlyBudget > 0 &&
+      profileCurrency &&
+      profileCurrency !== currencyCode
+      ? { profileCurrencyMismatch: profileCurrency }
+      : {}),
+  };
+}
+
+function languageLabel(value: string): string {
+  const labels: Record<string, string> = {
+    en: "English", hi: "Hindi", bn: "Bengali", ta: "Tamil", te: "Telugu",
+    mr: "Marathi", gu: "Gujarati", kn: "Kannada", ml: "Malayalam", pa: "Punjabi",
+    es: "Spanish", fr: "French", de: "German", pt: "Portuguese", ar: "Arabic",
+    zh: "Chinese", ja: "Japanese", ko: "Korean", it: "Italian", ru: "Russian",
+  };
+  const normalized = value.trim();
+  return labels[normalized.toLowerCase()] ?? normalized;
+}
+
+function getCampaignLocationSuggestions(
+  profile: BusinessProfile,
+  blueprint: Blueprint,
+): { locations: string[]; source: string } {
+  const explicit = (profile.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
+  if (explicit.length) return { locations: [...new Set(explicit)], source: "Preferred locations explicitly selected in Business Profile" };
+
+  const operationalAreas = (profile.serviceAreas ?? []).map((item) => item.trim()).filter(Boolean);
+  if (["SERVICE_AREA", "HYBRID"].includes(profile.businessModel ?? "") && operationalAreas.length) {
+    return { locations: [...new Set(operationalAreas)], source: "Operational service areas supplied in Business Profile; confirm these are ad markets" };
+  }
+
+  const blueprintLocations = (blueprint.targeting.includedLocations ?? [])
+    .map((item) => item.name.trim())
+    .filter(Boolean);
+  if (blueprintLocations.length) return { locations: [...new Set(blueprintLocations)], source: "AI suggestions from the supplied business and website evidence" };
+  return { locations: [], source: "No campaign locations have been supplied or evidenced" };
+}
+
+function formatBudgetAmount(amount: number, currencyCode: string): string {
+  return new Intl.NumberFormat(currencyCode === "INR" ? "en-IN" : "en-US", {
+    style: "currency",
+    currency: currencyCode,
+    maximumFractionDigits: 0,
+  }).format(amount);
 }
 
 export default function OnboardingAiCampaignPage() {
@@ -433,7 +572,74 @@ export default function OnboardingAiCampaignPage() {
         if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
         let activeDraft = payload.draft;
 
-        if (afterConnections) {
+        const profileHasLocationPreferences = Boolean(
+          business.targetLocations?.length ||
+          (["SERVICE_AREA", "HYBRID"].includes(business.businessModel ?? "") && business.serviceAreas?.length),
+        );
+        const blueprintHasLocationSuggestions = Boolean(activeDraft.blueprint?.targeting?.includedLocations?.length);
+        const hasLanguageHints = Boolean(
+          business.preferredLanguages?.length || activeDraft.blueprint?.targeting?.languageCodes?.length,
+        );
+        const hasBoundAccountNeedsRefresh = Object.values(activeDraft.providerDrafts?.providers ?? {}).some((providerDraft) => {
+          const hasSelectedAccount = providerDraft.fields.some((field) =>
+            field.path === "campaign.providerAccountId" && Boolean(field.value),
+          );
+          const budgetModeField = providerDraft.fields.find((field) => field.path === "campaign.budgetMode");
+          const budgetMode = typeof budgetModeField?.value === "string" ? budgetModeField.value : null;
+          const dailyBudgetPath = providerDraft.provider === "googleAds"
+            ? "budget.amount"
+            : budgetMode === "AD_SET_DAILY"
+              ? "adSets[0].dailyBudgetAmount"
+              : budgetMode === "CAMPAIGN_DAILY"
+                ? "campaign.dailyBudgetAmount"
+                : null;
+          const hasMissingBudgetMode = Boolean(
+            budgetModeField?.required &&
+            (budgetModeField.value === null || budgetModeField.state === "MISSING"),
+          );
+          const dailyBudgetField = dailyBudgetPath
+            ? providerDraft.fields.find((field) => field.path === dailyBudgetPath)
+            : undefined;
+          const hasMissingBudgetAmount = Boolean(
+            dailyBudgetField?.required &&
+            (dailyBudgetField.value === null || dailyBudgetField.state === "MISSING"),
+          );
+          const hasLocationSuggestions = profileHasLocationPreferences || blueprintHasLocationSuggestions;
+          const locationPath = providerDraft.provider === "googleAds"
+            ? "campaign.targeting.locations"
+            : "adSets[0].targeting.includedGeoLocations";
+          const locationField = providerDraft.fields.find((field) => field.path === locationPath);
+          const geoResourcePath = providerDraft.provider === "googleAds"
+            ? "locations.includedGeoTargetConstants"
+            : "adSets[0].targeting.includedGeoResourceIds";
+          const geoResourceField = providerDraft.fields.find((field) => field.path === geoResourcePath);
+          const hasMissingProfileLocations = Boolean(
+            hasLocationSuggestions &&
+            (
+              (locationField && (!Array.isArray(locationField.value) || locationField.value.length === 0)) ||
+              (geoResourceField && (!geoResourceField.options || geoResourceField.options.length === 0))
+            ),
+          );
+          const languagePath = providerDraft.provider === "googleAds"
+            ? "languages"
+            : "adSets[0].targeting.locales";
+          const languageField = providerDraft.fields.find((field) => field.path === languagePath);
+          const hasMissingPreferredLanguages = Boolean(
+            hasLanguageHints &&
+            languageField &&
+            (!languageField.options || languageField.options.length === 0),
+          );
+          const hasResolvedCurrency = providerDraft.fields.some((field) =>
+            ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&
+            field.state === "RESOLVED" &&
+            typeof field.value === "string",
+          );
+          return hasSelectedAccount &&
+            (hasMissingBudgetMode || hasMissingBudgetAmount || hasMissingProfileLocations || hasMissingPreferredLanguages) &&
+            hasResolvedCurrency;
+        });
+
+        if (afterConnections || hasBoundAccountNeedsRefresh) {
           setResolvingAccounts(true);
           try {
             const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {
@@ -684,7 +890,7 @@ export default function OnboardingAiCampaignPage() {
             </div>
           )}
 
-          {blueprint && (
+          {blueprint && profile && (
             <div className="mt-5 space-y-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-violet-800">AI draft · Not published</span>
@@ -785,6 +991,13 @@ export default function OnboardingAiCampaignPage() {
                       const accountResolved = accountField?.state === "RESOLVED" && Boolean(accountField.value);
                       const accountReason = providerDraft.reasons.find((reason) => /^selected account resolved:/i.test(reason));
                       const accountName = accountReason?.replace(/^selected account resolved:\s*/i, "");
+                      const accountCurrencyField = providerDraft.fields.find((item) =>
+                        ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(item.path) &&
+                        item.state === "RESOLVED",
+                      );
+                      const currencyCode = typeof accountCurrencyField?.value === "string"
+                        ? accountCurrencyField.value
+                        : undefined;
                       const fieldGroups = providerDraft.fields.reduce<Record<string, ProviderDraftFieldView[]>>((groups, field) => {
                         const resource = field.resource || "OTHER";
                         (groups[resource] ??= []).push(field);
@@ -860,10 +1073,10 @@ export default function OnboardingAiCampaignPage() {
                                               </span>
                                             </div>
                                           </div>
-                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field)}</p>
+                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field, currencyCode)}</p>
                                           <div className="mt-2 flex flex-wrap gap-1.5">
                                             <span className="rounded-md bg-slate-100 px-2 py-1 text-[9px] font-medium text-slate-600">
-                                              {providerFieldRequirementLabel(field.requirement)}
+                                              {providerFieldRequirementLabel(field.requirement, field)}
                                             </span>
                                             <span className="rounded-md bg-blue-50 px-2 py-1 text-[9px] font-medium text-blue-700">
                                               {providerFieldSourceLabel(field.source)}
@@ -978,8 +1191,98 @@ export default function OnboardingAiCampaignPage() {
                 ) : <p className="mt-2 text-xs leading-5 text-amber-900">Review all suggested objectives, audience, geography and creative claims before using this draft.</p>}
                 {blueprint.review.warnings?.length ? <p className="mt-2 text-xs leading-5 text-amber-900">{blueprint.review.warnings.slice(0, 4).join(" ")}</p> : null}
               </div>
+              {profile && (() => {
+                const accountCurrencies = getResolvedAccountCurrencies(draft);
+                const budget = getBudgetSuggestion(
+                  profile,
+                  accountCurrencies.length === 1 ? accountCurrencies[0] : undefined,
+                );
+                if (!budget) return null;
+                const dailyMinimum = budget.monthlyMinimum / 30.4;
+                const dailyMaximum = budget.monthlyMaximum / 30.4;
+                const isRange = budget.monthlyMinimum !== budget.monthlyMaximum;
+                return (
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-blue-700">
+                          {budget.source === "USER_INPUT" ? "Your monthly budget" : "Suggested starter test budget"}
+                        </p>
+                        <p className="mt-1 text-lg font-bold text-slate-950">
+                          {formatBudgetAmount(budget.monthlyMinimum, budget.currencyCode)}
+                          {isRange ? ` – ${formatBudgetAmount(budget.monthlyMaximum, budget.currencyCode)}` : ""}
+                          <span className="ml-1 text-xs font-medium text-slate-500">/ month</span>
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Approx. {formatBudgetAmount(dailyMinimum, budget.currencyCode)}
+                          {isRange ? ` – ${formatBudgetAmount(dailyMaximum, budget.currencyCode)}` : ""}
+                          {" / day total before selected-provider split"}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-blue-800">
+                        {budget.source === "USER_INPUT" ? "Based on your input" : "Planning estimate"}
+                      </span>
+                    </div>
+                    <p className="mt-3 text-[11px] leading-5 text-slate-600">
+                      {budget.source === "USER_INPUT"
+                        ? "This uses the monthly amount you entered in Business Profile."
+                        : "This is a conservative starter range based on the saved business model and industry. It is a planning estimate, not a performance guarantee; start at the lower end and review results before scaling."}
+                      {budget.profileCurrencyMismatch
+                        ? ` Your saved monthly amount is in ${budget.profileCurrencyMismatch}, so it was not converted. This estimate uses the selected ad account currency (${budget.currencyCode}).`
+                        : ""}
+                      {accountCurrencies.length > 1
+                        ? " Selected advertising accounts use different currencies, so this card is general guidance; each provider field uses its own account currency."
+                        : ""}
+                      {" "}No provider spend is authorized automatically. Confirm or edit the proposed amount in Campaign Creation before publishing.
+                    </p>
+                  </div>
+                );
+              })()}
+              {(() => {
+                const targeting = getCampaignLocationSuggestions(profile, blueprint);
+                const preferredLanguages = [...new Set((profile.preferredLanguages ?? []).map(languageLabel))];
+                const evidencedLanguages = [...new Set((blueprint.targeting.languageCodes ?? []).map(languageLabel))];
+                const languages = [...new Set([...preferredLanguages, ...evidencedLanguages])];
+                return (
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="text-sm font-bold text-slate-900">Targeting suggestions from your Business Profile</h3>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-700">Campaign locations</p>
+                        {targeting.locations.length
+                          ? <p className="mt-1 text-xs leading-5 text-slate-600">{targeting.locations.join(", ")}</p>
+                          : <p className="mt-1 text-xs leading-5 text-slate-500">Not supplied. Add preferred campaign locations or service areas in Business Profile.</p>}
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">{targeting.source}. Provider location IDs still require an account lookup and advertiser confirmation.</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-700">Preferred ad languages</p>
+                        {preferredLanguages.length
+                          ? <p className="mt-1 text-xs leading-5 text-slate-600">{preferredLanguages.join(", ")}</p>
+                          : <p className="mt-1 text-xs leading-5 text-slate-500">No advertiser language preference is saved.</p>}
+                        {evidencedLanguages.length > 0 && (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">Also evidenced from supplied business/website context: {evidencedLanguages.join(", ")}</p>
+                        )}
+                        {!languages.length && <p className="mt-1 text-xs leading-5 text-slate-500">No language evidence was supplied. Add customer languages in Business Details if appropriate.</p>}
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">Language is never guessed from country or address. Only provider-supported options can be selected. The current Google Search draft does not expose manual language criteria; eligible Google campaign types and Meta use account-supported language/locale lookups.</p>
+                      </div>
+                    </div>
+                    {(profile.address?.locality || profile.countryCode || profile.timezone || profile.serviceAreas?.length) && (
+                      <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                        <p className="text-[11px] font-semibold text-slate-700">Other Business Profile location context</p>
+                        {profile.address?.locality && (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">Registered business address: {[profile.address.locality, profile.address.administrativeArea, profile.address.countryCode].filter(Boolean).join(", ")}</p>
+                        )}
+                        {profile.countryCode && <p className="mt-1 text-xs leading-5 text-slate-600">Business country: {profile.countryCode}</p>}
+                        {profile.timezone && <p className="mt-1 text-xs leading-5 text-slate-600">Business time zone: {profile.timezone}</p>}
+                        {profile.serviceAreas?.length ? <p className="mt-1 text-xs leading-5 text-slate-600">Operational service areas: {profile.serviceAreas.join(", ")}</p> : null}
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">Address and country are profile context, not automatic ad targeting. Review or enter preferred campaign markets separately.</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-                Budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Currency: {blueprint.campaignDefaults.currencyCode || "Waiting for real account currency"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}
+                Blueprint default budget: {blueprint.campaignDefaults.dailyBudgetMinor === null ? "Not set — advertiser confirmation required" : `${blueprint.campaignDefaults.dailyBudgetMinor} minor currency units`} · Resolved ad account currency: {getResolvedAccountCurrencies(draft).join(", ") || "Not resolved"} · Schedule: {blueprint.campaignDefaults.startDate || "Not set"}. Account-specific budget suggestions are displayed in the provider details above.
               </div>
             </div>
           )}

@@ -15,6 +15,7 @@ export interface BusinessProfileInput {
   productPriceRange?: string;
   monthlyAdBudget?: number;
   targetLocations: string[];
+  preferredLanguages: string[];
   landingPageUrl?: string;
   competitorWebsites: string[];
   businessEmail: string;
@@ -40,6 +41,7 @@ const ALLOWED_KEYS = [
   "productPriceRange",
   "monthlyAdBudget",
   "targetLocations",
+  "preferredLanguages",
   "landingPageUrl",
   "competitorWebsites",
   "businessEmail",
@@ -288,6 +290,7 @@ export function parseBusinessProfile(
   const productPriceRange = optionalString(merged.productPriceRange, "productPriceRange", 120);
   const monthlyAdBudget = optionalNumber(merged.monthlyAdBudget, "monthlyAdBudget", 1_000_000_000);
   const targetLocations = normalizeStringList(merged.targetLocations, "targetLocations", 30, 160);
+  const preferredLanguages = normalizeStringList(merged.preferredLanguages, "preferredLanguages", 12, 80);
   const landingPageUrl = normalizeWebsite(merged.landingPageUrl, "landingPageUrl");
   const competitorWebsites = normalizeCompetitorWebsites(merged.competitorWebsites);
   const businessEmail = validateBusinessEmail(merged.businessEmail);
@@ -303,6 +306,7 @@ export function parseBusinessProfile(
     industry,
     businessModel,
     targetLocations,
+    preferredLanguages,
     competitorWebsites,
     businessEmail,
     countryCode,

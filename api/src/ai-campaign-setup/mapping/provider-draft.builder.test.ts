@@ -182,31 +182,84 @@ test("applies AI budget and bidding recommendations as editable draft values", (
   assert.equal(fieldByPath(recommended, "budget.amount").source, "BUSINESS_PROFILE");
   assert.equal(fieldByPath(recommended, "budget.amount").editable, true);
   assert.equal(fieldByPath(recommended, "budget.amount").requiresConfirmation, true);
-  assert.match(fieldByPath(recommended, "budget.amount").note ?? "", /user-provided monthly budget/);
+  assert.match(fieldByPath(recommended, "budget.amount").note ?? "", /saved Business Profile and selected ad account currency/);
   assert.equal(fieldByPath(recommended, "campaign.biddingStrategy").value, "MAXIMIZE_CONVERSIONS");
 });
 
-test("derives the provider daily budget only from a matching user monthly budget and selected accounts", () => {
+test("applies Meta daily budget suggestions as confirmation-required Business Profile values", () => {
+  const blueprint = fixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_TRAFFIC",
+    destination: "WEBSITE",
+    optimizationIntent: "LINK_CLICKS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "Website traffic is suitable.",
+  };
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const draft = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const recommended = applyProviderDraftRecommendations(draft, {
+    "campaign.budgetMode": "CAMPAIGN_DAILY",
+    "campaign.dailyBudgetAmount": 246.71,
+  });
+  const budget = fieldByPath(recommended, "campaign.dailyBudgetAmount");
+  assert.equal(budget.value, 246.71);
+  assert.equal(budget.source, "BUSINESS_PROFILE");
+  assert.equal(budget.state, "PROPOSED");
+  assert.equal(budget.requiresConfirmation, true);
+  assert.match(budget.note ?? "", /selected ad account currency/);
+});
+
+test("derives a daily budget from a matching Business Profile budget and splits it across selected providers", () => {
+  const profile = {
+    monthlyAdBudget: 2_000,
+    currency: "USD",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
   assert.equal(
-    recommendDailyBudget(
-      { monthlyAdBudget: 2_000, currency: "USD" },
-      "USD",
-      ["googleAds", "metaAds"],
-    ),
+    recommendDailyBudget(profile, "USD", ["googleAds", "metaAds"]),
     32.89,
   );
-  assert.equal(
-    recommendDailyBudget(
-      { monthlyAdBudget: 2_000, currency: "USD" },
-      "INR",
-      ["googleAds", "metaAds"],
-    ),
-    undefined,
-  );
-  assert.equal(
-    recommendDailyBudget(null, "USD", ["googleAds"]),
-    undefined,
-  );
+});
+
+test("suggests a conservative INR starter budget when no monthly budget was supplied", () => {
+  const onlineProfile = {
+    currency: "INR",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  const storefrontProfile = {
+    currency: "INR",
+    businessModel: "STORE_FRONT" as const,
+    industry: { code: "RETAIL", label: "Retail" },
+  };
+
+  assert.equal(recommendDailyBudget(onlineProfile, "INR", ["googleAds"]), 493.42);
+  assert.equal(recommendDailyBudget(storefrontProfile, "INR", ["googleAds"]), 246.71);
+});
+
+test("does not convert a profile budget when its currency differs from the selected account", () => {
+  const profile = {
+    monthlyAdBudget: 2_000,
+    currency: "USD",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  // Use the INR online-retail starter range instead of treating USD 2,000 as INR.
+  assert.equal(recommendDailyBudget(profile, "INR", ["googleAds", "metaAds"]), 246.71);
+  assert.equal(recommendDailyBudget(null, "USD", ["googleAds"]), undefined);
+});
+
+test("does not replace an explicit zero monthly budget with a starter estimate", () => {
+  const profile = {
+    monthlyAdBudget: 0,
+    currency: "INR",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  assert.equal(recommendDailyBudget(profile, "INR", ["googleAds"]), undefined);
 });
 
 test("repeated recommendation and account enrichment keeps notes and reasons idempotent", () => {

@@ -309,7 +309,7 @@ function getBudgetSuggestion(profile: BusinessProfile, accountCurrency?: string)
   const currencyCode = (accountCurrency || profileCurrency || "").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currencyCode)) return null;
 
-  const hasExplicitMonthlyBudget = profile.monthlyAdBudget !== undefined && profile.monthlyAdBudget !== null;
+  const hasExplicitMonthlyBudget = typeof profile.monthlyAdBudget === "number";
   const suppliedMonthlyBudget = Number(profile.monthlyAdBudget);
   if (hasExplicitMonthlyBudget && Number.isFinite(suppliedMonthlyBudget) && suppliedMonthlyBudget === 0) return null;
   if (

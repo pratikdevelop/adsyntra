@@ -14,6 +14,16 @@ type RecoveryDetails = {
   retryCount: number;
   retryLimit: number;
   retryAllowed: boolean;
+  creativeSettings: {
+    name: string;
+    pageId: string;
+    primaryText: string;
+    headline: string;
+    description: string;
+    imageUrl: string;
+    destinationUrl: string;
+    callToAction: string;
+  };
   settings: {
     name: string;
     budgetLevel: string;
@@ -44,6 +54,14 @@ export default function CampaignRetryPage() {
   const [billingEvent, setBillingEvent] = useState("");
   const [targetingText, setTargetingText] = useState("{}");
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [creativeName, setCreativeName] = useState("");
+  const [pageId, setPageId] = useState("");
+  const [primaryText, setPrimaryText] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [description, setDescription] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [destinationUrl, setDestinationUrl] = useState("");
+  const [callToAction, setCallToAction] = useState("");
 
   const retryRemaining = useMemo(
     () => Math.max(0, (recovery?.retryLimit ?? 3) - (recovery?.retryCount ?? 0)),
@@ -88,6 +106,14 @@ export default function CampaignRetryPage() {
         setEndTime(value.settings.endTime ? value.settings.endTime.slice(0, 16) : "");
         setBillingEvent(value.settings.billingEvent);
         setTargetingText(JSON.stringify(value.settings.targeting ?? {}, null, 2));
+        setCreativeName(value.creativeSettings?.name ?? "");
+        setPageId(value.creativeSettings?.pageId ?? "");
+        setPrimaryText(value.creativeSettings?.primaryText ?? "");
+        setHeadline(value.creativeSettings?.headline ?? "");
+        setDescription(value.creativeSettings?.description ?? "");
+        setImageUrl(value.creativeSettings?.imageUrl ?? "");
+        setDestinationUrl(value.creativeSettings?.destinationUrl ?? "");
+        setCallToAction(value.creativeSettings?.callToAction ?? "");
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to load recovery details.");
       } finally {
@@ -107,31 +133,48 @@ export default function CampaignRetryPage() {
     try {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again.");
-      let targeting: Record<string, unknown>;
-      try {
-        const parsed = JSON.parse(targetingText);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-        targeting = parsed as Record<string, unknown>;
-      } catch {
-        throw new Error("Targeting settings are invalid. Open Advanced settings and correct the targeting object.");
+      let requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad-set/retry`;
+      let requestBody: Record<string, unknown>;
+      if (recovery.failedStep === "Ad Set") {
+        let targeting: Record<string, unknown>;
+        try {
+          const parsed = JSON.parse(targetingText);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+          targeting = parsed as Record<string, unknown>;
+        } catch {
+          throw new Error("Targeting settings are invalid. Open Advanced settings and correct the targeting object.");
+        }
+        const adSet: Record<string, unknown> = {
+          name: name.trim(),
+          targeting,
+          ...(billingEvent ? { billing_event: billingEvent } : {}),
+          ...(recovery.settings.budgetLevel === "AD_SET" && dailyBudget.trim() ? { dailyBudgetAmount: Number(dailyBudget) } : {}),
+          ...(recovery.settings.budgetLevel === "AD_SET" && lifetimeBudget.trim() ? { lifetimeBudgetAmount: Number(lifetimeBudget) } : {}),
+          ...(startTime ? { startTime: new Date(startTime).toISOString() } : {}),
+          ...(endTime ? { endTime: new Date(endTime).toISOString() } : {}),
+        };
+        requestBody = { confirm: true, adSet };
+      } else {
+        requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/creative/retry`;
+        requestBody = {
+          confirm: true,
+          creative: {
+            ...(creativeName.trim() ? { name: creativeName.trim() } : {}),
+            ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
+            ...(primaryText.trim() ? { primaryText: primaryText.trim() } : {}),
+            ...(headline.trim() ? { headline: headline.trim() } : {}),
+            ...(description.trim() ? { description: description.trim() } : {}),
+            ...(imageUrl.trim() ? { imageUrl: imageUrl.trim() } : {}),
+            ...(destinationUrl.trim() ? { destinationUrl: destinationUrl.trim() } : {}),
+            ...(callToAction.trim() ? { callToAction: callToAction.trim() } : {}),
+          },
+        };
       }
-      const adSet: Record<string, unknown> = {
-        name: name.trim(),
-        targeting,
-        ...(billingEvent ? { billing_event: billingEvent } : {}),
-        ...(recovery.settings.budgetLevel === "AD_SET" && dailyBudget.trim() ? { dailyBudgetAmount: Number(dailyBudget) } : {}),
-        ...(recovery.settings.budgetLevel === "AD_SET" && lifetimeBudget.trim() ? { lifetimeBudgetAmount: Number(lifetimeBudget) } : {}),
-        ...(startTime ? { startTime: new Date(startTime).toISOString() } : {}),
-        ...(endTime ? { endTime: new Date(endTime).toISOString() } : {}),
-      };
-      const response = await fetch(
-        `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad-set/retry`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ confirm: true, adSet }),
-        },
-      );
+      const response = await fetch(requestPath, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(requestBody),
+      });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The Ad Set could not be created. Review the settings and try again.");
       setNotice(payload.message || "The Meta Ad Set was created under the existing campaign.");
@@ -226,10 +269,27 @@ export default function CampaignRetryPage() {
             </button>
             {!recovery.retryAllowed || retryRemaining <= 0 ? <p className="text-sm font-semibold text-amber-800">The retry limit has been reached or this step is not safe to retry automatically. Contact support or review the campaign in Ads Manager before another action.</p> : <p className="text-xs text-slate-500">You have {retryRemaining} retry attempt{retryRemaining === 1 ? "" : "s"} remaining. Retries create live resources in Meta Ads.</p>}
           </form>
+        ) : recovery.failedStep === "Ad Creative" ? (
+          <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Review Ad Creative settings</h2>
+              <p className="mt-1 text-sm text-slate-600">Only the missing creative will be retried. The existing Meta Campaign and Ad Set will be reused.</p>
+            </div>
+            <label className="block text-sm font-semibold text-slate-700">Creative name<input value={creativeName} onChange={e => setCreativeName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Facebook Page ID<input value={pageId} onChange={e => setPageId(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Primary text<textarea value={primaryText} onChange={e => setPrimaryText(e.target.value)} required rows={3} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Headline<input value={headline} onChange={e => setHeadline(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Description<input value={description} onChange={e => setDescription(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Image URL<input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <button type="submit" disabled={saving || !recovery.retryAllowed || retryRemaining <= 0} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
+            {!recovery.retryAllowed || retryRemaining <= 0 ? <p className="text-sm font-semibold text-amber-800">The retry limit has been reached or this step is not safe to retry automatically.</p> : <p className="text-xs text-slate-500">You have {retryRemaining} retry attempt{retryRemaining === 1 ? "" : "s"} remaining.</p>}
+          </form>
         ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="font-bold text-slate-900">This recovery step needs review</h2>
-            <p className="mt-2 text-sm text-slate-600">The current guided flow supports the missing Meta Ad Set. This campaign’s next required resource must be reconciled before continuing.</p>
+            <p className="mt-2 text-sm text-slate-600">The failed resource could not be identified safely. Review the campaign in Ads Manager before attempting another operation.</p>
           </section>
         )}
       </div>

@@ -680,7 +680,7 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
       { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: "Targetable language constants returned by the selected Google Ads customer. AI suggestions are prefilled only when a unique provider option matches an evidenced language; confirm before use." },
     ]);
-    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget);
+    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget, profileLocationSuggestions);
   }
 
   const context = await getMetaAdsCreationContext(userId, account.externalAccountId);

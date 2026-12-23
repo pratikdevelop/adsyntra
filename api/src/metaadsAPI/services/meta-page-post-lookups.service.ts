@@ -60,7 +60,7 @@ export async function listMetaPagePostsForPage(
   input: { after?: string; limit?: number } = {},
 ) {
   const pageId = rawPageId.trim();
-  if (!/^\\d+$/.test(pageId)) {
+  if (!/^\d+$/.test(pageId)) {
     throw new MetaPagePostLookupError("A valid numeric Facebook Page ID is required.", 400);
   }
   const limit = input.limit ?? 25;

@@ -34,6 +34,7 @@ interface BusinessProfileResponse {
     productPriceRange?: string;
     monthlyAdBudget?: number;
     targetLocations?: string[];
+    preferredLanguages?: string[];
     landingPageUrl?: string;
     competitorWebsites?: string[];
     businessEmail?: string;
@@ -109,6 +110,7 @@ export default function BeginnerOnboardingPage() {
   const [productPriceRange, setProductPriceRange] = useState("");
   const [monthlyAdBudget, setMonthlyAdBudget] = useState("");
   const [targetLocationsText, setTargetLocationsText] = useState("");
+  const [preferredLanguagesText, setPreferredLanguagesText] = useState("");
   const [landingPageUrl, setLandingPageUrl] = useState("");
   const [competitorWebsitesText, setCompetitorWebsitesText] = useState("");
   const [businessEmail, setBusinessEmail] = useState("");
@@ -202,6 +204,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
         setProductPriceRange(profile.productPriceRange ?? "");
         setMonthlyAdBudget(profile.monthlyAdBudget === undefined ? "" : String(profile.monthlyAdBudget));
         setTargetLocationsText((profile.targetLocations ?? []).join(", "));
+        setPreferredLanguagesText((profile.preferredLanguages ?? []).join(", "));
         setLandingPageUrl(profile.landingPageUrl ?? "");
         setCompetitorWebsitesText((profile.competitorWebsites ?? []).join("\n"));
         setBusinessEmail(profile.businessEmail ?? "");
@@ -297,6 +300,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
       productPriceRange: productPriceRange.trim(),
       monthlyAdBudget: monthlyBudgetValue,
       targetLocations: splitListInput(targetLocationsText),
+      preferredLanguages: splitListInput(preferredLanguagesText),
       landingPageUrl: landingPageUrl.trim(),
       competitorWebsites: splitListInput(competitorWebsitesText),
       businessEmail: businessEmail.trim(),
@@ -560,6 +564,9 @@ setProvidersManuallySelected(savedProviders.length > 0);
               </Field>
               <Field label="Preferred campaign target locations" hint="Separate locations with commas or new lines. These are campaign preferences, not your registered address.">
                 <textarea rows={3} maxLength={2000} value={targetLocationsText} onChange={(event) => setTargetLocationsText(event.target.value)} className={inputClass} placeholder="e.g. Indore, Ujjain, Bhopal" />
+              </Field>
+              <Field label="Preferred ad languages" hint="Enter languages your intended customers use, for example English, Hindi or Marathi. These are targeting preferences, not inferred from your country.">
+                <input maxLength={960} value={preferredLanguagesText} onChange={(event) => setPreferredLanguagesText(event.target.value)} className={inputClass} placeholder="e.g. English, Hindi" />
               </Field>
               <Field label="Landing page URL" hint="Optional. Use the page you want people to visit from an ad.">
                 <input type="url" maxLength={2048} value={landingPageUrl} onChange={(event) => setLandingPageUrl(event.target.value)} className={inputClass} placeholder="https://example.com/offer" />

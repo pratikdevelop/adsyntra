@@ -6324,7 +6324,7 @@ router.get(
                     message: humanMessage,
                     retryCount,
                     retryLimit: 10,
-                    retryAllowed: false && retryCount < 10 && (
+                    retryAllowed: (
                         (failedStep === "Ad Set" && retryableMissingAdSet) ||
                         (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
                     ),
@@ -6545,17 +6545,6 @@ router.post(
                 });
             }
 
-            const retryCount = Number(metaProvider.recoveryRetryCount ?? 0);
-            if (retryCount >= 10) {
-                return res.status(429).json({
-                    success: false,
-                    errorCode: "META_AD_SET_RETRY_LIMIT_REACHED",
-                    message: "The ten available Ad Set retries have been used. Continue in campaign recovery support rather than retrying again here.",
-                    retryCount,
-                    retryLimit: 10,
-                });
-            }
-
             // Verify the ad account still belongs to this user and is active.
             const account = await AdAccountModel.findOne({
                 userId,
@@ -6739,10 +6728,6 @@ router.post(
                 {
                     _id: campaignId,
                     ownerUserId: userId,
-                    $or: [
-                        { "providers.metaAds.recoveryRetryCount": { $lt: 10 } },
-                        { "providers.metaAds.recoveryRetryCount": { $exists: false } },
-                    ],
                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
                     "providers.metaAds.lastError": metaProvider.lastError ?? null,
                 },
@@ -7046,17 +7031,6 @@ router.post(
             const liveCreationBlockReason = getMetaLiveCreationBlockReason(metaProvider.configuration);
             if (liveCreationBlockReason) {
                 return res.status(403).json({ success: false, message: liveCreationBlockReason });
-            }
-
-            const recoveryRetryCount = Number(metaProvider.recoveryRetryCount ?? 0);
-            if (recoveryRetryCount >= 10) {
-                return res.status(429).json({
-                    success: false,
-                    errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
-                    message: "The ten available Meta recovery attempts have been used. Review the campaign in Ads Manager or contact support before another action.",
-                    retryCount: recoveryRetryCount,
-                    retryLimit: 10,
-                });
             }
 
             // Allow a failed Creative retry, or the next missing Creative
@@ -7730,10 +7704,6 @@ router.post(
                 {
                     _id: campaignId,
                     ownerUserId: userId,
-                    $or: [
-                        { "providers.metaAds.recoveryRetryCount": { $lt: 10 } },
-                        { "providers.metaAds.recoveryRetryCount": { $exists: false } },
-                    ],
                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
                     "providers.metaAds.lastError": metaProvider.lastError ?? null,
                 },

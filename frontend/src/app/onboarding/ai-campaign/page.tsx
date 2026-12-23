@@ -567,7 +567,15 @@ export default function OnboardingAiCampaignPage() {
         if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
         let activeDraft = payload.draft;
 
-        const hasBoundAccountMissingBudget = Object.values(activeDraft.providerDrafts?.providers ?? {}).some((providerDraft) => {
+        const profileHasLocationPreferences = Boolean(
+          business.targetLocations?.length ||
+          (["SERVICE_AREA", "HYBRID"].includes(business.businessModel ?? "") && business.serviceAreas?.length),
+        );
+        const blueprintHasLocationSuggestions = Boolean(activeDraft.blueprint?.targeting?.includedLocations?.length);
+        const hasLanguageHints = Boolean(
+          business.preferredLanguages?.length || activeDraft.blueprint?.targeting?.languageCodes?.length,
+        );
+        const hasBoundAccountNeedsRefresh = Object.values(activeDraft.providerDrafts?.providers ?? {}).some((providerDraft) => {
           const hasSelectedAccount = providerDraft.fields.some((field) =>
             field.path === "campaign.providerAccountId" && Boolean(field.value),
           );
@@ -591,15 +599,35 @@ export default function OnboardingAiCampaignPage() {
             dailyBudgetField?.required &&
             (dailyBudgetField.value === null || dailyBudgetField.state === "MISSING"),
           );
+          const locationPath = providerDraft.provider === "googleAds"
+            ? "campaign.targeting.locations"
+            : "adSets[0].targeting.includedGeoLocations";
+          const locationField = providerDraft.fields.find((field) => field.path === locationPath);
+          const hasMissingProfileLocations = Boolean(
+            (profileHasLocationPreferences || blueprintHasLocationSuggestions) &&
+            locationField &&
+            (!Array.isArray(locationField.value) || locationField.value.length === 0),
+          );
+          const languagePath = providerDraft.provider === "googleAds"
+            ? "languages"
+            : "adSets[0].targeting.locales";
+          const languageField = providerDraft.fields.find((field) => field.path === languagePath);
+          const hasMissingPreferredLanguages = Boolean(
+            hasLanguageHints &&
+            languageField &&
+            (!Array.isArray(languageField.value) || languageField.value.length === 0),
+          );
           const hasResolvedCurrency = providerDraft.fields.some((field) =>
             ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&
             field.state === "RESOLVED" &&
             typeof field.value === "string",
           );
-          return hasSelectedAccount && (hasMissingBudgetMode || hasMissingBudgetAmount) && hasResolvedCurrency;
+          return hasSelectedAccount &&
+            (hasMissingBudgetMode || hasMissingBudgetAmount || hasMissingProfileLocations || hasMissingPreferredLanguages) &&
+            hasResolvedCurrency;
         });
 
-        if (afterConnections || hasBoundAccountMissingBudget) {
+        if (afterConnections || hasBoundAccountNeedsRefresh) {
           setResolvingAccounts(true);
           try {
             const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {

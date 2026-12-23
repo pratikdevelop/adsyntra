@@ -6331,6 +6331,11 @@ router.get(
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
                         pageId: typeof creative.pageId === "string" ? creative.pageId : "",
+                        format: String(creative.format ?? creative.creativeFormat ?? "SINGLE_IMAGE"),
+                        destinationType: isRecord(creative.destination)
+                            ? String(creative.destination.type ?? "WEBSITE")
+                            : "WEBSITE",
+                        existingPostId: typeof creative.existingPostId === "string" ? creative.existingPostId : "",
                         primaryText: typeof creative.primaryText === "string" ? creative.primaryText : "",
                         headline: typeof creative.headline === "string" ? creative.headline : "",
                         description: typeof creative.description === "string" ? creative.description : "",

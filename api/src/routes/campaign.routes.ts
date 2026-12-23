@@ -27,6 +27,10 @@ import {
   listMetaInstantFormsForPage,
   MetaInstantFormLookupError,
 } from "../metaadsAPI/services/meta-instant-form-lookups.service.js";
+import {
+  listMetaPagePostsForPage,
+  MetaPagePostLookupError,
+} from "../metaadsAPI/services/meta-page-post-lookups.service.js";
 // import ProviderConnectionModel from "../models/provider-connection.model.js";
 import {
     CampaignRequestValidationError,
@@ -10090,6 +10094,49 @@ router.get(
             });
         }
     },
+);
+
+
+/**
+ * List published posts owned by an authenticated, advertiser-accessible Page.
+ * Page tokens are resolved server-side and never returned to the browser.
+ */
+router.get(
+  "/lookups/meta/pages/:pageId/posts",
+  async (req: Request, res: Response) => {
+    try {
+      const { userId } = getAuth(req);
+      if (!userId) {
+        return res.status(401).json({ success: false, message: "Authentication required." });
+      }
+      const pageId = String(req.params.pageId ?? "").trim();
+      if (!/^\\d+$/.test(pageId)) {
+        return res.status(400).json({ success: false, message: "A valid numeric Facebook Page ID is required." });
+      }
+      const afterValue = req.query.after;
+      if (afterValue !== undefined && typeof afterValue !== "string") {
+        return res.status(400).json({ success: false, message: "Invalid Page post pagination cursor." });
+      }
+      const after = typeof afterValue === "string" ? afterValue.trim() : undefined;
+      const result = await listMetaPagePostsForPage(userId, pageId, {
+        after,
+        limit: 25,
+      });
+      return res.status(200).json({ success: true, provider: "metaAds", ...result });
+    } catch (error) {
+      const statusCode = error instanceof MetaPagePostLookupError ? error.statusCode : 502;
+      console.error("Meta Page post lookup failed:", getErrorMessage(error));
+      return res.status(statusCode).json({
+        success: false,
+        message: error instanceof Error
+          ? error.message
+          : "Unable to retrieve Facebook Page posts.",
+        ...(error instanceof MetaPagePostLookupError && error.details !== undefined
+          ? { details: error.details }
+          : {}),
+      });
+    }
+  },
 );
 
 // ==========================================

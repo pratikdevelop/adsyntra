@@ -599,14 +599,21 @@ export default function OnboardingAiCampaignPage() {
             dailyBudgetField?.required &&
             (dailyBudgetField.value === null || dailyBudgetField.state === "MISSING"),
           );
+          const hasLocationSuggestions = profileHasLocationPreferences || blueprintHasLocationSuggestions;
           const locationPath = providerDraft.provider === "googleAds"
             ? "campaign.targeting.locations"
             : "adSets[0].targeting.includedGeoLocations";
           const locationField = providerDraft.fields.find((field) => field.path === locationPath);
+          const geoResourcePath = providerDraft.provider === "googleAds"
+            ? "locations.includedGeoTargetConstants"
+            : "adSets[0].targeting.includedGeoResourceIds";
+          const geoResourceField = providerDraft.fields.find((field) => field.path === geoResourcePath);
           const hasMissingProfileLocations = Boolean(
-            (profileHasLocationPreferences || blueprintHasLocationSuggestions) &&
-            locationField &&
-            (!Array.isArray(locationField.value) || locationField.value.length === 0),
+            hasLocationSuggestions &&
+            (
+              (locationField && (!Array.isArray(locationField.value) || locationField.value.length === 0)) ||
+              (geoResourceField && (!geoResourceField.options || geoResourceField.options.length === 0))
+            ),
           );
           const languagePath = providerDraft.provider === "googleAds"
             ? "languages"
@@ -615,7 +622,7 @@ export default function OnboardingAiCampaignPage() {
           const hasMissingPreferredLanguages = Boolean(
             hasLanguageHints &&
             languageField &&
-            (!Array.isArray(languageField.value) || languageField.value.length === 0),
+            (!languageField.options || languageField.options.length === 0),
           );
           const hasResolvedCurrency = providerDraft.fields.some((field) =>
             ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&

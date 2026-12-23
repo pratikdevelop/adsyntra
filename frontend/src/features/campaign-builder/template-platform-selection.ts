@@ -7,6 +7,21 @@ import type { ProviderConnection } from "../../interfaces/campaign-creation.inte
 
 const providers: Provider[] = ["googleAds", "metaAds"];
 const EMPTY_STRING_LIST: string[] = [];
+export function resolveSavedGoogleKeywordPrefill(executableValue: unknown, themeValue: unknown): string[] {
+  const normalize = (value: unknown): string[] => {
+    const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\\n,]/) : [];
+    return values.map((item) => String(item).trim()).filter(Boolean);
+  };
+  const executable = normalize(executableValue);
+  const source = executable.length ? executable : normalize(themeValue);
+  const seen = new Set<string>();
+  return source.filter((item) => {
+    const key = item.toLocaleLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 type Accounts = Record<Provider, Pick<ProviderConnection, "connected" | "selectedAccountId">>;
 
 export function availablePlatforms(accounts: Accounts): Provider[] {

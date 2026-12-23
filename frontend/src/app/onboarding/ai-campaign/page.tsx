@@ -536,17 +536,32 @@ export default function OnboardingAiCampaignPage() {
           const hasSelectedAccount = providerDraft.fields.some((field) =>
             field.path === "campaign.providerAccountId" && Boolean(field.value),
           );
-          const hasMissingBudget = providerDraft.fields.some((field) =>
-            ["budget.amount", "campaign.dailyBudgetAmount"].includes(field.path) &&
-            field.required &&
-            (field.value === null || field.state === "MISSING"),
+          const budgetModeField = providerDraft.fields.find((field) => field.path === "campaign.budgetMode");
+          const budgetMode = typeof budgetModeField?.value === "string" ? budgetModeField.value : null;
+          const dailyBudgetPath = providerDraft.provider === "googleAds"
+            ? "budget.amount"
+            : budgetMode === "AD_SET_DAILY"
+              ? "adSets[0].dailyBudgetAmount"
+              : budgetMode === "CAMPAIGN_DAILY"
+                ? "campaign.dailyBudgetAmount"
+                : null;
+          const hasMissingBudgetMode = Boolean(
+            budgetModeField?.required &&
+            (budgetModeField.value === null || budgetModeField.state === "MISSING"),
+          );
+          const dailyBudgetField = dailyBudgetPath
+            ? providerDraft.fields.find((field) => field.path === dailyBudgetPath)
+            : undefined;
+          const hasMissingBudgetAmount = Boolean(
+            dailyBudgetField?.required &&
+            (dailyBudgetField.value === null || dailyBudgetField.state === "MISSING"),
           );
           const hasResolvedCurrency = providerDraft.fields.some((field) =>
             ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&
             field.state === "RESOLVED" &&
             typeof field.value === "string",
           );
-          return hasSelectedAccount && hasMissingBudget && hasResolvedCurrency;
+          return hasSelectedAccount && (hasMissingBudgetMode || hasMissingBudgetAmount) && hasResolvedCurrency;
         });
 
         if (afterConnections || hasBoundAccountMissingBudget) {

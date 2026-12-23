@@ -481,7 +481,7 @@ function googleFields(
     field("budget.amount", "Budget amount", "BUDGET", "ADVERTISER_REQUIRED", null, {
       required: true,
       constraints: { minValue: 0.01 },
-      note: "Advertiser must enter a budget. The model must not set spend.",
+      note: "Enter or confirm a budget in the connected account currency. This field does not authorize spend by itself.",
     }),
     field("budget.currencyCode", "Account currency", "BUDGET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
@@ -2051,7 +2051,10 @@ export function applyProviderDraftRecommendations(
     const noteAddition = isBudgetField
       ? "Suggested deterministically from the saved Business Profile and selected ad account currency. A matching monthly amount is used as entered; when it is missing or in another currency, the lower end of a currency-specific starter range is used without converting the saved amount. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
-    let note = appendNoteOnce(item.note, noteAddition);
+    const baseNote = isBudgetField
+      ? (item.note ?? "").replace(/Advertiser must enter a budget\\. The model must not set spend\\.?/gi, "").trim()
+      : item.note;
+    let note = appendNoteOnce(baseNote, noteAddition);
     if (suggested.adjusted) {
       note = appendNoteOnce(
         note,

@@ -1847,6 +1847,19 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         currency: account.currency,
         timezone: account.timezone,
       });
+      const blueprint = savedDraft.blueprint as AiCampaignBlueprint;
+      const selectedProviderList = run.selectedProviders ?? [provider];
+      const accountDailyBudget = recommendDailyBudget(
+        profile as BusinessProfile | null,
+        account.currency,
+        selectedProviderList,
+      );
+      const profileLocations = getProfileTargetLocationSuggestions(profile as BusinessProfile | null);
+      // Persist safe planning proposals before optional provider-resource lookups.
+      // A failed audience/asset/geography lookup must not discard a valid budget suggestion.
+      const suggestedAccountDraft = provider === "googleAds"
+        ? applyGoogleDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations)
+        : applyMetaDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations);
       try {
         nextProviders[provider] = await enrichSelectedAccountDraft(
           clerkUserId,
@@ -1858,18 +1871,21 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
             timezone: account.timezone,
             providerData: account.providerData as Record<string, unknown> | undefined,
           },
-          accountBoundDraft,
-          savedDraft.blueprint as AiCampaignBlueprint,
-          run.selectedProviders ?? [provider],
+          suggestedAccountDraft,
+          blueprint,
+          selectedProviderList,
           profile as BusinessProfile | null,
         );
         resolvedProviders.push(provider);
       } catch (lookupError) {
-        nextProviders[provider] = accountBoundDraft;
-        pendingProviders.push({
-          provider,
-          reason: lookupError instanceof Error ? lookupError.message : "Connected account resources could not be loaded.",
-        });
+        const lookupMessage = lookupError instanceof Error
+          ? lookupError.message
+          : "Connected account resources could not be loaded.";
+        nextProviders[provider] = {
+          ...suggestedAccountDraft,
+          reasons: [...new Set([...suggestedAccountDraft.reasons, "Some account-resource lookups remain unresolved: " + lookupMessage])],
+        };
+        pendingProviders.push({ provider, reason: lookupMessage });
       }
     }
 

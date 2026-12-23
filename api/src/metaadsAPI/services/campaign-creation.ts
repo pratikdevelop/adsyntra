@@ -235,9 +235,16 @@ export class MetaAdsCampaignCreationError extends Error {
 export function isRetryableMetaAdSetFailure(
   creationStatus: string | null | undefined,
   lastError: string | null | undefined,
+  existingCampaignId?: string | null,
+  hasAdSet?: boolean,
 ): boolean {
   const message = String(lastError ?? "");
-  if (creationStatus === "partial") return /during ad set/i.test(message);
+  if (creationStatus === "partial") {
+    if (/during ad set/i.test(message)) return true;
+    // A saved Meta Campaign with no saved Ad Set is an unambiguous missing
+    // resource. Never infer this when the resource inventory is unavailable.
+    return Boolean(existingCampaignId?.trim()) && hasAdSet === false;
+  }
   const knownInitialReferenceError =
     /\bobjective is not defined\b/i.test(message);
   return creationStatus === "needs_attention" && (

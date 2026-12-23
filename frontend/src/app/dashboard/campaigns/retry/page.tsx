@@ -176,7 +176,7 @@ export default function CampaignRetryPage() {
         body: JSON.stringify(requestBody),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "The Ad Set could not be created. Review the settings and try again.");
+      if (!response.ok) throw new Error(payload.message || "The selected Meta resource could not be created. Review the settings and try again.");
       setNotice(payload.message || "The failed Meta resource was created under the existing campaign.");
       const refreshed = await fetch(`${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`, {
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",

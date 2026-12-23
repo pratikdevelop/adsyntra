@@ -1141,7 +1141,7 @@ export default function OnboardingAiCampaignPage() {
                         <p className="mt-1 text-xs text-slate-600">
                           Approx. {formatBudgetAmount(dailyMinimum, budget.currencyCode)}
                           {isRange ? ` – ${formatBudgetAmount(dailyMaximum, budget.currencyCode)}` : ""}
-                          {" / day"}
+                          {" / day total before selected-provider split"}
                         </p>
                       </div>
                       <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-blue-800">

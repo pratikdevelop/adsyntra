@@ -612,6 +612,47 @@ async function requestMetaPageLookup(
   return payload;
 }
 
+type MetaPagePostResource = {
+  id: string;
+  message: string;
+  permalinkUrl: string | null;
+  createdTime: string | null;
+  pictureUrl: string | null;
+};
+
+type MetaPagePostLookupResponse = {
+  success: boolean;
+  message?: string;
+  pageId?: string;
+  posts?: MetaPagePostResource[];
+  pagination?: {
+    hasNextPage?: boolean;
+    nextCursor?: string | null;
+  };
+};
+
+async function requestMetaPagePostsLookup(
+  getToken: () => Promise<string | null>,
+  pageId: string,
+  after?: string,
+): Promise<MetaPagePostLookupResponse> {
+  const token = await getToken();
+  if (!token) throw new Error("Unable to retrieve your authentication token.");
+  const url = new URL(
+    `${API_BASE_URL}/api/campaigns/lookups/meta/pages/${encodeURIComponent(pageId)}/posts`,
+  );
+  if (after) url.searchParams.set("after", after);
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => null) as MetaPagePostLookupResponse | null;
+  if (!response.ok || payload?.success !== true) {
+    throw new Error(payload?.message || `Facebook Page post lookup failed (${response.status}).`);
+  }
+  return payload;
+}
+
 async function requestMetaInstantForms(
   getToken: () => Promise<string | null>,
   pageId: string,
@@ -3130,7 +3171,35 @@ function CampaignBuilder({
   const [metaPagesError, setMetaPagesError] = useState("");
   const [metaPagesNextCursor, setMetaPagesNextCursor] = useState<string | null>(null);
   const [metaPageId, setMetaPageId] = useState(prefill.metaPageId);
+  const [metaUseExistingPagePost, setMetaUseExistingPagePost] = useState(false);
+  const [metaExistingPostId, setMetaExistingPostId] = useState("");
+  const [metaPagePostOptions, setMetaPagePostOptions] = useState<MetaPagePostResource[]>([]);
+  const [metaPagePostsLoading, setMetaPagePostsLoading] = useState(false);
+  const [metaPagePostsError, setMetaPagePostsError] = useState("");
+  const [metaPagePostsNextCursor, setMetaPagePostsNextCursor] = useState<string | null>(null);
   const [metaInstagramActorId, setMetaInstagramActorId] = useState(prefill.metaInstagramActorId);
+
+  const loadMetaPagePosts = async (pageId: string, after?: string) => {
+    if (!pageId) return;
+    setMetaPagePostsLoading(true);
+    setMetaPagePostsError("");
+    try {
+      const payload = await requestMetaPagePostsLookup(getToken, pageId, after);
+      if (payload.pageId && payload.pageId !== pageId) {
+        throw new Error("Meta returned posts for a different Facebook Page.");
+      }
+      const incoming = Array.isArray(payload.posts) ? payload.posts : [];
+      setMetaPagePostOptions((current) => after ? [
+        ...current.filter((item) => !incoming.some((post) => post.id === item.id)),
+        ...incoming,
+      ] : incoming);
+      setMetaPagePostsNextCursor(payload.pagination?.nextCursor ?? null);
+    } catch (error) {
+      setMetaPagePostsError(error instanceof Error ? error.message : "Unable to load Facebook Page posts.");
+    } finally {
+      setMetaPagePostsLoading(false);
+    }
+  };
   const [metaPixelId, setMetaPixelId] = useState(prefill.metaPixelId);
   const [metaConversionEvent, setMetaConversionEvent] = useState(prefill.metaConversionEvent || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
 
@@ -8480,9 +8549,22 @@ function CampaignBuilder({
           return false;
         }
       }
-      if (!metaPrimaryText.trim() || !metaAdHeadline.trim()) {
+      if (!metaUseExistingPagePost && (!metaPrimaryText.trim() || !metaAdHeadline.trim())) {
         setError("Enter the Meta ad primary text and headline.");
         return false;
+      }
+      if (metaUseExistingPagePost) {
+        const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
+        if (
+          metaCreativeFormat !== "SINGLE_IMAGE" ||
+          metaDestinationType !== "WEBSITE" ||
+          !metaPageId ||
+          !selectedPost ||
+          !selectedPost.id.startsWith(metaPageId + "_")
+        ) {
+          setError("Select a published post from the chosen Facebook Page. Existing Page posts currently support Website Single Image creatives.");
+          return false;
+        }
       }
       if (
         templateMetaLaunchEnabled &&
@@ -8499,6 +8581,7 @@ function CampaignBuilder({
       if (
         !metaCatalogCreativeEnabled &&
         metaCreativeFormat === "SINGLE_IMAGE" &&
+        !metaUseExistingPagePost &&
         !selectedMetaPrivateImageAsset &&
         !isValidHttpUrl(metaCreativeImageUrl)
       ) {
@@ -8535,6 +8618,7 @@ function CampaignBuilder({
       }
       if (
         metaDestinationType === "WEBSITE" &&
+        !metaUseExistingPagePost &&
         !isValidHttpUrl(metaDestinationUrl.trim() || websiteUrl.trim())
       ) {
         setError("Enter a valid Meta website destination URL.");
@@ -9618,13 +9702,14 @@ function CampaignBuilder({
               creativeDraft: {
                 format: metaCreativeFormat,
                 pageId: metaPageId.trim(),
+                ...(metaUseExistingPagePost && { existingPostId: metaExistingPostId }),
                 ...(metaInstagramActorId.trim() && {
                   instagramActorId: metaInstagramActorId.trim(),
                 }),
-                primaryText: metaPrimaryText.trim(),
-                headline: metaAdHeadline.trim(),
-                description: metaAdDescription.trim() || null,
-                ...(metaCreativeFormat === "SINGLE_IMAGE" && {
+                primaryText: metaUseExistingPagePost ? "" : metaPrimaryText.trim(),
+                headline: metaUseExistingPagePost ? "" : metaAdHeadline.trim(),
+                description: metaUseExistingPagePost ? null : metaAdDescription.trim() || null,
+                ...(!metaUseExistingPagePost && metaCreativeFormat === "SINGLE_IMAGE" && {
                   imageUrl: metaCreativeImageUrl.trim(),
                 }),
                 ...(metaCreativeFormat === "CAROUSEL" && {
@@ -9637,7 +9722,7 @@ function CampaignBuilder({
                 }),
                 destination: {
                   type: metaDestinationType,
-                  ...(metaDestinationType === "WEBSITE" && {
+                  ...(!metaUseExistingPagePost && metaDestinationType === "WEBSITE" && {
                     url: metaDestinationUrl.trim() || websiteUrl.trim(),
                   }),
                   ...(metaDestinationType === "INSTANT_FORM" && {
@@ -11020,6 +11105,7 @@ function CampaignBuilder({
       if (
         !metaCatalogCreativeEnabled &&
         metaCreativeFormat === "SINGLE_IMAGE" &&
+        !metaUseExistingPagePost &&
         !selectedMetaPrivateImageAsset &&
         !isHttpsUrl(metaImageUrl)
       ) {
@@ -11031,6 +11117,7 @@ function CampaignBuilder({
 
       if (
         metaDestinationType === "WEBSITE" &&
+        !metaUseExistingPagePost &&
         !isHttpsUrl(metaDestination)
       ) {
         throw new Error(
@@ -11357,15 +11444,16 @@ function CampaignBuilder({
               ...(hasRealInstagramActorId && {
                 instagramActorId,
               }),
-              primaryText: metaPrimaryText.trim(),
-              headline: metaAdHeadline.trim(),
-              description: metaAdDescription.trim() || null,
-              ...(!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && {
+              ...(metaUseExistingPagePost && { existingPostId: metaExistingPostId }),
+              primaryText: metaUseExistingPagePost ? "" : metaPrimaryText.trim(),
+              headline: metaUseExistingPagePost ? "" : metaAdHeadline.trim(),
+              description: metaUseExistingPagePost ? null : metaAdDescription.trim() || null,
+              ...(!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && {
                 imageUrl: metaImageUrl,
               }),
               destination: {
                 type: metaDestinationType,
-                ...(metaDestinationType === "WEBSITE" && { url: metaDestination }),
+                ...(!metaUseExistingPagePost && metaDestinationType === "WEBSITE" && { url: metaDestination }),
                 ...(metaDestinationType === "INSTANT_FORM" && {
                   instantFormId: metaInstantFormId.trim(),
                 }),

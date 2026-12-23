@@ -1248,7 +1248,7 @@ export default function OnboardingAiCampaignPage() {
                         {languages.length
                           ? <p className="mt-1 text-xs leading-5 text-slate-600">{languages.join(", ")}</p>
                           : <p className="mt-1 text-xs leading-5 text-slate-500">No preferred language is saved and no clear language evidence was found in the supplied website/business context.</p>}
-                        <p className="mt-1 text-[10px] leading-4 text-slate-500">Language is never guessed from country or address. Only provider-supported options can be selected.</p>
+                        <p className="mt-1 text-[10px] leading-4 text-slate-500">Language is never guessed from country or address. Only provider-supported options can be selected. The current Google Search draft does not expose manual language criteria; eligible Google campaign types and Meta use account-supported language/locale lookups.</p>
                       </div>
                     </div>
                     {profile.address?.locality && !profile.targetLocations?.length && !profile.serviceAreas?.length && (

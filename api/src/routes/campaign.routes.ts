@@ -63,6 +63,7 @@ import {
     getMetaAdsCreationContext,
     getMetaAdsBillingCapabilities,
     MetaAdsCampaignCreationError,
+    isRetryableMetaAdSetFailure,
     type CreateMetaAdsCampaignBundleInput,
     type CreateMetaAdsAdCreativeInput,
     type CreateMetaAdsAdSetInput,
@@ -6279,7 +6280,7 @@ router.post(
                 });
             }
 
-            const liveCreationBlockReason = getMetaCatalogLiveCreationBlockReason(metaProvider.configuration);
+            const liveCreationBlockReason = getMetaLiveCreationBlockReason(metaProvider.configuration);
             if (liveCreationBlockReason) {
                 return res.status(403).json({ success: false, message: liveCreationBlockReason });
             }
@@ -6300,12 +6301,7 @@ router.post(
             }
 
             // Only retry a failure that occurred during Ad Set creation.
-            if (
-                metaProvider.creationStatus !== "partial" ||
-                !metaProvider.lastError
-                    ?.toLowerCase()
-                    .includes("during ad set")
-            ) {
+            if (!isRetryableMetaAdSetFailure(metaProvider.creationStatus, metaProvider.lastError)) {
                 return res.status(409).json({
                     success: false,
                     message:
@@ -6801,9 +6797,7 @@ router.post(
             // Only allow retry after an actual Creative failure.
             if (
                 metaProvider.creationStatus !== "partial" ||
-                !metaProvider.lastError
-                    ?.toLowerCase()
-                    .includes("during creative")
+                !metaProvider.lastError?.toLowerCase().includes("during creative")
             ) {
                 return res.status(409).json({
                     success: false,

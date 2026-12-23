@@ -2049,7 +2049,7 @@ export function applyProviderDraftRecommendations(
     const missingValue = value === null || (Array.isArray(value) && value.length === 0);
     const isBudgetField = item.resource === "BUDGET" && /amount/i.test(item.path);
     const noteAddition = isBudgetField
-      ? "Suggested deterministically from the saved Business Profile and selected ad account currency. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend. If profile and account currencies differ, no currency conversion is performed."
+      ? "Suggested deterministically from the saved Business Profile and selected ad account currency. A matching monthly amount is used as entered; when it is missing or in another currency, the lower end of a currency-specific starter range is used without converting the saved amount. The monthly planning amount is split across selected providers and converted to a daily value using 30.4 days per month. Confirm or edit before campaign creation; this does not authorize spend."
       : "Suggested by AdSyntra from the saved business context and current provider capabilities; editable before saving.";
     let note = appendNoteOnce(item.note, noteAddition);
     if (suggested.adjusted) {

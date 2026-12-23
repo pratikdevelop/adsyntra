@@ -252,6 +252,16 @@ test("does not convert a profile budget when its currency differs from the selec
   assert.equal(recommendDailyBudget(null, "USD", ["googleAds"]), undefined);
 });
 
+test("does not replace an explicit zero monthly budget with a starter estimate", () => {
+  const profile = {
+    monthlyAdBudget: 0,
+    currency: "INR",
+    businessModel: "ONLINE_ONLY" as const,
+    industry: { code: "ECOMMERCE", label: "Online retail" },
+  };
+  assert.equal(recommendDailyBudget(profile, "INR", ["googleAds"]), undefined);
+});
+
 test("repeated recommendation and account enrichment keeps notes and reasons idempotent", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.googleAds = {

@@ -319,7 +319,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
         : null,
     });
     if (generationState.status === "FAILED" && retryDelaySeconds === null) {
-      return sendError(res, 409, "AI creative generation failed previously. Retry the creative from this draft to create a new preview.");
+      return sendError(res, 409, "AI creative generation has already been attempted for this campaign draft.");
     }
     if (generationState.status === "FAILED" && retryDelaySeconds !== null && retryDelaySeconds > 0) {
       res.setHeader("Retry-After", String(retryDelaySeconds));

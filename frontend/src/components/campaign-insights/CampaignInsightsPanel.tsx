@@ -104,6 +104,36 @@ interface HierarchyAnalysis {
   recommendations: EntityRecommendation[];
   limitations: string[];
 }
+interface SegmentPerformanceRow {
+  id: string;
+  dimension: string;
+  label: string;
+  metrics: Metrics;
+  previousMetrics: Metrics;
+  changes: Partial<Record<keyof Metrics, number | null>>;
+  contribution: { spend: number | null; impressions: number | null; clicks: number | null; conversions: number | null };
+  rank: number | null;
+  isBest: boolean;
+  sampleStatus: "sufficient" | "low" | "unknown";
+}
+interface SegmentBreakdown {
+  category: "placement" | "audience" | "device" | "keyword";
+  status: "available" | "empty" | "unsupported" | "partial" | "error";
+  rankingMetric: keyof Metrics;
+  rankingLabel: string;
+  rows: SegmentPerformanceRow[];
+  bestSegment: SegmentPerformanceRow | null;
+  sourceEndpoints: string[];
+  limitations: string[];
+  partial: boolean;
+  advisoryOnly: true;
+}
+interface SegmentAnalysis {
+  placement: SegmentBreakdown;
+  audience: SegmentBreakdown;
+  device: SegmentBreakdown;
+  keyword: SegmentBreakdown;
+}
 interface Report {
   current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
   previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
@@ -111,6 +141,7 @@ interface Report {
   recommendations: Recommendation[];
   coverage: { complete: boolean; reasons: string[] };
   hierarchy?: HierarchyAnalysis;
+  segments?: SegmentAnalysis;
 }
 interface Narrative {
   executiveSummary: string;
@@ -191,6 +222,9 @@ function formatChange(value: number | null): string {
   if (value === null) return "No comparable data";
   return (value > 0 ? "+" : "") + value.toFixed(1) + "% vs previous period";
 }
+function formatShare(value: number | null): string {
+  return value === null ? "—" : value.toFixed(1) + "%";
+}
 function delta(current: number | null, previous: number | null): string {
   if (current === null || previous === null || previous === 0) return "No comparable data";
   const change = ((current - previous) / Math.abs(previous)) * 100;
@@ -231,7 +265,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
       const response = await axios.get(
         `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/report`,
-        { headers: { Authorization: `Bearer ${token}` }, params: dates },
+        { headers: { Authorization: `Bearer ${token}` }, params: { ...dates, range } },
       );
       if (requestId !== requestSequence.current) return;
       if (!response.data?.success || !response.data.analysis) throw new Error(response.data?.message || "Campaign report could not be loaded.");
@@ -262,7 +296,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
       const response = await axios.post(
         `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/analyze`,
-        dates,
+        { ...dates, range },
         { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
       );
       if (requestId !== requestSequence.current) return;
@@ -283,6 +317,61 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
   const hierarchy = report?.hierarchy;
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
+  const renderSegmentBreakdown = (title: string, breakdown: SegmentBreakdown) => (
+    <Box sx={{ mt: 1.5 }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+        <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
+        <Chip size="small" variant="outlined" label={breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : "No rows returned"} />
+      </Stack>
+      {breakdown.rows.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          {breakdown.status === "unsupported"
+            ? "This breakdown is not exposed by the selected provider or campaign type."
+            : breakdown.status === "error"
+              ? "The provider could not return this breakdown for the selected period."
+              : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
+        </Typography>
+      ) : (
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          {breakdown.rows.slice(0, 10).map((row) => (
+            <Box key={row.id} sx={{ border: 1, borderColor: row.isBest ? "primary.main" : "divider", borderRadius: 2, p: 1.25 }}>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                    <Typography variant="body2" fontWeight={800}>{row.label}</Typography>
+                    {row.isBest && <Chip size="small" color="primary" label="Highest measured" />}
+                    <Chip size="small" variant="outlined" label={row.sampleStatus === "sufficient" ? "Sample threshold met" : row.sampleStatus === "low" ? "Low sample" : "Sample unavailable"} />
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    {breakdown.rankingLabel}: {metricValue(breakdown.rankingMetric, row.metrics, currency)} · {formatChange(row.changes[breakdown.rankingMetric] ?? null)}
+                  </Typography>
+                </Box>
+                <Typography variant="caption" color="text.secondary">
+                  Spend {formatMoney(row.metrics.spend, currency)} · CTR {metricValue("ctr", row.metrics, currency)} · Conversions {formatNumber(row.metrics.conversions)}
+                </Typography>
+              </Stack>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
+                <Typography variant="caption" color="text.secondary">Spend share: {formatShare(row.contribution.spend)}</Typography>
+                <Typography variant="caption" color="text.secondary">Impression share: {formatShare(row.contribution.impressions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Click share: {formatShare(row.contribution.clicks)}</Typography>
+                <Typography variant="caption" color="text.secondary">Conversion share: {formatShare(row.contribution.conversions)}</Typography>
+                <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)} · ROAS: {row.metrics.roas === null ? "—" : row.metrics.roas.toFixed(2) + "x"}</Typography>
+              </Stack>
+            </Box>
+          ))}
+        </Stack>
+      )}
+      {breakdown.limitations.length > 0 && (
+        <Box sx={{ mt: 0.75 }}>
+          {breakdown.limitations.map((limitation) => (
+            <Typography key={limitation} variant="caption" color="text.secondary" display="block">• {limitation}</Typography>
+          ))}
+        </Box>
+      )}
+      {breakdown.partial && <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>Some segment pages or dimensions are incomplete. Treat this ranking as provisional.</Typography>}
+    </Box>
+  );
+
   const renderEntityRows = (title: string, entityLabel: string, rows: EntityPerformanceRow[]) => (
     <Box sx={{ mt: 1.5 }}>
       <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
@@ -367,7 +456,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               <TextField size="small" type="date" label="To" value={customUntil} onChange={(event) => setCustomUntil(event.target.value)} InputLabelProps={{ shrink: true }} />
             </>
           )}
-          <Typography variant="caption" color="text.secondary">{dates.since} – {dates.until}</Typography>
+          <Typography variant="caption" color="text.secondary">{report?.current.period.since ?? dates.since} – {report?.current.period.until ?? dates.until}</Typography>
         </Stack>
 
         {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
@@ -383,6 +472,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
               {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
               <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
+              <Chip size="small" color="warning" label="Preliminary — awaiting real-world validation" />
             </Stack>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
               Fetched {new Date(report.current.period.fetchedAt).toLocaleString()} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
@@ -434,6 +524,25 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                     {hierarchy.limitations.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
                   </Alert>
                 )}
+              </>
+            )}
+
+            {report.segments && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" fontWeight={800}>Placement, audience, device & keyword breakdowns</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Segment shares show where measured spend, delivery and conversions were recorded. They indicate association, not proof that a segment caused the result. Rows are ranked by {report.segments.placement.rankingLabel.toLowerCase()} where available.
+                </Typography>
+                {renderSegmentBreakdown("Placement / network breakdown", report.segments.placement)}
+                {renderSegmentBreakdown("Audience breakdown (age and gender)", report.segments.audience)}
+                {renderSegmentBreakdown("Device breakdown", report.segments.device)}
+                {renderSegmentBreakdown("Keyword breakdown", report.segments.keyword)}
+                <Alert severity="info" sx={{ mt: 1.5 }}>
+                  <Typography variant="body2">
+                    Low-sample, unsupported or missing segments remain inconclusive. Google keyword rows refer to targeted keywords, not the actual search terms people typed; Meta Insights does not provide a standard keyword-performance breakdown. Google Search placement coverage is reported as network performance. Search-term mining remains in PRA-58.
+                  </Typography>
+                </Alert>
               </>
             )}
 

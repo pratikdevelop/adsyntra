@@ -17,21 +17,53 @@ export interface GoogleCampaignBudgetContext {
   referenceCount: number | null;
 }
 
+export interface CampaignBudgetGuidanceScope {
+  accountId: string;
+  campaignId: string;
+  reportingPeriod: {
+    since: string;
+    until: string;
+    timezone: string | null;
+    currency: string | null;
+  };
+}
+
 export interface CampaignBudgetGuidance {
   status: "recommended" | "withheld";
+  state: "suggested" | "withheld";
   provider: "googleAds" | "metaAds";
+  accountId: string | null;
+  campaignId: string | null;
+  reportingPeriod: CampaignBudgetGuidanceScope["reportingPeriod"] | null;
+  freshness: "fresh" | "unknown";
+  sampleSufficiency: "sufficient" | "inconclusive";
+  confidence: "provider_native" | "inconclusive";
   source: "google_ads_recommendation" | "none";
   currency: string | null;
   range: { minDailyAmount: number; maxDailyAmount: number } | null;
   currentDailyAmount: number | null;
   recommendedDailyAmount: number | null;
   recommendationType: string | null;
+  evidence: {
+    sourceEndpoint: string | null;
+    fetchedAt: string;
+    optionCount: number;
+    currentDailyAmount: number | null;
+    recommendedDailyAmount: number | null;
+    range: { minDailyAmount: number; maxDailyAmount: number } | null;
+  };
+  proposedAction: {
+    type: "review_campaign";
+    description: string;
+  };
+  limitations: string[];
   sourceEndpoint: string | null;
   fetchedAt: string;
   reason: string;
   advisoryOnly: true;
 }
 
+const GOOGLE_BUDGET_ENDPOINT = "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)";
 const ALLOWED_BUDGET_RECOMMENDATION_TYPES = new Set([
   "CAMPAIGN_BUDGET",
   "FORECASTING_CAMPAIGN_BUDGET",
@@ -42,6 +74,14 @@ const ALLOWED_BUDGET_RECOMMENDATION_TYPES = new Set([
 function positiveFinite(value: unknown): number | null {
   const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function scopeFields(scope?: CampaignBudgetGuidanceScope) {
+  return {
+    accountId: scope?.accountId ?? null,
+    campaignId: scope?.campaignId ?? null,
+    reportingPeriod: scope?.reportingPeriod ?? null,
+  };
 }
 
 export function buildGoogleCampaignBudgetLookupQuery(campaignId: string): string {
@@ -71,17 +111,36 @@ export function buildGoogleCampaignBudgetGuidance(input: {
   currency: string | null;
   recommendations: GoogleCampaignBudgetRecommendation[];
   fetchedAt: string;
+  scope?: CampaignBudgetGuidanceScope;
 }): CampaignBudgetGuidance {
   const withheld = (reason: string): CampaignBudgetGuidance => ({
     status: "withheld",
+    state: "withheld",
     provider: "googleAds",
+    ...scopeFields(input.scope),
+    freshness: "unknown",
+    sampleSufficiency: "inconclusive",
+    confidence: "inconclusive",
     source: "none",
     currency: input.currency,
     range: null,
     currentDailyAmount: null,
     recommendedDailyAmount: null,
     recommendationType: null,
-    sourceEndpoint: "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)",
+    evidence: {
+      sourceEndpoint: GOOGLE_BUDGET_ENDPOINT,
+      fetchedAt: input.fetchedAt,
+      optionCount: 0,
+      currentDailyAmount: null,
+      recommendedDailyAmount: null,
+      range: null,
+    },
+    proposedAction: {
+      type: "review_campaign",
+      description: "Do not change the campaign budget from this report. Verify provider budget evidence first.",
+    },
+    limitations: [reason, "No budget amount is inferred from campaign performance or AI output."],
+    sourceEndpoint: GOOGLE_BUDGET_ENDPOINT,
     fetchedAt: input.fetchedAt,
     reason,
     advisoryOnly: true,
@@ -154,14 +213,36 @@ export function buildGoogleCampaignBudgetGuidance(input: {
 
   return {
     status: "recommended",
+    state: "suggested",
     provider: "googleAds",
+    ...scopeFields(input.scope),
+    freshness: "fresh",
+    sampleSufficiency: "sufficient",
+    confidence: "provider_native",
     source: "google_ads_recommendation",
     currency: input.currency.toUpperCase(),
     range,
     currentDailyAmount,
     recommendedDailyAmount,
     recommendationType: recommendation.type,
-    sourceEndpoint: "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)",
+    evidence: {
+      sourceEndpoint: GOOGLE_BUDGET_ENDPOINT,
+      fetchedAt: input.fetchedAt,
+      optionCount: options.length,
+      currentDailyAmount,
+      recommendedDailyAmount,
+      range,
+    },
+    proposedAction: {
+      type: "review_campaign",
+      description: "Review the provider budget options in Google Ads. Do not apply a budget change until the current campaign and budget are revalidated and the advertiser explicitly approves it.",
+    },
+    limitations: [
+      "Google's underlying forecast sample and confidence score are not exposed in this report.",
+      "Provider budget options are estimates, not guaranteed performance outcomes.",
+      "This is scoped to a verified non-shared daily campaign budget and does not change the campaign.",
+    ],
+    sourceEndpoint: GOOGLE_BUDGET_ENDPOINT,
     fetchedAt: input.fetchedAt,
     reason: "This daily budget range comes from active Google Ads campaign-budget recommendation options. It is advisory only and has not changed the campaign budget.",
     advisoryOnly: true,
@@ -173,17 +254,37 @@ export function buildWithheldCampaignBudgetGuidance(
   currency: string | null,
   fetchedAt: string,
   reason: string,
+  scope?: CampaignBudgetGuidanceScope,
 ): CampaignBudgetGuidance {
+  const endpoint = provider === "googleAds" ? GOOGLE_BUDGET_ENDPOINT : null;
   return {
     status: "withheld",
+    state: "withheld",
     provider,
+    ...scopeFields(scope),
+    freshness: "unknown",
+    sampleSufficiency: "inconclusive",
+    confidence: "inconclusive",
     source: "none",
     currency,
     range: null,
     currentDailyAmount: null,
     recommendedDailyAmount: null,
     recommendationType: null,
-    sourceEndpoint: null,
+    evidence: {
+      sourceEndpoint: endpoint,
+      fetchedAt,
+      optionCount: 0,
+      currentDailyAmount: null,
+      recommendedDailyAmount: null,
+      range: null,
+    },
+    proposedAction: {
+      type: "review_campaign",
+      description: "Do not change the campaign budget from this report. Verify provider-native evidence first.",
+    },
+    limitations: [reason, "No budget amount is inferred from campaign performance or AI output."],
+    sourceEndpoint: endpoint,
     fetchedAt,
     reason,
     advisoryOnly: true,

@@ -24,7 +24,7 @@ export interface ProviderCampaignData {
   creationStatus: string;
   deliveryStatus: string;
   resources: unknown[];
-  /** Number of explicit user retries for the first missing Meta Ad Set. */
+  /** Total recovery retry requests; tracked for diagnostics and never capped. */
   recoveryRetryCount?: number;
   lastError?: string | null;
   lastErrorStatusCode?: number | null;

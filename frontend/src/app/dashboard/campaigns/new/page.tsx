@@ -19912,6 +19912,28 @@ function CampaignBuilder({
                   </div>
                 )}
 
+                {!["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "DEMAND_GEN"].includes(googleCampaignType) && (
+                  <div className="mt-5">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="DISPLAY"
+                      businessName={campaignName}
+                      finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
+                      headlines={
+                        googleSearchHeadlines
+                          ? googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)
+                          : pmaxHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)
+                      }
+                      descriptions={
+                        googleSearchDescriptions
+                          ? googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
+                          : pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
+                      }
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
+                  </div>
+                )}
+
                 {googleCampaignType === "SEARCH" && (
                   <div className="mt-5 space-y-4">
                     <div>
@@ -20022,6 +20044,18 @@ function CampaignBuilder({
 
                 {googleCampaignType === "PERFORMANCE_MAX" && (
                   <div className="mt-5 space-y-4">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="PERFORMANCE_MAX"
+                      businessName={pmaxBusinessName || campaignName}
+                      finalUrl={pmaxFinalUrl}
+                      headlines={pmaxHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={[
+                        ...pmaxLongHeadline.split("\n").map((item) => item.trim()).filter(Boolean),
+                        ...pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean),
+                      ]}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
                     <div>
                       <label className={labelClass}>Final URL *</label>
                       <input
@@ -20333,6 +20367,15 @@ function CampaignBuilder({
 
                 {googleCampaignType === "DISPLAY" && (
                   <div className="mt-5 space-y-4">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="DISPLAY"
+                      businessName={campaignName}
+                      finalUrl={googleDisplayFinalUrl}
+                      headlines={googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
                     <div>
                       <label className={labelClass}>Final URL *</label>
                       <input
@@ -20534,6 +20577,15 @@ function CampaignBuilder({
 
                 {googleCampaignType === "DEMAND_GEN" && (
                   <div className="mt-5 space-y-4">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="DISPLAY"
+                      businessName={campaignName}
+                      finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
+                      headlines={[googleDemandGenProductHeadline].filter(Boolean)}
+                      descriptions={[googleDemandGenProductDescription].filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
                     <div>
                       <label className={labelClass}>
                         Demand Gen Ad Format *

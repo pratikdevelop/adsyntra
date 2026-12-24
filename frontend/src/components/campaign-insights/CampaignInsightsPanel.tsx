@@ -318,7 +318,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               </Stack>
             </Box>
           ))}
-          {rows.length > 8 && <Typography variant="caption" color="text.secondary}>Showing the top 8 of {rows.length} returned {entityLabel.toLowerCase()}.</Typography>}
+          {rows.length > 8 && <Typography variant="caption" color="text.secondary">Showing the top 8 of {rows.length} returned {entityLabel.toLowerCase()}.</Typography>}
         </Stack>
       )}
     </Box>

@@ -47,6 +47,7 @@ import {
 } from "@mui/material";
 import { getCampaigns } from "@/lib/campaign-api";
 import CampaignInsightsPanel from "@/components/campaign-insights/CampaignInsightsPanel";
+import { NativeProviderPreview, ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import {
   CampaignRecord,
   CampaignApiResponse,
@@ -724,6 +725,8 @@ function PerformanceMaxAssetGroupAccordion({
   onExpand,
   onRetry,
   onLoadMore,
+  backendUrl,
+  getToken,
 }: {
   group: ChildRecord;
   expanded: boolean;
@@ -735,6 +738,8 @@ function PerformanceMaxAssetGroupAccordion({
   onExpand: (expanded: boolean) => void;
   onRetry: () => void;
   onLoadMore: () => void;
+  backendUrl: string;
+  getToken: () => Promise<string | null>;
 }) {
   const groupId = stringValue(group.id, group.resourceName) ?? "—";
   const groupName = stringValue(group.name) ?? `Asset group ${groupId}`;
@@ -794,6 +799,36 @@ function PerformanceMaxAssetGroupAccordion({
                 </Typography>
               ))}
             </Stack>
+          </Box>
+        )}
+        {loaded && assets.length > 0 && (
+          <Box sx={{ mb: 2.5, maxWidth: 720 }}>
+            <NativeProviderPreview
+              provider="googleAds"
+              backendUrl={backendUrl}
+              getToken={getToken}
+              resourceId={groupId}
+            />
+            <Box sx={{ mt: 1.5 }}>
+            <ProviderAdPreview
+              provider="googleAds"
+              format="PERFORMANCE_MAX"
+              businessName={groupName}
+              finalUrl={finalUrls[0] ? String(finalUrls[0]) : ""}
+              headlines={assets
+                .filter((asset) => /HEADLINE|TITLE/i.test(String(asset.fieldType ?? asset.field_type ?? "")))
+                .map((asset) => stringValue(asset.textContent))
+                .filter((value): value is string => Boolean(value))}
+              descriptions={assets
+                .filter((asset) => /DESCRIPTION|BODY/i.test(String(asset.fieldType ?? asset.field_type ?? "")))
+                .map((asset) => stringValue(asset.textContent))
+                .filter((value): value is string => Boolean(value))}
+              imageUrls={assets
+                .map((asset) => stringValue(asset.mediaUrl, asset.thumbnailUrl))
+                .filter((value): value is string => Boolean(value))}
+              callToAction={assets.map((asset) => stringValue(asset.callToAction)).find((value): value is string => Boolean(value))}
+            />
+            </Box>
           </Box>
         )}
         <Stack direction="row" spacing={1} sx={{ mb: 1.5, alignItems: "center" }}>
@@ -1372,6 +1407,8 @@ export default function CampaignDetailPage() {
                       }}
                       onRetry={() => void loadAssetGroupAssets(group)}
                       onLoadMore={() => void loadAssetGroupAssets(group, assetsNext[key] ?? undefined)}
+                      backendUrl={backendUrl}
+                      getToken={getToken}
                     />
                   );
                 }
@@ -1592,32 +1629,72 @@ export default function CampaignDetailPage() {
                                       minWidth: 0,
                                       p: 1.5,
                                       borderRadius: 3,
-                                      color: "#f8fafc",
-                                      backgroundImage:
-                                        "radial-gradient(circle at 15% 10%, rgba(59,130,246,0.22), transparent 42%), linear-gradient(145deg, #0b1220, #111827)",
-                                      border: "1px solid rgba(255,255,255,.06)",
+                                      bgcolor: "#ffffff",
+                                      border: "1px solid",
+                                      borderColor: "divider",
                                     }}
                                   >
                                     <Stack direction="row" sx={{ mb: 1.25, justifyContent: "space-between", alignItems: "center" }}>
                                       <Typography
                                         variant="overline"
-                                        sx={{ color: "#cbd5e1", fontWeight: 800, letterSpacing: ".14em", fontSize: 11 }}
+                                        sx={{ color: "text.secondary", fontWeight: 800, letterSpacing: ".14em", fontSize: 11 }}
                                       >
                                         CREATIVE PREVIEW
                                       </Typography>
                                       <Chip
                                         size="small"
-                                        label={hasMedia ? "Media attached" : "No preview URL"}
+                                        label={hasMedia ? "Media attached" : "Copy preview"}
                                         sx={{
-                                          color: "#e2e8f0",
-                                          bgcolor: "rgba(255,255,255,.08)",
-                                          border: "1px solid rgba(255,255,255,.12)",
+                                          color: "text.secondary",
+                                          bgcolor: "action.hover",
+                                          border: "1px solid",
+                                          borderColor: "divider",
                                           fontSize: 11,
                                         }}
                                       />
                                     </Stack>
 
-                                    {hasMedia ? (
+                                    {campaign.provider === "metaAds" ? (
+                                      <>
+                                        <NativeProviderPreview
+                                          provider="metaAds"
+                                          backendUrl={backendUrl}
+                                          getToken={getToken}
+                                          resourceId={adId}
+                                          metaFormat="MOBILE_FEED_STANDARD"
+                                        />
+                                        <Box sx={{ mt: 1.5 }}>
+                                          <ProviderAdPreview
+                                            provider="metaAds"
+                                            pageName={campaign.name}
+                                            primaryText={creative.body}
+                                            headline={creative.headline}
+                                            description={creative.description || ""}
+                                            callToAction={creative.callToAction || ""}
+                                            destinationUrl={creative.destination || ""}
+                                            imageUrl={creative.images[0]?.url}
+                                          />
+                                        </Box>
+                                      </>
+                                    ) : (
+                                      <ProviderAdPreview
+                                        provider="googleAds"
+                                        format={
+                                          isPerformanceMax
+                                            ? "PERFORMANCE_MAX"
+                                            : /SEARCH/i.test(String(campaign.campaignType ?? ""))
+                                              ? "SEARCH"
+                                              : "DISPLAY"
+                                        }
+                                        businessName={campaign.name}
+                                        finalUrl={creative.destination || ""}
+                                        headlines={[creative.headline]}
+                                        descriptions={[creative.body, creative.description || ""].filter(Boolean)}
+                                        imageUrls={creative.images.map((image) => image.url)}
+                                        callToAction={creative.callToAction || ""}
+                                      />
+                                    )}
+                                    {false ? (
                                       <Stack spacing={1.25}>
                                         {creative.images.length > 0 && (
                                           <div
@@ -1723,35 +1800,9 @@ export default function CampaignDetailPage() {
                                         ))}
                                       </Stack>
                                     ) : (
-                                      <Box sx={{ minHeight: 220, display: "grid", placeItems: "center", textAlign: "center", px: 2 }}>
-                                        <Box>
-                                          <Box
-                                            sx={{
-                                              mx: "auto",
-                                              mb: 1,
-                                              width: 44,
-                                              height: 44,
-                                              borderRadius: 2,
-                                              display: "grid",
-                                              placeItems: "center",
-                                              bgcolor: "rgba(255,255,255,.06)",
-                                              border: "1px solid rgba(255,255,255,.10)",
-                                              color: "#94a3b8",
-                                            }}
-                                          >
-                                            <ImageRoundedIcon />
-                                          </Box>
-                                          <Typography fontWeight={750} sx={{ color: "#f8fafc" }}>
-                                            No renderable media URL
-                                          </Typography>
-                                          <Typography
-                                            variant="caption"
-                                            sx={{ color: "#94a3b8", display: "block", mt: 0.5 }}
-                                          >
-                                            The provider returned creative references or text fields. See asset references below.
-                                          </Typography>
-                                        </Box>
-                                      </Box>
+                                      <Typography variant="caption" sx={{ color: "#94a3b8", display: "block", textAlign: "center", py: 2 }}>
+                                        Copy preview shown above. No linked media URL was returned.
+                                      </Typography>
                                     )}
                                   </Box>
 

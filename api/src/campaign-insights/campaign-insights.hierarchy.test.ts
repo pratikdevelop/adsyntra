@@ -53,8 +53,37 @@ test("creates evidence-based creative and efficiency recommendations for weak en
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    scope: {
+      accountId: "1234567890",
+      campaignId: "campaign-1",
+      reportingPeriod: {
+        since: "2026-12-01",
+        until: "2026-12-07",
+        timezone: "Asia/Kolkata",
+        currency: "INR",
+        attributionSetting: null,
+        source: {
+          endpoint: "Google Ads API GoogleAdsService.Search",
+          metricLevel: "campaign",
+          apiVersion: "v26",
+          attributionReportTime: null,
+        },
+        freshness: "fresh",
+        fetchedAt: "2026-12-08T00:00:00.000Z",
+      },
+    },
   });
-  assert.ok(result.recommendations.some((item) => item.category === "creative" && item.metric === "ctr"));
+  const creativeRecommendation = result.recommendations.find((item) => item.category === "creative" && item.metric === "ctr");
+  assert.ok(creativeRecommendation);
+  assert.equal(creativeRecommendation.provider, "googleAds");
+  assert.equal(creativeRecommendation.accountId, "1234567890");
+  assert.equal(creativeRecommendation.campaignId, "campaign-1");
+  assert.equal(creativeRecommendation.status, "suggested");
+  assert.equal(creativeRecommendation.sampleSufficiency, "sufficient");
+  assert.equal(creativeRecommendation.proposedAction.type, "review_creative");
+  assert.equal(creativeRecommendation.evidence[0]?.metric, "ctr");
+  assert.equal(creativeRecommendation.reportingPeriod?.since, "2026-12-01");
+  assert.ok(creativeRecommendation.sourceEndpoint?.includes("Google Ads"));
   assert.ok(result.recommendations.some((item) => item.category === "efficiency" && item.metric === "cpa"));
   assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
 });

@@ -67,7 +67,6 @@ import {
     getMetaAdsCreationContext,
     getMetaAdsBillingCapabilities,
     MetaAdsCampaignCreationError,
-    isRetryableMetaAdSetFailure,
     type CreateMetaAdsCampaignBundleInput,
     type CreateMetaAdsAdCreativeInput,
     type CreateMetaAdsAdSetInput,
@@ -6281,16 +6280,8 @@ router.get(
             const hasAdSet = hasResource("adset");
             const hasCreative = hasResource("creative");
             const hasCampaign = Boolean(meta.providerCampaignId?.trim()) || hasResource("campaign");
-            // Resource inventory identifies the next missing step even when the
-            // persisted provider error is generic or contains an opaque stack trace.
-            const retryableMissingAdSet = isRetryableMetaAdSetFailure(
-                meta.creationStatus,
-                meta.lastError,
-                meta.providerCampaignId,
-                hasAdSet,
-            );
             const failedStep = /during\s+creative/i.test(lastError) || (!lastError && hasAdSet && !hasCreative) ? "Ad Creative"
-                : /during\s+ad set/i.test(lastError) || (hasCampaign && !hasAdSet && retryableMissingAdSet) ? "Ad Set"
+                : /during\s+ad set/i.test(lastError) || (hasCampaign && !hasAdSet) ? "Ad Set"
                 : /during\s+ad\b/i.test(lastError) ? "Ad"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
@@ -6306,55 +6297,36 @@ router.get(
                     optimizationGoal: adSet.optimization_goal,
                 })
                 : null;
-            // This exact ReferenceError occurs inside AdSyntra before the Meta
-            // Creative API request is sent. It is safe to retry only when the
-            // saved Campaign and Ad Set exist and no Creative or Ad is recorded.
-            const isKnownExistingPostInitializationFailure =
-                /cannot access ['"]?existingpostid['"]? before initialization/i.test(lastError) &&
-                hasCampaign &&
-                hasAdSet &&
-                !hasCreative &&
-                !hasResource("ad");
             const lastSyncedAtMillis = meta.lastSyncedAt
                 ? new Date(String(meta.lastSyncedAt)).getTime()
-                : Number.NaN;
-            const existingPostId = typeof creative.existingPostId === "string"
-                ? creative.existingPostId.trim()
-                : "";
-            const existingPostPageId = typeof creative.pageId === "string"
-                ? creative.pageId.trim()
-                : "";
-            const existingPostParts = existingPostId.match(/^(\d+)_(\d+)$/);
-            const isReusableExistingPagePost = Boolean(
-                existingPostParts &&
-                existingPostPageId &&
-                existingPostParts[1] === existingPostPageId
-            );
-            // Meta documents that creating a creative with an object_story_id
-            // already used by a creative in the same ad account returns that
-            // existing creative ID. This makes retrying this exact saved post
-            // safe after a timed-out local retry, provided no resource was
-            // recorded locally and the existing Campaign + Ad Set are intact.
-            const staleExistingPostCreativeRetry =
-                meta.creationStatus === "creative_retry_in_progress" &&
-                isReusableExistingPagePost &&
-                hasCampaign &&
-                hasAdSet &&
-                !hasCreative &&
-                !hasResource("ad") &&
+                : campaign.updatedAt instanceof Date
+                    ? campaign.updatedAt.getTime()
+                    : Number.NaN;
+            // Retry count is telemetry only. Resource inventory determines
+            // which missing resource is eligible for another attempt.
+            const staleAdSetRetry =
+                meta.creationStatus === "adset_retry_in_progress" &&
+                hasCampaign && !hasAdSet &&
                 Number.isFinite(lastSyncedAtMillis) &&
                 Date.now() - lastSyncedAtMillis >= 2 * 60 * 1000;
-            const safeExistingPostInitializationFailure =
-                meta.creationStatus === "needs_attention" &&
-                isKnownExistingPostInitializationFailure;
-            const humanMessage = staleExistingPostCreativeRetry
-                ? "The previous existing-Page-post Creative retry appears to have stalled. The Campaign and Ad Set are saved, and no Creative or Ad is recorded. Retry is available for this same published post."
-                : /objective is not defined/i.test(lastError)
-                ? "The Ad Set setup stopped because of an internal configuration error. The existing Meta campaign is saved; only the missing Ad Set needs to be created."
+            const staleCreativeRetry =
+                meta.creationStatus === "creative_retry_in_progress" &&
+                hasCampaign && hasAdSet && !hasCreative && !hasResource("ad") &&
+                Number.isFinite(lastSyncedAtMillis) &&
+                Date.now() - lastSyncedAtMillis >= 2 * 60 * 1000;
+            const retryableMissingAdSetNow =
+                failedStep === "Ad Set" && hasCampaign && !hasAdSet &&
+                (meta.creationStatus !== "adset_retry_in_progress" || staleAdSetRetry);
+            const retryableMissingCreativeNow =
+                failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
+                !hasCreative && !hasResource("ad") &&
+                (meta.creationStatus !== "creative_retry_in_progress" || staleCreativeRetry);
+            const humanMessage = staleCreativeRetry || staleAdSetRetry
+                ? "The previous retry appears to have stalled. The already-created Meta resources were preserved. You can retry the missing resource."
                 : failedStep === "Ad Set"
-                    ? "Meta created the campaign, but could not finish setting up its Ad Set. Review the settings below and retry only this Ad Set."
+                    ? "Meta created the campaign, but the Ad Set is missing. Review the settings below and retry only the Ad Set."
                     : failedStep === "Ad Creative"
-                        ? "The Meta campaign and Ad Set are already saved, but the Ad Creative is missing. Review the creative text and destination below; only the creative will be retried."
+                        ? "The Meta campaign and Ad Set are saved, but the Ad Creative is missing. Review the creative settings below and retry only the Creative."
                         : "This Meta campaign needs attention before its remaining setup can continue.";
             return res.json({
                 success: true,
@@ -6367,13 +6339,9 @@ router.get(
                     message: humanMessage,
                     retryCount,
                     retryLimit: null,
-                    retryAllowed: (
-                        (failedStep === "Ad Set" && retryableMissingAdSet) ||
-                        (failedStep === "Ad Creative" && (
-                            (meta.creationStatus === "partial" && !hasCreative && (/during\s+creative/i.test(lastError) || !lastError)) ||
-                            (safeExistingPostInitializationFailure || staleExistingPostCreativeRetry)
-                        ))
-                    ),
+                    // No retry-count or historical-error restriction. The missing
+                    // resource and current in-flight state are checked above.
+                    retryAllowed: retryableMissingAdSetNow || retryableMissingCreativeNow,
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
                         pageId: typeof creative.pageId === "string" ? creative.pageId : "",
@@ -6548,40 +6516,58 @@ router.post(
 
             const existingAdSet = resources.some((item: any) => {
                 if (!isRecord(item)) return false;
-
-                const resourceType = String(
-                    item[`resourceType`] ?? "",
-                ).toLowerCase();
-
-                const resourceId =
-                    item[`resourceId`] ?? item[`id`];
-
-                return (
-                    resourceType === "adset" ||
-                    resourceType === "ad_set"
-                ) && typeof resourceId === "string" &&
-                    resourceId.trim().length > 0;
+                const resourceType = String(item.resourceType ?? "")
+                    .replace(/[\s_-]/g, "")
+                    .toLowerCase();
+                const resourceId = item.resourceId ?? item.id;
+                return resourceType === "adset" &&
+                    typeof resourceId === "string" &&
+                    /^\d+$/.test(resourceId.trim());
             });
 
+            const adSetRetryStartedAt = metaProvider.lastSyncedAt
+                ? new Date(String(metaProvider.lastSyncedAt)).getTime()
+                : campaign.updatedAt instanceof Date
+                    ? campaign.updatedAt.getTime()
+                    : Number.NaN;
+            const staleAdSetRetryRequest =
+                metaProvider.creationStatus === "adset_retry_in_progress" &&
+                !existingAdSet &&
+                Number.isFinite(adSetRetryStartedAt) &&
+                Date.now() - adSetRetryStartedAt >= 2 * 60 * 1000;
+            if (staleAdSetRetryRequest) {
+                const recoveredAt = new Date();
+                const recovered = await CampaignModel.updateOne(
+                    {
+                        _id: campaignId,
+                        ownerUserId: userId,
+                        "providers.metaAds.creationStatus": "adset_retry_in_progress",
+                        "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt ?? null,
+                    },
+                    { $set: {
+                        "providers.metaAds.creationStatus": "partial",
+                        "providers.metaAds.lastError": "Previous Ad Set retry lease expired. No Ad Set resource was saved.",
+                        "providers.metaAds.lastSyncedAt": recoveredAt,
+                    } },
+                ).exec();
+                if (recovered.matchedCount === 1) {
+                    metaProvider.creationStatus = "partial";
+                    metaProvider.lastError = "Previous Ad Set retry lease expired. No Ad Set resource was saved.";
+                    metaProvider.lastSyncedAt = recoveredAt;
+                }
+            }
+            if (metaProvider.creationStatus === "adset_retry_in_progress") {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_ADSET_RETRY_ALREADY_IN_PROGRESS",
+                    message: "An Ad Set retry is still running. Refresh recovery after it finishes.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
             if (existingAdSet) {
                 return res.status(409).json({
                     success: false,
-                    message:
-                        "An Ad Set ID is already stored. Refusing to create another Ad Set.",
-                });
-            }
-
-            if (!isRetryableMetaAdSetFailure(
-                metaProvider.creationStatus,
-                metaProvider.lastError,
-                existingCampaignId,
-                existingAdSet,
-            )) {
-                return res.status(409).json({
-                    success: false,
-                    message:
-                        "Ad Set retry is allowed only when the saved Meta Campaign exists and its Ad Set is still missing, or when a known Ad Set failure was recorded.",
-                    creationStatus: metaProvider.creationStatus,
+                    message: "An Ad Set ID is already stored. Refusing to create another Ad Set.",
                 });
             }
 
@@ -6764,6 +6750,7 @@ router.post(
             // Claim the retry before contacting Meta.
             // This prevents a second simultaneous request from creating
             // another Ad Set for the same saved Campaign.
+            const adSetRetryClaimedAt = new Date();
             const retryClaim = await CampaignModel.updateOne(
                 {
                     _id: campaignId,
@@ -6773,7 +6760,10 @@ router.post(
                 },
                 {
                     $inc: { "providers.metaAds.recoveryRetryCount": 1 },
-                    $set: { "providers.metaAds.creationStatus": "adset_retry_in_progress" },
+                    $set: {
+                        "providers.metaAds.creationStatus": "adset_retry_in_progress",
+                        "providers.metaAds.lastSyncedAt": adSetRetryClaimedAt,
+                    },
                 },
             ).exec();
             if (retryClaim.matchedCount !== 1) {
@@ -7079,113 +7069,54 @@ router.post(
                         .toLowerCase();
                     return acceptedTypes.includes(type);
                 });
-            let lastCreativeRetryError = String(metaProvider.lastError ?? "");
-            const isKnownPreProviderReferenceError =
-                /cannot access ['"]?existingpostid['"]? before initialization/i.test(lastCreativeRetryError) &&
-                !hasStoredResourceType(["creative"]) &&
-                !hasStoredResourceType(["ad"]);
-            const retryConfigurationCandidate = isRecord(metaProvider.configuration)
-                ? metaProvider.configuration
-                : {};
-            const retryAdConfigurationCandidate = isRecord(retryConfigurationCandidate.ad)
-                ? retryConfigurationCandidate.ad
-                : {};
-            const retryCreativeConfigurationCandidate = isRecord(retryConfigurationCandidate.creative)
-                ? retryConfigurationCandidate.creative
-                : isRecord(retryAdConfigurationCandidate.creativeDraft)
-                    ? retryAdConfigurationCandidate.creativeDraft
-                    : {};
-            const storedExistingPostId = typeof retryCreativeConfigurationCandidate.existingPostId === "string"
-                ? retryCreativeConfigurationCandidate.existingPostId.trim()
-                : "";
-            const storedExistingPageId = typeof retryCreativeConfigurationCandidate.pageId === "string"
-                ? retryCreativeConfigurationCandidate.pageId.trim()
-                : "";
-            const storedExistingPostParts = storedExistingPostId.match(/^(\d+)_(\d+)$/);
-            const reusableStoredExistingPost = Boolean(
-                storedExistingPostParts &&
-                storedExistingPageId &&
-                storedExistingPostParts[1] === storedExistingPageId
-            );
-            const hasStoredAdSetId = resources.some((item: unknown) => {
+            const creativeRetryStartMillis = metaProvider.lastSyncedAt
+                ? new Date(String(metaProvider.lastSyncedAt)).getTime()
+                : campaign.updatedAt instanceof Date
+                    ? campaign.updatedAt.getTime()
+                    : Number.NaN;
+            const storedAdSetExists = resources.some((item: unknown) => {
                 if (!isRecord(item)) return false;
                 const type = String(item.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase();
                 const id = item.resourceId ?? item.id;
                 return type === "adset" && typeof id === "string" && /^\d+$/.test(id.trim());
             });
-            const lastSyncMillis = metaProvider.lastSyncedAt
-                ? new Date(String(metaProvider.lastSyncedAt)).getTime()
-                : Number.NaN;
-            // Meta returns the existing creative ID when the same object_story_id
-            // is submitted again. Only use this recovery path for a stale lease
-            // with a valid saved Page post, Campaign and Ad Set, and no locally
-            // recorded Creative or Ad. Fresh in-progress requests remain locked.
-            const staleExistingPostCreativeRetry =
+            const staleCreativeRetryRequest =
                 metaProvider.creationStatus === "creative_retry_in_progress" &&
-                reusableStoredExistingPost &&
                 typeof metaProvider.providerCampaignId === "string" &&
                 /^\d+$/.test(metaProvider.providerCampaignId.trim()) &&
-                hasStoredAdSetId &&
+                storedAdSetExists &&
                 !hasStoredResourceType(["creative"]) &&
                 !hasStoredResourceType(["ad"]) &&
-                Number.isFinite(lastSyncMillis) &&
-                Date.now() - lastSyncMillis >= 2 * 60 * 1000;
-
-            if (staleExistingPostCreativeRetry) {
-                const staleRetryMessage = "Meta Ads setup partially completed. Creation failed during Creative retry: The previous retry lease expired without a locally saved Creative ID. The same existing Page post can be retried safely.";
+                Number.isFinite(creativeRetryStartMillis) &&
+                Date.now() - creativeRetryStartMillis >= 2 * 60 * 1000;
+            if (staleCreativeRetryRequest) {
                 const recoveredAt = new Date();
+                const staleRetryMessage = "Previous Creative retry lease expired. No Creative or Ad resource was saved.";
                 const recovered = await CampaignModel.updateOne(
                     {
                         _id: campaignId,
                         ownerUserId: userId,
                         "providers.metaAds.creationStatus": "creative_retry_in_progress",
-                        "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt,
-                        "providers.metaAds.lastError": metaProvider.lastError ?? null,
-                        "providers.metaAds.recoveryRetryCount": metaProvider.recoveryRetryCount ?? 0,
+                        "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt ?? null,
                     },
-                    {
-                        $set: {
-                            "providers.metaAds.creationStatus": "partial",
-                            "providers.metaAds.lastError": staleRetryMessage,
-                            "providers.metaAds.lastSyncedAt": recoveredAt,
-                        },
-                    },
+                    { $set: {
+                        "providers.metaAds.creationStatus": "partial",
+                        "providers.metaAds.lastError": staleRetryMessage,
+                        "providers.metaAds.lastSyncedAt": recoveredAt,
+                    } },
                 ).exec();
-
                 if (recovered.matchedCount === 1) {
                     metaProvider.creationStatus = "partial";
                     metaProvider.lastError = staleRetryMessage;
                     metaProvider.lastSyncedAt = recoveredAt;
-                    lastCreativeRetryError = staleRetryMessage;
                 }
             }
-
             if (metaProvider.creationStatus === "creative_retry_in_progress") {
                 return res.status(409).json({
                     success: false,
                     errorCode: "META_CREATIVE_RETRY_ALREADY_IN_PROGRESS",
-                    message: "A Meta Creative retry is already in progress. Refresh the campaign recovery status before starting another retry.",
+                    message: "A Creative retry is still running. Refresh recovery after it finishes.",
                     creationStatus: metaProvider.creationStatus,
-                });
-            }
-
-            const knownPreflightCreativeFailure =
-                metaProvider.creationStatus === "needs_attention" &&
-                isKnownPreProviderReferenceError;
-            const retryablePartialCreativeFailure =
-                metaProvider.creationStatus === "partial" &&
-                (!lastCreativeRetryError || /during\s+creative/i.test(lastCreativeRetryError));
-
-            // The known existingPostId ReferenceError happens before the
-            // provider request. Permit only that exact failure as a recovery
-            // exception; stored Creative/Ad checks below remain mandatory.
-            if (!retryablePartialCreativeFailure && !knownPreflightCreativeFailure) {
-                return res.status(409).json({
-                    success: false,
-                    message:
-                        "Creative retry is allowed only after a confirmed Creative failure or the known pre-provider existingPostId initialization error.",
-                    creationStatus: metaProvider.creationStatus,
-                    lastError: metaProvider.lastError ?? null,
                 });
             }
 

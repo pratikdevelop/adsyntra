@@ -430,6 +430,7 @@ async function loadHierarchyRows(
   adSets: JsonRecord[];
   ads: JsonRecord[];
   assetGroups: JsonRecord[];
+  assetGroupPartial: boolean;
   partial: boolean;
   limitations: string[];
 }> {
@@ -437,6 +438,7 @@ async function loadHierarchyRows(
   let adSets: JsonRecord[] = [];
   let ads: JsonRecord[] = [];
   let assetGroups: JsonRecord[] = [];
+  let assetGroupPartial = false;
   let partial = false;
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
@@ -461,9 +463,9 @@ async function loadHierarchyRows(
     }
     if (assetGroupResult.status === "fulfilled") {
       assetGroups = assetGroupResult.value.rows;
-      partial ||= assetGroupResult.value.partial;
+      assetGroupPartial = assetGroupResult.value.partial;
     } else {
-      partial = true;
+      assetGroupPartial = true;
       limitations.push("Google Ads asset-group data is unavailable: " + (assetGroupResult.reason instanceof Error ? assetGroupResult.reason.message : "provider request failed."));
     }
   } else {
@@ -487,7 +489,7 @@ async function loadHierarchyRows(
       limitations.push("Meta individual-ad data is unavailable: " + (adResult.reason instanceof Error ? adResult.reason.message : "provider request failed."));
     }
   }
-  return { adSets, ads, assetGroups, partial, limitations };
+  return { adSets, ads, assetGroups, assetGroupPartial, partial, limitations };
 }
 
 async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange) {
@@ -510,8 +512,8 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     previousAdRows: previousHierarchy.ads,
     currentAssetGroupRows: currentHierarchy.assetGroups,
     previousAssetGroupRows: previousHierarchy.assetGroups,
-    currentPartial: current.partial || currentHierarchy.partial,
-    previousPartial: previous.partial || previousHierarchy.partial,
+    currentPartial: current.partial || currentHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((current.objective ?? "").toUpperCase()) && currentHierarchy.assetGroupPartial),
+    previousPartial: previous.partial || previousHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial),
     limitations: [...currentHierarchy.limitations, ...previousHierarchy.limitations],
   });
   return { ...analysis, hierarchy };

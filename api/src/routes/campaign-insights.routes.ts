@@ -900,7 +900,6 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
   const segments = buildCampaignInsightSegmentAnalysis({
     provider,
     campaignMetrics: current.metrics,
-    previousCampaignMetrics: previous.metrics,
     currentSources: currentSegmentResult,
     previousSources: previousSegmentResult,
   });

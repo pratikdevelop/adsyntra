@@ -329,10 +329,22 @@ async function loadSnapshot(
   let aggregate: JsonRecord | null = null;
   let aggregateError: string | null = null;
   let attributionSetting: string | null = null;
+  let source: CampaignInsightSnapshot["period"]["source"] = {
+    endpoint: "",
+    metricLevel: "campaign",
+    apiVersion: "",
+    attributionReportTime: null,
+  };
   const limitations: string[] = [];
 
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    source = {
+      endpoint: "Google Ads API GoogleAdsService.Search",
+      metricLevel: "campaign",
+      apiVersion: context.apiVersion,
+      attributionReportTime: null,
+    };
     const result = await fetchGoogleRows(context, campaignId, range);
     rows = result.rows;
     campaign = result.campaign ?? {};
@@ -342,6 +354,12 @@ async function loadSnapshot(
     limitations.push("Google Ads conversion attribution can vary by conversion action; action-level attribution settings are not resolved in this campaign report.");
   } else {
     const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
+    source = {
+      endpoint: "Meta Marketing API campaign Insights",
+      metricLevel: "campaign",
+      apiVersion: context.apiVersion,
+      attributionReportTime: "conversion",
+    };
     const result = await fetchMetaRows(context, campaignId, range);
     rows = result.rows;
     campaign = result.campaign;
@@ -364,7 +382,15 @@ async function loadSnapshot(
     campaignName,
     objective: stringValue(campaign.objective ?? campaign.advertisingChannelType),
     metrics: buildMetrics(rows, provider, aggregate),
-    period: { ...range, timezone, currency, attributionSetting, fetchedAt },
+    period: {
+      ...range,
+      timezone,
+      currency,
+      attributionSetting,
+      source,
+      freshness: partial ? "partial" : "fresh",
+      fetchedAt,
+    },
     partial,
     limitations: [
       ...limitations,

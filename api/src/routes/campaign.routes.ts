@@ -6306,6 +6306,16 @@ router.get(
                     optimizationGoal: adSet.optimization_goal,
                 })
                 : null;
+            // This exact ReferenceError occurs inside AdSyntra before the Meta
+            // Creative API request is sent. It is safe to retry only when the
+            // saved Campaign and Ad Set exist and no Creative or Ad is recorded.
+            const safeExistingPostInitializationFailure =
+                meta.creationStatus === "needs_attention" &&
+                /cannot access ['"]?existingpostid['"]? before initialization/i.test(lastError) &&
+                hasCampaign &&
+                hasAdSet &&
+                !hasCreative &&
+                !hasResource("ad");
             const humanMessage = /objective is not defined/i.test(lastError)
                 ? "The Ad Set setup stopped because of an internal configuration error. The existing Meta campaign is saved; only the missing Ad Set needs to be created."
                 : failedStep === "Ad Set"
@@ -6326,7 +6336,10 @@ router.get(
                     retryLimit: null,
                     retryAllowed: (
                         (failedStep === "Ad Set" && retryableMissingAdSet) ||
-                        (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
+                        (failedStep === "Ad Creative" && (
+                            (meta.creationStatus === "partial" && !hasCreative && (/during\s+creative/i.test(lastError) || !lastError)) ||
+                            safeExistingPostInitializationFailure
+                        ))
                     ),
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
@@ -7033,25 +7046,39 @@ router.post(
                 return res.status(403).json({ success: false, message: liveCreationBlockReason });
             }
 
-            // Allow a failed Creative retry, or the next missing Creative
-            // immediately after a successful Ad Set recovery. The resource
-            // existence checks below still prevent duplicate creation.
-            if (
-                metaProvider.creationStatus !== "partial" ||
-                (Boolean(metaProvider.lastError) && !metaProvider.lastError?.toLowerCase().includes("during creative"))
-            ) {
+            const resources = Array.isArray(metaProvider.resources)
+                ? metaProvider.resources
+                : [];
+            const hasStoredResourceType = (acceptedTypes: string[]): boolean =>
+                resources.some((item: unknown) => {
+                    if (!isRecord(item)) return false;
+                    const type = String(item.resourceType ?? "")
+                        .replace(/[\s_-]/g, "")
+                        .toLowerCase();
+                    return acceptedTypes.includes(type);
+                });
+            const lastCreativeRetryError = String(metaProvider.lastError ?? "");
+            const knownPreflightCreativeFailure =
+                metaProvider.creationStatus === "needs_attention" &&
+                /cannot access ['"]?existingpostid['"]? before initialization/i.test(lastCreativeRetryError) &&
+                !hasStoredResourceType(["creative"]) &&
+                !hasStoredResourceType(["ad"]);
+            const retryablePartialCreativeFailure =
+                metaProvider.creationStatus === "partial" &&
+                (!lastCreativeRetryError || /during\s+creative/i.test(lastCreativeRetryError));
+
+            // The known existingPostId ReferenceError happens before the
+            // provider request. Permit only that exact failure as a recovery
+            // exception; stored Creative/Ad checks below remain mandatory.
+            if (!retryablePartialCreativeFailure && !knownPreflightCreativeFailure) {
                 return res.status(409).json({
                     success: false,
                     message:
-                        "Creative retry is allowed only after a partial Meta execution failed during Creative creation.",
+                        "Creative retry is allowed only after a confirmed Creative failure or the known pre-provider existingPostId initialization error.",
                     creationStatus: metaProvider.creationStatus,
                     lastError: metaProvider.lastError ?? null,
                 });
             }
-
-            const resources = Array.isArray(metaProvider.resources)
-                ? metaProvider.resources
-                : [];
 
             // Read previously created Meta resource IDs.
             const getResourceId = (

@@ -316,11 +316,13 @@ function field(
   options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen" | "source">> = {},
 ): ProviderDraftField {
   const emptyValue = value === null || (Array.isArray(value) && value.length === 0);
-  const source = options.source ??
-    (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
-    requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
-    emptyValue ? "NONE" :
-    requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" : "SYSTEM_DEFAULT");
+  const source = emptyValue && options.source === "AI_BLUEPRINT"
+    ? "NONE"
+    : options.source ??
+      (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
+      requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
+      emptyValue ? "NONE" :
+      requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" : "SYSTEM_DEFAULT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
     ? path === "assetGroups[0].headlines"
       ? fitPmaxHeadline(value, options.constraints.maxLength)

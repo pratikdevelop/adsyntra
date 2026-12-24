@@ -90,6 +90,18 @@ test("rejects comparisons across accounts, currencies, timezones, attribution or
   ), /must not overlap/);
 });
 
+test("attribution changes preserve non-conversion findings but withhold CPA and ROAS recommendations", () => {
+  const current = snapshot({
+    metrics: { ...snapshot().metrics, ctr: 4.5, cpa: 100, roas: 2 },
+    period: { ...period("2026-12-08", "2026-12-14"), attributionSetting: "different-account-setting" },
+  });
+  const result = analyzeCampaignPerformance(current, snapshot());
+  assert.equal(result.findings.some((item) => item.title.includes("Click-through rate")), true);
+  assert.equal(result.recommendations.some((item) => item.category === "efficiency"), false);
+  assert.equal(result.coverage.complete, false);
+  assert.match(result.coverage.reasons.join(" "), /Attribution settings differ/);
+});
+
 test("partial provider data prevents recommendations and marks report coverage incomplete", () => {
   const current = snapshot({
     partial: true,

@@ -61,8 +61,8 @@ export function buildGoogleCampaignBudgetRecommendationQuery(budgetResourceName:
   return [
     "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign_budget, recommendation.dismissed, recommendation.campaign_budget_recommendation.current_budget_amount_micros, recommendation.campaign_budget_recommendation.recommended_budget_amount_micros, recommendation.campaign_budget_recommendation.budget_options.budget_amount_micros",
     "FROM recommendation",
-    "WHERE recommendation.campaign_budget = '" + budgetResourceName + "' AND recommendation.dismissed = FALSE",
-    "AND recommendation.type IN ('CAMPAIGN_BUDGET', 'FORECASTING_CAMPAIGN_BUDGET', 'MARGINAL_ROI_CAMPAIGN_BUDGET', 'MOVE_UNUSED_BUDGET')",
+    "WHERE recommendation.campaign_budget = '" + budgetResourceName + "'",
+    "LIMIT 100",
   ].join(" ");
 }
 

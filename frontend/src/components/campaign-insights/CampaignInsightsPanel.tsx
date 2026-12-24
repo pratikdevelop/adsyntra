@@ -608,7 +608,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
             {narrative && (
               <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
-                <Typography variant="subtitle2" fontWeight={800}>AI summary</Typography>
+                <Typography variant="subtitle2" fontWeight={800}>Evidence-backed report summary</Typography>
                 <Typography variant="body2">{narrative.executiveSummary}</Typography>
               </Alert>
             )}

@@ -508,6 +508,8 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     previousAdSetRows: previousHierarchy.adSets,
     currentAdRows: currentHierarchy.ads,
     previousAdRows: previousHierarchy.ads,
+    currentAssetGroupRows: currentHierarchy.assetGroups,
+    previousAssetGroupRows: previousHierarchy.assetGroups,
     currentPartial: current.partial || currentHierarchy.partial,
     previousPartial: previous.partial || previousHierarchy.partial,
     limitations: [...currentHierarchy.limitations, ...previousHierarchy.limitations],

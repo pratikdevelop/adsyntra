@@ -26,8 +26,6 @@ export interface CampaignInsightMetrics {
   cpc: number | null;
   conversions: number | null;
   conversionValue: number | null;
-  /** Percent, not ratio. */
-  ctr: number | null;
   /** Same account currency as spend. */
   cpa: number | null;
   /** Conversion value divided by spend; currency cancels only within this account. */

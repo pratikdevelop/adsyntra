@@ -21,6 +21,7 @@ import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 
 type ProviderKey = "googleAds" | "metaAds";
 type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMonth" | "lastMonth" | "custom";
+type DemoScenario = "performance" | "zeroDelivery";
 
 interface Metrics {
   spend: number | null;
@@ -188,6 +189,318 @@ const RANGE_OPTIONS: Array<{ value: RangeKey; label: string }> = [
   { value: "lastMonth", label: "Last month" },
   { value: "custom", label: "Custom range" },
 ];
+
+
+function addUtcDays(value: string, amount: number): string {
+  const date = new Date(value + "T00:00:00.000Z");
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
+}
+
+function demoDayCount(since: string, until: string): number {
+  const start = new Date(since + "T00:00:00.000Z").getTime();
+  const end = new Date(until + "T00:00:00.000Z").getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return Math.min(92, Math.round((end - start) / 86_400_000) + 1);
+}
+
+function rounded(value: number, digits = 2): number {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function makeDemoMetrics(
+  provider: ProviderKey,
+  values: { spend: number; impressions: number; clicks: number; conversions: number; conversionValue: number },
+): Metrics {
+  const spend = rounded(values.spend);
+  const impressions = Math.round(values.impressions);
+  const clicks = Math.round(values.clicks);
+  const conversions = Math.round(values.conversions);
+  const conversionValue = rounded(values.conversionValue);
+  return {
+    spend,
+    impressions,
+    reach: provider === "metaAds" ? (impressions > 0 ? Math.round(impressions / 1.55) : 0) : null,
+    frequency: provider === "metaAds" && impressions > 0 ? 1.55 : null,
+    clicks,
+    linkClicks: provider === "metaAds" ? Math.round(clicks * 0.78) : null,
+    ctr: impressions > 0 ? rounded((clicks / impressions) * 100, 2) : null,
+    cpm: impressions > 0 ? rounded((spend / impressions) * 1000) : null,
+    cpc: clicks > 0 ? rounded(spend / clicks) : null,
+    conversions,
+    conversionValue,
+    cpa: conversions > 0 ? rounded(spend / conversions) : null,
+    roas: spend > 0 ? rounded(conversionValue / spend, 2) : null,
+  };
+}
+
+function buildDemoTrend(
+  provider: ProviderKey,
+  since: string,
+  count: number,
+  scenario: DemoScenario,
+  scale: number,
+): TrendPoint[] {
+  return Array.from({ length: count }, (_, index) => {
+    const date = addUtcDays(since, index);
+    const pattern = 0.84 + ((index * 5) % 7) * 0.045;
+    const activity = scenario === "zeroDelivery" ? 0 : pattern * scale;
+    const spend = rounded(480 * activity);
+    const impressions = Math.round(4_800 * activity);
+    const clicks = Math.round(140 * activity);
+    const conversions = Math.round(3 * activity);
+    const conversionValue = rounded(conversions * 1_450);
+    return {
+      date,
+      metrics: makeDemoMetrics(provider, { spend, impressions, clicks, conversions, conversionValue }),
+    };
+  });
+}
+
+function totalDemoTrend(provider: ProviderKey, points: TrendPoint[]): Metrics {
+  const totals = points.reduce(
+    (result, point) => ({
+      spend: result.spend + (point.metrics.spend ?? 0),
+      impressions: result.impressions + (point.metrics.impressions ?? 0),
+      clicks: result.clicks + (point.metrics.clicks ?? 0),
+      conversions: result.conversions + (point.metrics.conversions ?? 0),
+      conversionValue: result.conversionValue + (point.metrics.conversionValue ?? 0),
+    }),
+    { spend: 0, impressions: 0, clicks: 0, conversions: 0, conversionValue: 0 },
+  );
+  return makeDemoMetrics(provider, totals);
+}
+
+function scaleDemoMetrics(provider: ProviderKey, metrics: Metrics, share: number): Metrics {
+  return makeDemoMetrics(provider, {
+    spend: (metrics.spend ?? 0) * share,
+    impressions: (metrics.impressions ?? 0) * share,
+    clicks: (metrics.clicks ?? 0) * share,
+    conversions: (metrics.conversions ?? 0) * share,
+    conversionValue: (metrics.conversionValue ?? 0) * share,
+  });
+}
+
+function demoMetricChange(current: number | null, previous: number | null): number | null {
+  if (current === null || previous === null || previous === 0) return null;
+  return rounded(((current - previous) / Math.abs(previous)) * 100, 1);
+}
+
+function makeDemoPeriod(provider: ProviderKey, since: string, until: string, fetchedAt: string): Period {
+  return {
+    since,
+    until,
+    timezone: "Asia/Calcutta",
+    currency: "INR",
+    attributionSetting: "Synthetic demo setting",
+    source: {
+      endpoint: "Local demo fixture — no provider API request",
+      metricLevel: "campaign",
+      apiVersion: "DEMO",
+      attributionReportTime: provider === "metaAds" ? "conversion" : null,
+    },
+    freshness: "fresh",
+    fetchedAt,
+  };
+}
+
+function makeDemoEntity(
+  provider: ProviderKey,
+  id: string,
+  name: string,
+  level: "adSet" | "ad" | "assetGroup",
+  current: Metrics,
+  previous: Metrics,
+  share: number,
+  rank: number,
+): EntityPerformanceRow {
+  const metrics = scaleDemoMetrics(provider, current, share);
+  const previousMetrics = scaleDemoMetrics(provider, previous, share);
+  return {
+    id,
+    name,
+    level,
+    metrics,
+    previousMetrics,
+    changes: {
+      spend: demoMetricChange(metrics.spend, previousMetrics.spend),
+      impressions: demoMetricChange(metrics.impressions, previousMetrics.impressions),
+      clicks: demoMetricChange(metrics.clicks, previousMetrics.clicks),
+      ctr: demoMetricChange(metrics.ctr, previousMetrics.ctr),
+      conversions: demoMetricChange(metrics.conversions, previousMetrics.conversions),
+      conversionValue: demoMetricChange(metrics.conversionValue, previousMetrics.conversionValue),
+    },
+    rank,
+    isBest: rank === 1,
+  };
+}
+
+function makeDemoSegmentBreakdown(
+  provider: ProviderKey,
+  category: SegmentBreakdown["category"],
+  labels: string[],
+  current: Metrics,
+  previous: Metrics,
+  scenario: DemoScenario,
+): SegmentBreakdown {
+  const shares = labels.length === 2 ? [0.64, 0.36] : labels.length === 3 ? [0.46, 0.34, 0.2] : [0.3, 0.26, 0.2, 0.14, 0.1];
+  const rows: SegmentPerformanceRow[] = labels.map((label, index) => {
+    const share = shares[index] ?? 1 / Math.max(1, labels.length);
+    const metrics = scaleDemoMetrics(provider, current, share);
+    const previousMetrics = scaleDemoMetrics(provider, previous, share);
+    return {
+      id: `demo-${category}-${index + 1}`,
+      dimension: category,
+      label,
+      metrics,
+      previousMetrics,
+      changes: {
+        spend: demoMetricChange(metrics.spend, previousMetrics.spend),
+        impressions: demoMetricChange(metrics.impressions, previousMetrics.impressions),
+        clicks: demoMetricChange(metrics.clicks, previousMetrics.clicks),
+        ctr: demoMetricChange(metrics.ctr, previousMetrics.ctr),
+        conversions: demoMetricChange(metrics.conversions, previousMetrics.conversions),
+        conversionValue: demoMetricChange(metrics.conversionValue, previousMetrics.conversionValue),
+      },
+      contribution: {
+        spend: (current.spend ?? 0) > 0 ? rounded(share * 100, 1) : null,
+        impressions: (current.impressions ?? 0) > 0 ? rounded(share * 100, 1) : null,
+        clicks: (current.clicks ?? 0) > 0 ? rounded(share * 100, 1) : null,
+        conversions: (current.conversions ?? 0) > 0 ? rounded(share * 100, 1) : null,
+      },
+      rank: index + 1,
+      isBest: index === 0 && (current.spend ?? 0) > 0,
+      sampleStatus: scenario === "zeroDelivery" ? "low" : "sufficient",
+    };
+  });
+  const unsupported = provider === "metaAds" && category === "keyword";
+  return {
+    category,
+    status: unsupported ? "unsupported" : rows.length > 0 ? "available" : "empty",
+    rankingMetric: "clicks",
+    rankingLabel: "Clicks",
+    rows: unsupported ? [] : rows,
+    bestSegment: !unsupported && rows.length > 0 ? rows[0] ?? null : null,
+    sourceEndpoints: [provider === "googleAds" ? "Google Ads demo fixture" : "Meta Ads demo fixture"],
+    limitations: unsupported
+      ? ["Meta Ads does not provide a standard targeted-keyword performance breakdown."]
+      : scenario === "zeroDelivery" && rows.length > 0
+        ? ["This sample intentionally contains zero activity to exercise low-sample handling."]
+        : [],
+    partial: false,
+    advisoryOnly: true,
+  };
+}
+
+function createCampaignInsightsDemoReport(
+  provider: ProviderKey,
+  dates: { since: string; until: string },
+  scenario: DemoScenario,
+): Report | null {
+  const count = demoDayCount(dates.since, dates.until);
+  if (!count) return null;
+  const previousSince = addUtcDays(dates.since, -count);
+  const previousUntil = addUtcDays(dates.since, -1);
+  const fetchedAt = new Date().toISOString();
+  const currentTrend = buildDemoTrend(provider, dates.since, count, scenario, 1);
+  const previousTrend = buildDemoTrend(provider, previousSince, count, scenario, 0.78);
+  const currentMetrics = totalDemoTrend(provider, currentTrend);
+  const previousMetrics = totalDemoTrend(provider, previousTrend);
+  const performanceSample = scenario === "performance";
+
+  const groupRows = performanceSample ? [
+    makeDemoEntity(provider, "demo-group-1", provider === "googleAds" ? "High-intent Search" : "Website visitors", "adSet", currentMetrics, previousMetrics, 0.64, 1),
+    makeDemoEntity(provider, "demo-group-2", provider === "googleAds" ? "Product discovery" : "Broad prospecting", "adSet", currentMetrics, previousMetrics, 0.36, 2),
+  ] : [];
+  const adRows = performanceSample ? [
+    makeDemoEntity(provider, "demo-ad-1", "Responsive ad — product benefits", "ad", currentMetrics, previousMetrics, 0.58, 1),
+    makeDemoEntity(provider, "demo-ad-2", "Responsive ad — seasonal offer", "ad", currentMetrics, previousMetrics, 0.42, 2),
+  ] : [];
+
+  const segmentItems = provider === "googleAds" ? {
+    placement: performanceSample ? ["Google Search", "Search Partners"] : [],
+    audience: ["Age 18–24", "Age 25–34", "Age 35–44", "Female", "Male"],
+    device: performanceSample ? ["Mobile", "Desktop"] : [],
+    keyword: ["home decor (broad)", "minimalist furniture (phrase)"],
+  } : {
+    placement: performanceSample ? ["Instagram Feed", "Facebook Feed", "Instagram Stories"] : [],
+    audience: ["Age 25–34", "Age 35–44", "Female", "Male"],
+    device: performanceSample ? ["Mobile", "Desktop"] : [],
+    keyword: [],
+  };
+
+  const findings: Finding[] = performanceSample ? [{
+    id: "demo-finding-conversion-growth",
+    category: "performance_change",
+    title: "Conversions improved in the sample period",
+    summary: "The demo dataset records higher conversion volume and conversion value than the equal-length comparison period. This is a UI example, not a real campaign result.",
+    priority: "medium",
+    confidence: "moderate",
+    limitation: "Synthetic sample data; no provider account was queried.",
+  }] : [];
+  const recommendations: Recommendation[] = performanceSample ? [{
+    id: "demo-recommendation-measure-quality",
+    title: "Review conversion quality before scaling",
+    rationale: "The synthetic sample shows positive conversion volume, but a live optimization decision would also require lead or purchase quality and verified attribution.",
+    priority: "medium",
+    proposedAction: {
+      type: "review_campaign",
+      description: "Compare provider-reported conversions with downstream qualified leads or completed purchases before changing budget.",
+    },
+    limitations: ["Demo recommendation only. No campaign settings are changed."],
+    advisoryOnly: true,
+  }] : [];
+
+  return {
+    current: {
+      metrics: currentMetrics,
+      period: makeDemoPeriod(provider, dates.since, dates.until, fetchedAt),
+      partial: false,
+      limitations: ["Synthetic demo data; it is not returned by Google Ads or Meta."],
+      trend: currentTrend,
+    },
+    previous: {
+      metrics: previousMetrics,
+      period: makeDemoPeriod(provider, previousSince, previousUntil, fetchedAt),
+      partial: false,
+      limitations: ["Synthetic comparison data."],
+      trend: previousTrend,
+    },
+    findings,
+    recommendations,
+    coverage: {
+      complete: true,
+      reasons: scenario === "zeroDelivery"
+        ? ["This demo scenario intentionally contains zero delivery and zero-valued segment samples."]
+        : [],
+    },
+    hierarchy: {
+      rankingMetric: "clicks",
+      rankingLabel: "Clicks",
+      adSets: groupRows,
+      ads: adRows,
+      assetGroups: [],
+      bestAdSet: groupRows[0] ?? null,
+      bestAd: adRows[0] ?? null,
+      bestAssetGroup: null,
+      recommendations: [],
+      limitations: performanceSample ? [] : ["The zero-delivery demo intentionally has no measurable ad or ad-group performance rows."],
+    },
+    segments: {
+      placement: makeDemoSegmentBreakdown(provider, "placement", segmentItems.placement, currentMetrics, previousMetrics, scenario),
+      audience: makeDemoSegmentBreakdown(provider, "audience", segmentItems.audience, currentMetrics, previousMetrics, scenario),
+      device: makeDemoSegmentBreakdown(provider, "device", segmentItems.device, currentMetrics, previousMetrics, scenario),
+      keyword: makeDemoSegmentBreakdown(provider, "keyword", segmentItems.keyword, currentMetrics, previousMetrics, scenario),
+    },
+    budgetGuidance: {
+      status: "withheld",
+      range: null,
+      advisoryOnly: true,
+      reason: "Demo reports never generate a live budget amount. Real budget guidance requires verified account history and provider-native budget evidence.",
+    },
+  };
+}
 
 function dateKey(date: Date): string {
   const year = date.getFullYear();
@@ -360,12 +673,18 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [demoScenario, setDemoScenario] = useState<DemoScenario>("performance");
   const requestSequence = useRef(0);
 
   const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
   const validDates = /^\d{4}-\d{2}-\d{2}$/.test(dates.since)
     && /^\d{4}-\d{2}-\d{2}$/.test(dates.until)
     && dates.since <= dates.until;
+  const demoReport = useMemo(
+    () => createCampaignInsightsDemoReport(provider, dates, demoScenario),
+    [provider, dates.since, dates.until, demoScenario],
+  );
 
   const requestReport = useCallback(async () => {
     const requestId = ++requestSequence.current;
@@ -402,11 +721,36 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   }, [backendUrl, campaignId, dates, provider, validDates]);
 
   useEffect(() => {
-    void requestReport();
-  }, [requestReport]);
+    if (!isDemoMode) void requestReport();
+  }, [requestReport, isDemoMode]);
+
+  useEffect(() => {
+    if (!isDemoMode) return;
+    requestSequence.current += 1;
+    setLoading(false);
+    setAnalyzing(false);
+    setError(null);
+    setNarrative(null);
+    setReport(validDates ? demoReport : null);
+  }, [demoReport, isDemoMode, validDates]);
+
+  const toggleDemoMode = () => {
+    requestSequence.current += 1;
+    setLoading(false);
+    setAnalyzing(false);
+    setError(null);
+    setNarrative(null);
+    if (isDemoMode) {
+      setReport(null);
+      setIsDemoMode(false);
+      return;
+    }
+    setIsDemoMode(true);
+    setReport(validDates ? demoReport : null);
+  };
 
   const explainWithAi = async () => {
-    if (!validDates || analyzing) return;
+    if (isDemoMode || !validDates || analyzing) return;
     const requestId = ++requestSequence.current;
     setAnalyzing(true);
     setError(null);
@@ -445,7 +789,9 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     <Box sx={{ mt: 1.5 }}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
         <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
-        <Chip size="small" variant="outlined" label={breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No rows returned"} />
+        <Chip size="small" variant="outlined" label={isDemoMode
+          ? breakdown.status === "available" ? "Sample rows" : breakdown.status === "partial" ? "Partial sample" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No sample rows"
+          : breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No rows returned"} />
       </Stack>
       {breakdown.rows.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -455,7 +801,9 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               ? "The provider could not return this breakdown for the selected period."
               : googleHasNoDelivery
                 ? "Campaign totals confirm 0 spend, 0 impressions and 0 clicks. Google Ads omits all-zero rows from segmented reports, so no delivery is recorded for this segment in the selected period."
-                : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
+                : isDemoMode
+                  ? "The selected demo scenario intentionally has no sample rows for this dimension."
+                  : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
         </Typography>
       ) : (
         <Stack spacing={1} sx={{ mt: 1 }}>
@@ -564,11 +912,12 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { xs: "stretch", md: "center" } }}>
           <Box>
             <Typography variant="h6" fontWeight={800}>Campaign performance & AI insights</Typography>
-            <Typography variant="body2" color="text.secondary">{campaignName} · Provider-reported data and an equal-length previous-period comparison.</Typography>
+            <Typography variant="body2" color="text.secondary">{isDemoMode ? `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} sample report · synthetic data` : `${campaignName} · Provider-reported data and an equal-length previous-period comparison.`}</Typography>
           </Box>
-          <Stack direction="row" spacing={1}>
-            <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates} sx={{ textTransform: "none" }}>Refresh</Button>
-            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+            <Button size="small" variant={isDemoMode ? "contained" : "outlined"} color={isDemoMode ? "info" : "primary"} onClick={toggleDemoMode} disabled={!isDemoMode && !validDates} sx={{ textTransform: "none" }}>{isDemoMode ? "Exit demo" : "Preview demo data"}</Button>
+            <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates || isDemoMode} sx={{ textTransform: "none" }}>Refresh</Button>
+            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report || isDemoMode} sx={{ textTransform: "none" }}>{isDemoMode ? "AI analysis disabled in demo" : analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
           </Stack>
         </Stack>
 
@@ -576,6 +925,12 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
           <TextField select size="small" label="Reporting period" value={range} onChange={(event) => setRange(event.target.value as RangeKey)} sx={{ minWidth: 170 }}>
             {RANGE_OPTIONS.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
           </TextField>
+          {isDemoMode && (
+            <TextField select size="small" label="Demo scenario" value={demoScenario} onChange={(event) => setDemoScenario(event.target.value as DemoScenario)} sx={{ minWidth: 190 }}>
+              <MenuItem value="performance">Performance activity</MenuItem>
+              <MenuItem value="zeroDelivery">Zero delivery</MenuItem>
+            </TextField>
+          )}
           {range === "custom" && (
             <>
               <TextField size="small" type="date" label="From" value={customSince} onChange={(event) => setCustomSince(event.target.value)} InputLabelProps={{ shrink: true }} />
@@ -585,6 +940,11 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
           <Typography variant="caption" color="text.secondary">{report?.current.period.since ?? dates.since} – {report?.current.period.until ?? dates.until}</Typography>
         </Stack>
 
+        {isDemoMode && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            <strong>DEMO DATA ONLY.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} scenario is synthetic and generated locally. It does not call Google Ads or Meta, does not update campaign data, and cannot be sent to AI analysis. Campaign metrics outside this insights panel remain unchanged.
+          </Alert>
+        )}
         {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
         {loading && !report && <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}><CircularProgress size={26} /></Box>}
@@ -595,13 +955,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", mb: 1.5 }}>
               <Chip size="small" label={report.current.period.currency ?? "Currency unavailable"} variant="outlined" />
               <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
-              <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
-              {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
-              <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
-              <Chip size="small" color="warning" label="Preliminary — awaiting real-world validation" />
+              {isDemoMode ? (
+                <Chip size="small" color="info" label="Demo dataset" />
+              ) : (
+                <>
+                  <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
+                  {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
+                  <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
+                  <Chip size="small" color="warning" label="Preliminary — awaiting real-world validation" />
+                </>
+              )}
             </Stack>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-              Fetched {new Date(report.current.period.fetchedAt).toLocaleString()} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
+              {isDemoMode ? "Sample data generated locally" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()}`} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
             </Typography>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 1.25 }}>
               {metrics.map((metric) => (

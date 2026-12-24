@@ -25,10 +25,15 @@ type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMont
 interface Metrics {
   spend: number | null;
   impressions: number | null;
+  reach: number | null;
+  frequency: number | null;
   clicks: number | null;
+  linkClicks: number | null;
+  ctr: number | null;
+  cpm: number | null;
+  cpc: number | null;
   conversions: number | null;
   conversionValue: number | null;
-  ctr: number | null;
   cpa: number | null;
   roas: number | null;
 }
@@ -131,7 +136,7 @@ function formatMoney(value: number | null, currency: string | null): string {
   }
 }
 function metricValue(key: keyof Metrics, metrics: Metrics, currency: string | null): string {
-  if (key === "spend" || key === "cpa" || key === "conversionValue") return formatMoney(metrics[key], currency);
+  if (key === "spend" || key === "cpm" || key === "cpc" || key === "cpa" || key === "conversionValue") return formatMoney(metrics[key], currency);
   if (key === "ctr") return metrics.ctr === null ? "—" : `${formatNumber(metrics.ctr)}%`;
   if (key === "roas") return metrics.roas === null ? "—" : `${formatNumber(metrics.roas)}x`;
   return formatNumber(metrics[key]);
@@ -219,8 +224,13 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const metrics: Array<{ key: keyof Metrics; label: string }> = [
     { key: "spend", label: "Spend" },
     { key: "impressions", label: "Impressions" },
+    { key: "reach", label: "Reach" },
+    { key: "frequency", label: "Frequency" },
     { key: "clicks", label: "Clicks" },
+    { key: "linkClicks", label: "Link clicks" },
     { key: "ctr", label: "CTR" },
+    { key: "cpm", label: "CPM" },
+    { key: "cpc", label: "CPC" },
     { key: "conversions", label: "Conversions" },
     { key: "cpa", label: "Cost per conversion" },
     { key: "conversionValue", label: "Conversion value" },

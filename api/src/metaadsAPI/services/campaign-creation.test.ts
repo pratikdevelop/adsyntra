@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   createMetaAdsAdCreative,
   normalizeMetaCarouselCards,
+  isRetryableMetaAdSetFailure,
   MetaAdsCampaignCreationError,
 } from "./campaign-creation.js";
 
@@ -65,6 +66,47 @@ test("Meta Carousel rejects insecure URLs, missing hashes and overlong headlines
   );
 });
 
+test("Existing Facebook Page post mode accepts PageID_PostID without requiring new creative copy or media", async () => {
+  const result = await createMetaAdsAdCreative(
+    {} as never,
+    {
+      name: "Existing Page post creative",
+      pageId: "1524303760757602",
+      existingPostId: "1524303760757602_1234567890",
+      format: "SINGLE_IMAGE",
+      destinationType: "WEBSITE",
+      primaryText: "",
+      headline: "",
+      callToAction: "SHOP_NOW",
+      validateOnly: true,
+    },
+  );
+  assert.equal(result.validateOnly, true);
+  assert.equal(result.creativeId, null);
+});
+
+test("Existing Facebook Page post mode rejects posts from another Page", async () => {
+  await assert.rejects(
+    createMetaAdsAdCreative(
+      {} as never,
+      {
+        name: "Wrong Page post",
+        pageId: "1524303760757602",
+        existingPostId: "999999999_1234567890",
+        format: "SINGLE_IMAGE",
+        destinationType: "WEBSITE",
+        primaryText: "",
+        headline: "",
+        callToAction: "SHOP_NOW",
+        validateOnly: true,
+      },
+    ),
+    (error: unknown) =>
+      error instanceof MetaAdsCampaignCreationError &&
+      /does not belong to the selected Facebook Page/.test(error.message),
+  );
+});
+
 test("Meta Carousel rejects non-Website destinations before provider creation", async () => {
   await assert.rejects(
     createMetaAdsAdCreative(
@@ -87,4 +129,18 @@ test("Meta Carousel rejects unsupported destination values", async () => {
       error instanceof MetaAdsCampaignCreationError &&
       /supports WEBSITE, INSTANT_FORM, MESSAGING and APP_STORE/.test(error.message),
   );
+});
+
+test("Meta Ad Set retry allows the known pre-request objective ReferenceError only", () => {
+  const known = "Meta Ads setup partially completed. Creation failed during Ad Set: objective is not defined";
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", known), true);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "objective is not defined"), true);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "ReferenceError: objective is not defined"), true);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "ReferenceError: objective is not defined at createMetaAdsAdSet (campaign-creation.ts:2980:5)"), true);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Ad Set: socket timeout"), false);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Creation failed during Ad Set: provider rejected request"), true);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", "1234567890", false), true);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", "1234567890", true), false);
+  assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", null, false), false);
+  assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Creative: objective is not defined"), false);
 });

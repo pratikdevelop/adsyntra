@@ -46,6 +46,7 @@ import {
   Typography,
 } from "@mui/material";
 import { getCampaigns } from "@/lib/campaign-api";
+import CampaignInsightsPanel from "@/components/campaign-insights/CampaignInsightsPanel";
 import {
   CampaignRecord,
   CampaignApiResponse,
@@ -1225,6 +1226,13 @@ export default function CampaignDetailPage() {
           <MetricCard label="Conversion value" value={formatCurrency(metrics.conversionValue ?? metrics.conversions_value, currency)} icon={<PaidRoundedIcon fontSize="small" />} accent="emerald" />
           <MetricCard label="ROAS" value={numberValue(metrics.roas) === null ? "—" : `${formatNumber(metrics.roas)}x`} icon={<SpeedRoundedIcon fontSize="small" />} accent="violet" />
         </div>
+
+        <CampaignInsightsPanel
+          provider={campaign.provider}
+          campaignId={campaign.id}
+          campaignName={campaign.name}
+          backendUrl={backendUrl}
+        />
 
         {/* Campaign settings */}
         <Card variant="outlined" sx={{ borderRadius: 3 }}>

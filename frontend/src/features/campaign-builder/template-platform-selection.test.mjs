@@ -4,7 +4,7 @@ import { CAMPAIGN_STARTER_TEMPLATES as allStarters } from "../../../../api/src/c
 const starters = allStarters.filter(item => item.lifecycleStatus === "ACTIVE");
 import * as personalizers from "../campaign-template-picker/campaign-template-personalization.ts";
 import { prepareTemplateHandoff, resolveCampaignTemplate } from "../campaign-template-picker/campaign-template-handoff.ts";
-import { alternativeStarters, selectTemplatePlatforms, templatePrefill } from "./template-platform-selection.ts";
+import { alternativeStarters, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "./template-platform-selection.ts";
 
 const google = "googleAds";
 const meta = "metaAds";
@@ -159,4 +159,75 @@ test("flat copy and provider settings cannot leak into an added manual branch", 
   assert.equal(metaOnly.metaDestinationType, "APP");
   assert.equal(googleOnly.pmax.targetingSuggestions.recommendationOnly, true);
   assert.equal(googleOnly.pmax.businessName, "[Brand Name]");
+});
+
+test("saved AI draft prefill keeps confirmed provider targeting and account bindings editable", () => {
+  const values = {
+    providers: "googleAds,metaAds",
+    googleDraftAccountId: "123-456-7890",
+    googleLocationSuggestions: "Mumbai",
+    googleAudienceSuggestions: "home buyers",
+    googleLanguageSuggestions: "English",
+    googleGeoTargetResources: "geoTargetConstants/21167",
+    googleExcludedGeoTargetResources: "geoTargetConstants/21168",
+    googleLanguageResourceNames: "languageConstants/1000",
+    pmaxAudienceResourceNames: "customers/1234567890/audiences/42",
+    metaDraftAccountId: "987654321",
+    metaLocationSuggestions: "Indore",
+    metaExcludedLocationSuggestions: "Ujjain",
+    metaAudienceSuggestions: "local shoppers",
+    metaLanguageSuggestions: "Hindi",
+    metaCountry: "US",
+    metaRegion: "123",
+    metaCity: "456",
+    metaZip: "94103",
+    metaExcludedCountry: "CA",
+    metaExcludedRegion: "321",
+    metaExcludedCity: "654",
+    metaExcludedZip: "90210",
+    metaLocaleResourceIds: "29\n1000",
+    metaAgeMin: "25",
+    metaAgeMax: "54",
+    metaGender: "WOMEN",
+    metaCustomConversionId: "123456789",
+  };
+  const prefill = templatePrefill(restore(dual, "", values));
+
+  assert.equal(prefill.googleDraftAccountId, values.googleDraftAccountId);
+  assert.equal(prefill.googleLocationSuggestions, values.googleLocationSuggestions);
+  assert.equal(prefill.googleAudienceSuggestions, values.googleAudienceSuggestions);
+  assert.equal(prefill.googleLanguageSuggestions, values.googleLanguageSuggestions);
+  assert.equal(prefill.googleGeoTargetResources, values.googleGeoTargetResources);
+  assert.equal(prefill.googleExcludedGeoTargetResources, values.googleExcludedGeoTargetResources);
+  assert.equal(prefill.googleLanguageResourceNames, values.googleLanguageResourceNames);
+  assert.equal(prefill.googlePmaxAudienceResourceNames, values.pmaxAudienceResourceNames);
+  assert.equal(prefill.metaDraftAccountId, values.metaDraftAccountId);
+  assert.equal(prefill.metaLocationSuggestions, values.metaLocationSuggestions);
+  assert.equal(prefill.metaExcludedLocationSuggestions, values.metaExcludedLocationSuggestions);
+  assert.equal(prefill.metaAudienceSuggestions, values.metaAudienceSuggestions);
+  assert.equal(prefill.metaLanguageSuggestions, values.metaLanguageSuggestions);
+  assert.equal(prefill.metaCountries, values.metaCountry);
+  assert.equal(prefill.metaRegionKeys, values.metaRegion);
+  assert.equal(prefill.metaCityKeys, values.metaCity);
+  assert.equal(prefill.metaZipKeys, values.metaZip);
+  assert.equal(prefill.metaExcludedCountries, values.metaExcludedCountry);
+  assert.equal(prefill.metaExcludedRegionKeys, values.metaExcludedRegion);
+  assert.equal(prefill.metaExcludedCityKeys, values.metaExcludedCity);
+  assert.equal(prefill.metaExcludedZipKeys, values.metaExcludedZip);
+  assert.equal(prefill.metaLocaleResourceIds, values.metaLocaleResourceIds);
+  assert.equal(prefill.metaAgeMin, values.metaAgeMin);
+  assert.equal(prefill.metaAgeMax, values.metaAgeMax);
+  assert.equal(prefill.metaGender, values.metaGender);
+  assert.equal(prefill.metaCustomConversionId, values.metaCustomConversionId);
+});
+
+test("saved Google keyword prefill falls back to AI themes only when executable keywords are empty", () => {
+  assert.deepEqual(
+    resolveSavedGoogleKeywordPrefill([], ["modern furniture", " Minimalist decor ", "modern furniture"]),
+    ["modern furniture", "Minimalist decor"],
+  );
+  assert.deepEqual(
+    resolveSavedGoogleKeywordPrefill("custom keyword\\nsecond keyword", ["AI theme"]),
+    ["custom keyword", "second keyword"],
+  );
 });

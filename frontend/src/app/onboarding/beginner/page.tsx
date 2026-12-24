@@ -100,7 +100,6 @@ export default function BeginnerOnboardingPage() {
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const [businessName, setBusinessName] = useState("");
   const [industry, setIndustry] = useState("");
@@ -257,7 +256,6 @@ setProvidersManuallySelected(savedProviders.length > 0);
   const saveAndContinue = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-    setNotice("");
 
     if (!runId) {
       setError("Your onboarding session is missing. Return to the welcome screen and start again.");
@@ -351,16 +349,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
         }),
       });
 
-      // Mark the saved run as ready for provider connectivity before routing
-      // to the next step. Previously the AI page performed this transition.
-      await authenticatedApiRequest(
-        `/api/onboarding/runs/${encodeURIComponent(runId)}/advance-to-connections`,
-        token,
-        { method: "POST", body: JSON.stringify({}) },
-      );
-
-      setNotice("Your business profile is saved. Next, connect your advertising platforms.");
-      router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
+      router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -387,7 +376,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
           <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
             ← Change onboarding path
           </Link>
-          <span className="text-xs font-semibold text-slate-500">Step 1 of 3 · Business profile</span>
+          <span className="text-xs font-semibold text-slate-500">Business profile</span>
         </div>
 
         <header className="mb-8">
@@ -399,8 +388,6 @@ setProvidersManuallySelected(savedProviders.length > 0);
         </header>
 
         {error && <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-        {notice && <div role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
-
         <form onSubmit={saveAndContinue} className="space-y-7">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
             <div className="mb-5">
@@ -565,8 +552,8 @@ setProvidersManuallySelected(savedProviders.length > 0);
               <Field label="Preferred campaign target locations" hint="Separate locations with commas or new lines. These are campaign preferences, not your registered address.">
                 <textarea rows={3} maxLength={2000} value={targetLocationsText} onChange={(event) => setTargetLocationsText(event.target.value)} className={inputClass} placeholder="e.g. Indore, Ujjain, Bhopal" />
               </Field>
-              <Field label="Preferred ad languages" hint="Enter languages your intended customers use, for example English, Hindi or Marathi. These are targeting preferences, not inferred from your country.">
-                <input maxLength={960} value={preferredLanguagesText} onChange={(event) => setPreferredLanguagesText(event.target.value)} className={inputClass} placeholder="e.g. English, Hindi" />
+              <Field label="Preferred ad languages" hint="Optional languages you want ads to use. This is separate from your business country and does not activate language targeting.">
+                <textarea rows={2} maxLength={960} value={preferredLanguagesText} onChange={(event) => setPreferredLanguagesText(event.target.value)} className={inputClass} placeholder="e.g. English, Hindi" />
               </Field>
               <Field label="Landing page URL" hint="Optional. Use the page you want people to visit from an ad.">
                 <input type="url" maxLength={2048} value={landingPageUrl} onChange={(event) => setLandingPageUrl(event.target.value)} className={inputClass} placeholder="https://example.com/offer" />

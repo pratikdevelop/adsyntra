@@ -297,7 +297,7 @@ export default function AiCreativeStudio({
 }: Props) {
   const { getToken } = useAuth();
   const [creative, setCreative] = useState<AiCampaignCreativeDraft | undefined>(initialCreative);
-  const [generating, setGenerating] = useState(!initialCreative && initialGeneration?.status === "GENERATING");
+  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [imageSrc, setImageSrc] = useState("");
   const [imageError, setImageError] = useState("");
@@ -311,7 +311,6 @@ export default function AiCreativeStudio({
   const [selectedCampaignImageAssetId, setSelectedCampaignImageAssetId] = useState(
     initialCreative?.campaignImageAssets?.[0]?.assetId ?? initialCreative?.googleImageAssets?.[0]?.assetId ?? initialCreative?.imageAssetId ?? "",
   );
-  const initialRequestStarted = useRef(false);
   const mountedRef = useRef(false);
   const onDraftUpdatedRef = useRef(onDraftUpdated);
 
@@ -362,15 +361,6 @@ export default function AiCreativeStudio({
       if (mountedRef.current) setGenerating(false);
     }
   }, [getToken, runId]);
-
-  useEffect(() => {
-    if (initialRequestStarted.current || initialCreative || initialGeneration?.status === "FAILED") return;
-    initialRequestStarted.current = true;
-    // Do not cancel the result handler on a parent render. The parent can
-    // re-render while templates or account context load; the server generation
-    // continues and its saved result must still reach this component.
-    void generateCreative();
-  }, [generateCreative, initialCreative, initialGeneration?.status]);
 
   const rateLimitFailure = /Groq copy generation failed \(429\)/i.test(
     error || initialGeneration?.lastError || "",

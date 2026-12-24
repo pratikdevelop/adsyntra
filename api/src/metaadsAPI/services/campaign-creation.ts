@@ -232,6 +232,27 @@ export class MetaAdsCampaignCreationError extends Error {
   }
 }
 
+export function isRetryableMetaAdSetFailure(
+  creationStatus: string | null | undefined,
+  lastError: string | null | undefined,
+  existingCampaignId?: string | null,
+  hasAdSet?: boolean,
+): boolean {
+  const message = String(lastError ?? "");
+  if (creationStatus === "partial") {
+    if (/during ad set/i.test(message)) return true;
+    // A saved Meta Campaign with no saved Ad Set is an unambiguous missing
+    // resource. Never infer this when the resource inventory is unavailable.
+    return Boolean(existingCampaignId?.trim()) && hasAdSet === false;
+  }
+  const knownInitialReferenceError =
+    /\bobjective is not defined\b/i.test(message);
+  return creationStatus === "needs_attention" && (
+    /during ad set:\s*objective is not defined\b/i.test(message) ||
+    knownInitialReferenceError
+  );
+}
+
 function toMetaMinorCurrencyUnits(amount: number, currency: string): string {
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new MetaAdsCampaignCreationError(
@@ -2980,7 +3001,7 @@ export async function createMetaAdsAdSet(
     provider: "metaAds",
     apiVersion: context.apiVersion,
     mode: input.validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
-    objective,
+    objective: input.campaignObjective,
     optimizationGoal,
     billingEvent,
     destinationType: objectiveValidation.destinationType ?? null,
@@ -3194,6 +3215,31 @@ export async function createMetaAdsAdCreative(
       400,
     );
   }
+  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page Post ID must be a string when supplied explicitly.",
+      400,
+    );
+  }
+  const normalizedExistingPagePostId = typeof input.existingPostId === "string"
+    ? input.existingPostId.trim()
+    : "";
+
+  if (normalizedExistingPagePostId) {
+    const postMatch = /^(\d+)_(\d+)$/.exec(normalizedExistingPagePostId);
+    if (!postMatch) {
+      throw new MetaAdsCampaignCreationError(
+        "Existing post ID must use the PageID_PostID format.",
+        400,
+      );
+    }
+    if (postMatch[1] !== pageId) {
+      throw new MetaAdsCampaignCreationError(
+        "Existing post does not belong to the selected Facebook Page.",
+        400,
+      );
+    }
+  }
 
   // 3. Validate optional Instagram Actor ID
   const instagramActorId = input.instagramActorId?.trim();
@@ -3201,6 +3247,13 @@ export async function createMetaAdsAdCreative(
   if (instagramActorId && !/^\d+$/.test(instagramActorId)) {
     throw new MetaAdsCampaignCreationError(
       "Instagram Actor ID must be numeric.",
+      400,
+    );
+  }
+
+  if (normalizedExistingPagePostId && (creativeFormat !== "SINGLE_IMAGE" || destinationType !== "WEBSITE")) {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page-post mode currently supports Single Image format with a Website destination.",
       400,
     );
   }
@@ -3246,7 +3299,7 @@ export async function createMetaAdsAdCreative(
       app_destination_page_id: pageId,
       ...(whatsappNumber && { whatsapp_number: whatsappNumber }),
     };
-    if (existingPostId) {
+    if (normalizedExistingPagePostId) {
       throw new MetaAdsCampaignCreationError("Messaging ads must use a new Single Image or Single Video creative; existing Page-post mode is not supported.", 400);
     }
   }
@@ -3256,25 +3309,15 @@ export async function createMetaAdsAdCreative(
   const headline = input.headline?.trim();
   const description = input.description?.trim();
 
-  if (!primaryText || !headline) {
+  if (!normalizedExistingPagePostId && (!primaryText || !headline)) {
     throw new MetaAdsCampaignCreationError(
-      "Primary text and headline are required.",
+      "Primary text and headline are required when creating a new Page post creative.",
       400,
     );
   }
 
-  // 5. Validate image and destination.
-  // Existing Page-post mode is available only when a caller explicitly
-  // supplies an existingPostId. Never silently substitute a demo Page Post.
-  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
-    throw new MetaAdsCampaignCreationError(
-      "Existing Page Post ID must be a string when supplied explicitly.",
-      400,
-    );
-  }
-  const existingPostId = typeof input.existingPostId === "string"
-    ? input.existingPostId.trim()
-    : "";
+  // Existing Page-post mode is explicit opt-in. The selected post supplies
+  // its own copy, media, destination and CTA through object_story_id.
   const normalizedCarouselCards = creativeFormat === "CAROUSEL"
     ? normalizeMetaCarouselCards(input.carouselCards)
     : undefined;
@@ -3285,21 +3328,21 @@ export async function createMetaAdsAdCreative(
   let videoThumbnailUrl: string | undefined;
   let destinationUrl: string | undefined;
 
-  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CAROUSEL" || creativeFormat === "CATALOG_TEMPLATE") && existingPostId) {
+  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CAROUSEL" || creativeFormat === "CATALOG_TEMPLATE") && normalizedExistingPagePostId) {
     throw new MetaAdsCampaignCreationError(
       "Existing Page-post mode cannot be combined with a new Single Video creative.",
       400,
     );
   }
 
-  if (["INSTANT_FORM", "APP_STORE"].includes(destinationType) && existingPostId) {
+  if (["INSTANT_FORM", "APP_STORE"].includes(destinationType) && normalizedExistingPagePostId) {
     throw new MetaAdsCampaignCreationError(
       "Instant Form and App Install ads must use a new destination-specific Ad Creative; existing Page-post mode is not supported.",
       400,
     );
   }
 
-  if (!existingPostId) {
+  if (!normalizedExistingPagePostId) {
     const validationOnlyMode = input.validateOnly ?? true;
     if (creativeFormat === "CATALOG_TEMPLATE") {
       destinationUrl = validateMetaHttpsUrl(input.destinationUrl, "Catalog website destination URL");
@@ -3428,9 +3471,9 @@ export async function createMetaAdsAdCreative(
     form.set("product_set_id", suppliedProductSetId!);
   }
 
-  if (existingPostId) {
+  if (normalizedExistingPagePostId) {
     // Existing Page post creative
-    const match = /^(\d+)_(\d+)$/.exec(existingPostId);
+    const match = /^(\d+)_(\d+)$/.exec(normalizedExistingPagePostId);
 
     if (!match) {
       throw new MetaAdsCampaignCreationError(
@@ -3446,7 +3489,7 @@ export async function createMetaAdsAdCreative(
       );
     }
 
-    form.set("object_story_id", existingPostId);
+    form.set("object_story_id", normalizedExistingPagePostId);
 
     console.info("[META CREATIVE REQUEST]", {
       provider: "metaAds",

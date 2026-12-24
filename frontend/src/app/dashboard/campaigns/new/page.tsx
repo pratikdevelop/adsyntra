@@ -118,9 +118,11 @@ import {
   resolveOnboardingCampaignAssets,
   shouldRunDefaultCampaignAssetSelection,
 } from "@/features/campaign-builder/onboarding-asset-handoff";
-import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
+import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
+import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
+import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
   CampaignStarterTemplate,
   CampaignTemplateProvider,
@@ -608,6 +610,47 @@ async function requestMetaPageLookup(
     );
   }
 
+  return payload;
+}
+
+type MetaPagePostResource = {
+  id: string;
+  message: string;
+  permalinkUrl: string | null;
+  createdTime: string | null;
+  pictureUrl: string | null;
+};
+
+type MetaPagePostLookupResponse = {
+  success: boolean;
+  message?: string;
+  pageId?: string;
+  posts?: MetaPagePostResource[];
+  pagination?: {
+    hasNextPage?: boolean;
+    nextCursor?: string | null;
+  };
+};
+
+async function requestMetaPagePostsLookup(
+  getToken: () => Promise<string | null>,
+  pageId: string,
+  after?: string,
+): Promise<MetaPagePostLookupResponse> {
+  const token = await getToken();
+  if (!token) throw new Error("Unable to retrieve your authentication token.");
+  const url = new URL(
+    `${API_BASE_URL}/api/campaigns/lookups/meta/pages/${encodeURIComponent(pageId)}/posts`,
+  );
+  if (after) url.searchParams.set("after", after);
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => null) as MetaPagePostLookupResponse | null;
+  if (!response.ok || payload?.success !== true) {
+    throw new Error(payload?.message || `Facebook Page post lookup failed (${response.status}).`);
+  }
   return payload;
 }
 
@@ -2321,7 +2364,14 @@ function CampaignNavigation() {
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
 
-type SavedAiDraftField = { path: string; value: unknown };
+type SavedAiDraftField = {
+  path: string;
+  value: unknown;
+  source?: string;
+  state?: string;
+  requiresConfirmation?: boolean;
+  options?: Array<{ value: string; label: string }>;
+};
 type SavedAiProviderDraft = { status?: string; fields?: SavedAiDraftField[] };
 type SavedAiDraftRun = {
   _id?: string;
@@ -2348,6 +2398,33 @@ type OnboardingRunResponse = { success?: boolean; message?: string; run?: SavedA
 
 function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
   return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
+}
+
+function readSavedAiConfirmedField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
+  const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
+  if (!field) return undefined;
+  if (field.source === "USER_INPUT") return field.value;
+  if (
+    field.source === "ACCOUNT_LOOKUP" &&
+    field.state === "RESOLVED" &&
+    field.requiresConfirmation !== true
+  ) return field.value;
+  return undefined;
+}
+
+function readSavedAiReviewValues(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): string[] {
+  const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
+  if (!field || field.source === "USER_INPUT") return [];
+  const values = Array.isArray(field.value) ? field.value : field.value == null ? [] : [field.value];
+  return values.flatMap((value) => {
+    if (typeof value === "string") {
+      return [field.options?.find((option) => option.value === value)?.label ?? value];
+    }
+    if (value && typeof value === "object" && "name" in value && typeof value.name === "string") {
+      return [value.name];
+    }
+    return [];
+  }).map((value) => value.trim()).filter(Boolean);
 }
 
 function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown): void {
@@ -2396,6 +2473,18 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
   const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
   const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
+  const confirmedG = (fieldPath: string) => readSavedAiConfirmedField(run, "googleAds", fieldPath);
+  const confirmedM = (fieldPath: string) => readSavedAiConfirmedField(run, "metaAds", fieldPath);
+  appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
+  appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
+  appendAiDraftParam(params, "googleLocationSuggestions", readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"));
+  appendAiDraftParam(params, "googleAudienceSuggestions", readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"));
+  appendAiDraftParam(params, "googleLanguageSuggestions", readSavedAiReviewValues(run, "googleAds", "languages"));
+  appendAiDraftParam(params, "metaLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"));
+  appendAiDraftParam(params, "metaExcludedLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.excludedGeoLocations"));
+  appendAiDraftParam(params, "metaAudienceSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.audienceThemes"));
+  appendAiDraftParam(params, "metaLanguageSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.locales"));
+  appendAiDraftParam(params, "metaLocaleResourceIds", confirmedM("adSets[0].targeting.locales"));
 
   appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
   appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
@@ -2407,17 +2496,21 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleDefaultCpcBid", g("campaign.biddingOptions.cpcBidCeiling") ?? g("adGroup.defaultCpcBidAmount"));
   appendAiDraftParam(params, "googleSearchPartners", g("campaign.networkSettings.targetSearchNetwork"));
   appendAiDraftParam(params, "googleDisplayExpansion", g("campaign.networkSettings.targetContentNetwork"));
+  appendAiDraftParam(params, "googleGeoTargetResources", confirmedG("locations.includedGeoTargetConstants"));
+  appendAiDraftParam(params, "googleExcludedGeoTargetResources", confirmedG("locations.excludedGeoTargetConstants"));
+  appendAiDraftParam(params, "googleLanguageResourceNames", confirmedG("languages"));
+  appendAiDraftParam(params, "googleAdGroupUserLists", confirmedG("adGroup.audienceCriteria"));
+  appendAiDraftParam(params, "pmaxAudienceResourceNames", confirmedG("assetGroups[0].audienceSignals"));
   appendAiDraftParam(params, "googleDailyBudget", usesCustomGoogleBudget ? null : g("budget.amount"));
   appendAiDraftParam(params, "googleCampaignTotalBudget", usesCustomGoogleBudget ? g("budget.amount") : null);
   appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
   appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
   appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));
   appendAiDraftParam(params, "googleTargetRoas", g("campaign.biddingOptions.targetRoas"));
-  appendAiDraftParam(params, "googleKeywordLines", g("keywords.positive"));
+  appendAiDraftParam(params, "googleKeywordLines", resolveSavedGoogleKeywordPrefill(g("keywords.positive"), g("keywords.themes")));
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
-  appendAiDraftParam(params, "googleAdGroupUserLists", g("adGroup.audienceCriteria"));
   appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl"));
   appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
   appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
@@ -2465,15 +2558,38 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "metaInstagramActorId", m("ads[0].identity.instagramActorId"));
   appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
   appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
+  appendAiDraftParam(params, "metaCustomConversionId", confirmedM("ads[0].measurement.customConversionId"));
   appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
-  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", m("adSets[0].targeting.includedCustomAudiences"));
-  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", m("adSets[0].targeting.excludedCustomAudiences"));
-  appendAiDraftParam(params, "metaPlacementMode", m("adSets[0].placements.mode"));
-  appendAiDraftParam(params, "metaPublisherPlatforms", m("adSets[0].placements.publisherPlatforms"));
-  appendAiDraftParam(params, "metaFacebookPositions", m("adSets[0].placements.facebookPositions"));
-  appendAiDraftParam(params, "metaInstagramPositions", m("adSets[0].placements.instagramPositions"));
-  appendAiDraftParam(params, "metaAudienceNetworkPositions", m("adSets[0].placements.audienceNetworkPositions"));
-  appendAiDraftParam(params, "metaMessengerPositions", m("adSets[0].placements.messengerPositions"));
+  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", confirmedM("adSets[0].targeting.includedCustomAudiences"));
+  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", confirmedM("adSets[0].targeting.excludedCustomAudiences"));
+  appendConfirmedMetaLocations(params, "meta", confirmedM("adSets[0].targeting.includedGeoResourceIds"));
+  appendConfirmedMetaLocations(params, "metaExcluded", confirmedM("adSets[0].targeting.excludedGeoResourceIds"));
+  appendAiDraftParam(params, "metaAgeMin", confirmedM("adSets[0].targeting.ageMin"));
+  appendAiDraftParam(params, "metaAgeMax", confirmedM("adSets[0].targeting.ageMax"));
+  const confirmedGenders = confirmedM("adSets[0].targeting.genders");
+  appendAiDraftParam(params, "metaGender",
+    Array.isArray(confirmedGenders) && confirmedGenders.length === 1
+      ? confirmedGenders[0] === 1 || confirmedGenders[0] === "1" ? "MEN"
+        : confirmedGenders[0] === 2 || confirmedGenders[0] === "2" ? "WOMEN" : "ALL"
+      : "ALL");
+  const confirmedDetailedTargeting = confirmedM("adSets[0].targeting.flexibleSpec");
+  if (Array.isArray(confirmedDetailedTargeting)) {
+    appendAiDraftParam(
+      params,
+      "metaAudienceInterestIds",
+      confirmedDetailedTargeting.flatMap((item) => {
+        if (typeof item !== "string") return [];
+        const match = /^interest:(\d+):/.exec(item);
+        return match ? [match[1]!] : [];
+      }),
+    );
+  }
+  appendAiDraftParam(params, "metaPlacementMode", confirmedM("adSets[0].placements.mode"));
+  appendAiDraftParam(params, "metaPublisherPlatforms", confirmedM("adSets[0].placements.publisherPlatforms"));
+  appendAiDraftParam(params, "metaFacebookPositions", confirmedM("adSets[0].placements.facebookPositions"));
+  appendAiDraftParam(params, "metaInstagramPositions", confirmedM("adSets[0].placements.instagramPositions"));
+  appendAiDraftParam(params, "metaAudienceNetworkPositions", confirmedM("adSets[0].placements.audienceNetworkPositions"));
+  appendAiDraftParam(params, "metaMessengerPositions", confirmedM("adSets[0].placements.messengerPositions"));
   return {
     kind: "legacy",
     params,
@@ -2522,6 +2638,15 @@ function CampaignEntry({ search }: { search: string }) {
         const payload = await response.json().catch(() => ({})) as OnboardingRunResponse;
         if (!response.ok || !payload.run) {
           throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
+        }
+        const draftStatuses = payload.run.aiCampaignDraftConsumption?.providers ?? {};
+        const recoveryProvider = (["googleAds", "metaAds"] as const).find(
+          (provider) => draftStatuses[provider]?.status === "NEEDS_ATTENTION",
+        );
+        const recoveryCampaignId = recoveryProvider ? draftStatuses[recoveryProvider]?.campaignId : null;
+        if (recoveryProvider && typeof recoveryCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(recoveryCampaignId)) {
+          window.location.replace(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
+          return;
         }
         if (
           !payload.run.aiCampaignDraft?.blueprint ||
@@ -2823,8 +2948,8 @@ function CampaignBuilder({
   ] = useState("");
   const [googleStartDate, setGoogleStartDate] = useState(prefill.googleStartDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
   const [googleEndDate, setGoogleEndDate] = useState(prefill.googleEndDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
-  const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState("");
-  const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState("");
+  const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState(prefill.googleGeoTargetResources);
+  const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState(prefill.googleExcludedGeoTargetResources);
   const [googleLocationTargetMode, setGoogleLocationTargetMode] =
     useState<"INCLUDE" | "EXCLUDE">("INCLUDE");
   const [googleProximityTargets, setGoogleProximityTargets] = useState<GoogleAdsProximityTargetInput[]>([]);
@@ -2846,7 +2971,7 @@ function CampaignBuilder({
   const [
     metaCustomConversionId,
     setMetaCustomConversionId,
-  ] = useState("");
+  ] = useState(prefill.metaCustomConversionId);
 
   const [
     metaCustomConversionsLoading,
@@ -2936,6 +3061,8 @@ function CampaignBuilder({
   const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(prefill.metaLifetimeBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
   const [metaStartTime, setMetaStartTime] = useState(prefill.metaStartTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
   const [metaEndTime, setMetaEndTime] = useState(prefill.metaEndTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
+  const [metaLocaleResourceIds, setMetaLocaleResourceIds] = useState(prefill.metaLocaleResourceIds);
+  const [metaLocaleOptions, setMetaLocaleOptions] = useState<MetaCampaignLookupOption[]>([]);
   const [metaOptimizationGoal, setMetaOptimizationGoal] = useState(prefill.metaOptimizationGoal);
   const [metaBillingEvent, setMetaBillingEvent] = useState(prefill.metaBillingEvent);
   const [metaBillingLookupState, setMetaBillingLookupState] =
@@ -2946,24 +3073,24 @@ function CampaignBuilder({
   );
   const [metaBidAmount, setMetaBidAmount] = useState(prefill.metaBidAmount || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
   const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
-  const [metaCountries, setMetaCountries] = useState("");
-  const [metaRegionKeys, setMetaRegionKeys] = useState("");
-  const [metaCityKeys, setMetaCityKeys] = useState("");
-  const [metaZipKeys, setMetaZipKeys] = useState("");
+  const [metaCountries, setMetaCountries] = useState(prefill.metaCountries);
+  const [metaRegionKeys, setMetaRegionKeys] = useState(prefill.metaRegionKeys);
+  const [metaCityKeys, setMetaCityKeys] = useState(prefill.metaCityKeys);
+  const [metaZipKeys, setMetaZipKeys] = useState(prefill.metaZipKeys);
   const [metaCityRadius, setMetaCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaCityRadius);
   const [metaCityDistanceUnit, setMetaCityDistanceUnit] = useState<
     "kilometer" | "mile"
   >("kilometer");
-  const [metaExcludedCountries, setMetaExcludedCountries] = useState("");
-  const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState("");
-  const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState("");
-  const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState("");
+  const [metaExcludedCountries, setMetaExcludedCountries] = useState(prefill.metaExcludedCountries);
+  const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState(prefill.metaExcludedRegionKeys);
+  const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState(prefill.metaExcludedCityKeys);
+  const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState(prefill.metaExcludedZipKeys);
   const [metaExcludedCityRadius, setMetaExcludedCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaExcludedCityRadius);
   const [metaExcludedCityDistanceUnit, setMetaExcludedCityDistanceUnit] =
     useState<"kilometer" | "mile">("kilometer");
-  const [metaAgeMin, setMetaAgeMin] = useState("18");
-  const [metaAgeMax, setMetaAgeMax] = useState("65");
-  const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">("ALL");
+  const [metaAgeMin, setMetaAgeMin] = useState(prefill.metaAgeMin || "18");
+  const [metaAgeMax, setMetaAgeMax] = useState(prefill.metaAgeMax || "65");
+  const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">(prefill.metaGender);
   const [metaSpecialAdCategories, setMetaSpecialAdCategories] = useState<
     string[]
   >([]);
@@ -2993,7 +3120,7 @@ function CampaignBuilder({
   const [metaAudienceNetworkPositions, setMetaAudienceNetworkPositions] =
     useState<string[]>(prefill.metaAudienceNetworkPositions.length ? prefill.metaAudienceNetworkPositions : ["classic", "rewarded_video"]);
   const [metaAudienceInterestIds, setMetaAudienceInterestIds] =
-    useState("");
+    useState(prefill.metaAudienceInterestIds);
   const [metaIncludedCustomAudienceIds, setMetaIncludedCustomAudienceIds] =
     useState(prefill.metaIncludedCustomAudienceIds);
   const [metaExcludedCustomAudienceIds, setMetaExcludedCustomAudienceIds] =
@@ -3032,7 +3159,7 @@ function CampaignBuilder({
   const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState<string>("");
   const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmaxSearchThemes || prefill.pmax?.searchThemes.join("\n") || "");
   const [pmaxAudienceResourceNames, setPmaxAudienceResourceNames] =
-    useState("");
+    useState(prefill.googlePmaxAudienceResourceNames);
   const [
     googleDemandGenAudienceResources,
     setGoogleDemandGenAudienceResources,
@@ -3045,7 +3172,35 @@ function CampaignBuilder({
   const [metaPagesError, setMetaPagesError] = useState("");
   const [metaPagesNextCursor, setMetaPagesNextCursor] = useState<string | null>(null);
   const [metaPageId, setMetaPageId] = useState(prefill.metaPageId);
+  const [metaUseExistingPagePost, setMetaUseExistingPagePost] = useState(false);
+  const [metaExistingPostId, setMetaExistingPostId] = useState("");
+  const [metaPagePostOptions, setMetaPagePostOptions] = useState<MetaPagePostResource[]>([]);
+  const [metaPagePostsLoading, setMetaPagePostsLoading] = useState(false);
+  const [metaPagePostsError, setMetaPagePostsError] = useState("");
+  const [metaPagePostsNextCursor, setMetaPagePostsNextCursor] = useState<string | null>(null);
   const [metaInstagramActorId, setMetaInstagramActorId] = useState(prefill.metaInstagramActorId);
+
+  const loadMetaPagePosts = async (pageId: string, after?: string) => {
+    if (!pageId) return;
+    setMetaPagePostsLoading(true);
+    setMetaPagePostsError("");
+    try {
+      const payload = await requestMetaPagePostsLookup(getToken, pageId, after);
+      if (payload.pageId && payload.pageId !== pageId) {
+        throw new Error("Meta returned posts for a different Facebook Page.");
+      }
+      const incoming = Array.isArray(payload.posts) ? payload.posts : [];
+      setMetaPagePostOptions((current) => after ? [
+        ...current.filter((item) => !incoming.some((post) => post.id === item.id)),
+        ...incoming,
+      ] : incoming);
+      setMetaPagePostsNextCursor(payload.pagination?.nextCursor ?? null);
+    } catch (error) {
+      setMetaPagePostsError(error instanceof Error ? error.message : "Unable to load Facebook Page posts.");
+    } finally {
+      setMetaPagePostsLoading(false);
+    }
+  };
   const [metaPixelId, setMetaPixelId] = useState(prefill.metaPixelId);
   const [metaConversionEvent, setMetaConversionEvent] = useState(prefill.metaConversionEvent || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
 
@@ -3367,6 +3522,15 @@ function CampaignBuilder({
     useState<CreativeAspectRatio>(prefill.googleCreativeAspectRatio);
   const campaignTemplateName = prefill.templateName;
   const creativeBriefFromTemplate = Boolean(prefill.creativePrompt);
+  const reviewableAiRecommendations = [
+    ["Google Ads location proposals", prefill.googleLocationSuggestions],
+    ["Google Ads audience proposals", prefill.googleAudienceSuggestions],
+    ["Google Ads language proposals", prefill.googleLanguageSuggestions],
+    ["Meta location proposals", prefill.metaLocationSuggestions],
+    ["Meta location exclusions to review", prefill.metaExcludedLocationSuggestions],
+    ["Meta audience proposals", prefill.metaAudienceSuggestions],
+    ["Meta language proposals", prefill.metaLanguageSuggestions],
+  ].filter(([, value]) => Boolean(value));
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
@@ -3980,6 +4144,9 @@ function CampaignBuilder({
         setMetaCustomConversionOptions(
           result.customConversions ?? [],
         );
+        if (result.customConversions?.some((conversion) => conversion.id === prefill.metaCustomConversionId)) {
+          setMetaCustomConversionId(prefill.metaCustomConversionId);
+        }
       } catch (error) {
         if (cancelled) return;
 
@@ -4009,6 +4176,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     getToken,
+    prefill.metaCustomConversionId,
   ]);
   // Only local drafts remain in browser storage. Live campaign rows always
   // come from the authenticated backend listing endpoint.
@@ -5534,6 +5702,22 @@ function CampaignBuilder({
   ]);
 
   useEffect(() => {
+    if (
+      metaUseExistingPagePost &&
+      (
+        metaCreativeFormat !== "SINGLE_IMAGE" ||
+        metaDestinationType !== "WEBSITE"
+      )
+    ) {
+      setMetaUseExistingPagePost(false);
+      setMetaExistingPostId("");
+      setMetaPagePostOptions([]);
+      setMetaPagePostsNextCursor(null);
+      setMetaPagePostsError("");
+    }
+  }, [metaUseExistingPagePost, metaCreativeFormat, metaDestinationType]);
+
+  useEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn) {
       setAssetLibrary([]);
@@ -6191,6 +6375,13 @@ function CampaignBuilder({
 
         if (languages.status === "fulfilled") {
           setGoogleLanguageOptions(languages.value);
+          const confirmedLanguageResources = new Set(
+            prefill.googleLanguageResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setGoogleLanguageResources(languages.value.filter((option) => {
+            const resourceName = getGoogleLookupResourceName(option, "languageConstants");
+            return Boolean(resourceName && confirmedLanguageResources.has(resourceName));
+          }));
         } else {
           setGoogleLanguageOptions([]);
           setGoogleLanguageError(
@@ -6202,6 +6393,15 @@ function CampaignBuilder({
 
         if (audiences.status === "fulfilled") {
           setGoogleAudienceOptions(audiences.value);
+          const confirmedAudienceResources = new Set(
+            prefill.googlePmaxAudienceResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setPmaxAudienceResourceNames(audiences.value
+            .map((option) => getGoogleLookupResourceName(option))
+            .filter((resourceName): resourceName is string =>
+              Boolean(resourceName && confirmedAudienceResources.has(resourceName)),
+            )
+            .join("\n"));
         } else {
           setGoogleAudienceOptions([]);
           setGoogleAudienceError(audiences.reason instanceof Error ? audiences.reason.message : "Unable to load Google Ads Audiences.");
@@ -6232,6 +6432,15 @@ function CampaignBuilder({
 
         if (userLists.status === "fulfilled") {
           setGoogleUserListOptions(userLists.value);
+          const confirmedUserLists = new Set(
+            prefill.googleAdGroupUserLists.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setGoogleAdGroupUserLists(userLists.value
+            .map((option) => getGoogleLookupResourceName(option))
+            .filter((resourceName): resourceName is string =>
+              Boolean(resourceName && confirmedUserLists.has(resourceName)),
+            )
+            .join("\n"));
         } else {
           setGoogleUserListOptions([]);
           setGoogleUserListError(
@@ -6285,7 +6494,33 @@ function CampaignBuilder({
     return () => {
       cancelled = true;
     };
-  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId]);
+  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId, prefill.googleLanguageResourceNames]);
+
+  useEffect(() => {
+    const selectedAccountId = connections.metaAds.selectedAccountId;
+    if (!isLoaded || !isSignedIn || !selectedAccountId) {
+      setMetaLocaleOptions([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMetaLocales = async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
+        const options = await fetchMetaCampaignLookupOptions(
+          API_BASE_URL,
+          token,
+          "meta/targeting/locales",
+          { limit: "100" },
+        );
+        if (!cancelled) setMetaLocaleOptions(options);
+      } catch {
+        if (!cancelled) setMetaLocaleOptions([]);
+      }
+    };
+    void loadMetaLocales();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -6321,7 +6556,14 @@ function CampaignBuilder({
         ]);
         if (cancelled) return;
         const [custom, saved] = results;
-        if (custom.status === "fulfilled") setMetaCustomAudienceOptions(custom.value);
+        if (custom.status === "fulfilled") {
+          setMetaCustomAudienceOptions(custom.value);
+          const accountAudienceIds = new Set(custom.value.map(getMetaLookupId).filter(Boolean));
+          const included = prefill.metaIncludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).filter((value) => accountAudienceIds.has(value));
+          const excluded = prefill.metaExcludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).filter((value) => accountAudienceIds.has(value));
+          setMetaIncludedCustomAudienceIds(included.join("\n"));
+          setMetaExcludedCustomAudienceIds(excluded.join("\n"));
+        }
         else setMetaAudienceError(custom.reason instanceof Error ? custom.reason.message : "Unable to load Meta Custom Audiences.");
         if (saved.status === "fulfilled") setMetaSavedAudienceOptions(saved.value);
         else setMetaAudienceError((current) => current || (saved.reason instanceof Error ? saved.reason.message : "Unable to load Meta Saved Audiences."));
@@ -6333,7 +6575,7 @@ function CampaignBuilder({
     };
     void loadMetaAudiences();
     return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId]);
+  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId, prefill.metaIncludedCustomAudienceIds, prefill.metaExcludedCustomAudienceIds]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -7072,6 +7314,26 @@ function CampaignBuilder({
       setError(
         "Select an active advertising account for every chosen platform.",
       );
+      return false;
+    }
+    if (
+      isOnboardingAiDraft &&
+      selectedPlatforms.includes("googleAds") &&
+      prefill.googleDraftAccountId &&
+      normalizeGoogleCustomerId(prefill.googleDraftAccountId) !==
+        normalizeGoogleCustomerId(connections.googleAds.selectedAccountId ?? "")
+    ) {
+      setError("The selected Google Ads account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
+      return false;
+    }
+    if (
+      isOnboardingAiDraft &&
+      selectedPlatforms.includes("metaAds") &&
+      prefill.metaDraftAccountId &&
+      prefill.metaDraftAccountId.replace(/\D/g, "") !==
+        String(connections.metaAds.selectedAccountId ?? "").replace(/\D/g, "")
+    ) {
+      setError("The selected Meta Ad Account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
       return false;
     }
     if (!campaignName.trim()) {
@@ -8304,9 +8566,22 @@ function CampaignBuilder({
           return false;
         }
       }
-      if (!metaPrimaryText.trim() || !metaAdHeadline.trim()) {
+      if (!metaUseExistingPagePost && (!metaPrimaryText.trim() || !metaAdHeadline.trim())) {
         setError("Enter the Meta ad primary text and headline.");
         return false;
+      }
+      if (metaUseExistingPagePost) {
+        const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
+        if (
+          metaCreativeFormat !== "SINGLE_IMAGE" ||
+          metaDestinationType !== "WEBSITE" ||
+          !metaPageId ||
+          !selectedPost ||
+          !selectedPost.id.startsWith(metaPageId + "_")
+        ) {
+          setError("Select a published post from the chosen Facebook Page. Existing Page posts currently support Website Single Image creatives.");
+          return false;
+        }
       }
       if (
         templateMetaLaunchEnabled &&
@@ -8323,6 +8598,7 @@ function CampaignBuilder({
       if (
         !metaCatalogCreativeEnabled &&
         metaCreativeFormat === "SINGLE_IMAGE" &&
+        !metaUseExistingPagePost &&
         !selectedMetaPrivateImageAsset &&
         !isValidHttpUrl(metaCreativeImageUrl)
       ) {
@@ -8359,6 +8635,7 @@ function CampaignBuilder({
       }
       if (
         metaDestinationType === "WEBSITE" &&
+        !metaUseExistingPagePost &&
         !isValidHttpUrl(metaDestinationUrl.trim() || websiteUrl.trim())
       ) {
         setError("Enter a valid Meta website destination URL.");
@@ -9325,6 +9602,13 @@ function CampaignBuilder({
                 ...(Object.keys(executionExcludedGeoLocations).length > 0 && {
                   excluded_geo_locations: executionExcludedGeoLocations,
                 }),
+                ...(metaLocaleResourceIds.trim() && {
+                  locales: [...new Set(metaLocaleResourceIds
+                    .split(/[\n,]+/)
+                    .map((id) => id.trim())
+                    .filter((id) => /^\d+$/.test(id))
+                    .map((id) => Number(id)))],
+                }),
                 ...(!metaHasRestrictedAudienceSpecialCategory && {
                   age_min: Number(metaAgeMin),
                   age_max: Number(metaAgeMax),
@@ -9435,13 +9719,14 @@ function CampaignBuilder({
               creativeDraft: {
                 format: metaCreativeFormat,
                 pageId: metaPageId.trim(),
+                ...(metaUseExistingPagePost && { existingPostId: metaExistingPostId }),
                 ...(metaInstagramActorId.trim() && {
                   instagramActorId: metaInstagramActorId.trim(),
                 }),
-                primaryText: metaPrimaryText.trim(),
-                headline: metaAdHeadline.trim(),
-                description: metaAdDescription.trim() || null,
-                ...(metaCreativeFormat === "SINGLE_IMAGE" && {
+                primaryText: metaUseExistingPagePost ? "" : metaPrimaryText.trim(),
+                headline: metaUseExistingPagePost ? "" : metaAdHeadline.trim(),
+                description: metaUseExistingPagePost ? null : metaAdDescription.trim() || null,
+                ...(!metaUseExistingPagePost && metaCreativeFormat === "SINGLE_IMAGE" && {
                   imageUrl: metaCreativeImageUrl.trim(),
                 }),
                 ...(metaCreativeFormat === "CAROUSEL" && {
@@ -9454,7 +9739,7 @@ function CampaignBuilder({
                 }),
                 destination: {
                   type: metaDestinationType,
-                  ...(metaDestinationType === "WEBSITE" && {
+                  ...(!metaUseExistingPagePost && metaDestinationType === "WEBSITE" && {
                     url: metaDestinationUrl.trim() || websiteUrl.trim(),
                   }),
                   ...(metaDestinationType === "INSTANT_FORM" && {
@@ -9854,7 +10139,11 @@ function CampaignBuilder({
       const responseRoot = asObject(responseData);
 
       if (!response.ok || responseRoot.success !== true) {
-        if (String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention") {
+        if (
+          response.status === 429 ||
+          responseRoot.errorCode === "META_RECOVERY_RETRY_LIMIT_REACHED" ||
+          String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention"
+        ) {
           setMetaRetryNeedsAttention(true);
         }
         throw new Error(
@@ -10833,6 +11122,7 @@ function CampaignBuilder({
       if (
         !metaCatalogCreativeEnabled &&
         metaCreativeFormat === "SINGLE_IMAGE" &&
+        !metaUseExistingPagePost &&
         !selectedMetaPrivateImageAsset &&
         !isHttpsUrl(metaImageUrl)
       ) {
@@ -10844,6 +11134,7 @@ function CampaignBuilder({
 
       if (
         metaDestinationType === "WEBSITE" &&
+        !metaUseExistingPagePost &&
         !isHttpsUrl(metaDestination)
       ) {
         throw new Error(
@@ -11170,15 +11461,16 @@ function CampaignBuilder({
               ...(hasRealInstagramActorId && {
                 instagramActorId,
               }),
-              primaryText: metaPrimaryText.trim(),
-              headline: metaAdHeadline.trim(),
-              description: metaAdDescription.trim() || null,
-              ...(!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && {
+              ...(metaUseExistingPagePost && { existingPostId: metaExistingPostId }),
+              primaryText: metaUseExistingPagePost ? "" : metaPrimaryText.trim(),
+              headline: metaUseExistingPagePost ? "" : metaAdHeadline.trim(),
+              description: metaUseExistingPagePost ? null : metaAdDescription.trim() || null,
+              ...(!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && {
                 imageUrl: metaImageUrl,
               }),
               destination: {
                 type: metaDestinationType,
-                ...(metaDestinationType === "WEBSITE" && { url: metaDestination }),
+                ...(!metaUseExistingPagePost && metaDestinationType === "WEBSITE" && { url: metaDestination }),
                 ...(metaDestinationType === "INSTANT_FORM" && {
                   instantFormId: metaInstantFormId.trim(),
                 }),
@@ -14036,6 +14328,22 @@ function CampaignBuilder({
         </div>
       </Paper>
 
+      {isOnboardingAiDraft && reviewableAiRecommendations.length > 0 && (
+        <Alert severity="info" sx={{ mt: 2, borderRadius: 2 }}>
+          <p className="font-semibold">Saved AI recommendations to review</p>
+          <p className="mt-1 text-sm">
+            These proposals are not active targeting. Confirm locations and account-owned resources through the provider controls before using them.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            {reviewableAiRecommendations.map(([label, value]) => (
+              <li key={label}>
+                <strong>{label}:</strong> {String(value).split(/[\n,]+/).filter(Boolean).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
       {campaignAssetSelectionNotice && (
         <Alert
           severity={campaignAssetSelectionWarning ? "warning" : "success"}
@@ -14135,40 +14443,10 @@ function CampaignBuilder({
               Choose one platform or select Both to prepare campaigns for Google
               and Meta together.
             </p>
-            {isOnboardingAiDraft && (
-              <>
-                {(["googleAds", "metaAds"] as const).map((provider) => {
-                  const status = aiDraftProviderStatus(provider);
-                  if (!status || status === "AVAILABLE") return null;
-                  const providerName = provider === "googleAds" ? "Google Ads" : "Meta Ads";
-                  const savedCampaignId = aiDraftConsumption?.providers?.[provider]?.campaignId;
-                  const message = status === "SUCCEEDED"
-                    ? `${providerName} was already created from this draft and cannot be submitted again.`
-                    : status === "NEEDS_ATTENTION"
-                      ? `${providerName} has a partial or uncertain creation result. Full campaign resubmission is blocked; use the existing campaign recovery flow.`
-                      : `${providerName} is already being created from this draft. Wait for the operation to finish before retrying.`;
-                  return (
-                    <Alert key={provider} severity={status === "SUCCEEDED" ? "success" : "warning"} sx={{ mt: 2 }}>
-                      {message}{" "}
-                      {status === "NEEDS_ATTENTION" && (
-                        <Link
-                          className="font-semibold underline"
-                          href={typeof savedCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(savedCampaignId)
-                            ? `/dashboard/campaigns/retry?campaignId=${encodeURIComponent(savedCampaignId)}`
-                            : "/dashboard/campaigns"}
-                        >
-                          Open recovery tools
-                        </Link>
-                      )}
-                    </Alert>
-                  );
-                })}
-                {availableDraftPlatforms.length === 0 && (
-                  <Alert severity="info" sx={{ mt: 2 }}>
-                    No provider from this draft is available for a new campaign submission.
-                  </Alert>
-                )}
-              </>
+            {isOnboardingAiDraft && availableDraftPlatforms.length === 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                This draft has no remaining platform available for a new submission. Open the saved campaign to review its status.
+              </Alert>
             )}
 
             <Button size="small" onClick={refresh} disabled={loadingConnections || campaignSubmitting}>
@@ -14234,7 +14512,11 @@ function CampaignBuilder({
                     connection: [],
                   },
                 ] as const
-              ).map((option) => {
+              ).filter((option) => {
+                if (!isOnboardingAiDraft) return true;
+                if (option.mode === "both") return availableDraftPlatforms.length === 2;
+                return availableDraftPlatforms.includes(option.mode);
+              }).map((option) => {
                 const active = platformMode === option.mode;
                 const manual = availableDraftPlatforms.filter(key =>
                   !selection.supported.includes(key) && (option.mode === "both" || key === option.mode));
@@ -16828,6 +17110,34 @@ function CampaignBuilder({
                       Search Meta's location and audience catalogues below. Selected country codes and geo keys are inserted into the provider targeting fields; the API resource IDs are never invented.
                     </p>
                     <div className="mt-4 space-y-4">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <label className={labelClass}>Confirmed Meta locale IDs</label>
+                        <input
+                          value={metaLocaleResourceIds}
+                          onChange={(e) => {
+                            setMetaLocaleResourceIds(e.target.value);
+                            clearPreview();
+                          }}
+                          placeholder="Numeric Meta adlocale IDs, one per line or comma-separated"
+                          className={inputClass}
+                        />
+                        <p className="mt-1 text-xs text-slate-500">
+                          AI language proposals are shown separately and are not activated here until their numeric provider locale IDs are confirmed.
+                        </p>
+                        {metaLocaleOptions.length > 0 && metaLocaleResourceIds.trim() && (
+                          <p className="mt-2 text-xs text-slate-600">
+                            Selected locale names:{" "}
+                            {metaLocaleResourceIds
+                              .split(/[\n,]+/)
+                              .map((id) => id.trim())
+                              .filter(Boolean)
+                              .map((id) => metaLocaleOptions.find((option) => getMetaLookupId(option) === id))
+                              .filter(Boolean)
+                              .map((option) => getMetaLookupLabel(option!))
+                              .join(", ") || "No matching account lookup locale names loaded."}
+                          </p>
+                        )}
+                      </div>
                       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                         <label className={labelClass}>Saved Audience template (optional)</label>
                         <Autocomplete
@@ -19591,6 +19901,18 @@ function CampaignBuilder({
                 </div>
 
                 {googleCampaignType === "SEARCH" && (
+                  <div className="mt-5">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      businessName={pmaxBusinessName || campaignName}
+                      finalUrl={googleSearchFinalUrl}
+                      headlines={googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
+                    />
+                  </div>
+                )}
+
+                {googleCampaignType === "SEARCH" && (
                   <div className="mt-5 space-y-4">
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -20655,6 +20977,29 @@ function CampaignBuilder({
                     Open Asset Library
                   </button>
                 </div>
+                <div className="mt-5">
+                  <ProviderAdPreview
+                    provider="metaAds"
+                    pageName={selectedMetaPage?.name || "Facebook Page"}
+                    primaryText={metaPrimaryText}
+                    headline={metaAdHeadline}
+                    description={metaAdDescription}
+                    callToAction={metaCallToAction}
+                    destinationUrl={
+                      metaDestinationType === "WEBSITE"
+                        ? (metaDestinationUrl || websiteUrl)
+                        : (websiteUrl || "")
+                    }
+                    imageUrl={
+                      (metaCreativeImageAssetId
+                        ? assetLibraryPreviewUrls[metaCreativeImageAssetId]
+                        : "") ||
+                      metaCreativeImageUrl ||
+                      selectedMetaPrivateImageAsset?.contentUrl ||
+                      undefined
+                    }
+                  />
+                </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className={labelClass}>Creative Format *</label>
@@ -20896,6 +21241,13 @@ function CampaignBuilder({
                         setMetaInstagramActorId(
                           nextPage?.instagram_business_account?.id ?? "",
                         );
+                        setMetaExistingPostId("");
+                        setMetaPagePostOptions([]);
+                        setMetaPagePostsNextCursor(null);
+                        setMetaPagePostsError("");
+                        if (metaUseExistingPagePost && nextPageId) {
+                          void loadMetaPagePosts(nextPageId);
+                        }
                         clearPreview();
                       }}
                       disabled={metaPagesLoading || metaPageOptions.length === 0}
@@ -20965,7 +21317,108 @@ function CampaignBuilder({
                       </button>
                     )}
                   </div>
-                  <div>
+                  <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={metaUseExistingPagePost}
+                        disabled={!metaPageId || metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE"}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setMetaUseExistingPagePost(checked);
+                          setMetaExistingPostId("");
+                          setMetaPagePostOptions([]);
+                          setMetaPagePostsNextCursor(null);
+                          setMetaPagePostsError("");
+                          if (checked && metaPageId) void loadMetaPagePosts(metaPageId);
+                          clearPreview();
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                      />
+                      <span>Use an existing published Facebook Page post as the ad creative</span>
+                    </label>
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      Select one of the posts published by this Page. Meta will use the post's existing copy, media and link instead of the template-generated copy and image. This option is currently available for Single Image + Website creatives.
+                    </p>
+                    {metaUseExistingPagePost && (
+                      <div className="mt-3 space-y-2">
+                        <label className={labelClass}>Published Page post *</label>
+                        <select
+                          value={metaExistingPostId}
+                          onChange={(event) => {
+                            setMetaExistingPostId(event.target.value);
+                            clearPreview();
+                          }}
+                          disabled={metaPagePostsLoading || metaPagePostOptions.length === 0}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            {metaPagePostsLoading
+                              ? "Loading published Page posts..."
+                              : metaPagePostOptions.length
+                                ? "Select a published post"
+                                : "No published posts loaded"}
+                          </option>
+                          {metaPagePostOptions.map((post) => {
+                            const created = post.createdTime
+                              ? new Date(post.createdTime).toLocaleString()
+                              : "Date not returned";
+                            const summary = post.message.trim().replace(/\s+/g, " ").slice(0, 110);
+                            return (
+                              <option key={post.id} value={post.id}>
+                                {created} · {summary || "Post without text"}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        {metaPagePostsError && (
+                          <div className="space-y-1">
+                            <p className="text-xs text-red-600">{metaPagePostsError}</p>
+                            <button
+                              type="button"
+                              onClick={() => void loadMetaPagePosts(metaPageId)}
+                              disabled={metaPagePostsLoading}
+                              className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                            >
+                              Retry post lookup
+                            </button>
+                          </div>
+                        )}
+                        {metaExistingPostId && (() => {
+                          const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
+                          return selectedPost ? (
+                            <div className="rounded-lg border border-slate-200 bg-white p-3">
+                              <p className="text-xs font-semibold text-slate-800">Selected Page post</p>
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                                {selectedPost.message || "This post has no text. Meta will use its published content."}
+                              </p>
+                              {selectedPost.permalinkUrl && (
+                                <a
+                                  href={selectedPost.permalinkUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 inline-block text-xs font-semibold text-blue-700 hover:underline"
+                                >
+                                  View original Facebook post
+                                </a>
+                              )}
+                            </div>
+                          ) : null;
+                        })()}
+                        {metaPagePostsNextCursor && (
+                          <button
+                            type="button"
+                            onClick={() => void loadMetaPagePosts(metaPageId, metaPagePostsNextCursor ?? undefined)}
+                            disabled={metaPagePostsLoading}
+                            className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                          >
+                            {metaPagePostsLoading ? "Loading..." : "Load more Page posts"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                                    <div>
                     <label className={labelClass}>
                       Linked Instagram Professional Account (optional)
                     </label>
@@ -20996,27 +21449,29 @@ function CampaignBuilder({
                     </p>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className={labelClass}>Primary Text *</label>
+                    <label className={labelClass}>Primary Text {metaUseExistingPagePost ? "(from published Page post)" : "*"}</label>
                     <textarea
                       rows={4}
                       value={metaPrimaryText}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaPrimaryText(e.target.value);
                         clearPreview();
                       }}
-                      placeholder="Write the main message users will see in the ad..."
+                      placeholder={metaUseExistingPagePost ? "Meta will use the post's published copy." : "Write the main message users will see in the ad..."}
                       className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>{metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
+                    <label className={labelClass}>{metaUseExistingPagePost ? "Ad Headline (from published Page post)" : metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
                     <input
                       value={metaAdHeadline}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdHeadline(e.target.value);
                         clearPreview();
                       }}
-                      placeholder="A short compelling headline"
+                      placeholder={metaUseExistingPagePost ? "Meta will use the post's published headline." : "A short compelling headline"}
                       className={inputClass}
                     />
                   </div>
@@ -21026,6 +21481,7 @@ function CampaignBuilder({
                     </label>
                     <input
                       value={metaAdDescription}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdDescription(e.target.value);
                         clearPreview();
@@ -21033,7 +21489,11 @@ function CampaignBuilder({
                       className={inputClass}
                     />
                   </div>
-                  {metaDestinationType === "MESSAGING" ? (
+                  {metaUseExistingPagePost ? (
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+                      The selected published Page post supplies its own call to action and destination.
+                    </div>
+                  ) : metaDestinationType === "MESSAGING" ? (
                     <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
                       AdSyntra selects the native {metaMessagingType === "MESSENGER" ? "Send Message" : metaMessagingType === "INSTAGRAM_DIRECT" ? "Send Instagram Message" : "Send WhatsApp Message"} call to action for this destination.
                     </div>
@@ -21078,7 +21538,7 @@ function CampaignBuilder({
                       </select>
                     </div>
                   )}
-                  {!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
+                  {!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
                     <div>
                       <label className={labelClass}>
                         Creative Image (Asset Library or HTTPS URL) *
@@ -23040,6 +23500,15 @@ function CampaignBuilder({
                                         : `Retry failed ${metaRetryAction === "ad-set" ? "Ad Set" : "Creative"} step`}
                                     </button>
                                   </div>
+                                )}
+
+                                {metaRetryNeedsAttention && providerKey === "metaAds" && (
+                                  <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                                    The automatic retry limit has been reached or the provider result needs reconciliation. Continue in the guided recovery page; the existing campaign will be reused.
+                                    <Link className="ml-1 font-semibold underline" href={/^[a-fA-F0-9]{24}$/.test(String(liveApiResponse?.campaign?.id ?? "")) ? `/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(String(liveApiResponse?.campaign?.id))}` : "/dashboard/campaigns"}>
+                                      Open campaign recovery
+                                    </Link>
+                                  </p>
                                 )}
 
                                 {isMetaCampaignCreateWithoutRemoteId && (

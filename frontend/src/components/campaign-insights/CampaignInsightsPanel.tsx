@@ -150,8 +150,16 @@ interface SegmentAnalysis {
   keyword: SegmentBreakdown;
 }
 interface BudgetGuidance {
-  status: "withheld";
-  range: null;
+  status: "recommended" | "withheld";
+  provider?: ProviderKey;
+  source?: "google_ads_recommendation" | "none";
+  currency?: string | null;
+  range: { minDailyAmount: number; maxDailyAmount: number } | null;
+  currentDailyAmount?: number | null;
+  recommendedDailyAmount?: number | null;
+  recommendationType?: string | null;
+  sourceEndpoint?: string | null;
+  fetchedAt?: string;
   advisoryOnly: true;
   reason: string;
 }
@@ -1081,9 +1089,33 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
             {report.budgetGuidance && (
               <Alert severity="info" sx={{ mt: 2 }}>
-                <Typography variant="subtitle2" fontWeight={800}>Budget guidance withheld</Typography>
-                <Typography variant="body2">{report.budgetGuidance.reason}</Typography>
-                <Typography variant="caption" color="text.secondary">No live budget is changed or prefilled by this report.</Typography>
+                <Typography variant="subtitle2" fontWeight={800}>
+                  {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range
+                    ? "Provider-native daily budget range"
+                    : "Budget guidance withheld"}
+                </Typography>
+                {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
+                  <>
+                    <Typography variant="body2">
+                      Google Ads returned a daily budget option range of {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)}
+                      {" – "}{formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)}.
+                    </Typography>
+                    <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      Current daily budget: {formatMoney(report.budgetGuidance.currentDailyAmount ?? null, report.budgetGuidance.currency ?? currency)}
+                      {" · "}Provider recommended amount: {formatMoney(report.budgetGuidance.recommendedDailyAmount ?? null, report.budgetGuidance.currency ?? currency)}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                      Google Ads recommendation type: {report.budgetGuidance.recommendationType ?? "Provider recommendation"}
+                      {report.budgetGuidance.fetchedAt ? " · Fetched " + new Date(report.budgetGuidance.fetchedAt).toLocaleString() : ""}
+                      {report.budgetGuidance.sourceEndpoint ? " · " + report.budgetGuidance.sourceEndpoint : ""}
+                    </Typography>
+                  </>
+                ) : (
+                  <Typography variant="body2">{report.budgetGuidance.reason}</Typography>
+                )}
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Advisory only. No live budget is changed or prefilled by this report.
+                </Typography>
               </Alert>
             )}
 

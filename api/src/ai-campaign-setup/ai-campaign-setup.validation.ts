@@ -680,7 +680,7 @@ export function validateAiCampaignBlueprint(
   const schemaIssues: AiCampaignSetupValidationIssue[] = [];
   validateSchemaNode(value, AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA as JsonSchemaNode, "$", schemaIssues);
   if (schemaIssues.length) {
-    throw new AiCampaignSetupValidationError("AI campaign blueprint does not match schema version 1.0.0.", schemaIssues);
+    throw new AiCampaignSetupValidationError("AI campaign blueprint does not match schema version 1.1.0.", schemaIssues);
   }
   if (!isRecord(value)) {
     throw new AiCampaignSetupValidationError("AI campaign blueprint must be an object.");
@@ -777,7 +777,7 @@ export function validateAiCampaignBlueprint(
     if (blueprint.providerRecommendations.googleAds.recommended || blueprint.providerRecommendations.metaAds.recommended || blueprint.strategy.recommendedChannels.length > 0) {
       businessIssues.push({ path: "$.providerRecommendations", message: "Do not select provider campaign types from minimal intake alone; request the missing business information first." });
     }
-    if (blueprint.messaging.headlines.length || blueprint.messaging.primaryTexts.length || blueprint.messaging.descriptions.length || blueprint.messaging.angles.length || blueprint.messaging.valuePropositions.length) {
+    if (blueprint.messaging.headlines.length || blueprint.messaging.longHeadlines.length || blueprint.messaging.primaryTexts.length || blueprint.messaging.descriptions.length || blueprint.messaging.angles.length || blueprint.messaging.valuePropositions.length) {
       businessIssues.push({ path: "$.messaging", message: "Do not generate business-specific ad claims until products/services and their evidence are available." });
     }
   }

@@ -1294,6 +1294,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
             providerDrafts: recoveredProviderDrafts,
             metadata: {
               ...(savedDraft.metadata ?? {}),
+              schemaVersion: "1.1.0",
               generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
             },
           }

@@ -55,14 +55,14 @@ Copy quality and completeness:
 export function buildBlueprintGenerationUserPrompt(args: {
   intake: AiCampaignSetupIntake;
   evidenceSources: AiCampaignSetupEvidenceSource[];
-  schemaVersion: "1.0.0";
+  schemaVersion: "1.1.0";
   researchStatus?: string;
   researchLimitations?: string[];
   planningContext: {
     monthlyBudgetAmount: number | null;
     currencyCode: string | null;
     explicitTargetMarkets: string[];
-    selectedProviders: string[];
+    selectedProviders: string[] | null;
     periodDays: 30;
   };
 }): string {

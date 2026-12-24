@@ -43,10 +43,6 @@ test("ranks segment rows by conversions and calculates contribution shares", () 
     impressions: 10_000, clicks: 500, costMicros: 100_000_000,
     conversions: 10, conversionsValue: 250,
   });
-  const previousCampaign = googleMetrics({
-    impressions: 8_000, clicks: 300, costMicros: 80_000_000,
-    conversions: 5, conversionsValue: 100,
-  });
   const current = emptySources();
   const previous = emptySources();
   current.audience = [source("age", [
@@ -110,6 +106,27 @@ test("reports unsupported provider dimensions explicitly", () => {
 
   assert.equal(result.keyword.status, "unsupported");
   assert.equal(result.keyword.rows.length, 0);
+});
+
+test("falls back to impressions when Performance Max placement rows do not expose clicks or conversions", () => {
+  const current = emptySources();
+  current.placement = [source("performanceMaxPlacement", [
+    { key: "site-a", label: "Site A", row: { metrics: { impressions: 1_200 } } },
+    { key: "site-b", label: "Site B", row: { metrics: { impressions: 400 } } },
+  ])];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({ impressions: 5_000, clicks: 100, costMicros: 10_000_000, conversions: 8, conversionsValue: 40 }),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(result.placement.rankingMetric, "impressions");
+  assert.equal(result.placement.bestSegment?.label, "Site A");
+  assert.equal(result.placement.bestSegment?.metrics.conversions, null);
+  assert.equal(result.placement.bestSegment?.sampleStatus, "sufficient");
+  assert.equal(result.placement.rows.find((row) => row.label === "Site B")?.sampleStatus, "low");
 });
 
 test("retains successful dimensions and flags partial segment coverage", () => {

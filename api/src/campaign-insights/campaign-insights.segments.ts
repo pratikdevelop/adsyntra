@@ -170,14 +170,6 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 
     const impressions = current.impressions;
     const clicks = provider === "metaAds" && current.linkClicks !== null ? current.linkClicks : current.clicks;
-    const conversionRank = preferredMetric === "conversions" || preferredMetric === "roas";
-    const sampleStatus = conversionRank
-      ? current.conversions === null ? "unknown" : current.conversions >= 5 ? "sufficient" : "low"
-      : impressions === null || clicks === null
-        ? "unknown"
-        : impressions >= 1_000 && clicks >= 30
-          ? "sufficient"
-          : "low";
 
     rows.push({
       id,
@@ -194,7 +186,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
       },
       rank: null,
       isBest: false,
-      sampleStatus,
+      sampleStatus: "unknown",
     });
   }
 
@@ -215,8 +207,18 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
       return difference || (a.metrics.cpa ?? Number.POSITIVE_INFINITY) - (b.metrics.cpa ?? Number.POSITIVE_INFINITY);
     });
   const rankById = new Map(ranked.map((row, index) => [row.id, index + 1]));
+  const conversionRank = metric === "conversions" || metric === "roas";
   const rankedRows = rows
-    .map((row) => ({ ...row, rank: rankById.get(row.id) ?? null, isBest: rankById.get(row.id) === 1 }))
+    .map((row) => {
+      const sampleStatus = conversionRank
+        ? row.metrics.conversions === null ? "unknown" as const : row.metrics.conversions >= 5 ? "sufficient" as const : "low" as const
+        : row.metrics.impressions === null
+          ? "unknown" as const
+          : row.metrics.impressions >= 1_000 && (row.metrics.clicks === null || row.metrics.clicks >= 30)
+            ? "sufficient" as const
+            : "low" as const;
+      return { ...row, rank: rankById.get(row.id) ?? null, isBest: rankById.get(row.id) === 1, sampleStatus };
+    })
     .sort((a, b) => (a.rank ?? Number.POSITIVE_INFINITY) - (b.rank ?? Number.POSITIVE_INFINITY)
       || (b.metrics.impressions ?? 0) - (a.metrics.impressions ?? 0));
 
@@ -225,7 +227,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     ...(input.limitations ?? []),
     ...allSources.map((source) => source.limitation).filter((value): value is string => Boolean(value)),
     ...(rankedRows.some((row) => row.sampleStatus === "low")
-      ? ["Some segment samples are below the internal minimum of 1,000 impressions and 30 clicks; treat their rates as directional only."]
+      ? ["Some segment samples are below the internal minimum for the selected ranking metric; treat their results as directional only."]
       : []),
     ...(rankedRows.some((row) => row.changes[metric] === null)
       ? ["Some segment rows have no like-for-like previous-period baseline, so period changes are withheld."]

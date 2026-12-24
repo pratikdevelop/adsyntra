@@ -396,7 +396,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 <Divider sx={{ my: 2 }} />
                 <Typography variant="subtitle1" fontWeight={800}>Best-performing ad and {provider === "googleAds" ? "ad group" : "ad set"}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  Ranked within this campaign by {hierarchy.rankingLabel.toLowerCase()}. When conversion data is unavailable, clicks or impressions are used as leading indicators—not proof of sales or leads.
+                  Ranked within this campaign by {hierarchy.rankingLabel.toLowerCase()}. When conversion data is unavailable or the conversion sample is too small, clicks or impressions are used as leading indicators—not proof of sales or leads.
                 </Typography>
                 <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 1.25, mt: 1.25 }}>
                   <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>

@@ -1120,7 +1120,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
                           Evidence: {outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)}
                           {" · "}Campaign average {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}
-                          {" · "}{formatChange(outlier.deviationPercent)}
+                          {" · "}{(outlier.deviationPercent > 0 ? "+" : "") + formatNumber(outlier.deviationPercent) + "% vs campaign average"}
                         </Typography>
                         <Typography variant="body2" sx={{ mt: 0.75 }}>
                           <strong>Suggested review:</strong> {outlier.proposedAction.description}

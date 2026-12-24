@@ -248,9 +248,10 @@ function buildDemoTrend(
     const activity = scenario === "zeroDelivery" ? 0 : pattern * scale;
     const spend = rounded(480 * activity);
     const impressions = Math.round(4_800 * activity);
-    const clicks = Math.round(140 * activity);
-    const conversions = Math.round(3 * activity);
-    const conversionValue = rounded(conversions * 1_450);
+    const comparisonPeriod = scale < 1;
+    const clicks = Math.round((comparisonPeriod ? 180 : 140) * activity);
+    const conversions = Math.round((comparisonPeriod ? 4 : 3) * activity);
+    const conversionValue = rounded(conversions * (comparisonPeriod ? 1_750 : 1_450));
     return {
       date,
       metrics: makeDemoMetrics(provider, { spend, impressions, clicks, conversions, conversionValue }),
@@ -430,27 +431,10 @@ function createCampaignInsightsDemoReport(
     keyword: [],
   };
 
-  const findings: Finding[] = performanceSample ? [{
-    id: "demo-finding-conversion-growth",
-    category: "performance_change",
-    title: "Conversions improved in the sample period",
-    summary: "The demo dataset records higher conversion volume and conversion value than the equal-length comparison period. This is a UI example, not a real campaign result.",
-    priority: "medium",
-    confidence: "moderate",
-    limitation: "Synthetic sample data; no provider account was queried.",
-  }] : [];
-  const recommendations: Recommendation[] = performanceSample ? [{
-    id: "demo-recommendation-measure-quality",
-    title: "Review conversion quality before scaling",
-    rationale: "The synthetic sample shows positive conversion volume, but a live optimization decision would also require lead or purchase quality and verified attribution.",
-    priority: "medium",
-    proposedAction: {
-      type: "review_campaign",
-      description: "Compare provider-reported conversions with downstream qualified leads or completed purchases before changing budget.",
-    },
-    limitations: ["Demo recommendation only. No campaign settings are changed."],
-    advisoryOnly: true,
-  }] : [];
+  // The demo report starts without prewritten conclusions. PRA-17 creates
+  // findings and recommendations from these metrics when analysis is requested.
+  const findings: Finding[] = [];
+  const recommendations: Recommendation[] = [];
 
   return {
     current: {
@@ -750,7 +734,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   };
 
   const explainWithAi = async () => {
-    if (isDemoMode || !validDates || analyzing) return;
+    if (!validDates || analyzing || (isDemoMode && !demoReport)) return;
     const requestId = ++requestSequence.current;
     setAnalyzing(true);
     setError(null);
@@ -758,16 +742,40 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       const tokenResponse = await axios.get("/api/token");
       const token = tokenResponse.data?.token;
       if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+
+      const endpoint = isDemoMode
+        ? `${backendUrl}/api/campaign-insights/demo/analyze`
+        : `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/analyze`;
+      const requestBody = isDemoMode
+        ? {
+            provider,
+            range: "custom",
+            ...dates,
+            currentMetrics: demoReport!.current.metrics,
+            previousMetrics: demoReport!.previous.metrics,
+          }
+        : { ...dates, range };
       const response = await axios.post(
-        `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/analyze`,
-        { ...dates, range },
+        endpoint,
+        requestBody,
         { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
       );
       if (requestId !== requestSequence.current) return;
       if (!response.data?.success || !response.data.analysis || !response.data.narrative) {
         throw new Error(response.data?.message || "AI explanation could not be generated.");
       }
-      setReport(response.data.analysis as Report);
+
+      if (isDemoMode) {
+        const analyzed = response.data.analysis as Pick<Report, "findings" | "recommendations" | "coverage">;
+        setReport(demoReport ? {
+          ...demoReport,
+          findings: analyzed.findings,
+          recommendations: analyzed.recommendations,
+          coverage: analyzed.coverage,
+        } : null);
+      } else {
+        setReport(response.data.analysis as Report);
+      }
       setNarrative(response.data.narrative as Narrative);
     } catch (requestError) {
       if (requestId !== requestSequence.current) return;
@@ -917,7 +925,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Button size="small" variant={isDemoMode ? "contained" : "outlined"} color={isDemoMode ? "info" : "primary"} onClick={toggleDemoMode} disabled={!isDemoMode && !validDates} sx={{ textTransform: "none" }}>{isDemoMode ? "Exit demo" : "Preview demo data"}</Button>
             <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates || isDemoMode} sx={{ textTransform: "none" }}>Refresh</Button>
-            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report || isDemoMode} sx={{ textTransform: "none" }}>{isDemoMode ? "AI analysis disabled in demo" : analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
+            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report || (isDemoMode && !demoReport)} sx={{ textTransform: "none" }}>{isDemoMode ? "Analyze demo data with AI" : analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
           </Stack>
         </Stack>
 
@@ -942,7 +950,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
         {isDemoMode && (
           <Alert severity="warning" sx={{ mt: 2 }}>
-            <strong>DEMO DATA ONLY.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} scenario is synthetic and generated locally. It does not call Google Ads or Meta, does not update campaign data, and cannot be sent to AI analysis. Campaign metrics outside this insights panel remain unchanged.
+            <strong>DEMO DATA ONLY.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} scenario is synthetic. Choosing “Analyze demo data with AI” sends only these sample metrics to the authenticated PRA-17 demo-analysis route. It does not call Google Ads or Meta, read an ad account, or change a campaign. Zero-delivery samples with no qualifying findings return a deterministic no-findings result without calling the AI model.
           </Alert>
         )}
         {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
@@ -1068,7 +1076,11 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             <Divider sx={{ my: 2 }} />
             <Typography variant="subtitle1" fontWeight={800}>Performance findings</Typography>
             {report.findings.length === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>No material changes met the evidence and sample thresholds for this comparison.</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                {isDemoMode && !narrative
+                  ? "Demo metrics are ready. Run “Analyze demo data with AI” to execute the PRA-17 evidence checks and explanation pipeline."
+                  : "No material changes met the evidence and sample thresholds for this comparison."}
+              </Typography>
             ) : (
               <Stack spacing={1.25} sx={{ mt: 1 }}>
                 {report.findings.map((finding) => {
@@ -1132,7 +1144,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
             {narrative && (
               <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
-                <Typography variant="subtitle2" fontWeight={800}>Evidence-backed report summary</Typography>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "PRA-17 demo analysis result" : "Evidence-backed report summary"}</Typography>
+                  <Chip size="small" variant="outlined" label={narrative.model === "deterministic-no-findings" ? "No qualifying findings · AI call skipped" : `AI model: ${narrative.model}`} />
+                </Stack>
                 <Typography variant="body2">{narrative.executiveSummary}</Typography>
               </Alert>
             )}

@@ -11,6 +11,7 @@ import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-i
 import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "../campaign-insights/campaign-insights.trends.js";
 import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
+import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
 
 const router = Router();
 type JsonRecord = Record<string, unknown>;
@@ -934,6 +935,72 @@ function parseCampaignId(value: string, provider: CampaignInsightProvider): stri
   }
   throw new CampaignInsightsRouteError("A valid numeric provider campaign ID or Google campaign resource name is required.");
 }
+
+
+function parseDemoMetrics(value: unknown, fieldName: string): CampaignInsightSnapshot["metrics"] {
+  const record = asRecord(value);
+  const keys = [
+    "spend", "impressions", "reach", "frequency", "clicks", "linkClicks",
+    "ctr", "cpm", "cpc", "conversions", "conversionValue", "cpa", "roas",
+  ] as const;
+  const metrics: Partial<CampaignInsightSnapshot["metrics"]> = {};
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) {
+      throw new CampaignInsightsRouteError(fieldName + "." + key + " is required.");
+    }
+    const metric = record[key];
+    if (metric === null) {
+      metrics[key] = null;
+      continue;
+    }
+    if (
+      typeof metric !== "number"
+      || !Number.isFinite(metric)
+      || metric < 0
+      || metric > 1_000_000_000_000
+    ) {
+      throw new CampaignInsightsRouteError(fieldName + "." + key + " must be a finite, non-negative number or null.");
+    }
+    metrics[key] = metric;
+  }
+  return metrics as CampaignInsightSnapshot["metrics"];
+}
+
+router.post("/demo/analyze", async (req: Request, res: Response) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const body = asRecord(req.body);
+    const provider = parseProvider(String(body.provider ?? ""));
+    const range = getRequestedRange(req, "Asia/Kolkata");
+    const currentMetrics = parseDemoMetrics(body.currentMetrics, "currentMetrics");
+    const previousMetrics = parseDemoMetrics(body.previousMetrics, "previousMetrics");
+    const analysis = buildCampaignInsightDemoAnalysis({
+      provider,
+      range,
+      currentMetrics,
+      previousMetrics,
+    });
+    const narrative = await generateCampaignInsightNarrative(analysis, {
+      userId,
+      requestId: stringValue(req.header("x-request-id")) ?? undefined,
+    });
+    return res.status(200).json({
+      success: true,
+      analysis,
+      narrative,
+      source: "synthetic-demo",
+    });
+  } catch (error) {
+    const statusCode = error instanceof CampaignInsightsRouteError
+      ? error.statusCode
+      : (error && typeof error === "object" && "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 502);
+    return res.status(statusCode).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Demo campaign insight analysis could not be generated.",
+    });
+  }
+});
 
 router.get("/:provider/:campaignId/report", async (req: Request, res: Response) => {
   const userId = requireUser(req, res);

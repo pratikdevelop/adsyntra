@@ -181,3 +181,76 @@ test("retains successful dimensions and flags partial segment coverage", () => {
   assert.equal(result.placement.rows[0]?.label, "YouTube");
   assert.ok(result.placement.limitations.includes("Placement sub-report failed."));
 });
+
+
+test("flags deterministic segment outliers only after metric-specific sample thresholds", () => {
+  const current = emptySources();
+  current.placement = [source("placement", [
+    {
+      key: "low-ctr",
+      label: "Low CTR placement",
+      row: { metrics: { impressions: 2_000, clicks: 50, costMicros: 20_000_000, conversions: 2, conversionsValue: 100 } },
+    },
+    {
+      key: "inefficient",
+      label: "Inefficient placement",
+      row: { metrics: { impressions: 5_000, clicks: 200, costMicros: 80_000_000, conversions: 5, conversionsValue: 200 } },
+    },
+  ])];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({
+      impressions: 10_000,
+      clicks: 500,
+      costMicros: 100_000_000,
+      conversions: 10,
+      conversionsValue: 1_000,
+    }),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  const outliers = result.placement.outliers;
+  assert.ok(outliers.some((item) => item.segmentLabel === "Low CTR placement" && item.metric === "ctr"));
+  assert.ok(outliers.some((item) => item.segmentLabel === "Low CTR placement" && item.metric === "cpc"));
+  assert.ok(outliers.some((item) => item.segmentLabel === "Inefficient placement" && item.metric === "cpa"));
+  assert.ok(outliers.some((item) => item.segmentLabel === "Inefficient placement" && item.metric === "roas"));
+  assert.equal(outliers.every((item) => item.sampleSufficiency === "sufficient" && item.advisoryOnly), true);
+  assert.equal(outliers.every((item) => item.limitations.length > 0 && item.proposedAction.description.length > 0), true);
+});
+
+test("withholds segment outliers for partial or low-volume breakdowns", () => {
+  const partial = emptySources();
+  partial.device = [{
+    ...source("device", [{
+      key: "mobile",
+      label: "Mobile",
+      row: { metrics: { impressions: 2_000, clicks: 100, costMicros: 50_000_000 } },
+    }]),
+    partial: true,
+    limitation: "Provider data was truncated.",
+  }];
+  const lowVolume = emptySources();
+  lowVolume.device = [source("device", [{
+    key: "desktop",
+    label: "Desktop",
+    row: { metrics: { impressions: 120, clicks: 4, costMicros: 5_000_000 } },
+  }])];
+
+  const partialResult = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({ impressions: 10_000, clicks: 500, costMicros: 100_000_000 }),
+    currentSources: partial,
+    previousSources: emptySources(),
+  });
+  const lowVolumeResult = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({ impressions: 120, clicks: 4, costMicros: 5_000_000 }),
+    currentSources: lowVolume,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(partialResult.device.outliers.length, 0);
+  assert.equal(lowVolumeResult.device.outliers.length, 0);
+});

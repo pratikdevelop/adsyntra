@@ -42,7 +42,7 @@ type RecoveryDetails = {
   status: string;
   message: string;
   retryCount: number;
-  retryLimit: number;
+  retryLimit: number | null;
   retryAllowed: boolean;
   creativeSettings: {
     name: string;
@@ -302,7 +302,7 @@ export default function CampaignRetryPage() {
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
           <p className="text-sm font-bold text-amber-900">{recovery.platformLabel} — {recovery.failedStep}</p>
           <p className="mt-2 text-sm leading-6 text-amber-900">{recovery.message}</p>
-          <p className="mt-3 text-xs text-amber-800">Recovery attempts used: {recovery.retryCount} of {recovery.retryLimit}.</p>
+          <p className="mt-3 text-xs text-amber-800">Recovery attempts used: {recovery.retryCount}. Retry-count restriction is temporarily disabled.</p>
           <p role="status" className="mt-2 text-sm font-semibold text-amber-900">All Meta campaign recovery retries are temporarily disabled while verification is in progress. No retry action is available until verification is complete.</p>
         </section>
 

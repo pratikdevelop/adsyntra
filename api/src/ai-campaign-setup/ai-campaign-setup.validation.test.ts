@@ -25,9 +25,12 @@ function blueprintFixture(): AiCampaignBlueprint {
 }
 
 test("upgrades saved v1.0 drafts without inventing reach or frequency", () => {
-  const legacy = blueprintFixture() as AiCampaignBlueprint & {
-    messaging: AiCampaignBlueprint["messaging"] & { longHeadlines?: string[] };
-    planningForecast?: AiCampaignBlueprint["planningForecast"];
+  const legacy = structuredClone(blueprintFixture()) as unknown as {
+    schemaVersion: string;
+    messaging: Record<string, unknown>;
+    planningForecast?: unknown;
+    providerRecommendations: AiCampaignBlueprint["providerRecommendations"];
+    [key: string]: unknown;
   };
   legacy.schemaVersion = "1.0.0";
   delete legacy.messaging.longHeadlines;

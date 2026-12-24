@@ -207,7 +207,7 @@ function statusLabel(status?: string): string {
 function formatEstimateRange(range: { minimum: number | null; maximum: number | null }, suffix = ""): string {
   if (range.minimum === null || range.maximum === null) return "Not estimated";
   const formatter = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
-  return formatter.format(range.minimum) + " – " + formatter.format(range.maximum) + suffix;
+  return formatter.format(range.minimum) + suffix + " – " + formatter.format(range.maximum) + suffix;
 }
 
 function formatPlanningBudget(amount: number | null, currency: string | null): string {

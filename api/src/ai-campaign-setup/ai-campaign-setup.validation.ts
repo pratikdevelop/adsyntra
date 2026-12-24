@@ -628,10 +628,11 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
   blueprint.status = review.readiness;
 }
 
-export function upgradeAiCampaignBlueprint(
-  value: AiCampaignBlueprint,
-): AiCampaignBlueprint {
-  const blueprint = structuredClone(value) as AiCampaignBlueprint;
+export function upgradeAiCampaignBlueprint(value: unknown): AiCampaignBlueprint {
+  if (!isRecord(value)) {
+    throw new AiCampaignSetupValidationError("A saved AI campaign blueprint must be an object.");
+  }
+  const blueprint = structuredClone(value) as unknown as AiCampaignBlueprint;
   blueprint.schemaVersion = "1.1.0";
   const messaging = blueprint.messaging as AiCampaignBlueprint["messaging"] & { longHeadlines?: string[] };
   messaging.longHeadlines = Array.isArray(messaging.longHeadlines) ? messaging.longHeadlines : [];
@@ -839,7 +840,7 @@ export function validateAiCampaignBlueprint(
 
   forecast.periodDays = 30;
   forecast.monthlyBudgetAmount = trustedPlanningBudget;
-  forecast.currencyCode = trustedPlanningBudget && /^[A-Z]{3}$/.test(trustedPlanningCurrency ?? "")
+  forecast.currencyCode = /^[A-Z]{3}$/.test(trustedPlanningCurrency ?? "")
     ? trustedPlanningCurrency
     : null;
   const directionalProviders: Array<"googleAds" | "metaAds"> = [];

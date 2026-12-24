@@ -11,14 +11,11 @@ type EnrichedCampaignInsightAnalysis = CampaignInsightAnalysis & {
 function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAnalysis): string {
   const parts: string[] = [];
   if (!analysis.coverage.complete) {
-    parts.push("Preliminary analytics: provider data or one or more breakdowns are incomplete, unsupported or unavailable. Treat results as provisional.");
-  }
-  if (analysis.findings.length > 0) {
-    parts.push(...analysis.findings.slice(0, 3).map((finding) => finding.title + ". " + finding.summary));
-  } else {
-    parts.push("No material performance changes met the current evidence and sample thresholds for this reporting period.");
+    parts.push("Preliminary analytics: one or more provider reports or breakdowns are incomplete, unsupported or unavailable.");
   }
 
+  // Put segment leaders first so the 700-character summary keeps the requested
+  // audience and placement context even when a report contains several findings.
   const segments = analysis.segments;
   if (segments) {
     const segmentSections = [
@@ -39,9 +36,8 @@ function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAna
           ? " (low sample; directional only)"
           : " (sample sufficiency unknown)";
       parts.push(
-        "Highest measured " + label + " segment: " + best.label + " by "
-        + breakdown.rankingLabel + " (" + value + ")" + sampleNote
-        + ". This shows where performance was recorded, not what caused it.",
+        "Highest measured " + label + " segment: " + best.label + " ("
+        + breakdown.rankingLabel + " " + value + ")" + sampleNote + ".",
       );
     }
   }
@@ -50,14 +46,24 @@ function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAna
   if (hierarchy?.bestAd) {
     const value = hierarchy.bestAd.metrics[hierarchy.rankingMetric];
     if (value !== null) {
-      parts.push("Highest measured ad by " + hierarchy.rankingLabel + ": " + hierarchy.bestAd.name + " (" + value + "). This is a ranking for the stated metric, not proof of overall creative quality.");
+      parts.push("Highest measured ad: " + hierarchy.bestAd.name + " ("
+        + hierarchy.rankingLabel + " " + value + ").");
     }
   }
   if (hierarchy?.bestAdSet) {
     const value = hierarchy.bestAdSet.metrics[hierarchy.rankingMetric];
     if (value !== null) {
-      parts.push("Highest measured ad group or ad set by " + hierarchy.rankingLabel + ": " + hierarchy.bestAdSet.name + " (" + value + ").");
+      parts.push("Highest measured ad group or ad set: " + hierarchy.bestAdSet.name + " ("
+        + hierarchy.rankingLabel + " " + value + ").");
     }
+  }
+
+  if (analysis.findings.length > 0) {
+    parts.push(...analysis.findings.slice(0, 2).map((finding) =>
+      "Finding: " + finding.title + ". " + finding.summary,
+    ));
+  } else {
+    parts.push("No material performance changes met the current evidence and sample thresholds.");
   }
   return parts.join(" ").slice(0, 700);
 }

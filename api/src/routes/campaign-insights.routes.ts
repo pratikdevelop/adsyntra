@@ -286,7 +286,7 @@ async function loadSnapshot(
     aggregate = result.aggregate;
     aggregateError = result.aggregateError;
     partial = result.partial;
-    attributionSetting = "account_attribution_setting";
+    attributionSetting = null;
     limitations.push("Meta Insights uses the account attribution setting and conversion report time; the exact configured attribution window is not returned in this report.");
     if (aggregateError) limitations.push(`Meta period-level reach/frequency aggregate was unavailable: ${aggregateError}`);
   }
@@ -474,7 +474,7 @@ async function fetchMetaInsightBreakdown(
   do {
     const url = new URL("https://graph.facebook.com/" + context.apiVersion + "/" + campaignId + "/insights");
     url.searchParams.set("level", "campaign");
-    url.searchParams.set("fields", "campaign_id,spend,impressions,clicks,inline_link_clicks,ctr,actions,action_values,date_start,date_stop");
+    url.searchParams.set("fields", "campaign_id,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,date_start,date_stop");
     url.searchParams.set("breakdowns", breakdowns);
     url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
     url.searchParams.set("use_account_attribution_setting", "true");

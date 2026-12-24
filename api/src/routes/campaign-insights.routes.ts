@@ -4,7 +4,7 @@ import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
-import { analyzeCampaignPerformance, type CampaignInsightMetrics, type CampaignInsightPeriod, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
+import { analyzeCampaignPerformance, type CampaignInsightMetrics, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
 type JsonRecord = Record<string, unknown>;

@@ -174,14 +174,14 @@ export async function getMetaPagePostForPage(
   }
 
   const apiVersion = getMetaGraphApiVersion();
-  const url = new URL(\`https://graph.facebook.com/\${apiVersion}/\${postId}\`);
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${postId}`);
   url.searchParams.set("fields", "id,message,permalink_url,created_time,full_picture");
 
   let response: Response;
   try {
     response = await fetch(url.toString(), {
       method: "GET",
-      headers: { Authorization: \`Bearer \${pageAccessToken}\`, Accept: "application/json" },
+      headers: { Authorization: `Bearer ${pageAccessToken}`, Accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(30_000),
     });

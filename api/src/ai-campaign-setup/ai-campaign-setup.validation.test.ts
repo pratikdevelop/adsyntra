@@ -77,6 +77,7 @@ test("normalizes directional reach and frequency only with trusted budget and ex
     trustedEvidenceSources: trustedEvidence,
     trustedPlanningBudgetAmount: 30_000,
     trustedPlanningCurrencyCode: "INR",
+    hasSubstantiveBusinessContext: true,
     trustedPlanningTargetMarkets: ["Indore", "Ujjain"],
   });
 
@@ -112,6 +113,7 @@ test("leaves reach and frequency unavailable if budget or explicit target market
     trustedEvidenceSources: trustedEvidence,
     trustedPlanningBudgetAmount: null,
     trustedPlanningCurrencyCode: "INR",
+    hasSubstantiveBusinessContext: true,
     trustedPlanningTargetMarkets: [],
   });
   const estimateAfterValidation = validated.planningForecast.providerEstimates.metaAds;
@@ -119,6 +121,7 @@ test("leaves reach and frequency unavailable if budget or explicit target market
   assert.equal(estimateAfterValidation.reach.minimum, null);
   assert.equal(estimateAfterValidation.frequency.maximum, null);
   assert.equal(estimateAfterValidation.budgetSharePercent, 0);
+  assert.equal(validated.planningForecast.currencyCode, "INR");
   assert.ok(estimateAfterValidation.limitations.some((item) => item.includes("monthly planning budget")));
   assert.ok(estimateAfterValidation.limitations.some((item) => item.includes("target markets")));
 });

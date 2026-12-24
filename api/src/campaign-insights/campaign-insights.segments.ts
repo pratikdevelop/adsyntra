@@ -207,11 +207,13 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
   const conversionRank = metric === "conversions" || metric === "roas";
   const rankedRows = rows
     .map((row) => {
+      const clickMetric = metric === "linkClicks" ? row.metrics.linkClicks : row.metrics.clicks;
       const sampleStatus = conversionRank
         ? row.metrics.conversions === null ? "unknown" as const : row.metrics.conversions >= 5 ? "sufficient" as const : "low" as const
         : row.metrics.impressions === null
           ? "unknown" as const
-          : row.metrics.impressions >= 1_000 && (row.metrics.clicks === null || row.metrics.clicks >= 30)
+          : row.metrics.impressions >= 1_000
+            && (metric === "impressions" || (clickMetric !== null && clickMetric >= 30))
             ? "sufficient" as const
             : "low" as const;
       return { ...row, rank: rankById.get(row.id) ?? null, isBest: rankById.get(row.id) === 1, sampleStatus };

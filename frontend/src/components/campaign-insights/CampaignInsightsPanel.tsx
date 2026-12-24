@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   Alert,
@@ -159,6 +159,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSequence = useRef(0);
 
   const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
   const validDates = /^\d{4}-\d{2}-\d{2}$/.test(dates.since)
@@ -166,7 +167,13 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     && dates.since <= dates.until;
 
   const requestReport = useCallback(async () => {
-    if (!validDates) return;
+    const requestId = ++requestSequence.current;
+    if (!validDates) {
+      setReport(null);
+      setNarrative(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setNarrative(null);
@@ -178,15 +185,17 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/report`,
         { headers: { Authorization: `Bearer ${token}` }, params: dates },
       );
+      if (requestId !== requestSequence.current) return;
       if (!response.data?.success || !response.data.analysis) throw new Error(response.data?.message || "Campaign report could not be loaded.");
       setReport(response.data.analysis as Report);
     } catch (requestError) {
+      if (requestId !== requestSequence.current) return;
       setReport(null);
       setError(axios.isAxiosError(requestError)
         ? String(requestError.response?.data?.message || requestError.message)
         : requestError instanceof Error ? requestError.message : "Campaign report could not be loaded.");
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) setLoading(false);
     }
   }, [backendUrl, campaignId, dates, provider, validDates]);
 
@@ -196,6 +205,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
   const explainWithAi = async () => {
     if (!validDates || analyzing) return;
+    const requestId = ++requestSequence.current;
     setAnalyzing(true);
     setError(null);
     try {
@@ -207,17 +217,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         dates,
         { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
       );
+      if (requestId !== requestSequence.current) return;
       if (!response.data?.success || !response.data.analysis || !response.data.narrative) {
         throw new Error(response.data?.message || "AI explanation could not be generated.");
       }
       setReport(response.data.analysis as Report);
       setNarrative(response.data.narrative as Narrative);
     } catch (requestError) {
+      if (requestId !== requestSequence.current) return;
       setError(axios.isAxiosError(requestError)
         ? String(requestError.response?.data?.message || requestError.message)
         : requestError instanceof Error ? requestError.message : "AI explanation could not be generated.");
     } finally {
-      setAnalyzing(false);
+      if (requestId === requestSequence.current) setAnalyzing(false);
     }
   };
 

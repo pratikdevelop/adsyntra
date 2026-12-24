@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach } from "node:test";
+import test from "node:test";
 import {
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";

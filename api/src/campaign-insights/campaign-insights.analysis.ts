@@ -2,8 +2,13 @@ export type CampaignInsightProvider = "googleAds" | "metaAds";
 export type CampaignInsightMetricName =
   | "spend"
   | "impressions"
+  | "reach"
+  | "frequency"
   | "clicks"
+  | "linkClicks"
   | "ctr"
+  | "cpm"
+  | "cpc"
   | "conversions"
   | "conversionValue"
   | "cpa"
@@ -12,7 +17,13 @@ export type CampaignInsightMetricName =
 export interface CampaignInsightMetrics {
   spend: number | null;
   impressions: number | null;
+  reach: number | null;
+  frequency: number | null;
   clicks: number | null;
+  linkClicks: number | null;
+  ctr: number | null;
+  cpm: number | null;
+  cpc: number | null;
   conversions: number | null;
   conversionValue: number | null;
   /** Percent, not ratio. */
@@ -227,8 +238,13 @@ export function analyzeCampaignPerformance(
   const metricPairs: Array<[CampaignInsightMetricName, number | null, number | null]> = [
     ["spend", finiteOrNull(current.metrics.spend), finiteOrNull(previous.metrics.spend)],
     ["impressions", finiteOrNull(current.metrics.impressions), finiteOrNull(previous.metrics.impressions)],
+    ["reach", finiteOrNull(current.metrics.reach), finiteOrNull(previous.metrics.reach)],
+    ["frequency", finiteOrNull(current.metrics.frequency), finiteOrNull(previous.metrics.frequency)],
     ["clicks", finiteOrNull(current.metrics.clicks), finiteOrNull(previous.metrics.clicks)],
+    ["linkClicks", finiteOrNull(current.metrics.linkClicks), finiteOrNull(previous.metrics.linkClicks)],
     ["ctr", finiteOrNull(current.metrics.ctr), finiteOrNull(previous.metrics.ctr)],
+    ["cpm", finiteOrNull(current.metrics.cpm), finiteOrNull(previous.metrics.cpm)],
+    ["cpc", finiteOrNull(current.metrics.cpc), finiteOrNull(previous.metrics.cpc)],
     ["conversions", finiteOrNull(current.metrics.conversions), finiteOrNull(previous.metrics.conversions)],
     ["conversionValue", finiteOrNull(current.metrics.conversionValue), finiteOrNull(previous.metrics.conversionValue)],
     ["cpa", finiteOrNull(current.metrics.cpa), finiteOrNull(previous.metrics.cpa)],

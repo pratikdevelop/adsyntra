@@ -13,6 +13,13 @@ import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
 import { consumeDailyAiQuota } from "../utils/ai-usage-limits.js";
+import {
+  buildGoogleCampaignBudgetGuidance,
+  buildGoogleCampaignBudgetLookupQuery,
+  buildGoogleCampaignBudgetRecommendationQuery,
+  buildWithheldCampaignBudgetGuidance,
+  type GoogleCampaignBudgetRecommendation,
+} from "../campaign-insights/campaign-insights.budget.js";
 
 const router = Router();
 type JsonRecord = Record<string, unknown>;
@@ -874,6 +881,120 @@ async function loadHierarchyRows(
   return { adSets, ads, assetGroups, assetGroupPartial, partial, limitations };
 }
 
+function finiteNumber(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function runGoogleInsightQuery(
+  context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
+  query: string,
+): Promise<JsonRecord[]> {
+  const response = await fetch(
+    "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  const payload = asRecord(await response.json().catch(() => ({})));
+  if (!response.ok) {
+    throw new Error(stringValue(asRecord(payload.error).message) ?? "Google Ads recommendation reporting request failed.");
+  }
+  return Array.isArray(payload.results) ? payload.results.map(asRecord) : [];
+}
+
+async function loadCampaignBudgetGuidance(
+  userId: string,
+  provider: CampaignInsightProvider,
+  campaignId: string,
+  account: Awaited<ReturnType<typeof getSelectedAccount>>,
+  currency: string | null,
+) {
+  const fetchedAt = new Date().toISOString();
+  if (provider === "metaAds") {
+    return buildWithheldCampaignBudgetGuidance(
+      "metaAds",
+      currency,
+      fetchedAt,
+      "This report does not have a verified Meta-native campaign budget recommendation. AdSyntra does not infer a budget amount from campaign performance alone.",
+    );
+  }
+
+  try {
+    const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    const lookupRows = await runGoogleInsightQuery(context, buildGoogleCampaignBudgetLookupQuery(campaignId));
+    const lookup = lookupRows[0];
+    if (!lookup) {
+      return buildWithheldCampaignBudgetGuidance(
+        "googleAds",
+        currency,
+        fetchedAt,
+        "Google Ads did not return the campaign's current budget resource for verification.",
+      );
+    }
+
+    const campaign = asRecord(lookup.campaign);
+    const providerBudget = asRecord(lookup.campaignBudget);
+    const budget: GoogleCampaignBudgetContext = {
+      resourceName: stringValue(campaign.campaignBudget),
+      period: stringValue(providerBudget.period),
+      amountMicros: finiteNumber(providerBudget.amountMicros),
+      explicitlyShared: typeof providerBudget.explicitlyShared === "boolean" ? providerBudget.explicitlyShared : null,
+      referenceCount: finiteNumber(providerBudget.referenceCount),
+    };
+    const resolvedCurrency = stringValue(asRecord(lookup.customer).currencyCode) ?? currency;
+    if (!budget.resourceName) {
+      return buildGoogleCampaignBudgetGuidance({
+        budget,
+        currency: resolvedCurrency,
+        recommendations: [],
+        fetchedAt,
+      });
+    }
+
+    const recommendationRows = await runGoogleInsightQuery(
+      context,
+      buildGoogleCampaignBudgetRecommendationQuery(budget.resourceName),
+    );
+    const recommendations: GoogleCampaignBudgetRecommendation[] = recommendationRows.flatMap((row) => {
+      const recommendation = asRecord(row.recommendation);
+      const details = asRecord(recommendation.campaignBudgetRecommendation);
+      if (
+        stringValue(recommendation.campaignBudget) !== budget.resourceName
+        || recommendation.dismissed === true
+      ) return [];
+      const options = Array.isArray(details.budgetOptions)
+        ? details.budgetOptions.map((item) => ({ budgetAmountMicros: finiteNumber(asRecord(item).budgetAmountMicros) ?? 0 }))
+        : [];
+      return [{
+        type: stringValue(recommendation.type) ?? "",
+        currentBudgetAmountMicros: finiteNumber(details.currentBudgetAmountMicros) ?? 0,
+        recommendedBudgetAmountMicros: finiteNumber(details.recommendedBudgetAmountMicros) ?? 0,
+        budgetOptions: options,
+      }];
+    });
+
+    return buildGoogleCampaignBudgetGuidance({
+      budget,
+      currency: resolvedCurrency,
+      recommendations,
+      fetchedAt,
+    });
+  } catch (error) {
+    return buildWithheldCampaignBudgetGuidance(
+      "googleAds",
+      currency,
+      fetchedAt,
+      "Google Ads provider-native budget guidance could not be verified: "
+        + (error instanceof Error ? error.message : "the provider request failed.")
+        + " No campaign budget was changed.",
+    );
+  }
+}
+
 async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange, account: Awaited<ReturnType<typeof getSelectedAccount>>) {
   const prior = previousRange(range);
   const [current, previous] = await Promise.all([
@@ -920,6 +1041,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
   });
   const segmentPartial = Object.values(segments).some((item) => item.partial || item.status !== "available");
   const segmentReasons = Object.values(segments).flatMap((item) => item.limitations);
+  const budgetGuidance = await loadCampaignBudgetGuidance(userId, provider, campaignId, account, current.period.currency);
   return {
     ...analysis,
     coverage: {
@@ -928,12 +1050,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     },
     hierarchy,
     segments,
-    budgetGuidance: {
-      status: "withheld" as const,
-      range: null,
-      advisoryOnly: true as const,
-      reason: "No account-level historical budget trend or verified provider-native budget-limited recommendation is loaded in this report. A budget range would be speculative, so no amount is suggested.",
-    },
+    budgetGuidance,
   };
 }
 

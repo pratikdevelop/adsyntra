@@ -321,6 +321,12 @@ async function loadSnapshot(
   }
   limitations.push("Provider-attributed conversion metrics can be delayed and may be updated after the reporting period ends.");
   const campaignName = stringValue(campaign.name ?? campaign.campaign_name) ?? `Campaign ${campaignId}`;
+  const googleTotalsMetrics = asRecord(googleAggregateMetrics?.metrics);
+  const googleTotalsExplicitlyZero = googleAggregateMetrics !== null
+    && ["costMicros", "impressions", "clicks", "conversions", "conversionsValue"].every((field) => {
+      const value = googleTotalsMetrics[field];
+      return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) === 0;
+    });
   return {
     provider,
     accountId: account.externalAccountId,
@@ -335,7 +341,7 @@ async function loadSnapshot(
       provider,
       range.since,
       range.until,
-      provider === "googleAds" && !partial,
+      provider === "googleAds" && !partial && (rows.length > 0 || googleTotalsExplicitlyZero),
     ),
     period: {
       ...range,

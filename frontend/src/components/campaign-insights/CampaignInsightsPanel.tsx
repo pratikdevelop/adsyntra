@@ -437,11 +437,15 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
   const hierarchy = report?.hierarchy;
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
+  const googleHasNoDelivery = provider === "googleAds"
+    && report?.current.metrics.spend === 0
+    && report.current.metrics.impressions === 0
+    && report.current.metrics.clicks === 0;
   const renderSegmentBreakdown = (title: string, breakdown: SegmentBreakdown) => (
     <Box sx={{ mt: 1.5 }}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
         <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
-        <Chip size="small" variant="outlined" label={breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : "No rows returned"} />
+        <Chip size="small" variant="outlined" label={breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No rows returned"} />
       </Stack>
       {breakdown.rows.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -449,7 +453,9 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             ? "This breakdown is not exposed by the selected provider or campaign type."
             : breakdown.status === "error"
               ? "The provider could not return this breakdown for the selected period."
-              : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
+              : googleHasNoDelivery
+                ? "Campaign totals confirm 0 spend, 0 impressions and 0 clicks. Google Ads omits all-zero rows from segmented reports, so no delivery is recorded for this segment in the selected period."
+                : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
         </Typography>
       ) : (
         <Stack spacing={1} sx={{ mt: 1 }}>

@@ -1,0 +1,324 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import axios from "axios";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Divider,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+
+type ProviderKey = "googleAds" | "metaAds";
+type RangeKey = "7d" | "14d" | "30d" | "90d" | "custom";
+
+interface Metrics {
+  spend: number | null;
+  impressions: number | null;
+  clicks: number | null;
+  conversions: number | null;
+  conversionValue: number | null;
+  ctr: number | null;
+  cpa: number | null;
+  roas: number | null;
+}
+interface Period {
+  since: string;
+  until: string;
+  timezone: string | null;
+  currency: string | null;
+  attributionSetting: string | null;
+}
+interface Finding {
+  id: string;
+  category: string;
+  title: string;
+  summary: string;
+  priority: "low" | "medium" | "high";
+  confidence: "high" | "moderate" | "inconclusive";
+  limitation: string | null;
+}
+interface Recommendation {
+  id: string;
+  title: string;
+  rationale: string;
+  priority: "low" | "medium" | "high";
+  proposedAction: { type: string; description: string };
+  limitations: string[];
+  advisoryOnly: true;
+}
+interface Report {
+  current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
+  previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
+  findings: Finding[];
+  recommendations: Recommendation[];
+  coverage: { complete: boolean; reasons: string[] };
+}
+interface Narrative {
+  executiveSummary: string;
+  explanations: Array<{ findingId: string; explanation: string; uncertainty: string }>;
+  model: string;
+  generatedAt: string;
+}
+interface Props {
+  provider: ProviderKey;
+  campaignId: string;
+  campaignName: string;
+  backendUrl: string;
+}
+
+const RANGE_OPTIONS: Array<{ value: RangeKey; label: string }> = [
+  { value: "7d", label: "Last 7 days" },
+  { value: "14d", label: "Last 14 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "90d", label: "Last 90 days" },
+  { value: "custom", label: "Custom range" },
+];
+
+function dateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+function rangeDates(range: RangeKey, customSince: string, customUntil: string): { since: string; until: string } {
+  if (range === "custom") return { since: customSince, until: customUntil };
+  const days = Number.parseInt(range, 10);
+  const end = new Date();
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+  return { since: dateKey(start), until: dateKey(end) };
+}
+function formatNumber(value: number | null): string {
+  return value === null ? "—" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+}
+function formatMoney(value: number | null, currency: string | null): string {
+  if (value === null) return "—";
+  if (!currency) return formatNumber(value);
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+  } catch {
+    return `${formatNumber(value)} ${currency}`;
+  }
+}
+function metricValue(key: keyof Metrics, metrics: Metrics, currency: string | null): string {
+  if (key === "spend" || key === "cpa" || key === "conversionValue") return formatMoney(metrics[key], currency);
+  if (key === "ctr") return metrics.ctr === null ? "—" : `${formatNumber(metrics.ctr)}%`;
+  if (key === "roas") return metrics.roas === null ? "—" : `${formatNumber(metrics.roas)}x`;
+  return formatNumber(metrics[key]);
+}
+function delta(current: number | null, previous: number | null): string {
+  if (current === null || previous === null || previous === 0) return "No comparable data";
+  const change = ((current - previous) / Math.abs(previous)) * 100;
+  return `${change > 0 ? "+" : ""}${change.toFixed(1)}% vs previous period`;
+}
+
+export default function CampaignInsightsPanel({ provider, campaignId, campaignName, backendUrl }: Props) {
+  const [range, setRange] = useState<RangeKey>("30d");
+  const [customSince, setCustomSince] = useState("");
+  const [customUntil, setCustomUntil] = useState("");
+  const [report, setReport] = useState<Report | null>(null);
+  const [narrative, setNarrative] = useState<Narrative | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
+  const validDates = /^\d{4}-\d{2}-\d{2}$/.test(dates.since)
+    && /^\d{4}-\d{2}-\d{2}$/.test(dates.until)
+    && dates.since <= dates.until;
+
+  const requestReport = useCallback(async () => {
+    if (!validDates) return;
+    setLoading(true);
+    setError(null);
+    setNarrative(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.get(
+        `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/report`,
+        { headers: { Authorization: `Bearer ${token}` }, params: dates },
+      );
+      if (!response.data?.success || !response.data.analysis) throw new Error(response.data?.message || "Campaign report could not be loaded.");
+      setReport(response.data.analysis as Report);
+    } catch (requestError) {
+      setReport(null);
+      setError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "Campaign report could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
+  }, [backendUrl, campaignId, dates, provider, validDates]);
+
+  useEffect(() => {
+    void requestReport();
+  }, [requestReport]);
+
+  const explainWithAi = async () => {
+    if (!validDates || analyzing) return;
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/analyze`,
+        dates,
+        { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
+      );
+      if (!response.data?.success || !response.data.analysis || !response.data.narrative) {
+        throw new Error(response.data?.message || "AI explanation could not be generated.");
+      }
+      setReport(response.data.analysis as Report);
+      setNarrative(response.data.narrative as Narrative);
+    } catch (requestError) {
+      setError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "AI explanation could not be generated.");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const currency = report?.current.period.currency ?? null;
+  const current = report?.current.metrics;
+  const previous = report?.previous.metrics;
+  const metrics: Array<{ key: keyof Metrics; label: string }> = [
+    { key: "spend", label: "Spend" },
+    { key: "impressions", label: "Impressions" },
+    { key: "clicks", label: "Clicks" },
+    { key: "ctr", label: "CTR" },
+    { key: "conversions", label: "Conversions" },
+    { key: "cpa", label: "Cost per conversion" },
+    { key: "conversionValue", label: "Conversion value" },
+    { key: "roas", label: "ROAS" },
+  ];
+
+  return (
+    <Card variant="outlined" sx={{ borderRadius: 3 }}>
+      <CardContent sx={{ p: { xs: 2, md: 2.75 } }}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { xs: "stretch", md: "center" } }}>
+          <Box>
+            <Typography variant="h6" fontWeight={800}>Campaign performance & AI insights</Typography>
+            <Typography variant="body2" color="text.secondary">{campaignName} · Provider-reported data and an equal-length previous-period comparison.</Typography>
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates} sx={{ textTransform: "none" }}>Refresh</Button>
+            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Explain with AI"}</Button>
+          </Stack>
+        </Stack>
+
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mt: 2, alignItems: { xs: "stretch", sm: "center" } }}>
+          <TextField select size="small" label="Reporting period" value={range} onChange={(event) => setRange(event.target.value as RangeKey)} sx={{ minWidth: 170 }}>
+            {RANGE_OPTIONS.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
+          </TextField>
+          {range === "custom" && (
+            <>
+              <TextField size="small" type="date" label="From" value={customSince} onChange={(event) => setCustomSince(event.target.value)} InputLabelProps={{ shrink: true }} />
+              <TextField size="small" type="date" label="To" value={customUntil} onChange={(event) => setCustomUntil(event.target.value)} InputLabelProps={{ shrink: true }} />
+            </>
+          )}
+          <Typography variant="caption" color="text.secondary">{dates.since} – {dates.until}</Typography>
+        </Stack>
+
+        {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
+        {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+        {loading && !report && <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}><CircularProgress size={26} /></Box>}
+
+        {report && current && previous && (
+          <>
+            <Divider sx={{ my: 2 }} />
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", mb: 1.5 }}>
+              <Chip size="small" label={report.current.period.currency ?? "Currency unavailable"} variant="outlined" />
+              <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
+              <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
+              {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
+            </Stack>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 1.25 }}>
+              {metrics.map((metric) => (
+                <Box key={metric.key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>
+                  <Typography variant="caption" color="text.secondary">{metric.label}</Typography>
+                  <Typography variant="h6" fontWeight={800} sx={{ mt: 0.4, overflowWrap: "anywhere" }}>{metricValue(metric.key, current, currency)}</Typography>
+                  <Typography variant="caption" color="text.secondary">{delta(current[metric.key], previous[metric.key])}</Typography>
+                </Box>
+              ))}
+            </Box>
+
+            {report.coverage.reasons.length > 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800}>Reporting notes</Typography>
+                {report.coverage.reasons.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
+              </Alert>
+            )}
+
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle1" fontWeight={800}>Performance findings</Typography>
+            {report.findings.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>No material changes met the evidence and sample thresholds for this comparison.</Typography>
+            ) : (
+              <Stack spacing={1.25} sx={{ mt: 1 }}>
+                {report.findings.map((finding) => {
+                  const explanation = narrative?.explanations.find((item) => item.findingId === finding.id);
+                  return (
+                    <Box key={finding.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                        <Typography variant="subtitle2" fontWeight={800}>{finding.title}</Typography>
+                        <Chip size="small" label={finding.priority} color={finding.priority === "high" ? "error" : finding.priority === "medium" ? "warning" : "default"} />
+                        <Chip size="small" variant="outlined" label={finding.confidence} />
+                      </Stack>
+                      <Typography variant="body2" sx={{ mt: 0.75 }}>{finding.summary}</Typography>
+                      {explanation && <Typography variant="body2" sx={{ mt: 1 }}>{explanation.explanation}</Typography>}
+                      {(finding.limitation || explanation?.uncertainty) && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Limitations: {[finding.limitation, explanation?.uncertainty].filter(Boolean).join(" ")}</Typography>}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+
+            {narrative && (
+              <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800}>AI summary</Typography>
+                <Typography variant="body2">{narrative.executiveSummary}</Typography>
+              </Alert>
+            )}
+
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle1" fontWeight={800}>Optimization recommendations</Typography>
+            {report.recommendations.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>No actionable recommendation is supported by the current evidence. Recommendations will not be generated from incomplete or low-volume comparisons.</Typography>
+            ) : (
+              <Stack spacing={1.25} sx={{ mt: 1 }}>
+                {report.recommendations.map((recommendation) => (
+                  <Box key={recommendation.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                      <Typography variant="subtitle2" fontWeight={800}>{recommendation.title}</Typography>
+                      <Chip size="small" label={recommendation.priority} />
+                      <Chip size="small" color="info" variant="outlined" label="Suggestion only" />
+                    </Stack>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}>{recommendation.rationale}</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {recommendation.proposedAction.description}</Typography>
+                    {recommendation.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                  </Box>
+                ))}
+              </Stack>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

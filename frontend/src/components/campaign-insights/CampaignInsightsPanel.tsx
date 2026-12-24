@@ -65,12 +65,50 @@ interface Recommendation {
   limitations: string[];
   advisoryOnly: true;
 }
+interface EntityPerformanceRow {
+  id: string;
+  name: string;
+  level: "adSet" | "ad";
+  metrics: Metrics;
+  previousMetrics: Metrics;
+  changes: Partial<Record<keyof Metrics, number | null>>;
+  rank: number | null;
+  isBest: boolean;
+}
+interface EntityRecommendation {
+  id: string;
+  level: "adSet" | "ad";
+  entityId: string;
+  entityName: string;
+  category: string;
+  priority: "low" | "medium" | "high";
+  title: string;
+  rationale: string;
+  recommendedAction: string;
+  metric: keyof Metrics;
+  currentValue: number;
+  comparisonValue: number | null;
+  confidence: "moderate" | "inconclusive";
+  limitations: string[];
+  advisoryOnly: true;
+}
+interface HierarchyAnalysis {
+  rankingMetric: keyof Metrics;
+  rankingLabel: string;
+  adSets: EntityPerformanceRow[];
+  ads: EntityPerformanceRow[];
+  bestAdSet: EntityPerformanceRow | null;
+  bestAd: EntityPerformanceRow | null;
+  recommendations: EntityRecommendation[];
+  limitations: string[];
+}
 interface Report {
   current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
   previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
   findings: Finding[];
   recommendations: Recommendation[];
   coverage: { complete: boolean; reasons: string[] };
+  hierarchy?: HierarchyAnalysis;
 }
 interface Narrative {
   executiveSummary: string;
@@ -146,6 +184,10 @@ function metricValue(key: keyof Metrics, metrics: Metrics, currency: string | nu
   if (key === "ctr") return metrics.ctr === null ? "—" : `${formatNumber(metrics.ctr)}%`;
   if (key === "roas") return metrics.roas === null ? "—" : `${formatNumber(metrics.roas)}x`;
   return formatNumber(metrics[key]);
+}
+function formatChange(value: number | null): string {
+  if (value === null) return "No comparable data";
+  return (value > 0 ? "+" : "") + value.toFixed(1) + "% vs previous period";
 }
 function delta(current: number | null, previous: number | null): string {
   if (current === null || previous === null || previous === 0) return "No comparable data";
@@ -237,6 +279,43 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     }
   };
 
+  const hierarchy = report?.hierarchy;
+  const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
+  const renderEntityRows = (title: string, entityLabel: string, rows: EntityPerformanceRow[]) => (
+    <Box sx={{ mt: 1.5 }}>
+      <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
+      {rows.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>No {entityLabel.toLowerCase()} performance rows were returned by the provider for this period.</Typography>
+      ) : (
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          {rows.slice(0, 8).map((row) => (
+            <Box key={row.id} sx={{ border: 1, borderColor: row.isBest ? "success.main" : "divider", borderRadius: 2, p: 1.25 }}>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  {row.rank !== null && <Chip size="small" label={"#" + row.rank} variant="outlined" />}
+                  <Typography variant="body2" fontWeight={800}>{row.name}</Typography>
+                  {row.isBest && <Chip size="small" color="success" label="Top performer" />}
+                </Stack>
+                <Typography variant="caption" color="text.secondary">{hierarchy?.rankingLabel ?? "Performance"}: {metricValue(hierarchy?.rankingMetric ?? "clicks", row.metrics, currency)}</Typography>
+              </Stack>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
+                <Typography variant="caption" color="text.secondary">Spend: {formatMoney(row.metrics.spend, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">Impressions: {formatNumber(row.metrics.impressions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Clicks: {formatNumber(row.metrics.clicks)}</Typography>
+                <Typography variant="caption" color="text.secondary">CTR: {row.metrics.ctr === null ? "—" : formatNumber(row.metrics.ctr) + "%"}</Typography>
+                <Typography variant="caption" color="text.secondary">Conversions: {formatNumber(row.metrics.conversions)}</Typography>
+                <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">ROAS: {row.metrics.roas === null ? "—" : formatNumber(row.metrics.roas) + "x"}</Typography>
+                <Typography variant="caption" color="text.secondary">CTR change: {formatChange(row.changes.ctr ?? null)}</Typography>
+              </Stack>
+            </Box>
+          ))}
+          {rows.length > 8 && <Typography variant="caption" color="text.secondary}>Showing the top 8 of {rows.length} returned {entityLabel.toLowerCase()}.</Typography>}
+        </Stack>
+      )}
+    </Box>
+  );
+
   const currency = report?.current.period.currency ?? null;
   const current = report?.current.metrics;
   const previous = report?.previous.metrics;
@@ -266,7 +345,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
           </Box>
           <Stack direction="row" spacing={1}>
             <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates} sx={{ textTransform: "none" }}>Refresh</Button>
-            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Explain with AI"}</Button>
+            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
           </Stack>
         </Stack>
 
@@ -310,6 +389,36 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               ))}
             </Box>
 
+            {hierarchy && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" fontWeight={800}>Best-performing ad and {provider === "googleAds" ? "ad group" : "ad set"}</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Ranked within this campaign by {hierarchy.rankingLabel.toLowerCase()}. When conversion data is unavailable, clicks or impressions are used as leading indicators—not proof of sales or leads.
+                </Typography>
+                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 1.25, mt: 1.25 }}>
+                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                    <Typography variant="caption" color="text.secondary">Top {provider === "googleAds" ? "ad group" : "ad set"}</Typography>
+                    <Typography variant="subtitle1" fontWeight={800}>{hierarchy.bestAdSet?.name ?? "Not enough data"}</Typography>
+                    <Typography variant="body2" color="text.secondary">{hierarchy.bestAdSet ? hierarchy.rankingLabel + ": " + metricValue(hierarchy.rankingMetric, hierarchy.bestAdSet.metrics, currency) : "No entity has a measurable result for the selected ranking metric."}</Typography>
+                  </Box>
+                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                    <Typography variant="caption" color="text.secondary">Top ad</Typography>
+                    <Typography variant="subtitle1" fontWeight={800}>{hierarchy.bestAd?.name ?? "Not enough data"}</Typography>
+                    <Typography variant="body2" color="text.secondary">{hierarchy.bestAd ? hierarchy.rankingLabel + ": " + metricValue(hierarchy.rankingMetric, hierarchy.bestAd.metrics, currency) : "No individual ad has a measurable result for the selected ranking metric."}</Typography>
+                  </Box>
+                </Box>
+                {renderEntityRows(adSetLabel + " performance", adSetLabel, hierarchy.adSets)}
+                {renderEntityRows("Individual ad performance", "Ads", hierarchy.ads)}
+                {hierarchy.limitations.length > 0 && (
+                  <Alert severity="info" sx={{ mt: 1.5 }}>
+                    <Typography variant="subtitle2" fontWeight={800}>Ad-level reporting notes</Typography>
+                    {hierarchy.limitations.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
+                  </Alert>
+                )}
+              </>
+            )}
+
             {report.coverage.reasons.length > 0 && (
               <Alert severity="info" sx={{ mt: 2 }}>
                 <Typography variant="subtitle2" fontWeight={800}>Reporting notes</Typography>
@@ -339,6 +448,35 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                   );
                 })}
               </Stack>
+            )}
+
+            {hierarchy && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" fontWeight={800}>Ad and {provider === "googleAds" ? "ad-group" : "ad-set"} improvement recommendations</Typography>
+                {hierarchy.recommendations.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                    No entity-level recommendation met the current evidence thresholds. This can occur when conversion volume is low or provider data is incomplete.
+                  </Typography>
+                ) : (
+                  <Stack spacing={1.25} sx={{ mt: 1 }}>
+                    {hierarchy.recommendations.map((item) => (
+                      <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                          <Chip size="small" label={item.level === "ad" ? "Ad" : provider === "googleAds" ? "Ad group" : "Ad set"} variant="outlined" />
+                          <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                          <Chip size="small" label={item.priority} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
+                          <Chip size="small" variant="outlined" label={item.confidence} />
+                        </Stack>
+                        <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>{item.entityName}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.5 }}>{item.rationale}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Recommended next step:</strong> {item.recommendedAction}</Typography>
+                        {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+              </>
             )}
 
             {narrative && (

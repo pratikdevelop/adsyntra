@@ -6769,7 +6769,7 @@ router.post(
             if (retryClaim.matchedCount !== 1) {
                 return res.status(429).json({
                     success: false,
-                    errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
+                    errorCode: "META_RECOVERY_RETRY_ALREADY_IN_PROGRESS",
                     message: "Another recovery attempt is already running. Refresh campaign recovery before continuing.",
                     retryCount,
                     retryLimit: null,
@@ -7788,7 +7788,7 @@ router.post(
             if (creativeRetryClaim.matchedCount !== 1) {
                 return res.status(429).json({
                     success: false,
-                    errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
+                    errorCode: "META_RECOVERY_RETRY_ALREADY_IN_PROGRESS",
                     message: "Another recovery attempt is already running. Refresh campaign recovery before continuing.",
                     retryCount: recoveryRetryCount,
                     retryLimit: null,

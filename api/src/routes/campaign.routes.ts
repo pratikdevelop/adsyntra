@@ -6309,13 +6309,23 @@ router.get(
             // This exact ReferenceError occurs inside AdSyntra before the Meta
             // Creative API request is sent. It is safe to retry only when the
             // saved Campaign and Ad Set exist and no Creative or Ad is recorded.
-            const safeExistingPostInitializationFailure =
-                meta.creationStatus === "needs_attention" &&
+            const isKnownExistingPostInitializationFailure =
                 /cannot access ['"]?existingpostid['"]? before initialization/i.test(lastError) &&
                 hasCampaign &&
                 hasAdSet &&
                 !hasCreative &&
                 !hasResource("ad");
+            const lastSyncedAtMillis = meta.lastSyncedAt
+                ? new Date(String(meta.lastSyncedAt)).getTime()
+                : Number.NaN;
+            const staleExistingPostCreativeRetry =
+                meta.creationStatus === "creative_retry_in_progress" &&
+                isKnownExistingPostInitializationFailure &&
+                Number.isFinite(lastSyncedAtMillis) &&
+                Date.now() - lastSyncedAtMillis >= 2 * 60 * 1000;
+            const safeExistingPostInitializationFailure =
+                meta.creationStatus === "needs_attention" &&
+                isKnownExistingPostInitializationFailure;
             const humanMessage = /objective is not defined/i.test(lastError)
                 ? "The Ad Set setup stopped because of an internal configuration error. The existing Meta campaign is saved; only the missing Ad Set needs to be created."
                 : failedStep === "Ad Set"
@@ -6338,7 +6348,7 @@ router.get(
                         (failedStep === "Ad Set" && retryableMissingAdSet) ||
                         (failedStep === "Ad Creative" && (
                             (meta.creationStatus === "partial" && !hasCreative && (/during\s+creative/i.test(lastError) || !lastError)) ||
-                            safeExistingPostInitializationFailure
+                            (safeExistingPostInitializationFailure || staleExistingPostCreativeRetry)
                         ))
                     ),
                     creativeSettings: {

@@ -20,7 +20,7 @@ import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 
 type ProviderKey = "googleAds" | "metaAds";
-type RangeKey = "7d" | "14d" | "30d" | "90d" | "custom";
+type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMonth" | "lastMonth" | "custom";
 
 interface Metrics {
   spend: number | null;
@@ -78,10 +78,14 @@ interface Props {
 }
 
 const RANGE_OPTIONS: Array<{ value: RangeKey; label: string }> = [
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
   { value: "7d", label: "Last 7 days" },
   { value: "14d", label: "Last 14 days" },
   { value: "30d", label: "Last 30 days" },
   { value: "90d", label: "Last 90 days" },
+  { value: "thisMonth", label: "This month" },
+  { value: "lastMonth", label: "Last month" },
   { value: "custom", label: "Custom range" },
 ];
 
@@ -93,11 +97,26 @@ function dateKey(date: Date): string {
 }
 function rangeDates(range: RangeKey, customSince: string, customUntil: string): { since: string; until: string } {
   if (range === "custom") return { since: customSince, until: customUntil };
+  const today = new Date();
+  if (range === "today") return { since: dateKey(today), until: dateKey(today) };
+  if (range === "yesterday") {
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return { since: dateKey(yesterday), until: dateKey(yesterday) };
+  }
+  if (range === "thisMonth") {
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { since: dateKey(monthStart), until: dateKey(today) };
+  }
+  if (range === "lastMonth") {
+    const monthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const monthEnd = new Date(today.getFullYear(), today.getMonth(), 0);
+    return { since: dateKey(monthStart), until: dateKey(monthEnd) };
+  }
   const days = Number.parseInt(range, 10);
-  const end = new Date();
-  const start = new Date(end);
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  return { since: dateKey(start), until: dateKey(end) };
+  const start = new Date(today);
+  start.setDate(start.getDate() - (days - 1));
+  return { since: dateKey(start), until: dateKey(today) };
 }
 function formatNumber(value: number | null): string {
   return value === null ? "—" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);

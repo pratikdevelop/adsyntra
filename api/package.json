@@ -19,7 +19,7 @@
     "check:campaign-template-types": "node scripts/check-campaign-template-type-errors.mjs",
     "test:campaign-template-personalization": "tsx --test src/ai/ai-model.adapter.test.ts src/utils/ai-usage-limits.test.ts src/ai-campaign-setup/evidence/website-evidence-cache.test.ts src/campaign-templates/campaign-template-personalization.validation.test.ts src/campaign-templates/campaign-template-personalization.service.test.ts src/campaign-templates/campaign-template-recommendation.memo.test.ts src/ai-campaign-setup/evidence/cached-website-research.test.ts src/ai-campaign-setup/ai-draft-quota.test.ts src/routes/campaign-templates.routes.test.ts",
     "test:business-profile": "tsx --test src/services/onboarding/business-profile.validation.test.ts",
-    "test:campaign-insights": "tsx --test src/campaign-insights/campaign-insights.analysis.test.ts src/campaign-insights/campaign-insights.metrics.test.ts src/campaign-insights/campaign-insights.ai.test.ts"
+    "test:campaign-insights": "tsx --test src/campaign-insights/campaign-insights.analysis.test.ts src/campaign-insights/campaign-insights.metrics.test.ts src/campaign-insights/campaign-insights.ai.test.ts src/campaign-insights/campaign-insights.hierarchy.test.ts"
   },
   "keywords": [],
   "author": "",

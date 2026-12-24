@@ -152,8 +152,9 @@ function selectRankingMetric(
     if (campaign.clicks !== null) return "clicks";
     return "impressions";
   }
-  if (campaign.conversionValue !== null && campaign.roas !== null && (campaign.conversions ?? 0) > 0) return "roas";
-  if ((campaign.conversions ?? 0) > 0) return "conversions";
+  // Avoid declaring a winner from a tiny conversion sample.
+  if ((campaign.conversions ?? 0) >= 5 && campaign.conversionValue !== null && campaign.roas !== null) return "roas";
+  if ((campaign.conversions ?? 0) >= 5) return "conversions";
   if (provider === "metaAds" && campaign.linkClicks !== null) return "linkClicks";
   if (campaign.clicks !== null) return "clicks";
   return "impressions";

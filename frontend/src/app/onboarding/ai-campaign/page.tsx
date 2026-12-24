@@ -106,7 +106,7 @@ interface ProviderDraftFieldView {
   required: boolean;
   blocking: boolean;
   editable: boolean;
-  source?: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
+  source?: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "SYSTEM_DEFAULT" | "NONE";
   evidenceIds?: string[];
   options?: Array<{ value: string; label: string }>;
   constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; minValue?: number; maxValue?: number; acceptedValues?: string[]; note?: string };
@@ -187,6 +187,17 @@ function labelProvider(provider: string): string {
 }
 function statusLabel(status?: string): string {
   return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
+}
+function providerFieldSourceLabel(source?: ProviderDraftFieldView["source"]): string {
+  switch (source) {
+    case "AI_BLUEPRINT": return "AI recommendation";
+    case "BUSINESS_PROFILE": return "Business Profile";
+    case "USER_INPUT": return "Your input";
+    case "PROVIDER_REGISTRY": return "Provider rules";
+    case "ACCOUNT_LOOKUP": return "Connected account data";
+    case "SYSTEM_DEFAULT": return "AdSyntra default";
+    default: return "Needs input";
+  }
 }
 function providerFieldValueLabel(field: ProviderDraftFieldView, accountCurrency?: string): string {
   if (field.value === null) {
@@ -1020,10 +1031,13 @@ export default function OnboardingAiCampaignPage() {
                                     <div className="grid gap-2 border-t border-slate-100 p-3 md:grid-cols-2">
                                       {fields.map((field) => (
                                         <article key={field.path} className="min-w-0 rounded-lg border border-slate-100 bg-white p-3">
-                                          <h5 className="text-[11px] font-semibold leading-4 text-slate-800">
-                                            {field.label}
-                                          </h5>
-                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field, currencyCode)}</p>
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <h5 className="text-[11px] font-semibold leading-4 text-slate-800">{field.label}</h5>
+                                            <span className={field.source === "AI_BLUEPRINT" ? "text-[9px] font-semibold text-blue-700" : "text-[9px] font-medium text-slate-400"}>
+                                              {providerFieldSourceLabel(field.source)}
+                                            </span>
+                                          </div>
+                                          <p className={field.source === "AI_BLUEPRINT" ? "mt-2 rounded-md bg-blue-50/70 px-2 py-1.5 text-xs leading-5 text-slate-900" : "mt-2 break-words text-xs leading-5 text-slate-900"}>{providerFieldValueLabel(field, currencyCode)}</p>
                                           {field.validationMessages?.map((message, index) => (
                                             <p key={index} className="mt-2 text-[10px] leading-4 text-rose-700">{message}</p>
                                           ))}

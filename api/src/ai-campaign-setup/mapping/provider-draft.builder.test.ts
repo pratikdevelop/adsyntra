@@ -60,6 +60,10 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "budget.amount").value, null);
   assert.equal(fieldByPath(search, "budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
   assert.equal(fieldByPath(search, "campaign.status").value, "PAUSED");
+  assert.equal(fieldByPath(search, "campaign.status").source, "PROVIDER_REGISTRY");
+  assert.equal(fieldByPath(search, "adGroup.name").source, "AI_BLUEPRINT");
+  assert.equal(fieldByPath(search, "ad.finalUrl").source, "BUSINESS_PROFILE");
+  assert.equal(fieldByPath(search, "campaign.networkSettings.targetSearchNetwork").source, "SYSTEM_DEFAULT");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
   const politicalDeclaration = fieldByPath(search, "campaign.containsEuPoliticalAdvertising");
   assert.equal(politicalDeclaration.requirement, "ADVERTISER_REQUIRED");
@@ -1100,6 +1104,7 @@ test("Meta guarded draft represents required Ad Set, Ad and Creative names", () 
     assert.equal(fieldByPath(draft, path).required, true, path);
     assert.ok(typeof fieldByPath(draft, path).value === "string");
     assert.equal(fieldByPath(draft, path).blocking, false);
+    assert.equal(fieldByPath(draft, path).source, "AI_BLUEPRINT");
   }
 });
 

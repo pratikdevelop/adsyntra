@@ -63,7 +63,7 @@ export interface ProviderDraftField {
   blocking: boolean;
   requiresConfirmation: boolean;
   editable: boolean;
-  source: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
+  source: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "SYSTEM_DEFAULT" | "NONE";
   evidenceIds?: string[];
   /** Values returned by an authenticated provider lookup; never model-generated IDs. */
   options?: ProviderDraftOption[];
@@ -319,7 +319,7 @@ function field(
     (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
     requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
     requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-    value === null || (Array.isArray(value) && value.length === 0) ? "NONE" : "USER_INPUT");
+    value === null || (Array.isArray(value) && value.length === 0) ? "NONE" : "SYSTEM_DEFAULT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
     ? path === "assetGroups[0].headlines"
       ? fitPmaxHeadline(value, options.constraints.maxLength)
@@ -464,6 +464,19 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
   });
 }
 
+function suggestedGroupName(blueprint: AiCampaignBlueprint, suffix: string): string {
+  const intent = blueprint.strategy.keywordThemes[0]
+    ?? blueprint.strategy.audiences[0]?.name
+    ?? blueprint.businessProfile.offerings[0]?.name;
+  return ((intent?.trim() || blueprint.campaignDefaults.campaignName) + " — " + suffix).slice(0, 128);
+}
+
+function suggestedMetaResourceName(blueprint: AiCampaignBlueprint, suffix: string, maxLength: number): string {
+  const headline = blueprint.messaging.headlines[0]?.trim();
+  const base = headline || blueprint.strategy.audiences[0]?.name || blueprint.campaignDefaults.campaignName;
+  return (base + " — " + suffix).slice(0, maxLength);
+}
+
 function googleFields(
   blueprint: AiCampaignBlueprint,
   capability: AiCampaignCapabilityResolution["providers"]["googleAds"],
@@ -558,7 +571,7 @@ function googleFields(
         requiresConfirmation: true,
         note: "Explicitly choose whether to enable Display Network expansion for this Search campaign.",
       }),
-      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
+      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Search"), { required: true, source: "AI_BLUEPRINT", note: "Suggested from the AI-recommended search theme or audience; review before use." }),
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "AI-generated high-intent search phrase candidates also prefill executable positive keywords with Phrase match. Review and edit them before campaign creation.",
       }),
@@ -590,6 +603,7 @@ function googleFields(
         constraints: { minItems: 2, maxItems: 4, maxLength: 90 },
       }),
       field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, {
+        source: "BUSINESS_PROFILE",
         required: true,
         requiresConfirmation: true,
         note: "Advertiser must confirm the exact landing page for this campaign.",
@@ -605,7 +619,7 @@ function googleFields(
         constraints: { minValue: 0.01 },
         note: "Used only with supported Manual CPM bidding.",
       }),
-      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Display", { required: true }),
+      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Display"), { required: true, source: "AI_BLUEPRINT", note: "Suggested from the AI-recommended audience or offering; review before use." }),
       field("adCreativeDraft.headlines", "Responsive Display headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
@@ -639,7 +653,7 @@ function googleFields(
     );
   } else if (campaignType === "DEMAND_GEN") {
     fields.push(
-      field("adGroup.name", "Demand Gen Ad Group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Demand Gen", { required: true }),
+      field("adGroup.name", "Demand Gen Ad Group name", "AD_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Demand Gen"), { required: true, source: "AI_BLUEPRINT" }),
       field("adCreativeDraft.format", "Demand Gen creative format", "AD", "ADVERTISER_REQUIRED", "MULTI_ASSET", {
         required: true,
         constraints: { acceptedValues: ["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"] },
@@ -778,7 +792,7 @@ function googleFields(
         constraints: { acceptedValues: ["APPLY_NOW", "BOOK_NOW", "CONTACT_US", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SHOP_NOW", "SIGN_UP", "SUBSCRIBE"] },
         note: "Optional explicit CTA. Leave unset to let Google choose automatically.",
       }),
-      field("assetGroups[0].name", "Asset group name", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Assets", { required: true }),
+      field("assetGroups[0].name", "Asset group name", "ASSET_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Asset group"), { required: true, source: "AI_BLUEPRINT", note: "Suggested from the AI-recommended audience or offering; review before use." }),
       field("assetGroups[0].finalUrls", "Asset group final URLs", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl ? [blueprint.businessProfile.websiteUrl] : [], {
         required: true,
         source: "BUSINESS_PROFILE",
@@ -908,16 +922,19 @@ function metaFields(
       required: true,
       constraints: { acceptedValues: resolution.allowedObjectives.map((item) => item.value) },
     }),
-    field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Ad Set").slice(0, 255), {
+    field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Audience set", 255), {
+      source: "AI_BLUEPRINT",
       required: true,
       constraints: { maxLength: 255 },
       note: "Suggested name for the first Ad Set. Additional Ad Sets are not yet represented in this onboarding draft.",
     }),
-    field("ads[0].name", "Ad name", "AD", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Ad").slice(0, 255), {
+    field("ads[0].name", "Ad name", "AD", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Ad", 255), {
+      source: "AI_BLUEPRINT",
       required: true,
       constraints: { maxLength: 255 },
     }),
-    field("ads[0].creative.name", "Ad Creative name", "CREATIVE", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Creative").slice(0, 100), {
+    field("ads[0].creative.name", "Ad Creative name", "CREATIVE", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Creative", 100), {
+      source: "AI_BLUEPRINT",
       required: true,
       constraints: { maxLength: 100 },
     }),

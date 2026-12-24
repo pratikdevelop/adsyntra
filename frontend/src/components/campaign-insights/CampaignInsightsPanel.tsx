@@ -77,6 +77,16 @@ interface EntityPerformanceRow {
 }
 interface EntityRecommendation {
   id: string;
+  provider: ProviderKey;
+  accountId: string | null;
+  campaignId: string | null;
+  sourceEndpoint: string | null;
+  reportingPeriod: Period | null;
+  freshness: "fresh" | "partial" | "unknown";
+  sampleSufficiency: "sufficient" | "inconclusive";
+  status: "suggested";
+  evidence: Array<{ metric: keyof Metrics; currentValue: number; comparisonValue: number | null; changePercent: number | null }>;
+  proposedAction: { type: "review_campaign" | "review_creative" | "review_landing_experience" | "verify_measurement"; description: string };
   level: "adSet" | "ad" | "assetGroup";
   entityId: string;
   entityName: string;

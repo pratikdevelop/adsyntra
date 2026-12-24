@@ -184,6 +184,42 @@ async function fetchGoogleRows(
     pageToken = stringValue(payload.nextPageToken) ?? undefined;
     pages += 1;
   } while (pageToken && pages < 5);
+
+  // A campaign with no delivery in the requested window may have no Insights
+  // rows. Resolve its identity separately so the report can show unavailable
+  // metrics instead of incorrectly treating the campaign as missing.
+  if (!campaign) {
+    const metadataQuery = [
+      "SELECT customer.currency_code, customer.time_zone, campaign.id, campaign.name, campaign.advertising_channel_type",
+      "FROM campaign",
+      `WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+      "LIMIT 1",
+    ].join(" ");
+    const metadataResponse = await fetch(
+      `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/googleAds:search`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${context.accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ query: metadataQuery }),
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    const metadataPayload = asRecord(await metadataResponse.json().catch(() => ({})));
+    if (!metadataResponse.ok) {
+      throw new CampaignInsightsRouteError(
+        stringValue(asRecord(metadataPayload.error).message) ?? "Google Ads campaign identity could not be verified.",
+        metadataResponse.status >= 400 && metadataResponse.status < 500 ? metadataResponse.status : 502,
+        metadataPayload,
+      );
+    }
+    const metadataRow = Array.isArray(metadataPayload.results)
+      ? asRecord(metadataPayload.results[0])
+      : {};
+    const customer = asRecord(metadataRow.customer);
+    campaign = asRecord(metadataRow.campaign);
+    currency ??= stringValue(customer.currencyCode);
+    timezone ??= stringValue(customer.timeZone);
+  }
   return { rows, campaign, currency, timezone, partial: Boolean(pageToken) };
 }
 async function fetchMetaRows(

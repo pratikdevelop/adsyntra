@@ -306,8 +306,12 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 <Typography variant="caption" color="text.secondary">Reach: {formatNumber(row.metrics.reach)}</Typography>
                 <Typography variant="caption" color="text.secondary">Frequency: {formatNumber(row.metrics.frequency)}</Typography>
                 <Typography variant="caption" color="text.secondary">Clicks: {formatNumber(row.metrics.clicks)}</Typography>
+                <Typography variant="caption" color="text.secondary">Link clicks: {formatNumber(row.metrics.linkClicks)}</Typography>
                 <Typography variant="caption" color="text.secondary">CTR: {row.metrics.ctr === null ? "—" : formatNumber(row.metrics.ctr) + "%"}</Typography>
+                <Typography variant="caption" color="text.secondary">CPC: {formatMoney(row.metrics.cpc, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">CPM: {formatMoney(row.metrics.cpm, currency)}</Typography>
                 <Typography variant="caption" color="text.secondary">Conversions: {formatNumber(row.metrics.conversions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Conversion value: {formatMoney(row.metrics.conversionValue, currency)}</Typography>
                 <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)}</Typography>
                 <Typography variant="caption" color="text.secondary">ROAS: {row.metrics.roas === null ? "—" : formatNumber(row.metrics.roas) + "x"}</Typography>
                 <Typography variant="caption" color="text.secondary">CTR change: {formatChange(row.changes.ctr ?? null)}</Typography>

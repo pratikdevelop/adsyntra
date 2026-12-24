@@ -31,6 +31,16 @@ function validDate(value: unknown): value is string {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
+function dateInTimezone(timezone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
 function getRequestedRange(req: Request): DateRange {
   const body = asRecord(req.body);
   const since = req.query.since ?? body.since;
@@ -279,8 +289,22 @@ async function loadSnapshot(
   }
 
   if (!Object.keys(campaign).length) {
-    throw new CampaignInsightsRouteError("Campaign was not found in the currently selected advertising account or has no reportable data in this period.", 404);
+    throw new CampaignInsightsRouteError("Campaign was not found in the currently selected advertising account.", 404);
   }
+  if (timezone) {
+    try {
+      const accountToday = dateInTimezone(timezone);
+      if (range.until >= accountToday) {
+        partial = true;
+        limitations.push("The reporting period includes the current account-local day. Provider metrics may still be updating, so findings are provisional.");
+      }
+    } catch {
+      limitations.push("The account timezone could not be interpreted; current-day reporting completeness is unknown.");
+    }
+  } else {
+    limitations.push("The account timezone is unavailable; current-day reporting completeness cannot be assessed.");
+  }
+  limitations.push("Provider-attributed conversion metrics can be delayed and may be updated after the reporting period ends.");
   const campaignName = stringValue(campaign.name ?? campaign.campaign_name) ?? `Campaign ${campaignId}`;
   return {
     provider,

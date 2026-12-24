@@ -10,7 +10,10 @@ import {
 
 const period = (since: string, until: string) => ({
   since, until, timezone: "Asia/Kolkata", currency: "INR",
-  attributionSetting: "provider-default", fetchedAt: "2026-12-24T00:00:00.000Z",
+  attributionSetting: "provider-default",
+  source: { endpoint: "Google Ads API GoogleAdsService.Search", metricLevel: "campaign" as const, apiVersion: "v26", attributionReportTime: null },
+  freshness: "fresh" as const,
+  fetchedAt: "2026-12-24T00:00:00.000Z",
 });
 function snapshot(overrides: Partial<CampaignInsightSnapshot> = {}): CampaignInsightSnapshot {
   return {

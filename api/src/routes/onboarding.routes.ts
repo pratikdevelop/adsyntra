@@ -1287,18 +1287,18 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
         providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts | undefined,
       }, profile as BusinessProfile | null);
-      const recoveredDraft = recoveredProviderDrafts
-        ? {
-            ...savedDraft,
-            ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
-            providerDrafts: recoveredProviderDrafts,
-            metadata: {
-              ...(savedDraft.metadata ?? {}),
-              schemaVersion: "1.1.0",
-              generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
-            },
-          }
-        : savedDraft;
+      const recoveredDraft = {
+        ...savedDraft,
+        ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
+        ...(recoveredProviderDrafts ? { providerDrafts: recoveredProviderDrafts } : {}),
+        ...(upgradedBlueprint ? {
+          metadata: {
+            ...(savedDraft.metadata ?? {}),
+            schemaVersion: "1.1.0",
+            generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
+          },
+        } : {}),
+      };
       const changed = JSON.stringify(recoveredDraft) !== JSON.stringify(run.aiCampaignDraft);
       if (changed) {
         const savedRun = await OnboardingRunModel.findOneAndUpdate(
@@ -1645,7 +1645,12 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
         409,
       );
     }
-    const startingBlueprint = savedDraft.blueprint;
+    const startingBlueprint = upgradeAiCampaignBlueprint(savedDraft.blueprint);
+    const upgradedSavedDraft = {
+      ...savedDraft,
+      blueprint: startingBlueprint,
+      metadata: { ...(savedDraft.metadata ?? {}), schemaVersion: "1.1.0" },
+    };
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) {
       throw new AiCampaignDraftGenerationError(
@@ -1689,7 +1694,7 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
     const targeting = await generateSection("targeting", startingBlueprint);
     const messaging = await generateSection("messaging", targeting.blueprint);
     const retriedAt = new Date().toISOString();
-    const updatedDraft = mergeAiCampaignDraftRetry(savedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
+    const updatedDraft = mergeAiCampaignDraftRetry(upgradedSavedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
     const completedAt = new Date();
     const savedRun = await OnboardingRunModel.findOneAndUpdate(
       {
@@ -2135,11 +2140,15 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
     }
 
     const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
       providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
-    const savedBlueprint = savedDraft?.blueprint as AiCampaignBlueprint | undefined;
+    const savedBlueprint = savedDraft?.blueprint
+      ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+      : undefined;
     if (!savedBlueprint || !providerDrafts?.providers) {
       return sendError(res, 409, "Generate the AI campaign draft before resolving connected accounts.");
     }
@@ -2181,7 +2190,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         currency: account.currency,
         timezone: account.timezone,
       });
-      const blueprint = savedDraft.blueprint as AiCampaignBlueprint;
+      const blueprint = savedBlueprint;
       const selectedProviderList = run.selectedProviders ?? [provider];
       const accountDailyBudget = recommendDailyBudget(
         profile as BusinessProfile | null,
@@ -2225,6 +2234,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
 
     const updatedDraft = {
       ...savedDraft,
+      blueprint: savedBlueprint,
+      metadata: { ...(savedDraft?.metadata ?? {}), schemaVersion: "1.1.0" },
       providerDrafts: {
         ...providerDrafts,
         providers: nextProviders,
@@ -2293,10 +2304,15 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
     }
 
     const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
       providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
+    const savedBlueprint = savedDraft?.blueprint
+      ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+      : undefined;
     if (!providerDrafts?.providers) {
       return sendError(res, 409, "The provider draft is not available yet. Generate or reload the AI campaign draft first.");
     }
@@ -2349,13 +2365,15 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
           providerData: selectedAccount.providerData as Record<string, unknown> | undefined,
         },
         updatedProviderDraft,
-        (savedDraft as { blueprint: AiCampaignBlueprint }).blueprint,
+        savedBlueprint ?? (() => { throw new ProviderDraftFieldUpdateError("The saved AI campaign blueprint is missing.", 409); })(),
         run.selectedProviders ?? [provider],
         profile as BusinessProfile | null,
       );
     }
     const updatedDraft = {
       ...savedDraft,
+      ...(savedBlueprint ? { blueprint: savedBlueprint } : {}),
+      metadata: { ...(savedDraft?.metadata ?? {}), ...(savedBlueprint ? { schemaVersion: "1.1.0" } : {}) },
       providerDrafts: {
         ...providerDrafts,
         providers: {
@@ -2688,7 +2706,7 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       }
     }
     const validationRequest = buildProviderDraftValidationRequest({
-      blueprint: savedDraft.blueprint,
+      blueprint: upgradeAiCampaignBlueprint(savedDraft.blueprint),
       providerDrafts: savedDraft.providerDrafts,
       providers,
     });

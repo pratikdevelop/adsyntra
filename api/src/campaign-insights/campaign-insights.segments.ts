@@ -148,7 +148,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     provider, category, campaignMetrics,
     currentSources, previousSources,
   } = input;
-  const metric = rankingMetric(provider, campaignMetrics);
+  const preferredMetric = rankingMetric(provider, campaignMetrics);
   const currentGroups = aggregateSourceRows(currentSources);
   const previousGroups = aggregateSourceRows(previousSources);
   const ids = new Set([...currentGroups.keys(), ...previousGroups.keys()]);
@@ -170,7 +170,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 
     const impressions = current.impressions;
     const clicks = provider === "metaAds" && current.linkClicks !== null ? current.linkClicks : current.clicks;
-    const conversionRank = metric === "conversions" || metric === "roas";
+    const conversionRank = preferredMetric === "conversions" || preferredMetric === "roas";
     const sampleStatus = conversionRank
       ? current.conversions === null ? "unknown" : current.conversions >= 5 ? "sufficient" : "low"
       : impressions === null || clicks === null
@@ -198,6 +198,16 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     });
   }
 
+  const hasMetric = (candidate: SegmentMetric) =>
+    rows.some((row) => readMetric(candidate, row.metrics) !== null);
+  const fallbackMetric: SegmentMetric = provider === "metaAds" ? "linkClicks" : "clicks";
+  const metric: SegmentMetric = hasMetric(preferredMetric)
+    ? preferredMetric
+    : hasMetric(fallbackMetric)
+      ? fallbackMetric
+      : hasMetric("impressions")
+        ? "impressions"
+        : preferredMetric;
   const ranked = rows
     .filter((row) => readMetric(metric, row.metrics) !== null && (readMetric(metric, row.metrics) ?? 0) > 0)
     .sort((a, b) => {

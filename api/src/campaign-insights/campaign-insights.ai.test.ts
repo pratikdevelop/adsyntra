@@ -16,7 +16,7 @@ function snapshot(overrides: Partial<CampaignInsightSnapshot> = {}): CampaignIns
   return {
     provider: "googleAds", accountId: "1234567890", campaignId: "campaign-1",
     campaignName: "Search campaign", objective: "SALES",
-    metrics: { spend: 1000, impressions: 5000, clicks: 300, conversions: 20, conversionValue: 4000, ctr: 6, cpa: 50, roas: 4 },
+    metrics: { spend: 1000, impressions: 5000, reach: 4200, frequency: 1.2, clicks: 300, linkClicks: 250, ctr: 6, cpm: 200, cpc: 3.33, conversions: 20, conversionValue: 4000, cpa: 50, roas: 4 },
     period: period("2026-12-08", "2026-12-14"), partial: false, limitations: [], ...overrides,
   };
 }

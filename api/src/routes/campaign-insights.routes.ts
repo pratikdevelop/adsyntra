@@ -8,7 +8,7 @@ import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insig
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
-import { buildCampaignInsightTrend } from "../campaign-insights/campaign-insights.trends.js";
+import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "../campaign-insights/campaign-insights.trends.js";
 import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
@@ -327,6 +327,7 @@ async function loadSnapshot(
       const value = googleTotalsMetrics[field];
       return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) === 0;
     });
+  const dailyCoverageNote = getCampaignInsightDailyCoverageNote(provider, rows.length, googleTotalsExplicitlyZero);
   return {
     provider,
     accountId: account.externalAccountId,
@@ -355,7 +356,7 @@ async function loadSnapshot(
     partial,
     limitations: [
       ...limitations,
-      ...(rows.length === 0 ? ["The provider returned no daily insight rows for this campaign and period; metrics are unavailable rather than assumed to be zero."] : []),
+      ...(dailyCoverageNote ? [dailyCoverageNote] : []),
       ...(partial ? ["Provider pagination was truncated at the reporting page limit."] : []),
     ],
   };

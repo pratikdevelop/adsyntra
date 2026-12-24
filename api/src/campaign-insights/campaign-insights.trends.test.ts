@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildCampaignInsightTrend } from "./campaign-insights.trends.js";
+import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "./campaign-insights.trends.js";
 
 test("builds Google daily trends and preserves gaps as unavailable rather than zero", () => {
   const points = buildCampaignInsightTrend([
@@ -70,4 +70,21 @@ test("ignores invalid and non-daily Meta date rows", () => {
   assert.equal(points.length, 2);
   assert.equal(points[0]?.metrics.spend, null);
   assert.equal(points[1]?.metrics.spend, null);
+});
+
+
+test("explains zero-suppressed Google daily rows only when the aggregate confirms zero", () => {
+  assert.match(
+    getCampaignInsightDailyCoverageNote("googleAds", 0, true) ?? "",
+    /omitted daily rows.*separate period aggregate confirms zero/i,
+  );
+  assert.equal(
+    getCampaignInsightDailyCoverageNote("googleAds", 0, false),
+    "The provider returned no daily insight rows for this campaign and period; daily trend values are unavailable rather than assumed to be zero.",
+  );
+  assert.equal(
+    getCampaignInsightDailyCoverageNote("metaAds", 0, true),
+    "The provider returned no daily insight rows for this campaign and period; daily trend values are unavailable rather than assumed to be zero.",
+  );
+  assert.equal(getCampaignInsightDailyCoverageNote("googleAds", 1, true), null);
 });

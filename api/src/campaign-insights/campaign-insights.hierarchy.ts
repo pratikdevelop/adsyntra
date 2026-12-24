@@ -52,6 +52,20 @@ export interface CampaignEntityRecommendation {
   advisoryOnly: true;
 }
 
+type CampaignEntityRecommendationDraft = Omit<
+  CampaignEntityRecommendation,
+  | "provider"
+  | "accountId"
+  | "campaignId"
+  | "sourceEndpoint"
+  | "reportingPeriod"
+  | "freshness"
+  | "sampleSufficiency"
+  | "status"
+  | "evidence"
+  | "proposedAction"
+>;
+
 export interface CampaignHierarchyAnalysis {
   rankingMetric: MetricKey;
   rankingLabel: string;
@@ -254,7 +268,7 @@ function recommendation(
   metric: MetricKey,
   comparisonValue: number | null,
   confidence: CampaignEntityRecommendation["confidence"] = "moderate",
-): CampaignEntityRecommendation {
+): CampaignEntityRecommendationDraft {
   return {
     id: level + "-" + row.id + "-" + metric + "-" + title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
     level,
@@ -286,7 +300,7 @@ function buildRecommendations(input: {
   scope?: BuildInput["scope"];
 }): CampaignEntityRecommendation[] {
   if (input.partial) return [];
-  const result: CampaignEntityRecommendation[] = [];
+  const result: CampaignEntityRecommendationDraft[] = [];
   const campaignCtr = input.campaign.ctr;
   const campaignCpa = input.campaign.cpa;
   const campaignSpend = input.campaign.spend ?? 0;

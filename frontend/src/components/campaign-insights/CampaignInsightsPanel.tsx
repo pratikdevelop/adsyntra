@@ -235,6 +235,14 @@ function metricValue(key: keyof Metrics, metrics: Metrics, currency: string | nu
   if (key === "roas") return metrics.roas === null ? "—" : `${formatNumber(metrics.roas)}x`;
   return formatNumber(metrics[key]);
 }
+function formatMetricAmount(key: keyof Metrics, value: number | null, currency: string | null): string {
+  if (value === null) return "—";
+  if (key === "spend" || key === "cpm" || key === "cpc" || key === "cpa" || key === "conversionValue") return formatMoney(value, currency);
+  if (key === "ctr") return formatNumber(value) + "%";
+  if (key === "roas") return formatNumber(value) + "x";
+  return formatNumber(value);
+}
+
 function formatChange(value: number | null): string {
   if (value === null) return "No comparable data";
   return (value > 0 ? "+" : "") + value.toFixed(1) + "% vs previous period";
@@ -619,10 +627,22 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                           <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
                           <Chip size="small" label={item.priority} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
                           <Chip size="small" variant="outlined" label={item.confidence} />
+                          <Chip size="small" color="info" variant="outlined" label="Suggested only" />
+                          <Chip size="small" variant="outlined" label={item.sampleSufficiency === "sufficient" ? "Sample sufficient" : "Inconclusive sample"} />
                         </Stack>
                         <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>{item.entityName}</Typography>
                         <Typography variant="body2" sx={{ mt: 0.5 }}>{item.rationale}</Typography>
-                        <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Recommended next step:</strong> {item.recommendedAction}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Recommended next step:</strong> {item.proposedAction.description}</Typography>
+                        {item.evidence[0] && (
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                            Evidence: {item.metric} {formatMetricAmount(item.metric, item.evidence[0].currentValue, currency)}
+                            {item.evidence[0].comparisonValue !== null ? ` · comparison ${formatMetricAmount(item.metric, item.evidence[0].comparisonValue, currency)}` : ""}
+                            {item.evidence[0].changePercent !== null ? ` · ${formatChange(item.evidence[0].changePercent)}` : ""}
+                          </Typography>
+                        )}
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                          Source: {item.sourceEndpoint ?? "Provider entity report"} · {item.reportingPeriod ? `${item.reportingPeriod.since}–${item.reportingPeriod.until}` : "Period unavailable"} · Freshness: {item.freshness}
+                        </Typography>
                         {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
                       </Box>
                     ))}

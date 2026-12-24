@@ -1,0 +1,341 @@
+import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
+import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign-insights.analysis.js";
+
+type JsonRecord = Record<string, unknown>;
+type EntityLevel = "adSet" | "ad";
+type MetricKey = keyof CampaignInsightMetrics;
+
+export interface CampaignEntityPerformanceRow {
+  id: string;
+  name: string;
+  level: EntityLevel;
+  metrics: CampaignInsightMetrics;
+  previousMetrics: CampaignInsightMetrics;
+  changes: Partial<Record<MetricKey, number | null>>;
+  rank: number | null;
+  isBest: boolean;
+}
+
+export interface CampaignEntityRecommendation {
+  id: string;
+  level: EntityLevel;
+  entityId: string;
+  entityName: string;
+  category: "creative" | "efficiency" | "delivery" | "measurement";
+  priority: "low" | "medium" | "high";
+  title: string;
+  rationale: string;
+  recommendedAction: string;
+  metric: MetricKey;
+  currentValue: number;
+  comparisonValue: number | null;
+  confidence: "moderate" | "inconclusive";
+  limitations: string[];
+  advisoryOnly: true;
+}
+
+export interface CampaignHierarchyAnalysis {
+  rankingMetric: MetricKey;
+  rankingLabel: string;
+  adSets: CampaignEntityPerformanceRow[];
+  ads: CampaignEntityPerformanceRow[];
+  bestAdSet: CampaignEntityPerformanceRow | null;
+  bestAd: CampaignEntityPerformanceRow | null;
+  recommendations: CampaignEntityRecommendation[];
+  limitations: string[];
+}
+
+interface BuildInput {
+  provider: CampaignInsightProvider;
+  objective: string | null;
+  campaignMetrics: CampaignInsightMetrics;
+  currentAdSetRows: JsonRecord[];
+  previousAdSetRows: JsonRecord[];
+  currentAdRows: JsonRecord[];
+  previousAdRows: JsonRecord[];
+  currentPartial: boolean;
+  previousPartial: boolean;
+  limitations?: string[];
+}
+
+const METRIC_KEYS: MetricKey[] = [
+  "spend", "impressions", "reach", "frequency", "clicks", "linkClicks",
+  "ctr", "cpm", "cpc", "conversions", "conversionValue", "cpa", "roas",
+];
+
+function asRecord(value: unknown): JsonRecord {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as JsonRecord
+    : {};
+}
+
+function readPath(value: unknown, path: string[]): unknown {
+  let current: unknown = value;
+  for (const key of path) current = asRecord(current)[key];
+  return current;
+}
+
+function textValue(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const result = String(value).trim();
+  return result || null;
+}
+
+function identity(row: JsonRecord, provider: CampaignInsightProvider, level: EntityLevel): { id: string | null; name: string | null } {
+  if (provider === "googleAds") {
+    if (level === "adSet") {
+      return {
+        id: textValue(readPath(row, ["adGroup", "id"])),
+        name: textValue(readPath(row, ["adGroup", "name"])),
+      };
+    }
+    return {
+      id: textValue(readPath(row, ["adGroupAd", "ad", "id"])),
+      name: textValue(readPath(row, ["adGroupAd", "ad", "name"]))
+        ?? textValue(readPath(row, ["adGroup", "name"])),
+    };
+  }
+  return level === "adSet"
+    ? { id: textValue(row.adset_id), name: textValue(row.adset_name) }
+    : { id: textValue(row.ad_id), name: textValue(row.ad_name) };
+}
+
+function emptyMetrics(provider: CampaignInsightProvider): CampaignInsightMetrics {
+  return buildCampaignInsightMetrics([], provider);
+}
+
+function groupedRows(
+  rows: JsonRecord[],
+  provider: CampaignInsightProvider,
+  level: EntityLevel,
+): Map<string, { name: string; rows: JsonRecord[] }> {
+  const groups = new Map<string, { name: string; rows: JsonRecord[] }>();
+  for (const row of rows) {
+    const key = identity(row, provider, level);
+    if (!key.id) continue;
+    const group = groups.get(key.id) ?? {
+      name: key.name ?? (level === "adSet" ? "Unnamed ad group / ad set" : "Unnamed ad"),
+      rows: [],
+    };
+    if (key.name) group.name = key.name;
+    group.rows.push(row);
+    groups.set(key.id, group);
+  }
+  return groups;
+}
+
+function percentChange(current: number | null, previous: number | null): number | null {
+  if (current === null || previous === null || previous === 0) return null;
+  return Math.round(((current - previous) / Math.abs(previous)) * 10000) / 100;
+}
+
+function metricLabel(metric: MetricKey): string {
+  const labels: Record<MetricKey, string> = {
+    spend: "Spend", impressions: "Impressions", reach: "Reach", frequency: "Frequency",
+    clicks: "Clicks", linkClicks: "Link clicks", ctr: "CTR", cpm: "CPM", cpc: "CPC",
+    conversions: "Conversions", conversionValue: "Conversion value", cpa: "Cost per conversion", roas: "ROAS",
+  };
+  return labels[metric];
+}
+
+function selectRankingMetric(
+  provider: CampaignInsightProvider,
+  objective: string | null,
+  campaign: CampaignInsightMetrics,
+): MetricKey {
+  const normalizedObjective = (objective ?? "").toUpperCase();
+  if (/AWARENESS|REACH|BRAND/.test(normalizedObjective)) {
+    return provider === "metaAds" && campaign.reach !== null ? "reach" : "impressions";
+  }
+  if (campaign.conversionValue !== null && campaign.roas !== null && (campaign.conversions ?? 0) > 0) return "roas";
+  if ((campaign.conversions ?? 0) > 0) return "conversions";
+  if (provider === "metaAds" && campaign.linkClicks !== null) return "linkClicks";
+  if (campaign.clicks !== null) return "clicks";
+  return "impressions";
+}
+
+function buildLevelRows(
+  provider: CampaignInsightProvider,
+  level: EntityLevel,
+  currentRows: JsonRecord[],
+  previousRows: JsonRecord[],
+  rankingMetric: MetricKey,
+): CampaignEntityPerformanceRow[] {
+  const currentGroups = groupedRows(currentRows, provider, level);
+  const previousGroups = groupedRows(previousRows, provider, level);
+  const ids = new Set([...currentGroups.keys(), ...previousGroups.keys()]);
+  const rows: CampaignEntityPerformanceRow[] = [];
+
+  for (const id of ids) {
+    const currentGroup = currentGroups.get(id);
+    const previousGroup = previousGroups.get(id);
+    const currentMetrics = currentGroup
+      ? buildCampaignInsightMetrics(currentGroup.rows, provider, provider === "metaAds" ? currentGroup.rows[0] ?? null : null)
+      : emptyMetrics(provider);
+    const previousMetrics = previousGroup
+      ? buildCampaignInsightMetrics(previousGroup.rows, provider, provider === "metaAds" ? previousGroup.rows[0] ?? null : null)
+      : emptyMetrics(provider);
+    const changes: Partial<Record<MetricKey, number | null>> = {};
+    for (const metric of METRIC_KEYS) changes[metric] = percentChange(currentMetrics[metric], previousMetrics[metric]);
+    rows.push({
+      id,
+      name: currentGroup?.name ?? previousGroup?.name ?? (level === "adSet" ? "Unnamed ad group / ad set" : "Unnamed ad"),
+      level,
+      metrics: currentMetrics,
+      previousMetrics,
+      changes,
+      rank: null,
+      isBest: false,
+    });
+  }
+
+  const ranked = rows
+    .filter((row) => row.metrics[rankingMetric] !== null && (row.metrics[rankingMetric] ?? 0) > 0)
+    .sort((a, b) => {
+      const difference = (b.metrics[rankingMetric] ?? 0) - (a.metrics[rankingMetric] ?? 0);
+      if (difference !== 0) return difference;
+      return (a.metrics.cpa ?? Number.POSITIVE_INFINITY) - (b.metrics.cpa ?? Number.POSITIVE_INFINITY);
+    });
+  const rankById = new Map(ranked.map((row, index) => [row.id, index + 1]));
+  return rows
+    .map((row) => ({ ...row, rank: rankById.get(row.id) ?? null, isBest: rankById.get(row.id) === 1 }))
+    .sort((a, b) => (a.rank ?? Number.POSITIVE_INFINITY) - (b.rank ?? Number.POSITIVE_INFINITY)
+      || (b.metrics.impressions ?? 0) - (a.metrics.impressions ?? 0));
+}
+
+function recommendation(
+  level: EntityLevel,
+  row: CampaignEntityPerformanceRow,
+  category: CampaignEntityRecommendation["category"],
+  priority: CampaignEntityRecommendation["priority"],
+  title: string,
+  rationale: string,
+  recommendedAction: string,
+  metric: MetricKey,
+  comparisonValue: number | null,
+  confidence: CampaignEntityRecommendation["confidence"] = "moderate",
+): CampaignEntityRecommendation {
+  return {
+    id: level + "-" + row.id + "-" + metric + "-" + title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    level,
+    entityId: row.id,
+    entityName: row.name,
+    category,
+    priority,
+    title,
+    rationale,
+    recommendedAction,
+    metric,
+    currentValue: row.metrics[metric] ?? 0,
+    comparisonValue,
+    confidence,
+    limitations: [
+      "This recommendation is based on provider-reported performance totals. It does not prove the cause of the result.",
+      "No targeting, bidding, budget, creative or delivery setting is changed automatically.",
+    ],
+    advisoryOnly: true,
+  };
+}
+
+function buildRecommendations(input: {
+  provider: CampaignInsightProvider;
+  rows: CampaignEntityPerformanceRow[];
+  level: EntityLevel;
+  campaign: CampaignInsightMetrics;
+  partial: boolean;
+}): CampaignEntityRecommendation[] {
+  if (input.partial) return [];
+  const result: CampaignEntityRecommendation[] = [];
+  const campaignCtr = input.campaign.ctr;
+  const campaignCpa = input.campaign.cpa;
+  const campaignSpend = input.campaign.spend ?? 0;
+
+  for (const row of input.rows) {
+    const metrics = row.metrics;
+    const hasVolume = (metrics.impressions ?? 0) >= 1_000;
+
+    if (hasVolume && campaignCtr !== null && campaignCtr > 0 && metrics.ctr !== null && metrics.ctr < campaignCtr * 0.7) {
+      result.push(recommendation(
+        input.level, row, "creative", "medium", "Below-campaign click-through rate",
+        row.name + " has a " + metrics.ctr.toFixed(2) + "% CTR versus " + campaignCtr.toFixed(2) + "% for the campaign, with at least 1,000 impressions. This indicates weaker click response, not the reason for it.",
+        "Review the ad message, offer, visual or format, and its relevance to the selected audience. Test one creative change at a time and compare after a meaningful sample.",
+        "ctr", campaignCtr,
+      ));
+    }
+
+    if (metrics.conversions !== null && metrics.conversions >= 3 && metrics.cpa !== null && campaignCpa !== null && campaignCpa > 0 && metrics.cpa >= campaignCpa * 1.5) {
+      result.push(recommendation(
+        input.level, row, "efficiency", "high", "Cost per conversion is well above the campaign average",
+        row.name + " reports a cost per conversion of " + metrics.cpa.toFixed(2) + ", compared with " + campaignCpa.toFixed(2) + " for the campaign, across at least three conversions.",
+        "Review audience or search-term relevance, placement mix, creative promise and landing-page consistency. Compare the segment's conversion quality before reducing or reallocating spend.",
+        "cpa", campaignCpa,
+      ));
+    }
+
+    if (campaignSpend > 0 && metrics.spend !== null && metrics.spend >= campaignSpend * 0.1 && (metrics.clicks ?? 0) >= 30 && (metrics.conversions ?? 0) === 0) {
+      result.push(recommendation(
+        input.level, row, "measurement", "high", "Spend and clicks without recorded conversions",
+        row.name + " accounts for at least 10% of campaign spend and has at least 30 clicks, but no conversions are reported for this period.",
+        "First verify the conversion event, attribution window and landing-page flow. Then inspect traffic relevance and page completion before changing bids or budget.",
+        "clicks", null, "inconclusive",
+      ));
+    }
+
+    if (input.provider === "metaAds" && metrics.frequency !== null && metrics.frequency >= 2.5 && campaignCtr !== null && metrics.ctr !== null && metrics.ctr < campaignCtr * 0.8) {
+      result.push(recommendation(
+        input.level, row, "delivery", "medium", "High frequency with weaker click response",
+        row.name + " has frequency " + metrics.frequency.toFixed(2) + " and CTR below 80% of the campaign average. This can be a sign of audience saturation, but does not establish creative fatigue.",
+        "Review audience size, placement distribution and recent creative performance. Consider a fresh creative test or audience expansion only after checking reach and conversion quality.",
+        "frequency", null, "inconclusive",
+      ));
+    }
+
+    const ctrChange = row.changes.ctr;
+    if (ctrChange !== null && ctrChange <= -25 && (metrics.impressions ?? 0) >= 500 && (row.previousMetrics.impressions ?? 0) >= 500) {
+      result.push(recommendation(
+        input.level, row, "creative", "medium", "CTR dropped versus the previous period",
+        row.name + " CTR is down " + Math.abs(ctrChange).toFixed(1) + "% from the previous equal-length period, with at least 500 impressions in each period.",
+        "Compare the current and previous creative, message and placement mix. Refresh only the weak variant after checking whether the audience and campaign objective stayed comparable.",
+        "ctr", row.previousMetrics.ctr,
+      ));
+    }
+  }
+  return result;
+}
+
+/** Builds campaign-local ad group/ad set and individual-ad performance rankings and recommendations. */
+export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHierarchyAnalysis {
+  const rankingMetric = selectRankingMetric(input.provider, input.objective, input.campaignMetrics);
+  const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric);
+  const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric);
+  const limitations = [...(input.limitations ?? [])];
+
+  if (input.currentPartial || input.previousPartial) {
+    limitations.push("One or both hierarchy reporting periods are partial; performance rankings are indicative and optimization recommendations are withheld.");
+  }
+  if (adSets.length === 0) limitations.push("No ad group / ad set performance rows were returned for this campaign and reporting period.");
+  if (ads.length === 0) limitations.push("No individual ad performance rows were returned for this campaign and reporting period.");
+  if (input.provider === "googleAds" && /PERFORMANCE_MAX|DEMAND_GEN|APP|VIDEO/.test((input.objective ?? "").toUpperCase())) {
+    limitations.push("This Google campaign type may use asset-group or asset reporting rather than the standard ad-group/ad hierarchy; this report does not rank asset groups.");
+  }
+
+  const partial = input.currentPartial || input.previousPartial;
+  const recommendations = [
+    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial }),
+    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial }),
+  ].sort((a, b) => {
+    const weight = { high: 3, medium: 2, low: 1 };
+    return weight[b.priority] - weight[a.priority];
+  });
+
+  return {
+    rankingMetric,
+    rankingLabel: metricLabel(rankingMetric),
+    adSets,
+    ads,
+    bestAdSet: adSets.find((row) => row.isBest) ?? null,
+    bestAd: ads.find((row) => row.isBest) ?? null,
+    recommendations,
+    limitations: [...new Set(limitations)],
+  };
+}

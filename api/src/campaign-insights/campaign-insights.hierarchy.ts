@@ -147,6 +147,11 @@ function selectRankingMetric(
   if (/AWARENESS|REACH|BRAND/.test(normalizedObjective)) {
     return provider === "metaAds" && campaign.reach !== null ? "reach" : "impressions";
   }
+  if (/TRAFFIC|LINK_CLICKS|CLICK|ENGAGEMENT|VIDEO_VIEWS/.test(normalizedObjective)) {
+    if (provider === "metaAds" && campaign.linkClicks !== null) return "linkClicks";
+    if (campaign.clicks !== null) return "clicks";
+    return "impressions";
+  }
   if (campaign.conversionValue !== null && campaign.roas !== null && (campaign.conversions ?? 0) > 0) return "roas";
   if ((campaign.conversions ?? 0) > 0) return "conversions";
   if (provider === "metaAds" && campaign.linkClicks !== null) return "linkClicks";

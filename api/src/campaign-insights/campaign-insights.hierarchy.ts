@@ -290,6 +290,43 @@ function buildRecommendations(input: {
       ));
     }
 
+    if (metrics.cpc !== null && input.campaign.cpc !== null && input.campaign.cpc > 0 && metrics.cpc >= input.campaign.cpc * 1.5 && (metrics.clicks ?? 0) >= 30) {
+      result.push(recommendation(
+        input.level, row, "efficiency", "medium", "Cost per click is above the campaign average",
+        row.name + " has a CPC of " + metrics.cpc.toFixed(2) + ", at least 50% above the campaign average of " + input.campaign.cpc.toFixed(2) + ".",
+        "Review search terms or audience relevance, placement mix and message-to-landing-page match. Check conversion quality before changing bids or delivery settings.",
+        "cpc", input.campaign.cpc,
+      ));
+    }
+
+    if (metrics.roas !== null && input.campaign.roas !== null && input.campaign.roas > 0 && metrics.roas <= input.campaign.roas * 0.7 && (metrics.conversions ?? 0) >= 3) {
+      result.push(recommendation(
+        input.level, row, "efficiency", "high", "Return on ad spend is below the campaign average",
+        row.name + " reports " + metrics.roas.toFixed(2) + "x ROAS versus " + input.campaign.roas.toFixed(2) + "x for the campaign, across at least three conversions.",
+        "Check conversion value quality, traffic intent, offer, product availability and landing-page completion. Compare margin and conversion quality before considering any spend change.",
+        "roas", input.campaign.roas,
+      ));
+    }
+
+    if (metrics.roas !== null && input.campaign.roas !== null && input.campaign.roas > 0 && metrics.roas >= input.campaign.roas * 1.25 && (metrics.conversions ?? 0) >= 5) {
+      result.push(recommendation(
+        input.level, row, "efficiency", "medium", "Potential scaling candidate",
+        row.name + " reports " + metrics.roas.toFixed(2) + "x ROAS versus " + input.campaign.roas.toFixed(2) + "x for the campaign, with at least five conversions. This is a candidate for review, not an automatic budget recommendation.",
+        "Validate profit margin, inventory or lead capacity, conversion quality and audience saturation. Consider a controlled test only after those checks; do not scale solely from ROAS.",
+        "roas", input.campaign.roas,
+      ));
+    }
+
+    const currentConversionRate = metrics.clicks !== null && metrics.clicks > 0 && metrics.conversions !== null ? metrics.conversions / metrics.clicks * 100 : null;
+    const campaignConversionRate = input.campaign.clicks !== null && input.campaign.clicks > 0 && input.campaign.conversions !== null ? input.campaign.conversions / input.campaign.clicks * 100 : null;
+    if (currentConversionRate !== null && campaignConversionRate !== null && campaignConversionRate > 0 && currentConversionRate < campaignConversionRate * 0.7 && (metrics.clicks ?? 0) >= 30 && (metrics.conversions ?? 0) >= 2) {
+      result.push(recommendation(
+        input.level, row, "delivery", "medium", "Click-to-conversion rate is below the campaign average",
+        row.name + " converts " + currentConversionRate.toFixed(2) + "% of clicks compared with " + campaignConversionRate.toFixed(2) + "% for the campaign.",
+        "Review traffic intent, targeting or keyword relevance, offer clarity and the landing-page or form experience. Confirm conversion tracking before making delivery changes.",
+        "conversions", input.campaign.conversions,
+      ));
+    }
     const ctrChange = row.changes.ctr;
     if (ctrChange !== null && ctrChange <= -25 && (metrics.impressions ?? 0) >= 500 && (row.previousMetrics.impressions ?? 0) >= 500) {
       result.push(recommendation(

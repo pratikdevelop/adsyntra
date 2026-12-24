@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import test, { afterEach } from "node:test";
+import {
+  validateCampaignInsightNarrative,
+} from "./campaign-insights.ai.js";
+import {
+  analyzeCampaignPerformance,
+  type CampaignInsightSnapshot,
+} from "./campaign-insights.analysis.js";
+
+const period = (since: string, until: string) => ({
+  since, until, timezone: "Asia/Kolkata", currency: "INR",
+  attributionSetting: "provider-default", fetchedAt: "2026-12-24T00:00:00.000Z",
+});
+function snapshot(overrides: Partial<CampaignInsightSnapshot> = {}): CampaignInsightSnapshot {
+  return {
+    provider: "googleAds", accountId: "1234567890", campaignId: "campaign-1",
+    campaignName: "Search campaign", objective: "SALES",
+    metrics: { spend: 1000, impressions: 5000, clicks: 300, conversions: 20, conversionValue: 4000, ctr: 6, cpa: 50, roas: 4 },
+    period: period("2026-12-08", "2026-12-14"), partial: false, limitations: [], ...overrides,
+  };
+}
+const analysis = analyzeCampaignPerformance(
+  snapshot({ metrics: { ...snapshot().metrics, ctr: 4.5 } }),
+  snapshot({ period: period("2026-12-01", "2026-12-07") }),
+);
+
+test("AI narrative validator accepts explanations tied to every deterministic finding", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "Click-through rate decreased in the current period.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "The measured click-through rate is lower than the comparison period.",
+      uncertainty: "The metrics do not identify the cause of the change.",
+    }],
+  }, analysis);
+  assert.ok(result);
+  assert.equal(result.explanations[0]?.findingId, finding.id);
+});
+
+test("AI narrative validator rejects invented, missing, duplicate or unbounded finding references", () => {
+  const finding = analysis.findings[0]!;
+  const base = {
+    executiveSummary: "Click-through rate decreased in the current period.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "The measured click-through rate is lower than the comparison period.",
+      uncertainty: "The metrics do not identify the cause of the change.",
+    }],
+  };
+  assert.equal(validateCampaignInsightNarrative({ ...base, explanations: [{ ...base.explanations[0], findingId: "invented" }] }, analysis), null);
+  assert.equal(validateCampaignInsightNarrative({ ...base, explanations: [] }, analysis), null);
+  assert.equal(validateCampaignInsightNarrative({ ...base, explanations: [base.explanations[0], base.explanations[0]] }, analysis), null);
+  assert.equal(validateCampaignInsightNarrative({ ...base, executiveSummary: "x".repeat(701) }, analysis), null);
+});

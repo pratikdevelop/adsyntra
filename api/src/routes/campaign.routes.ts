@@ -7037,6 +7037,19 @@ router.post(
             const resources = Array.isArray(metaProvider.resources)
                 ? metaProvider.resources
                 : [];
+
+            // A second request must not overlap a currently running Creative retry.
+            // The active attempt clears lastError when it claims this state, so stale
+            // errors from an earlier attempt cannot be mistaken for its current result.
+            if (metaProvider.creationStatus === "creative_retry_in_progress") {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_CREATIVE_RETRY_ALREADY_IN_PROGRESS",
+                    message: "A Meta Creative retry is already in progress. Refresh the campaign recovery status before starting another retry.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
+
             const hasStoredResourceType = (acceptedTypes: string[]): boolean =>
                 resources.some((item: unknown) => {
                     if (!isRecord(item)) return false;
@@ -7715,6 +7728,7 @@ router.post(
                 };
             }
 
+            const retryStartedAt = new Date();
             const creativeRetryClaim = await CampaignModel.updateOne(
                 {
                     _id: campaignId,
@@ -7724,7 +7738,11 @@ router.post(
                 },
                 {
                     $inc: { "providers.metaAds.recoveryRetryCount": 1 },
-                    $set: { "providers.metaAds.creationStatus": "creative_retry_in_progress" },
+                    $set: {
+                        "providers.metaAds.creationStatus": "creative_retry_in_progress",
+                        "providers.metaAds.lastError": null,
+                        "providers.metaAds.lastSyncedAt": retryStartedAt,
+                    },
                 },
             ).exec();
             if (creativeRetryClaim.matchedCount !== 1) {
@@ -7739,6 +7757,8 @@ router.post(
             metaProvider.configuration = updatedConfiguration;
             metaProvider.recoveryRetryCount = recoveryRetryCount + 1;
             metaProvider.creationStatus = "creative_retry_in_progress";
+            metaProvider.lastError = null;
+            metaProvider.lastSyncedAt = retryStartedAt;
 
             campaign.markModified("providers.metaAds");
             await campaign.save();
@@ -7837,6 +7857,31 @@ router.post(
                         "Failed to persist Meta Creative retry status:",
                         getErrorMessage(saveError),
                     );
+
+                    // A failed document save must not leave the provider stuck
+                    // at creative_retry_in_progress. Persist the terminal status
+                    // with a conditional update as a fallback.
+                    try {
+                        await CampaignModel.updateOne(
+                            {
+                                _id: campaignId,
+                                ownerUserId: userId,
+                                "providers.metaAds.creationStatus": "creative_retry_in_progress",
+                            },
+                            {
+                                $set: {
+                                    "providers.metaAds.creationStatus": metaProvider.creationStatus,
+                                    "providers.metaAds.lastError": metaProvider.lastError,
+                                    "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt,
+                                },
+                            },
+                        ).exec();
+                    } catch (fallbackSaveError) {
+                        console.error(
+                            "Failed to persist Meta Creative retry status with fallback update:",
+                            getErrorMessage(fallbackSaveError),
+                        );
+                    }
                 }
 
                 console.error("[META CREATIVE RETRY FAILED]", {

@@ -499,9 +499,11 @@ async function loadHierarchyRows(
 async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange) {
   const account = await getSelectedAccount(userId, provider);
   const prior = previousRange(range);
-  const [current, previous, currentHierarchy, previousHierarchy] = await Promise.all([
+  const [current, previous] = await Promise.all([
     loadSnapshot(userId, provider, campaignId, account, range),
     loadSnapshot(userId, provider, campaignId, account, prior),
+  ]);
+  const [currentHierarchy, previousHierarchy] = await Promise.all([
     loadHierarchyRows(userId, provider, campaignId, account, range, current.objective),
     loadHierarchyRows(userId, provider, campaignId, account, prior, current.objective),
   ]);

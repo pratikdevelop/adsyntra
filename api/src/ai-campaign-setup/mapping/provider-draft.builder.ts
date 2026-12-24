@@ -315,11 +315,12 @@ function field(
   value: ProviderDraftFieldValue,
   options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen" | "source">> = {},
 ): ProviderDraftField {
+  const emptyValue = value === null || (Array.isArray(value) && value.length === 0);
   const source = options.source ??
     (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
     requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
-    requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-    value === null || (Array.isArray(value) && value.length === 0) ? "NONE" : "SYSTEM_DEFAULT");
+    emptyValue ? "NONE" :
+    requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" : "SYSTEM_DEFAULT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
     ? path === "assetGroups[0].headlines"
       ? fitPmaxHeadline(value, options.constraints.maxLength)
@@ -627,7 +628,7 @@ function googleFields(
       }),
       field("adCreativeDraft.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", blueprint.messaging.longHeadlines[0] ?? null, {
         required: true,
-        source: "AI_BLUEPRINT",
+        source: blueprint.messaging.longHeadlines[0] ? "AI_BLUEPRINT" : "NONE",
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { maxLength: 90 },
         note: "Requires a dedicated long headline; do not assume a short headline satisfies this field.",
@@ -806,7 +807,7 @@ function googleFields(
         constraints: { minItems: 3, maxItems: 15, maxLength: 30 },
       }),
       field("assetGroups[0].longHeadlines", "Asset group long headlines", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.messaging.longHeadlines, {
-        source: "AI_BLUEPRINT",
+        source: blueprint.messaging.longHeadlines.length ? "AI_BLUEPRINT" : "NONE",
         required: true,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
         note: "Needs dedicated long-headline copy; do not pad by copying short headlines.",

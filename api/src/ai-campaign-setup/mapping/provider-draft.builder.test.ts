@@ -95,7 +95,6 @@ test("builds a provider-specific Search draft without inventing budget or accoun
 
 test("maps AI long-headline copy into Google Display and Performance Max fields", () => {
   const blueprint = fixture();
-  blueprint.messaging.longHeadlines = ["Discover thoughtful home essentials designed for everyday living."];
   blueprint.providerRecommendations.googleAds = {
     ...blueprint.providerRecommendations.googleAds,
     recommended: true,
@@ -105,6 +104,10 @@ test("maps AI long-headline copy into Google Display and Performance Max fields"
     creativeApproach: "RESPONSIVE_DISPLAY",
     rationale: "Display is a candidate.",
   };
+  const initialDisplay = buildAiProviderCampaignDrafts(blueprint, resolveBlueprintCampaignCapabilities(blueprint, bothProviders)).providers.googleAds;
+  assert.equal(fieldByPath(initialDisplay, "adCreativeDraft.longHeadline").source, "NONE");
+
+  blueprint.messaging.longHeadlines = ["Discover thoughtful home essentials designed for everyday living."];
   const display = buildAiProviderCampaignDrafts(blueprint, resolveBlueprintCampaignCapabilities(blueprint, bothProviders)).providers.googleAds;
   assert.equal(fieldByPath(display, "adCreativeDraft.longHeadline").value, blueprint.messaging.longHeadlines[0]);
   assert.equal(fieldByPath(display, "adCreativeDraft.longHeadline").source, "AI_BLUEPRINT");

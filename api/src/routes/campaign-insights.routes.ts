@@ -516,7 +516,18 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     previousPartial: previous.partial || previousHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial),
     limitations: [...currentHierarchy.limitations, ...previousHierarchy.limitations],
   });
-  return { ...analysis, hierarchy };
+  const hierarchyPartial = currentHierarchy.partial
+    || previousHierarchy.partial
+    || (provider === "googleAds" && /PERFORMANCE_MAX/.test((current.objective ?? "").toUpperCase()) && currentHierarchy.assetGroupPartial)
+    || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial);
+  return {
+    ...analysis,
+    coverage: {
+      complete: analysis.coverage.complete && !hierarchyPartial,
+      reasons: [...new Set([...analysis.coverage.reasons, ...hierarchy.limitations])],
+    },
+    hierarchy,
+  };
 }
 
 function parseProvider(value: string): CampaignInsightProvider {

@@ -43,6 +43,9 @@ interface Period {
   timezone: string | null;
   currency: string | null;
   attributionSetting: string | null;
+  source: { endpoint: string; metricLevel: "campaign"; apiVersion: string; attributionReportTime: string | null };
+  freshness: "fresh" | "partial";
+  fetchedAt: string;
 }
 interface Finding {
   id: string;
@@ -276,7 +279,11 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
               <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
               {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
+              <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
             </Stack>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+              Fetched {new Date(report.current.period.fetchedAt).toLocaleString()} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
+            </Typography>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 1.25 }}>
               {metrics.map((metric) => (
                 <Box key={metric.key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>

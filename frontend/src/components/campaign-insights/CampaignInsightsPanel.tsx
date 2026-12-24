@@ -766,12 +766,14 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       }
 
       if (isDemoMode) {
-        const analyzed = response.data.analysis as Pick<Report, "findings" | "recommendations" | "coverage">;
+        const analyzed = response.data.analysis as Pick<Report, "findings" | "recommendations" | "coverage" | "hierarchy" | "segments">;
         setReport(demoReport ? {
           ...demoReport,
           findings: analyzed.findings,
           recommendations: analyzed.recommendations,
           coverage: analyzed.coverage,
+          hierarchy: analyzed.hierarchy,
+          segments: analyzed.segments,
         } : null);
       } else {
         setReport(response.data.analysis as Report);
@@ -793,6 +795,37 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     && report?.current.metrics.spend === 0
     && report.current.metrics.impressions === 0
     && report.current.metrics.clicks === 0;
+  const renderSegmentRows = (rows: SegmentPerformanceRow[], breakdown: SegmentBreakdown) => (
+    <Stack spacing={1} sx={{ mt: 1 }}>
+      {rows.slice(0, 10).map((row) => (
+        <Box key={row.id} sx={{ border: 1, borderColor: row.isBest ? "primary.main" : "divider", borderRadius: 2, p: 1.25 }}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                <Typography variant="body2" fontWeight={800}>{row.label}</Typography>
+                {row.isBest && <Chip size="small" color="primary" label="Highest measured" />}
+                <Chip size="small" variant="outlined" label={isDemoMode ? "Illustrative sample" : row.sampleStatus === "sufficient" ? "Sample threshold met" : row.sampleStatus === "low" ? "Low sample" : "Sample unavailable"} />
+              </Stack>
+              <Typography variant="caption" color="text.secondary">
+                {breakdown.rankingLabel}: {metricValue(breakdown.rankingMetric, row.metrics, currency)} · {formatChange(row.changes[breakdown.rankingMetric] ?? null)}
+              </Typography>
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              Spend {formatMoney(row.metrics.spend, currency)} · CTR {metricValue("ctr", row.metrics, currency)} · Conversions {formatNumber(row.metrics.conversions)}
+            </Typography>
+          </Stack>
+          <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
+            <Typography variant="caption" color="text.secondary">Spend share: {formatShare(row.contribution.spend)}</Typography>
+            <Typography variant="caption" color="text.secondary">Impression share: {formatShare(row.contribution.impressions)}</Typography>
+            <Typography variant="caption" color="text.secondary">Click share: {formatShare(row.contribution.clicks)}</Typography>
+            <Typography variant="caption" color="text.secondary">Conversion share: {formatShare(row.contribution.conversions)}</Typography>
+            <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)} · ROAS: {row.metrics.roas === null ? "—" : row.metrics.roas.toFixed(2) + "x"}</Typography>
+          </Stack>
+        </Box>
+      ))}
+    </Stack>
+  );
+
   const renderSegmentBreakdown = (title: string, breakdown: SegmentBreakdown) => (
     <Box sx={{ mt: 1.5 }}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -813,36 +846,22 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                   ? "The selected demo scenario intentionally has no sample rows for this dimension."
                   : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
         </Typography>
-      ) : (
-        <Stack spacing={1} sx={{ mt: 1 }}>
-          {breakdown.rows.slice(0, 10).map((row) => (
-            <Box key={row.id} sx={{ border: 1, borderColor: row.isBest ? "primary.main" : "divider", borderRadius: 2, p: 1.25 }}>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
-                <Box sx={{ minWidth: 0 }}>
-                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                    <Typography variant="body2" fontWeight={800}>{row.label}</Typography>
-                    {row.isBest && <Chip size="small" color="primary" label="Highest measured" />}
-                    <Chip size="small" variant="outlined" label={row.sampleStatus === "sufficient" ? "Sample threshold met" : row.sampleStatus === "low" ? "Low sample" : "Sample unavailable"} />
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    {breakdown.rankingLabel}: {metricValue(breakdown.rankingMetric, row.metrics, currency)} · {formatChange(row.changes[breakdown.rankingMetric] ?? null)}
-                  </Typography>
-                </Box>
-                <Typography variant="caption" color="text.secondary">
-                  Spend {formatMoney(row.metrics.spend, currency)} · CTR {metricValue("ctr", row.metrics, currency)} · Conversions {formatNumber(row.metrics.conversions)}
+      ) : breakdown.category === "audience" ? (
+        <Box sx={{ mt: 1 }}>
+          {(["age", "gender"] as const).map((dimension) => {
+            const rows = breakdown.rows.filter((row) => row.dimension === dimension);
+            if (rows.length === 0) return null;
+            return (
+              <Box key={dimension} sx={{ mt: 1.25 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={800}>
+                  {dimension === "age" ? "Age groups" : "Gender"}
                 </Typography>
-              </Stack>
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
-                <Typography variant="caption" color="text.secondary">Spend share: {formatShare(row.contribution.spend)}</Typography>
-                <Typography variant="caption" color="text.secondary">Impression share: {formatShare(row.contribution.impressions)}</Typography>
-                <Typography variant="caption" color="text.secondary">Click share: {formatShare(row.contribution.clicks)}</Typography>
-                <Typography variant="caption" color="text.secondary">Conversion share: {formatShare(row.contribution.conversions)}</Typography>
-                <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)} · ROAS: {row.metrics.roas === null ? "—" : row.metrics.roas.toFixed(2) + "x"}</Typography>
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
-      )}
+                {renderSegmentRows(rows, breakdown)}
+              </Box>
+            );
+          })}
+        </Box>
+      ) : renderSegmentRows(breakdown.rows, breakdown)}
       {breakdown.limitations.length > 0 && (
         <Box sx={{ mt: 0.75 }}>
           {breakdown.limitations.map((limitation) => (

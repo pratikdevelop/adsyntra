@@ -870,11 +870,14 @@ export function validateAiCampaignBlueprint(
       clearEstimate();
       continue;
     }
-    if (provider === "googleAds" && recommendation.campaignType === "SEARCH") {
+    if (
+      provider === "googleAds" &&
+      !["DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN"].includes(recommendation.campaignType)
+    ) {
       estimate.status = "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE";
       estimate.assumptions = [];
       estimate.limitations = [
-        "AdSyntra's current Google Search reporting path does not provide a standardized unique-reach/frequency forecast. Use Search impressions, clicks, CTR and search-term metrics instead.",
+        "AdSyntra's current Google Ads planning integration provides directional reach/frequency scenarios only for Display, Performance Max and Demand Gen. This campaign type should be evaluated with its supported provider-native delivery metrics instead.",
       ];
       clearEstimate();
       continue;

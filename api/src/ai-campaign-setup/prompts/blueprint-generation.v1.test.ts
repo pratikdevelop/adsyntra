@@ -30,7 +30,8 @@ test("blueprint prompt explicitly requires every schema section and both provide
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /UNKNOWN, null, false and empty arrays/);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /single image, single video, carousel and catalog/);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /up to 3 concrete, high-intent search query phrases/i);
-  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Google Search must use NOT_AVAILABLE_FOR_CAMPAIGN_TYPE/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Google Ads may use DIRECTIONAL planning estimates only for DISPLAY, PERFORMANCE_MAX and DEMAND_GEN/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Keep longHeadlines empty for Search, App campaigns, Meta, and the current Demand Gen Multi-asset\/Carousel builder/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /separate AI-generated planning scenario/i);
   assert.equal((AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA.properties?.schemaVersion as { enum?: string[] }).enum?.[0], "1.1.0");
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /operational serviceAreas may be used only as candidate includedLocations/i);

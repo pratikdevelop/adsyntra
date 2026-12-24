@@ -6,6 +6,7 @@ import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creat
 import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insights.metrics.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
+import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
@@ -42,16 +43,53 @@ function dateInTimezone(timezone: string): string {
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${values.year}-${values.month}-${values.day}`;
 }
-function getRequestedRange(req: Request): DateRange {
+function getRequestedRange(req: Request, accountTimezone: string | null): DateRange {
   const body = asRecord(req.body);
-  const since = req.query.since ?? body.since;
-  const until = req.query.until ?? body.until;
+  const rangeKey = stringValue(req.query.range ?? body.range);
+  let since = req.query.since ?? body.since;
+  let until = req.query.until ?? body.until;
+  if (rangeKey && rangeKey !== "custom") {
+    const timezone = accountTimezone || "UTC";
+    let today: string;
+    try {
+      today = dateInTimezone(timezone);
+    } catch {
+      today = new Date().toISOString().slice(0, 10);
+    }
+    const todayDate = new Date(today + "T00:00:00.000Z");
+    const yesterdayDate = new Date(todayDate);
+    yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+    const asDate = (date: Date) => date.toISOString().slice(0, 10);
+    if (rangeKey === "today") {
+      since = today;
+      until = today;
+    } else if (rangeKey === "yesterday") {
+      since = asDate(yesterdayDate);
+      until = asDate(yesterdayDate);
+    } else if (rangeKey === "7d" || rangeKey === "14d" || rangeKey === "30d" || rangeKey === "90d") {
+      const days = Number(rangeKey.slice(0, -1));
+      const start = new Date(yesterdayDate);
+      start.setUTCDate(start.getUTCDate() - (days - 1));
+      since = asDate(start);
+      until = asDate(yesterdayDate);
+    } else if (rangeKey === "thisMonth") {
+      since = today.slice(0, 8) + "01";
+      until = asDate(yesterdayDate) < since ? today : asDate(yesterdayDate);
+    } else if (rangeKey === "lastMonth") {
+      const monthStart = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() - 1, 1));
+      const monthEnd = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth(), 0));
+      since = asDate(monthStart);
+      until = asDate(monthEnd);
+    } else {
+      throw new CampaignInsightsRouteError("Unsupported reporting period.");
+    }
+  }
   if (!validDate(since) || !validDate(until) || since > until) {
     throw new CampaignInsightsRouteError("Provide valid since and until dates in YYYY-MM-DD format; since must not be after until.");
   }
-  const days = Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / 86_400_000) + 1;
+  const days = Math.round((Date.parse(String(until) + "T00:00:00Z") - Date.parse(String(since) + "T00:00:00Z")) / 86_400_000) + 1;
   if (days > 92) throw new CampaignInsightsRouteError("Campaign insight reporting supports a maximum date range of 92 days.");
-  return { since, until };
+  return { since: String(since), until: String(until) };
 }
 function previousRange(range: DateRange): DateRange {
   const start = new Date(`${range.since}T00:00:00.000Z`);
@@ -420,6 +458,336 @@ async function fetchMetaEntityRows(
   return { rows, partial: Boolean(after) };
 }
 
+type SegmentSourceMap = Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
+
+function emptySegmentSources(): SegmentSourceMap {
+  return { placement: [], audience: [], device: [], keyword: [] };
+}
+
+function readSegmentPath(value: unknown, path: string[]): string | null {
+  let current: unknown = value;
+  for (const key of path) current = asRecord(current)[key];
+  return stringValue(current);
+}
+
+async function fetchGoogleInsightQuery(
+  context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
+  query: string,
+): Promise<{ rows: JsonRecord[]; partial: boolean }> {
+  const rows: JsonRecord[] = [];
+  let pageToken: string | undefined;
+  let pages = 0;
+  do {
+    const response = await fetch(
+      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
+        body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    const payload = asRecord(await response.json().catch(() => ({})));
+    if (!response.ok || payload.error) {
+      throw new Error(stringValue(asRecord(payload.error).message) ?? "Google Ads segment report request failed.");
+    }
+    if (Array.isArray(payload.results)) rows.push(...payload.results.map(asRecord));
+    pageToken = stringValue(payload.nextPageToken) ?? undefined;
+    pages += 1;
+  } while (pageToken && pages < 5);
+  return { rows, partial: Boolean(pageToken) };
+}
+
+async function fetchMetaInsightBreakdown(
+  context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
+  campaignId: string,
+  range: DateRange,
+  breakdowns: string,
+): Promise<{ rows: JsonRecord[]; partial: boolean }> {
+  const rows: JsonRecord[] = [];
+  let after: string | undefined;
+  let pages = 0;
+  do {
+    const url = new URL("https://graph.facebook.com/" + context.apiVersion + "/" + campaignId + "/insights");
+    url.searchParams.set("level", "campaign");
+    url.searchParams.set("fields", "campaign_id,spend,impressions,clicks,inline_link_clicks,ctr,actions,action_values,date_start,date_stop");
+    url.searchParams.set("breakdowns", breakdowns);
+    url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
+    url.searchParams.set("use_account_attribution_setting", "true");
+    url.searchParams.set("action_report_time", "conversion");
+    url.searchParams.set("limit", "200");
+    if (after) url.searchParams.set("after", after);
+    const response = await fetch(url, {
+      headers: { Authorization: "Bearer " + context.accessToken, Accept: "application/json" },
+      signal: AbortSignal.timeout(30_000),
+    });
+    const payload = asRecord(await response.json().catch(() => ({})));
+    if (!response.ok || payload.error) {
+      throw new Error(stringValue(asRecord(payload.error).message) ?? "Meta segment Insights request failed.");
+    }
+    if (Array.isArray(payload.data)) rows.push(...payload.data.map(asRecord));
+    const paging = asRecord(payload.paging);
+    const cursors = asRecord(paging.cursors);
+    after = stringValue(paging.next) ? stringValue(cursors.after) ?? undefined : undefined;
+    if (stringValue(paging.next) && !after) return { rows, partial: true };
+    pages += 1;
+  } while (after && pages < 5);
+  return { rows, partial: Boolean(after) };
+}
+
+async function googleSegmentSource(
+  context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
+  category: CampaignInsightSegmentCategory,
+  dimension: string,
+  query: string,
+  labeler: (row: JsonRecord) => { key: string; label: string } | null,
+): Promise<CampaignInsightSegmentSource> {
+  try {
+    const result = await fetchGoogleInsightQuery(context, query);
+    return {
+      dimension,
+      endpoint: "Google Ads API GoogleAdsService.Search",
+      status: "available",
+      rows: result.rows.map((row) => {
+        const identity = labeler(row);
+        return identity ? { ...identity, row } : null;
+      }).filter((row): row is { key: string; label: string; row: JsonRecord } => Boolean(row)),
+      partial: result.partial,
+      limitation: result.partial ? "Google Ads pagination reached the five-page report safety limit." : undefined,
+    };
+  } catch (error) {
+    return {
+      dimension,
+      endpoint: "Google Ads API GoogleAdsService.Search",
+      status: "error",
+      rows: [],
+      limitation: category + " breakdown could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."),
+    };
+  }
+}
+
+async function metaSegmentSource(
+  context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
+  campaignId: string,
+  range: DateRange,
+  category: CampaignInsightSegmentCategory,
+  dimension: string,
+  breakdowns: string,
+  labeler: (row: JsonRecord) => { key: string; label: string } | null,
+): Promise<CampaignInsightSegmentSource> {
+  try {
+    const result = await fetchMetaInsightBreakdown(context, campaignId, range, breakdowns);
+    return {
+      dimension,
+      endpoint: "Meta Marketing API campaign Insights",
+      status: "available",
+      rows: result.rows.map((row) => {
+        const identity = labeler(row);
+        return identity ? { ...identity, row } : null;
+      }).filter((row): row is { key: string; label: string; row: JsonRecord } => Boolean(row)),
+      partial: result.partial,
+      limitation: result.partial ? "Meta Insights pagination reached the five-page report safety limit." : undefined,
+    };
+  } catch (error) {
+    return {
+      dimension,
+      endpoint: "Meta Marketing API campaign Insights",
+      status: "error",
+      rows: [],
+      limitation: category + " breakdown could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."),
+    };
+  }
+}
+
+async function loadSegmentSources(
+  userId: string,
+  provider: CampaignInsightProvider,
+  campaignId: string,
+  account: Awaited<ReturnType<typeof getSelectedAccount>>,
+  range: DateRange,
+  objective: string | null,
+): Promise<SegmentSourceMap> {
+  const sources = emptySegmentSources();
+  const metricFields = "metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value";
+  const dateFilter = "campaign.id = " + campaignId + " AND segments.date BETWEEN '" + range.since + "' AND '" + range.until + "'";
+  if (provider === "googleAds") {
+    let context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>;
+    try {
+      context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    } catch (error) {
+      const message = "Google Ads segment reports unavailable: " + (error instanceof Error ? error.message : "account authorization failed.");
+      for (const category of ["placement", "audience", "device", "keyword"] as CampaignInsightSegmentCategory[]) {
+        sources[category].push({ dimension: category, endpoint: "Google Ads API", status: "error", rows: [], limitation: message });
+      }
+      return sources;
+    }
+
+    const channel = (objective ?? "").toUpperCase();
+    const deviceQuery = [
+      "SELECT segments.device, " + metricFields,
+      "FROM campaign",
+      "WHERE " + dateFilter,
+      "ORDER BY metrics.impressions DESC",
+    ].join(" ");
+    const ageQuery = [
+      "SELECT segments.adjusted_age_range, " + metricFields,
+      "FROM campaign",
+      "WHERE " + dateFilter,
+      "ORDER BY metrics.impressions DESC",
+    ].join(" ");
+    const genderQuery = [
+      "SELECT segments.adjusted_gender, " + metricFields,
+      "FROM campaign",
+      "WHERE " + dateFilter,
+      "ORDER BY metrics.impressions DESC",
+    ].join(" ");
+    const keywordQuery = [
+      "SELECT ad_group.id, ad_group.name, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, " + metricFields,
+      "FROM keyword_view",
+      "WHERE " + dateFilter + " AND ad_group_criterion.status != 'REMOVED'",
+      "ORDER BY metrics.impressions DESC",
+    ].join(" ");
+    const placementQuery = /SEARCH/.test(channel)
+      ? [
+        "SELECT segments.ad_network_type, " + metricFields,
+        "FROM campaign",
+        "WHERE " + dateFilter,
+        "ORDER BY metrics.impressions DESC",
+      ].join(" ")
+      : [
+        "SELECT ad_group.id, ad_group.name, group_placement_view.display_name, group_placement_view.target_url, group_placement_view.placement_type, " + metricFields,
+        "FROM group_placement_view",
+        "WHERE " + dateFilter,
+        "ORDER BY metrics.impressions DESC",
+      ].join(" ");
+
+    const tasks: Array<Promise<CampaignInsightSegmentSource>> = [
+      googleSegmentSource(context, "device", "device", deviceQuery, (row) => {
+        const value = readSegmentPath(row, ["segments", "device"]);
+        return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
+      }),
+      googleSegmentSource(context, "audience", "age", ageQuery, (row) => {
+        const value = readSegmentPath(row, ["segments", "adjustedAgeRange"]);
+        return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
+      }),
+      googleSegmentSource(context, "audience", "gender", genderQuery, (row) => {
+        const value = readSegmentPath(row, ["segments", "adjustedGender"]);
+        return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
+      }),
+    ];
+
+    if (/SEARCH/.test(channel) || /DISPLAY/.test(channel)) {
+      tasks.push(googleSegmentSource(context, "keyword", "keyword", keywordQuery, (row) => {
+        const value = readSegmentPath(row, ["adGroupCriterion", "keyword", "text"]);
+        const matchType = readSegmentPath(row, ["adGroupCriterion", "keyword", "matchType"]);
+        return value ? { key: value + "|" + (matchType ?? ""), label: value + (matchType ? " (" + matchType.replace(/_/g, " ").toLowerCase() + ")" : "") } : null;
+      }));
+    } else {
+      sources.keyword.push({
+        dimension: "keyword",
+        endpoint: "Google Ads keyword_view",
+        status: "unsupported",
+        rows: [],
+        limitation: "Targeted keyword performance is only requested for Search/Display keyword-capable campaigns. Search-term mining is a separate PRA-58 scope.",
+      });
+    }
+
+    if (/SEARCH/.test(channel)) {
+      sources.placement.push(await googleSegmentSource(context, "placement", "network", placementQuery, (row) => {
+        const value = readSegmentPath(row, ["segments", "adNetworkType"]);
+        return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() + " network" } : null;
+      }));
+      sources.placement.push({
+        dimension: "placement",
+        endpoint: "Google Ads group_placement_view",
+        status: "unsupported",
+        rows: [],
+        limitation: "Google Search campaigns report Search and Search Partners network performance, not website/app placement rows.",
+      });
+    } else if (/DISPLAY|VIDEO|PERFORMANCE_MAX/.test(channel)) {
+      sources.placement.push(await googleSegmentSource(context, "placement", "placement", placementQuery, (row) => {
+        const name = readSegmentPath(row, ["groupPlacementView", "displayName"]);
+        const url = readSegmentPath(row, ["groupPlacementView", "targetUrl"]);
+        const type = readSegmentPath(row, ["groupPlacementView", "placementType"]);
+        const key = url ?? name;
+        return key ? { key, label: (name ?? url ?? "Placement") + (type ? " · " + type.replace(/_/g, " ").toLowerCase() : "") } : null;
+      }));
+    } else {
+      sources.placement.push({
+        dimension: "placement",
+        endpoint: "Google Ads group_placement_view",
+        status: "unsupported",
+        rows: [],
+        limitation: "Placement breakdown is not available for this Google Ads campaign channel type.",
+      });
+    }
+
+    const results = await Promise.all(tasks);
+    for (const result of results) {
+      if (result.dimension === "device") sources.device.push(result);
+      else if (result.dimension === "age" || result.dimension === "gender") sources.audience.push(result);
+      else if (result.dimension === "keyword") sources.keyword.push(result);
+    }
+    return sources;
+  }
+
+  let context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>;
+  try {
+    context = await getMetaAdsCreationContext(userId, account.externalAccountId);
+  } catch (error) {
+    const message = "Meta Ads segment reports unavailable: " + (error instanceof Error ? error.message : "account authorization failed.");
+    for (const category of ["placement", "audience", "device", "keyword"] as CampaignInsightSegmentCategory[]) {
+      sources[category].push({ dimension: category, endpoint: "Meta Marketing API Insights", status: category === "keyword" ? "unsupported" : "error", rows: [], limitation: message });
+    }
+    return sources;
+  }
+
+  const placement = metaSegmentSource(context, campaignId, range, "placement", "placement", "publisher_platform,platform_position", (row) => {
+    const platform = stringValue(row.publisher_platform);
+    const position = stringValue(row.platform_position);
+    const key = [platform, position].filter(Boolean).join("|");
+    return key ? { key, label: [platform, position].filter(Boolean).join(" · ") } : null;
+  });
+  const age = metaSegmentSource(context, campaignId, range, "audience", "age", "age", (row) => {
+    const value = stringValue(row.age);
+    return value ? { key: value, label: value } : null;
+  });
+  const gender = metaSegmentSource(context, campaignId, range, "audience", "gender", "gender", (row) => {
+    const value = stringValue(row.gender);
+    return value ? { key: value, label: value } : null;
+  });
+  const device = metaSegmentSource(context, campaignId, range, "device", "device", "device_platform", (row) => {
+    const value = stringValue(row.device_platform);
+    return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
+  });
+  const [placementResult, ageResult, genderResult, deviceResult] = await Promise.all([placement, age, gender, device]);
+  sources.placement.push(placementResult);
+  sources.audience.push(ageResult, genderResult);
+  sources.device.push(deviceResult);
+  sources.keyword.push({
+    dimension: "keyword",
+    endpoint: "Meta Marketing API Insights",
+    status: "unsupported",
+    rows: [],
+    limitation: "Meta Ads Insights does not expose targeted-keyword performance as a standard breakdown. Keyword analysis is not inferred from demographic or placement data.",
+  });
+  return sources;
+}
+
+function failedSegmentSources(provider: CampaignInsightProvider, message: string): SegmentSourceMap {
+  const sources = emptySegmentSources();
+  for (const category of ["placement", "audience", "device", "keyword"] as CampaignInsightSegmentCategory[]) {
+    sources[category].push({
+      dimension: category,
+      endpoint: provider === "googleAds" ? "Google Ads API" : "Meta Marketing API Insights",
+      status: category === "keyword" && provider === "metaAds" ? "unsupported" : "error",
+      rows: [],
+      limitation: message,
+    });
+  }
+  return sources;
+}
+
 async function loadHierarchyRows(
   userId: string,
   provider: CampaignInsightProvider,
@@ -496,16 +864,19 @@ async function loadHierarchyRows(
   return { adSets, ads, assetGroups, assetGroupPartial, partial, limitations };
 }
 
-async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange) {
-  const account = await getSelectedAccount(userId, provider);
+async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange, account: Awaited<ReturnType<typeof getSelectedAccount>>) {
   const prior = previousRange(range);
   const [current, previous] = await Promise.all([
     loadSnapshot(userId, provider, campaignId, account, range),
     loadSnapshot(userId, provider, campaignId, account, prior),
   ]);
-  const [currentHierarchy, previousHierarchy] = await Promise.all([
+  const [currentHierarchy, previousHierarchy, currentSegmentResult, previousSegmentResult] = await Promise.all([
     loadHierarchyRows(userId, provider, campaignId, account, range, current.objective),
     loadHierarchyRows(userId, provider, campaignId, account, prior, current.objective),
+    loadSegmentSources(userId, provider, campaignId, account, range, current.objective).catch((error) =>
+      failedSegmentSources(provider, "Current segment breakdowns could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."))),
+    loadSegmentSources(userId, provider, campaignId, account, prior, current.objective).catch((error) =>
+      failedSegmentSources(provider, "Comparison-period segment breakdowns could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."))),
   ]);
   const analysis = analyzeCampaignPerformance(current, previous);
   const hierarchy = buildCampaignHierarchyAnalysis({
@@ -526,13 +897,23 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     || previousHierarchy.partial
     || (provider === "googleAds" && /PERFORMANCE_MAX/.test((current.objective ?? "").toUpperCase()) && currentHierarchy.assetGroupPartial)
     || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial);
+  const segments = buildCampaignInsightSegmentAnalysis({
+    provider,
+    campaignMetrics: current.metrics,
+    previousCampaignMetrics: previous.metrics,
+    currentSources: currentSegmentResult,
+    previousSources: previousSegmentResult,
+  });
+  const segmentPartial = Object.values(segments).some((item) => item.partial || item.status === "error");
+  const segmentReasons = Object.values(segments).flatMap((item) => item.limitations);
   return {
     ...analysis,
     coverage: {
-      complete: analysis.coverage.complete && !hierarchyPartial,
-      reasons: analysis.coverage.reasons,
+      complete: analysis.coverage.complete && !hierarchyPartial && !segmentPartial,
+      reasons: [...new Set([...analysis.coverage.reasons, ...segmentReasons])],
     },
     hierarchy,
+    segments,
   };
 }
 
@@ -556,8 +937,9 @@ router.get("/:provider/:campaignId/report", async (req: Request, res: Response) 
   try {
     const provider = parseProvider(String(req.params.provider));
     const campaignId = parseCampaignId(String(req.params.campaignId), provider);
-    const range = getRequestedRange(req);
-    const analysis = await buildReport(userId, provider, campaignId, range);
+    const account = await getSelectedAccount(userId, provider);
+    const range = getRequestedRange(req, stringValue(account.timezone));
+    const analysis = await buildReport(userId, provider, campaignId, range, account);
     return res.status(200).json({ success: true, analysis });
   } catch (error) {
     const statusCode = error instanceof CampaignInsightsRouteError ? error.statusCode : 502;
@@ -575,8 +957,9 @@ router.post("/:provider/:campaignId/analyze", async (req: Request, res: Response
   try {
     const provider = parseProvider(String(req.params.provider));
     const campaignId = parseCampaignId(String(req.params.campaignId), provider);
-    const range = getRequestedRange(req);
-    const analysis = await buildReport(userId, provider, campaignId, range);
+    const account = await getSelectedAccount(userId, provider);
+    const range = getRequestedRange(req, stringValue(account.timezone));
+    const analysis = await buildReport(userId, provider, campaignId, range, account);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,

@@ -204,7 +204,10 @@ export default function CampaignRetryPage() {
           throw new Error("Choose a published post belonging to the saved Facebook Page. Existing Page posts currently support Website Single Image creatives.");
         }
       }
-      if (recovery.failedStep === "Ad Set") {
+      if (recovery.failedStep === "Ad") {
+        requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad/retry`;
+        requestBody = { confirm: true };
+      } else if (recovery.failedStep === "Ad Set") {
         let targeting: Record<string, unknown>;
         try {
           const parsed = JSON.parse(targetingText);
@@ -443,6 +446,31 @@ export default function CampaignRetryPage() {
             <button type="submit" disabled={retryDisabled} aria-disabled={retryDisabled} title={retryDisabled ? "A retry request is already being submitted." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 disabled:text-slate-100 disabled:opacity-100">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
             <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
           </form>
+        ) : recovery.failedStep === "Ad" ? (
+          <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Create the Meta Ad</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                The Campaign, Ad Set and Ad Creative are already saved. This step creates only the missing Ad and reuses those saved Meta IDs.
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              <p><strong>Ad name:</strong> Saved campaign Ad name</p>
+              <p className="mt-1">The new Ad will be created in PAUSED status. It will not be published or activated by this recovery action.</p>
+            </div>
+            <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+              {saving ? "Creating Meta Ad…" : "Create Ad using existing Creative"}
+            </button>
+            <p className="text-xs text-slate-500">Only the missing Ad is created. The saved Campaign, Ad Set and Creative are reused.</p>
+          </form>
+        ) : recovery.failedStep === "Complete" ? (
+          <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-emerald-800">Meta campaign setup complete</h2>
+              <p className="mt-2 text-sm text-slate-600">The Campaign, Ad Set, Ad Creative and Ad have all been saved successfully. The Meta resources remain PAUSED.</p>
+            </div>
+            <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+          </section>
         ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="font-bold text-slate-900">This recovery step needs review</h2>

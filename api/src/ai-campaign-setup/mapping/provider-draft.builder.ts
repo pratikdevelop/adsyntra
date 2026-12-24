@@ -625,8 +625,9 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
       }),
-      field("adCreativeDraft.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", null, {
+      field("adCreativeDraft.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", blueprint.messaging.longHeadlines[0] ?? null, {
         required: true,
+        source: "AI_BLUEPRINT",
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { maxLength: 90 },
         note: "Requires a dedicated long headline; do not assume a short headline satisfies this field.",
@@ -804,7 +805,8 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 3, maxItems: 15, maxLength: 30 },
       }),
-      field("assetGroups[0].longHeadlines", "Asset group long headlines", "ASSET_GROUP", "AI_PROPOSABLE", [], {
+      field("assetGroups[0].longHeadlines", "Asset group long headlines", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.messaging.longHeadlines, {
+        source: "AI_BLUEPRINT",
         required: true,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
         note: "Needs dedicated long-headline copy; do not pad by copying short headlines.",

@@ -4,6 +4,7 @@ import exampleBlueprint from "./schemas/ai-campaign-blueprint.v1.example.json" w
 import {
   AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
+  upgradeAiCampaignBlueprint,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
 } from "./ai-campaign-setup.validation.js";
@@ -22,6 +23,102 @@ const trustedEvidence = [createUserInputEvidenceSource(intake, new Date("2026-11
 function blueprintFixture(): AiCampaignBlueprint {
   return structuredClone(exampleBlueprint) as AiCampaignBlueprint;
 }
+
+test("upgrades saved v1.0 drafts without inventing reach or frequency", () => {
+  const legacy = blueprintFixture() as AiCampaignBlueprint & {
+    messaging: AiCampaignBlueprint["messaging"] & { longHeadlines?: string[] };
+    planningForecast?: AiCampaignBlueprint["planningForecast"];
+  };
+  legacy.schemaVersion = "1.0.0";
+  delete legacy.messaging.longHeadlines;
+  delete legacy.planningForecast;
+  const upgraded = upgradeAiCampaignBlueprint(legacy);
+  assert.equal(upgraded.schemaVersion, "1.1.0");
+  assert.deepEqual(upgraded.messaging.longHeadlines, []);
+  assert.equal(upgraded.planningForecast.providerEstimates.googleAds.reach.minimum, null);
+  assert.equal(upgraded.planningForecast.providerEstimates.metaAds.frequency.maximum, null);
+});
+
+test("normalizes directional reach and frequency only with trusted budget and explicit target markets", () => {
+  const blueprint = blueprintFixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+  };
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_AWARENESS",
+    destination: "WEBSITE",
+  };
+  const google = blueprint.planningForecast.providerEstimates.googleAds;
+  google.status = "DIRECTIONAL";
+  google.budgetSharePercent = 50;
+  google.impressions = { minimum: 10_000, maximum: 20_000 };
+  google.reach = { minimum: 4_000, maximum: 8_000 };
+  google.frequency = { minimum: 1.5, maximum: 3 };
+  google.confidence = 0.8;
+  google.assumptions = ["Illustrative delivery allocation."];
+  const meta = blueprint.planningForecast.providerEstimates.metaAds;
+  meta.status = "DIRECTIONAL";
+  meta.budgetSharePercent = 50;
+  meta.impressions = { minimum: 12_000, maximum: 24_000 };
+  meta.reach = { minimum: 5_000, maximum: 12_000 };
+  meta.frequency = { minimum: 1.5, maximum: 3 };
+  meta.confidence = 0.45;
+  meta.assumptions = ["Illustrative auction assumptions."];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    trustedPlanningBudgetAmount: 30_000,
+    trustedPlanningCurrencyCode: "INR",
+    trustedPlanningTargetMarkets: ["Indore", "Ujjain"],
+  });
+
+  assert.equal(validated.planningForecast.monthlyBudgetAmount, 30_000);
+  assert.equal(validated.planningForecast.currencyCode, "INR");
+  assert.equal(validated.planningForecast.periodDays, 30);
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.status, "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE");
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.reach.maximum, null);
+  assert.equal(validated.planningForecast.providerEstimates.metaAds.status, "DIRECTIONAL");
+  assert.equal(validated.planningForecast.providerEstimates.metaAds.budgetSharePercent, 100);
+  assert.equal(validated.planningForecast.providerEstimates.metaAds.confidence, 0.45);
+});
+
+test("leaves reach and frequency unavailable if budget or explicit target markets are missing", () => {
+  const blueprint = blueprintFixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_AWARENESS",
+    destination: "WEBSITE",
+  };
+  const estimate = blueprint.planningForecast.providerEstimates.metaAds;
+  estimate.status = "DIRECTIONAL";
+  estimate.budgetSharePercent = 100;
+  estimate.impressions = { minimum: 10_000, maximum: 20_000 };
+  estimate.reach = { minimum: 4_000, maximum: 8_000 };
+  estimate.frequency = { minimum: 1.5, maximum: 3 };
+  estimate.confidence = 0.4;
+  estimate.assumptions = ["Illustrative delivery scenario."];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    trustedPlanningBudgetAmount: null,
+    trustedPlanningCurrencyCode: "INR",
+    trustedPlanningTargetMarkets: [],
+  });
+  const estimateAfterValidation = validated.planningForecast.providerEstimates.metaAds;
+  assert.equal(estimateAfterValidation.status, "INSUFFICIENT_INPUT");
+  assert.equal(estimateAfterValidation.reach.minimum, null);
+  assert.equal(estimateAfterValidation.frequency.maximum, null);
+  assert.equal(estimateAfterValidation.budgetSharePercent, 0);
+  assert.ok(estimateAfterValidation.limitations.some((item) => item.includes("monthly planning budget")));
+  assert.ok(estimateAfterValidation.limitations.some((item) => item.includes("target markets")));
+});
 
 test("validates and normalizes minimal business intake without a website", () => {
   assert.deepEqual(intake, {

@@ -38,6 +38,7 @@ import {
 } from "../services/onboarding/onboarding-run.validation.js";
 import onboardingProviderRoutes from "./onboarding-provider.routes.js";
 import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibility.routes.js";
+import { upgradeAiCampaignBlueprint } from "../ai-campaign-setup/ai-campaign-setup.validation.js";
 import onboardingProvisioningRoutes from "./onboarding-provisioning.routes.js";
 import {
   aiCampaignSectionContextFingerprint,
@@ -1278,13 +1279,18 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       }
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
 
+      const upgradedBlueprint = savedDraft.blueprint
+        ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+        : undefined;
       const recoveredProviderDrafts = recoverSavedProviderDrafts({
         ...savedDraft,
+        ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
         providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts | undefined,
       }, profile as BusinessProfile | null);
       const recoveredDraft = recoveredProviderDrafts
         ? {
             ...savedDraft,
+            ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
             providerDrafts: recoveredProviderDrafts,
             metadata: {
               ...(savedDraft.metadata ?? {}),
@@ -1906,7 +1912,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       refinement: {
         section,
         instruction,
-        existingBlueprint: savedDraft.blueprint,
+        existingBlueprint: upgradeAiCampaignBlueprint(savedDraft.blueprint),
       },
     }, section === "targeting" ? {
       resolveTargetingLocations: (names) =>

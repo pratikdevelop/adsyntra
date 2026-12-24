@@ -11,6 +11,7 @@ import {
 import {
   AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
+  upgradeAiCampaignBlueprint,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
 } from "./ai-campaign-setup.validation.js";
@@ -656,6 +657,12 @@ export async function generateOnboardingAiCampaignDraft(
   dependencies: AiCampaignDraftGenerationDependencies = {},
 ): Promise<GeneratedOnboardingAiCampaignDraft> {
   const profile = input.profile;
+  const refinementRequest = input.refinement
+    ? {
+        ...input.refinement,
+        existingBlueprint: upgradeAiCampaignBlueprint(input.refinement.existingBlueprint),
+      }
+    : undefined;
   const rawIntake = {
     businessName: profile.businessName,
     websiteUrl: profile.websiteUrl ?? null,
@@ -669,11 +676,11 @@ export async function generateOnboardingAiCampaignDraft(
   let trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
   let refinementContext: PreparedAiCampaignSectionRefinementContext | undefined;
 
-  if (input.refinement) {
+  if (refinementRequest) {
     refinementContext = await prepareAiCampaignSectionRefinementContext(
       profile,
-      input.refinement.existingBlueprint,
-      input.refinement.section,
+      refinementRequest.existingBlueprint,
+      refinementRequest.section,
     );
     trustedEvidenceSources = refinementContext.trustedEvidenceSources;
     researchStatus = refinementContext.researchStatus;
@@ -740,7 +747,7 @@ export async function generateOnboardingAiCampaignDraft(
 
   let userPrompt: string;
   let systemPrompt: string;
-  if (input.refinement && refinementContext) {
+  if (refinementRequest && refinementContext) {
     const activeIds = new Set(refinementContext.activeEvidenceSourceIds);
     const activeEvidenceSources = refinementContext.trustedEvidenceSources
       .filter((source) => activeIds.has(source.id));
@@ -750,10 +757,10 @@ export async function generateOnboardingAiCampaignDraft(
         409,
       );
     }
-    const section = input.refinement.section;
+    const section = refinementRequest.section;
     const prompts = buildBlueprintSectionRefinementPrompts({
       section,
-      instruction: input.refinement.instruction,
+      instruction: refinementRequest.instruction,
       businessContext: compactProfileContextForPrompt(refinementContext.profileContext),
       currentSection: compactCurrentSectionForPrompt(
         section,
@@ -777,11 +784,18 @@ export async function generateOnboardingAiCampaignDraft(
       schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
       researchStatus,
       researchLimitations: researchLimitations.slice(0, 4).map((item) => item.slice(0, 180)),
+      planningContext: {
+        monthlyBudgetAmount: profile.monthlyAdBudget ?? null,
+        currencyCode: profile.currency?.trim().toUpperCase() || null,
+        explicitTargetMarkets: [...(profile.targetLocations ?? [])],
+        selectedProviders: intake.selectedProviders ?? null,
+        periodDays: 30,
+      },
     });
     systemPrompt = AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1;
   }
 
-  const refinement = input.refinement;
+  const refinement = refinementRequest;
   const reservedCompletionTokens = refinement
     ? GROQ_MAX_REFINEMENT_COMPLETION_TOKENS
     : GROQ_MAX_BLUEPRINT_COMPLETION_TOKENS;
@@ -924,7 +938,7 @@ export async function generateOnboardingAiCampaignDraft(
     evidenceSourceId: string;
   }> = [];
   let serverCreatedGeographicEvidenceIds: string[] = [];
-  if (input.refinement?.section === "targeting") {
+  if (refinementRequest?.section === "targeting") {
     const parsedSection = parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>).targeting
       : null;
@@ -1002,8 +1016,8 @@ export async function generateOnboardingAiCampaignDraft(
     trustedEvidenceSources,
     targetingContext: {
       selectedLocations: profile.targetLocations ?? [],
-      expansionRequested: input.refinement?.section === "targeting" &&
-        requestsMarketExpansion(input.refinement.instruction),
+      expansionRequested: refinementRequest?.section === "targeting" &&
+        requestsMarketExpansion(refinementRequest.instruction),
       locationLookupResults: targetingLocationLookupResults,
       serverCreatedEvidenceSourceIds: serverCreatedGeographicEvidenceIds,
     },
@@ -1024,17 +1038,20 @@ export async function generateOnboardingAiCampaignDraft(
     // Business-profile currency is not provider account currency. Leave it unset
     // until the user selects a real advertising account.
     trustedCurrencyCode: null,
+    trustedPlanningBudgetAmount: profile.monthlyAdBudget ?? null,
+    trustedPlanningCurrencyCode: profile.currency ?? null,
+    trustedPlanningTargetMarkets: profile.targetLocations ?? [],
   } as const;
   let blueprint: AiCampaignBlueprint;
   try {
     let candidateBlueprint: unknown = parsed;
-    if (input.refinement) {
+    if (refinementRequest) {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("The AI response did not contain a blueprint object.");
       }
       const parsedRecord = parsed as Record<string, unknown>;
       const responseKeys = Object.keys(parsedRecord);
-      if (responseKeys.length !== 1 || responseKeys[0] !== input.refinement.section) {
+      if (responseKeys.length !== 1 || responseKeys[0] !== refinementRequest.section) {
         throw new Error("The AI response must contain only the requested blueprint section.");
       }
       // Only the selected section is taken from the model response. All other
@@ -1042,8 +1059,8 @@ export async function generateOnboardingAiCampaignDraft(
       // website/research metadata when the Business Profile website has changed.
       candidateBlueprint = mergeAiCampaignBlueprintSection(
         refinementContext!.blueprint,
-        input.refinement.section,
-        parsedRecord[input.refinement.section],
+        refinementRequest.section,
+        parsedRecord[refinementRequest.section],
       );
     }
     blueprint = validateAiCampaignBlueprint(candidateBlueprint, validationContext);
@@ -1068,7 +1085,7 @@ export async function generateOnboardingAiCampaignDraft(
       )
     ) {
       throw new AiCampaignDraftGenerationError(
-        input.refinement
+        refinementRequest
           ? "The targeting refinement included locations that are not supported by the current user-selected markets or a unique provider geographic lookup. Preserve selected locations, explicitly request market expansion, and resolve any ambiguous place before retrying; the saved draft was not changed."
           : "The AI draft included locations that are not supported by the current user-selected markets. Update the Business Profile with the intended target locations and regenerate the draft; no draft was saved.",
         422,
@@ -1093,7 +1110,7 @@ export async function generateOnboardingAiCampaignDraft(
     providerDrafts,
     metadata: {
       schemaVersion: AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION,
-      promptVersion: input.refinement
+      promptVersion: refinementRequest
         ? AI_CAMPAIGN_SECTION_REFINEMENT_PROMPT_VERSION
         : AI_CAMPAIGN_SETUP_PROMPT_VERSION,
       model: getAiTextModel(),

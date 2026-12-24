@@ -524,7 +524,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     ...analysis,
     coverage: {
       complete: analysis.coverage.complete && !hierarchyPartial,
-      reasons: [...new Set([...analysis.coverage.reasons, ...hierarchy.limitations])],
+      reasons: analysis.coverage.reasons,
     },
     hierarchy,
   };

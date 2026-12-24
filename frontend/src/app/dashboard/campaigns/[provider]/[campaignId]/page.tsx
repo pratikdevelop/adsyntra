@@ -1729,7 +1729,7 @@ export default function CampaignDetailPage() {
                                     )}
                                     {campaign.provider === "googleAds" && adType === "RESPONSIVE_SEARCH_AD" && !hasMedia && (
                                       <Alert severity="info" sx={{ mt: 1 }}>
-                                        Responsive Search Ads are text-first. Google does not return a standalone image or video asset for this ad format; the ad is assembled from its headlines, descriptions and final URL.
+                                        Responsive Search Ads are text-first. This ad record returned headlines, descriptions and a final URL, but no directly linked image/video resources. Separate campaign- or ad-group-level assets and extensions are not included in this per-ad asset list.
                                       </Alert>
                                     )}
                                     {false ? (

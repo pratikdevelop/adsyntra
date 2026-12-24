@@ -871,6 +871,11 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     currentPartial: current.partial || currentHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((current.objective ?? "").toUpperCase()) && currentHierarchy.assetGroupPartial),
     previousPartial: previous.partial || previousHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial),
     limitations: [...currentHierarchy.limitations, ...previousHierarchy.limitations],
+    scope: {
+      accountId: current.accountId,
+      campaignId: current.campaignId,
+      reportingPeriod: current.period,
+    },
   });
   const hierarchyPartial = currentHierarchy.partial
     || previousHierarchy.partial

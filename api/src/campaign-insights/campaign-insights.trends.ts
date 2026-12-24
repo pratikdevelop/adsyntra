@@ -41,15 +41,16 @@ function addDays(date: string, amount: number): string {
 /**
  * Builds a calendar-aligned daily series from provider rows.
  *
- * Missing days remain all-null points. Explicit zeroes returned by a provider
- * remain zero. Meta reach/frequency are retained only where a single daily
- * aggregate row makes them meaningful; unique reach is never summed.
+ * Missing days remain all-null by default. A complete Google daily query can
+ * zero-fill omitted dates because GAQL suppresses all-zero segmented rows.
+ * Meta reach/frequency remain daily aggregates; unique reach is never summed.
  */
 export function buildCampaignInsightTrend(
   rows: JsonRecord[],
   provider: CampaignInsightProvider,
   since: string,
   until: string,
+  zeroFillMissingGoogleDays = false,
 ): CampaignInsightTrendPoint[] {
   if (!validDate(since) || !validDate(until) || since > until) return [];
 
@@ -70,10 +71,18 @@ export function buildCampaignInsightTrend(
     const aggregate = provider === "metaAds" && dailyRows.length === 1
       ? dailyRows[0] ?? null
       : null;
-    points.push({
-      date: cursor,
-      metrics: buildCampaignInsightMetrics(dailyRows, provider, aggregate),
-    });
+    const metrics = provider === "googleAds" && zeroFillMissingGoogleDays && dailyRows.length === 0
+      ? buildCampaignInsightMetrics([{
+        metrics: {
+          costMicros: "0",
+          impressions: "0",
+          clicks: "0",
+          conversions: "0",
+          conversionsValue: "0",
+        },
+      }], "googleAds")
+      : buildCampaignInsightMetrics(dailyRows, provider, aggregate);
+    points.push({ date: cursor, metrics });
     cursor = addDays(cursor, 1);
   }
   return points;

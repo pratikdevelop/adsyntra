@@ -24,15 +24,15 @@ test("builds Google daily trends and preserves gaps as unavailable rather than z
         conversionsValue: "0",
       },
     },
-  ], "googleAds", "2026-12-01", "2026-12-03");
+  ], "googleAds", "2026-12-01", "2026-12-03", true);
 
   assert.deepEqual(points.map((point) => point.date), [
     "2026-12-01", "2026-12-02", "2026-12-03",
   ]);
   assert.equal(points[0]?.metrics.spend, 2.5);
   assert.equal(points[0]?.metrics.clicks, 10);
-  assert.equal(points[1]?.metrics.spend, null);
-  assert.equal(points[1]?.metrics.impressions, null);
+  assert.equal(points[1]?.metrics.spend, 0);
+  assert.equal(points[1]?.metrics.impressions, 0);
   assert.equal(points[2]?.metrics.spend, 0);
   assert.equal(points[2]?.metrics.clicks, 0);
 });

@@ -9,6 +9,7 @@ import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-in
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
 import { buildCampaignInsightTrend } from "../campaign-insights/campaign-insights.trends.js";
+import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
@@ -87,81 +88,86 @@ async function fetchGoogleRows(
   context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
   campaignId: string,
   range: DateRange,
-): Promise<{ rows: JsonRecord[]; campaign: JsonRecord | null; currency: string | null; timezone: string | null; partial: boolean }> {
-  const query = [
-    "SELECT customer.currency_code, customer.time_zone, campaign.id, campaign.name, campaign.advertising_channel_type,",
-    "segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value",
-    "FROM campaign",
-    `WHERE campaign.id = ${campaignId} AND segments.date BETWEEN '${range.since}' AND '${range.until}' AND campaign.status != 'REMOVED'`,
-    "ORDER BY segments.date ASC",
-  ].join(" ");
-  const rows: JsonRecord[] = [];
-  let pageToken: string | undefined;
-  let pages = 0;
+): Promise<{
+  rows: JsonRecord[];
+  aggregateMetrics: JsonRecord | null;
+  campaign: JsonRecord | null;
+  currency: string | null;
+  timezone: string | null;
+  partial: boolean;
+}> {
+  const queries = buildGoogleCampaignInsightQueries(campaignId, range);
+  const runQuery = async (query: string): Promise<{ rows: JsonRecord[]; partial: boolean }> => {
+    const rows: JsonRecord[] = [];
+    let pageToken: string | undefined;
+    let pages = 0;
+    do {
+      const response = await fetch(
+        "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
+          body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
+          signal: AbortSignal.timeout(30_000),
+        },
+      );
+      const payload = asRecord(await response.json().catch(() => ({})));
+      if (!response.ok) {
+        throw new CampaignInsightsRouteError(
+          stringValue(asRecord(payload.error).message) ?? "Google Ads reporting request failed.",
+          response.status >= 400 && response.status < 500 ? response.status : 502,
+          payload,
+        );
+      }
+      if (Array.isArray(payload.results)) rows.push(...payload.results.map(asRecord));
+      pageToken = stringValue(payload.nextPageToken) ?? undefined;
+      pages += 1;
+    } while (pageToken && pages < 5);
+    return { rows, partial: Boolean(pageToken) };
+  };
+  const [dailyResult, totalsResult] = await Promise.all([runQuery(queries.daily), runQuery(queries.totals)]);
+  const rows = dailyResult.rows;
+  const aggregateMetrics = totalsResult.rows[0] ?? null;
   let campaign: JsonRecord | null = null;
   let currency: string | null = null;
   let timezone: string | null = null;
-  do {
-    const response = await fetch(
-      `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/googleAds:search`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${context.accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
-    const payload = asRecord(await response.json().catch(() => ({})));
-    if (!response.ok) throw new CampaignInsightsRouteError(stringValue(asRecord(payload.error).message) ?? "Google Ads reporting request failed.", response.status >= 400 && response.status < 500 ? response.status : 502, payload);
-    const pageRows = Array.isArray(payload.results) ? payload.results.map(asRecord) : [];
-    for (const row of pageRows) {
-      rows.push(row);
-      const customer = asRecord(row.customer);
-      const campaignRow = asRecord(row.campaign);
-      campaign ??= Object.keys(campaignRow).length ? campaignRow : null;
-      currency ??= stringValue(customer.currencyCode);
-      timezone ??= stringValue(customer.timeZone);
-    }
-    pageToken = stringValue(payload.nextPageToken) ?? undefined;
-    pages += 1;
-  } while (pageToken && pages < 5);
-
-  // A campaign with no delivery in the requested window may have no Insights
-  // rows. Resolve its identity separately so the report can show unavailable
-  // metrics instead of incorrectly treating the campaign as missing.
+  for (const row of [...totalsResult.rows, ...rows]) {
+    const customer = asRecord(row.customer);
+    const campaignRow = asRecord(row.campaign);
+    campaign ??= Object.keys(campaignRow).length ? campaignRow : null;
+    currency ??= stringValue(customer.currencyCode);
+    timezone ??= stringValue(customer.timeZone);
+  }
   if (!campaign) {
     const metadataQuery = [
-      "SELECT customer.currency_code, customer.time_zone, campaign.id, campaign.name, campaign.advertising_channel_type",
+      "SELECT customer.currency_code, customer.time_zone, campaign.id, campaign.name, campaign.advertising_channel_type, campaign.status",
       "FROM campaign",
-      `WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+      "WHERE campaign.id = " + campaignId + " AND campaign.status != 'REMOVED'",
       "LIMIT 1",
     ].join(" ");
-    const metadataResponse = await fetch(
-      `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/googleAds:search`,
+    const response = await fetch(
+      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${context.accessToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
         body: JSON.stringify({ query: metadataQuery }),
         signal: AbortSignal.timeout(30_000),
       },
     );
-    const metadataPayload = asRecord(await metadataResponse.json().catch(() => ({})));
-    if (!metadataResponse.ok) {
+    const payload = asRecord(await response.json().catch(() => ({})));
+    if (!response.ok) {
       throw new CampaignInsightsRouteError(
-        stringValue(asRecord(metadataPayload.error).message) ?? "Google Ads campaign identity could not be verified.",
-        metadataResponse.status >= 400 && metadataResponse.status < 500 ? metadataResponse.status : 502,
-        metadataPayload,
+        stringValue(asRecord(payload.error).message) ?? "Google Ads campaign identity could not be verified.",
+        response.status >= 400 && response.status < 500 ? response.status : 502,
+        payload,
       );
     }
-    const metadataRow = Array.isArray(metadataPayload.results)
-      ? asRecord(metadataPayload.results[0])
-      : {};
-    const customer = asRecord(metadataRow.customer);
-    campaign = asRecord(metadataRow.campaign);
-    currency ??= stringValue(customer.currencyCode);
-    timezone ??= stringValue(customer.timeZone);
+    const row = Array.isArray(payload.results) ? asRecord(payload.results[0]) : {};
+    campaign = asRecord(row.campaign);
+    currency ??= stringValue(asRecord(row.customer).currencyCode);
+    timezone ??= stringValue(asRecord(row.customer).timeZone);
   }
-  return { rows, campaign, currency, timezone, partial: Boolean(pageToken) };
+  return { rows, aggregateMetrics, campaign, currency, timezone, partial: dailyResult.partial || totalsResult.partial };
 }
 async function fetchMetaRows(
   context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
@@ -169,7 +175,7 @@ async function fetchMetaRows(
   range: DateRange,
 ): Promise<{ rows: JsonRecord[]; campaign: JsonRecord; aggregate: JsonRecord | null; aggregateError: string | null; partial: boolean }> {
   const campaignUrl = new URL(`https://graph.facebook.com/${context.apiVersion}/${campaignId}`);
-  campaignUrl.searchParams.set("fields", "id,name,objective,account_id");
+  campaignUrl.searchParams.set("fields", "id,name,objective,account_id,status,effective_status");
   const campaignResponse = await fetch(campaignUrl, {
     headers: { Authorization: `Bearer ${context.accessToken}`, Accept: "application/json" },
     signal: AbortSignal.timeout(30_000),
@@ -248,6 +254,7 @@ async function loadSnapshot(
   let timezone = stringValue(account.timezone);
   let partial = false;
   let aggregate: JsonRecord | null = null;
+  let googleAggregateMetrics: JsonRecord | null = null;
   let aggregateError: string | null = null;
   let attributionSetting: string | null = null;
   let source: CampaignInsightSnapshot["period"]["source"] = {
@@ -268,11 +275,15 @@ async function loadSnapshot(
     };
     const result = await fetchGoogleRows(context, campaignId, range);
     rows = result.rows;
+    googleAggregateMetrics = result.aggregateMetrics;
     campaign = result.campaign ?? {};
     currency = result.currency ?? currency;
     timezone = result.timezone ?? timezone;
     partial = result.partial;
     limitations.push("Google Ads conversion attribution can vary by conversion action; action-level attribution settings are not resolved in this campaign report.");
+    if (stringValue(campaign.status) === "PAUSED") {
+      limitations.push("This Google Ads campaign is PAUSED. Zero delivery during the selected period is consistent with its campaign status; the report does not infer that pausing was the cause of any prior performance change.");
+    }
   } else {
     const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
     source = {
@@ -316,8 +327,16 @@ async function loadSnapshot(
     campaignId,
     campaignName,
     objective: stringValue(campaign.objective ?? campaign.advertisingChannelType),
-    metrics: buildCampaignInsightMetrics(rows, provider, aggregate),
-    trend: buildCampaignInsightTrend(rows, provider, range.since, range.until),
+    metrics: provider === "googleAds" && googleAggregateMetrics
+      ? buildCampaignInsightMetrics([googleAggregateMetrics], provider)
+      : buildCampaignInsightMetrics(rows, provider, aggregate),
+    trend: buildCampaignInsightTrend(
+      rows,
+      provider,
+      range.since,
+      range.until,
+      provider === "googleAds" && !partial,
+    ),
     period: {
       ...range,
       timezone,
@@ -342,23 +361,7 @@ async function fetchGoogleEntityRows(
   range: DateRange,
   level: "adSet" | "ad" | "assetGroup",
 ): Promise<{ rows: JsonRecord[]; partial: boolean }> {
-  const resource = level === "assetGroup" ? "asset_group" : level === "adSet" ? "ad_group" : "ad_group_ad";
-  const entityFields = level === "assetGroup"
-    ? "asset_group.id, asset_group.name, asset_group.status"
-    : level === "adSet"
-      ? "ad_group.id, ad_group.name, ad_group.status"
-      : "ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.name, ad_group_ad.status";
-  const statusFilter = level === "assetGroup"
-    ? "asset_group.status != 'REMOVED'"
-    : level === "adSet"
-      ? "ad_group.status != 'REMOVED'"
-      : "ad_group.status != 'REMOVED' AND ad_group_ad.status != 'REMOVED'";
-  const query = [
-    "SELECT campaign.id, " + entityFields + ", segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value",
-    "FROM " + resource,
-    "WHERE campaign.id = " + campaignId + " AND segments.date BETWEEN '" + range.since + "' AND '" + range.until + "' AND " + statusFilter,
-    "ORDER BY metrics.impressions DESC",
-  ].join(" ");
+  const query = buildGoogleEntityInsightQuery(campaignId, range, level);
   const rows: JsonRecord[] = [];
   let pageToken: string | undefined;
   let pages = 0;
@@ -595,18 +598,9 @@ async function loadSegmentSources(
       "WHERE " + dateFilter,
       "ORDER BY metrics.impressions DESC",
     ].join(" ");
-    const ageQuery = [
-      "SELECT segments.age_range, " + metricFields,
-      "FROM campaign",
-      "WHERE " + dateFilter,
-      "ORDER BY metrics.impressions DESC",
-    ].join(" ");
-    const genderQuery = [
-      "SELECT segments.gender, " + metricFields,
-      "FROM campaign",
-      "WHERE " + dateFilter,
-      "ORDER BY metrics.impressions DESC",
-    ].join(" ");
+    const demographicQueries = buildGoogleDemographicInsightQueries(campaignId, range);
+    const ageQuery = demographicQueries.age;
+    const genderQuery = demographicQueries.gender;
     const keywordQuery = [
       "SELECT ad_group.id, ad_group.name, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, " + metricFields,
       "FROM keyword_view",
@@ -633,11 +627,11 @@ async function loadSegmentSources(
         return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
       }),
       googleSegmentSource(context, "audience", "age", ageQuery, (row) => {
-        const value = readSegmentPath(row, ["segments", "ageRange"]);
+        const value = readSegmentPath(row, ["adGroupCriterion", "ageRange", "type"]);
         return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
       }),
       googleSegmentSource(context, "audience", "gender", genderQuery, (row) => {
-        const value = readSegmentPath(row, ["segments", "gender"]);
+        const value = readSegmentPath(row, ["adGroupCriterion", "gender", "type"]);
         return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
       }),
     ];

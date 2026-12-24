@@ -171,13 +171,23 @@ interface SegmentAnalysis {
 }
 interface BudgetGuidance {
   status: "recommended" | "withheld";
+  state?: "suggested" | "withheld";
   provider?: ProviderKey;
+  accountId?: string | null;
+  campaignId?: string | null;
+  reportingPeriod?: { since: string; until: string; timezone: string | null; currency: string | null } | null;
+  freshness?: "fresh" | "unknown";
+  sampleSufficiency?: "sufficient" | "inconclusive";
+  confidence?: "provider_native" | "inconclusive";
   source?: "google_ads_recommendation" | "none";
   currency?: string | null;
   range: { minDailyAmount: number; maxDailyAmount: number } | null;
   currentDailyAmount?: number | null;
   recommendedDailyAmount?: number | null;
   recommendationType?: string | null;
+  evidence?: { sourceEndpoint: string | null; fetchedAt: string; optionCount: number; currentDailyAmount: number | null; recommendedDailyAmount: number | null; range: { minDailyAmount: number; maxDailyAmount: number } | null };
+  proposedAction?: { type: "review_campaign"; description: string };
+  limitations?: string[];
   sourceEndpoint?: string | null;
   fetchedAt?: string;
   advisoryOnly: true;
@@ -1172,8 +1182,17 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                       Source: {report.budgetGuidance.sourceEndpoint ?? "Google Ads recommendation data"}. Google's underlying forecast sample and confidence score are not exposed here; verify the recommendation in Google Ads before acting.
                     </Typography>
                     <Typography variant="body2" sx={{ mt: 0.75 }}>
-                      Proposed next step: review the provider recommendation in Google Ads. This report does not apply or prefill a budget change.
+                      Proposed next step: {report.budgetGuidance.proposedAction?.description ?? "Review the provider recommendation in Google Ads. This report does not apply or prefill a budget change."}
                     </Typography>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                      Evidence sufficiency: {report.budgetGuidance.sampleSufficiency ?? "provider returned"}
+                      {" · "}Confidence: {report.budgetGuidance.confidence === "provider_native" ? "provider-native (no AdSyntra confidence score)" : report.budgetGuidance.confidence ?? "not scored"}
+                      {" · "}Freshness: {report.budgetGuidance.freshness ?? "unknown"}
+                      {report.budgetGuidance.evidence ? " · " + report.budgetGuidance.evidence.optionCount + " provider budget options" : ""}
+                    </Typography>
+                    {(report.budgetGuidance.limitations ?? []).map((limitation) => (
+                      <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>
+                    ))}
                   </>
                 ) : (
                   <Typography variant="body2">{report.budgetGuidance.reason}</Typography>

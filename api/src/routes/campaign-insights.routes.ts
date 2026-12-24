@@ -345,9 +345,9 @@ function parseProvider(value: string): CampaignInsightProvider {
 }
 function parseCampaignId(value: string, provider: CampaignInsightProvider): string {
   const id = value.trim();
-  if (/^\\d+$/.test(id)) return id;
+  if (/^\d+$/.test(id)) return id;
   if (provider === "googleAds") {
-    const resourceMatch = id.match(/(?:^|\\/)campaigns\\/(\\d+)$/);
+    const resourceMatch = id.match(/(?:^|\/)campaigns\/(\d+)$/);
     if (resourceMatch?.[1]) return resourceMatch[1];
   }
   throw new CampaignInsightsRouteError("A valid numeric provider campaign ID or Google campaign resource name is required.");

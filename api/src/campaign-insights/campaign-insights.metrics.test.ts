@@ -46,6 +46,19 @@ test("Meta uses period aggregate for reach and frequency and sums conversion act
   assert.equal(metrics.conversionValue, 350);
 });
 
+test("distinguishes explicit zero Meta conversions from missing action fields", () => {
+  const explicitZero = buildCampaignInsightMetrics([
+    { spend: "10", impressions: "500", clicks: "10", inline_link_clicks: "5", actions: [{ action_type: "link_click", value: "5" }], action_values: [] },
+  ], "metaAds");
+  assert.equal(explicitZero.conversions, 0);
+  assert.equal(explicitZero.conversionValue, 0);
+
+  const unavailable = buildCampaignInsightMetrics([
+    { spend: "10", impressions: "500", clicks: "10", inline_link_clicks: "5" },
+  ], "metaAds");
+  assert.equal(unavailable.conversions, null);
+  assert.equal(unavailable.conversionValue, null);
+});
 test("missing metrics stay null and zero denominators do not produce misleading ratios", () => {
   const missing = buildCampaignInsightMetrics([], "googleAds");
   assert.equal(missing.spend, null);

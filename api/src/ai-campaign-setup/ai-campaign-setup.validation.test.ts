@@ -119,7 +119,7 @@ test("allows directional Google Display estimates with trusted planning inputs",
   assert.equal(validated.planningForecast.providerEstimates.googleAds.status, "DIRECTIONAL");
   assert.equal(validated.planningForecast.providerEstimates.googleAds.budgetSharePercent, 100);
   assert.equal(validated.planningForecast.providerEstimates.googleAds.reach.maximum, 25_000);
-  assert.equal(validated.planningForecast.providerEstimates.googleAds.currencyCode, undefined);
+  assert.equal(validated.planningForecast.currencyCode, "INR");
 });
 
 test("leaves reach and frequency unavailable if budget or explicit target markets are missing", () => {

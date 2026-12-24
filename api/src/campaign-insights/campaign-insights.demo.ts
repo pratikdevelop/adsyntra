@@ -5,7 +5,6 @@ import {
   type CampaignInsightProvider,
   type CampaignInsightSnapshot,
 } from "./campaign-insights.analysis.js";
-import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
 import {
   buildCampaignHierarchyAnalysis,
   type CampaignHierarchyAnalysis,

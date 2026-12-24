@@ -69,6 +69,37 @@ test("ranks segment rows by conversions and calculates contribution shares", () 
   assert.equal(result.audience.status, "available");
 });
 
+test("ranks age and gender segments independently instead of comparing unlike dimensions", () => {
+  const current = emptySources();
+  const previous = emptySources();
+  const ageRows = [
+    { key: "25_34", label: "25–34", row: { metrics: { impressions: 6_000, clicks: 300, costMicros: 40_000_000, conversions: 8, conversionsValue: 200 } } },
+    { key: "35_44", label: "35–44", row: { metrics: { impressions: 4_000, clicks: 200, costMicros: 60_000_000, conversions: 2, conversionsValue: 50 } } },
+  ];
+  const genderRows = [
+    { key: "FEMALE", label: "Female", row: { metrics: { impressions: 4_500, clicks: 220, costMicros: 30_000_000, conversions: 5, conversionsValue: 100 } } },
+    { key: "MALE", label: "Male", row: { metrics: { impressions: 5_500, clicks: 280, costMicros: 70_000_000, conversions: 5, conversionsValue: 150 } } },
+  ];
+  current.audience = [source("age", ageRows), source("gender", genderRows)];
+  previous.audience = [source("age", ageRows), source("gender", genderRows)];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({ impressions: 10_000, clicks: 500, costMicros: 100_000_000, conversions: 10, conversionsValue: 250 }),
+    currentSources: current,
+    previousSources: previous,
+  });
+
+  assert.equal(result.audience.bestSegment, null);
+  assert.equal(result.audience.dimensionRankings?.length, 2);
+  assert.equal(result.audience.dimensionRankings?.find((item) => item.dimension === "age")?.bestSegment?.label, "25–34");
+  assert.equal(result.audience.dimensionRankings?.find((item) => item.dimension === "gender")?.bestSegment?.label, "Female");
+  assert.deepEqual(
+    result.audience.rows.filter((row) => row.rank === 1).map((row) => row.dimension).sort(),
+    ["age", "gender"],
+  );
+});
+
 test("keeps insufficient segment samples directional and does not invent a conversion zero", () => {
   const current = emptySources();
   const previous = emptySources();

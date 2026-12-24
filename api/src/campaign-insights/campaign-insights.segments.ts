@@ -43,6 +43,12 @@ export interface CampaignInsightSegmentBreakdown {
   rankingLabel: string;
   rows: CampaignInsightSegmentRow[];
   bestSegment: CampaignInsightSegmentRow | null;
+  dimensionRankings?: Array<{
+    dimension: string;
+    rankingMetric: SegmentMetric;
+    rankingLabel: string;
+    bestSegment: CampaignInsightSegmentRow | null;
+  }>;
   sourceEndpoints: string[];
   limitations: string[];
   partial: boolean;
@@ -203,7 +209,12 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
       const difference = (readMetric(metric, b.metrics) ?? 0) - (readMetric(metric, a.metrics) ?? 0);
       return difference || (a.metrics.cpa ?? Number.POSITIVE_INFINITY) - (b.metrics.cpa ?? Number.POSITIVE_INFINITY);
     });
-  const rankById = new Map(ranked.map((row, index) => [row.id, index + 1]));
+  const dimensions = [...new Set(rows.map((row) => row.dimension))];
+  const rankById = new Map<string, number>();
+  for (const dimension of dimensions) {
+    const dimensionRows = ranked.filter((row) => row.dimension === dimension);
+    dimensionRows.forEach((row, index) => rankById.set(row.id, index + 1));
+  }
   const conversionRank = metric === "conversions" || metric === "roas";
   const rankedRows = rows
     .map((row) => {
@@ -218,8 +229,20 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
             : "low" as const;
       return { ...row, rank: rankById.get(row.id) ?? null, isBest: rankById.get(row.id) === 1, sampleStatus };
     })
-    .sort((a, b) => (a.rank ?? Number.POSITIVE_INFINITY) - (b.rank ?? Number.POSITIVE_INFINITY)
+    .sort((a, b) => dimensions.indexOf(a.dimension) - dimensions.indexOf(b.dimension)
+      || (a.rank ?? Number.POSITIVE_INFINITY) - (b.rank ?? Number.POSITIVE_INFINITY)
       || (b.metrics.impressions ?? 0) - (a.metrics.impressions ?? 0));
+  const dimensionRankings = dimensions.length > 1
+    ? dimensions.map((dimension) => ({
+      dimension,
+      rankingMetric: metric,
+      rankingLabel: metricLabel(metric),
+      bestSegment: rankedRows.find((row) => row.dimension === dimension && row.isBest) ?? null,
+    }))
+    : undefined;
+  const bestSegment = dimensions.length === 1
+    ? rankedRows.find((row) => row.isBest) ?? null
+    : null;
 
   const allSources = [...currentSources, ...previousSources];
   const limitations = [
@@ -251,7 +274,8 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     rankingMetric: metric,
     rankingLabel: metricLabel(metric),
     rows: rankedRows,
-    bestSegment: rankedRows.find((row) => row.isBest) ?? null,
+    bestSegment,
+    ...(dimensionRankings ? { dimensionRankings } : {}),
     sourceEndpoints: [...new Set(currentSources.map((source) => source.endpoint).filter(Boolean))],
     limitations: uniqueLimitations,
     partial,

@@ -69,6 +69,8 @@ test("demo analysis runs campaign, hierarchy and segment analyzers over syntheti
   assert.ok(analysis.segments.placement.rows.length >= 2);
   assert.ok(analysis.segments.audience.rows.some((row) => row.dimension === "age"));
   assert.ok(analysis.segments.audience.rows.some((row) => row.dimension === "gender"));
+  assert.equal(analysis.segments.audience.bestSegment, null);
+  assert.equal(analysis.segments.audience.dimensionRankings?.length, 2);
   assert.ok(analysis.segments.device.rows.length >= 2);
   assert.ok(analysis.segments.keyword.rows.length >= 2);
   assert.ok(new Set(analysis.segments.device.rows.map((row) => row.metrics.roas)).size > 1);

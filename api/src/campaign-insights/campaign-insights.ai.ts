@@ -26,6 +26,24 @@ function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAna
     ] as const;
     for (const [key, label] of segmentSections) {
       const breakdown = segments[key];
+      if (key === "audience" && breakdown.dimensionRankings?.length) {
+        for (const dimensionRanking of breakdown.dimensionRankings) {
+          const best = dimensionRanking.bestSegment;
+          if (!best) continue;
+          const value = best.metrics[dimensionRanking.rankingMetric];
+          if (value === null) continue;
+          const sampleNote = best.sampleStatus === "sufficient"
+            ? ""
+            : best.sampleStatus === "low"
+              ? " (low sample; directional only)"
+              : " (sample sufficiency unknown)";
+          parts.push(
+            "Highest measured " + dimensionRanking.dimension + " audience segment: " + best.label + " ("
+            + dimensionRanking.rankingLabel + " " + value + ")" + sampleNote + ".",
+          );
+        }
+        continue;
+      }
       const best = breakdown.bestSegment;
       if (!best) continue;
       const value = best.metrics[breakdown.rankingMetric];

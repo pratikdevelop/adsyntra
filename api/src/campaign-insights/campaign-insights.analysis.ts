@@ -134,8 +134,7 @@ function sameReportingContext(current: CampaignInsightSnapshot, previous: Campai
     && current.accountId === previous.accountId
     && current.campaignId === previous.campaignId
     && current.period.currency?.toUpperCase() === previous.period.currency?.toUpperCase()
-    && current.period.timezone === previous.period.timezone
-    && current.period.attributionSetting === previous.period.attributionSetting;
+    && current.period.timezone === previous.period.timezone;
 }
 
 function makeEvidence(
@@ -252,7 +251,8 @@ export function analyzeCampaignPerformance(
   const comparableDateContext = Boolean(current.period.timezone && previous.period.timezone);
   const comparableConversionContext = comparableDateContext
     && Boolean(current.period.currency && previous.period.currency)
-    && Boolean(current.period.attributionSetting && previous.period.attributionSetting);
+    && Boolean(current.period.attributionSetting && previous.period.attributionSetting)
+    && current.period.attributionSetting === previous.period.attributionSetting;
 
   const ctrEvidence = evidenceByMetric.get("ctr");
   if (

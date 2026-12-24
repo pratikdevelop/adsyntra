@@ -303,7 +303,7 @@ export default function CampaignRetryPage() {
           <p className="text-sm font-bold text-amber-900">{recovery.platformLabel} — {recovery.failedStep}</p>
           <p className="mt-2 text-sm leading-6 text-amber-900">{recovery.message}</p>
           <p className="mt-3 text-xs text-amber-800">Recovery attempts used: {recovery.retryCount}. Retry-count restriction is temporarily disabled.</p>
-          <p role="status" className="mt-2 text-sm font-semibold text-amber-900">All Meta campaign recovery retries are temporarily disabled while verification is in progress. No retry action is available until verification is complete.</p>
+          <p role="status" className="mt-2 text-sm text-amber-900">Retry-count limits are disabled. Each retry still requires verified Campaign and Ad Set IDs, and the API blocks retries when a Creative or Ad is already recorded.</p>
         </section>
 
         {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}

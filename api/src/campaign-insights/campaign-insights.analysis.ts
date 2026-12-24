@@ -40,6 +40,13 @@ export interface CampaignInsightPeriod {
   timezone: string | null;
   currency: string | null;
   attributionSetting: string | null;
+  source: {
+    endpoint: string;
+    metricLevel: "campaign";
+    apiVersion: string;
+    attributionReportTime: string | null;
+  };
+  freshness: "fresh" | "partial";
   fetchedAt: string;
 }
 

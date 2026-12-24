@@ -72,9 +72,25 @@ interface Blueprint {
     tone?: string;
     angles?: string[];
     headlines?: string[];
+    longHeadlines?: string[];
     primaryTexts?: string[];
     descriptions?: string[];
     callToActionSuggestions?: string[];
+  };
+  planningForecast?: {
+    periodDays: number;
+    monthlyBudgetAmount: number | null;
+    currencyCode: string | null;
+    providerEstimates: Record<"googleAds" | "metaAds", {
+      status: string;
+      budgetSharePercent: number;
+      impressions: { minimum: number | null; maximum: number | null };
+      reach: { minimum: number | null; maximum: number | null };
+      frequency: { minimum: number | null; maximum: number | null };
+      confidence: number;
+      assumptions: string[];
+      limitations: string[];
+    }>;
   };
   campaignDefaults: {
     campaignName: string;
@@ -187,6 +203,23 @@ function labelProvider(provider: string): string {
 }
 function statusLabel(status?: string): string {
   return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
+}
+function formatEstimateRange(range: { minimum: number | null; maximum: number | null }, suffix = ""): string {
+  if (range.minimum === null || range.maximum === null) return "Not estimated";
+  const formatter = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
+  return formatter.format(range.minimum) + " – " + formatter.format(range.maximum) + suffix;
+}
+
+function formatPlanningBudget(amount: number | null, currency: string | null): string {
+  if (amount === null) return "Not supplied";
+  if (!currency || !/^[A-Z]{3}$/.test(currency)) {
+    return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount);
+  }
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+  } catch {
+    return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount) + " " + currency;
+  }
 }
 function providerFieldSourceLabel(source?: ProviderDraftFieldView["source"]): string {
   switch (source) {
@@ -1097,10 +1130,74 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
+              {blueprint.planningForecast && (
+                <section className="rounded-xl border border-blue-100 bg-blue-50/40 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Reach &amp; frequency planning estimates</h3>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">
+                        AI-generated {blueprint.planningForecast.periodDays}-day scenario ranges. These are planning assumptions, not actual delivery metrics or provider forecasts.
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-semibold text-blue-700">AI estimate · Not account data</span>
+                  </div>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    {(["googleAds", "metaAds"] as const).map((provider) => {
+                      const estimate = blueprint.planningForecast?.providerEstimates?.[provider];
+                      if (!estimate) return null;
+                      return (
+                        <div key={provider} className="rounded-lg border border-slate-200 bg-white p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900">{labelProvider(provider)}</p>
+                            <span className="text-[10px] font-medium text-slate-500">{statusLabel(estimate.status)}</span>
+                          </div>
+                          {estimate.status === "DIRECTIONAL" ? (
+                            <>
+                              <div className="mt-3 grid grid-cols-3 gap-2">
+                                <div>
+                                  <p className="text-[10px] text-slate-500">Reach</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-900">{formatEstimateRange(estimate.reach)}</p>
+                                </div>
+                                <div>
+                                  <p className="text-[10px] text-slate-500">Frequency</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-900">{formatEstimateRange(estimate.frequency, "x")}</p>
+                                </div>
+                                <div>
+                                  <p className="text-[10px] text-slate-500">Impressions</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-900">{formatEstimateRange(estimate.impressions)}</p>
+                                </div>
+                              </div>
+                              <p className="mt-2 text-[10px] text-slate-500">
+                                Planning budget share: {estimate.budgetSharePercent.toFixed(1)}% · Confidence: {Math.round(estimate.confidence * 100)}%
+                              </p>
+                            </>
+                          ) : (
+                            <p className="mt-2 text-xs leading-5 text-slate-600">
+                              {estimate.limitations[0] || "A reach/frequency scenario is not available from the current inputs."}
+                            </p>
+                          )}
+                          {estimate.assumptions.length > 0 && (
+                            <p className="mt-2 text-[10px] leading-4 text-slate-500">Assumptions: {estimate.assumptions.join(" ")}</p>
+                          )}
+                          {estimate.limitations.length > 1 && (
+                            <p className="mt-2 text-[10px] leading-4 text-slate-500">{estimate.limitations.slice(1).join(" ")}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-[10px] leading-4 text-slate-500">
+                    Planning budget: {formatPlanningBudget(blueprint.planningForecast.monthlyBudgetAmount, blueprint.planningForecast.currencyCode)}
+                    {" "}· Only explicitly selected Business Profile target markets are used. Actual reach and frequency vary with auction conditions, inventory, targeting, creative, account eligibility and measurement.
+                  </p>
+                </section>
+              )}
+
               <div className="rounded-xl border border-slate-200 p-4">
                 <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">AI headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                  {(blueprint.messaging.longHeadlines ?? []).slice(0, 3).map((headline, index) => <div key={`long-${index}`} className="rounded-lg bg-blue-50/60 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI long headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
                   {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
                   {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
                 </div>

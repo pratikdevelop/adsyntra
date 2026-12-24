@@ -319,7 +319,7 @@ function field(
     (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
     requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
     requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-    value === null ? "NONE" : "USER_INPUT");
+    value === null || (Array.isArray(value) && value.length === 0) ? "NONE" : "USER_INPUT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
     ? path === "assetGroups[0].headlines"
       ? fitPmaxHeadline(value, options.constraints.maxLength)
@@ -357,7 +357,9 @@ function field(
           note: [
             options.note,
             ...(suggested.adjusted
-              ? ["AI copy was shortened to fit the provider character limit; review it before use."]
+              ? [path === "assetGroups[0].headlines"
+                  ? "AI-generated PMax headlines were shortened at phrase boundaries to fit the 30-character provider limit; review before use."
+                  : "AI copy was shortened to fit the provider character limit; review it before use."]
               : []),
           ].filter(Boolean).join(" "),
         }
@@ -560,7 +562,9 @@ function googleFields(
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "AI-generated high-intent search phrase candidates also prefill executable positive keywords with Phrase match. Review and edit them before campaign creation.",
       }),
-      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
+      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", blueprint.strategy.keywordThemes, {
+        source: "AI_BLUEPRINT",
+        requiresConfirmation: true,
         required: true,
         constraints: { minItems: 1, maxItems: 100 },
         note: "AI may prefill concrete, high-intent keyword candidates. Review or edit the phrases; the selected match type is applied to each keyword before provider creation.",
@@ -2029,6 +2033,7 @@ export function updateProviderDraftField(
 export function applyProviderDraftRecommendations(
   providerDraft: ProviderCampaignDraft,
   defaults: Record<string, ProviderDraftFieldValue>,
+  options: { onlyMissing?: boolean } = {},
 ): ProviderCampaignDraft {
   const legacyBudgetNote = "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend.";
   const fields = providerDraft.fields.map((originalItem) => {
@@ -2042,6 +2047,12 @@ export function applyProviderDraftRecommendations(
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
     const defaultValue = defaults[item.path];
     if (defaultValue === undefined) return item;
+    const hasExistingValue = item.value !== null &&
+      item.value !== "" &&
+      (!Array.isArray(item.value) || item.value.length > 0);
+    const existingValueIsInvalid = item.state === "INVALID" ||
+      getConstraintErrors(item.value, item.constraints).length > 0;
+    if (options.onlyMissing && hasExistingValue && !existingValueIsInvalid) return item;
     const conditionWillApply = item.appliesWhen && defaults[item.appliesWhen.fieldPath] === item.appliesWhen.equals;
     if (
       (!item.editable && !conditionWillApply) ||
@@ -2121,11 +2132,12 @@ export function applyProviderDraftLookupOptions(
     );
     const allowed = new Set(options.map((option) => option.value));
     const previousValue = item.value;
-    const previousIsValid = item.source === "USER_INPUT" && (
+    const hasPreviousSelection = item.source === "USER_INPUT" || hasDraftValue(previousValue);
+    const previousIsValid = hasPreviousSelection && (
       previousValue === null ||
       typeof previousValue === "string" && allowed.has(previousValue) ||
       Array.isArray(previousValue) && previousValue.every((value) => allowed.has(value))
-    );
+    ) && (item.source === "USER_INPUT" || !item.requiresConfirmation);
     const defaultValue = lookup.defaultValue !== undefined
       ? lookup.defaultValue
       : lookup.autoSelectSingle !== false && options.length === 1
@@ -2145,8 +2157,8 @@ export function applyProviderDraftLookupOptions(
       state: hasValue ? "RESOLVED" as const : item.required ? "LOOKUP_PENDING" as const : "MISSING" as const,
       blocking: validationMessages.length > 0 || (item.required && !hasValue),
       editable: options.length > 0,
-      requiresConfirmation: previousIsValid ? false : Boolean(lookup.requiresConfirmation && hasValue),
-      source: previousIsValid ? "USER_INPUT" as const : "ACCOUNT_LOOKUP" as const,
+      requiresConfirmation: previousIsValid ? item.requiresConfirmation : Boolean(lookup.requiresConfirmation && hasValue),
+      source: previousIsValid ? item.source : "ACCOUNT_LOOKUP" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
       note,
     };

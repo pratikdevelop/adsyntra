@@ -1,17 +1,22 @@
 import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign-insights.analysis.js";
 
 type JsonRecord = Record<string, unknown>;
+
 const META_CONVERSION_ACTION = /(^|[._])(purchase|lead(?:_grouped)?|complete_registration|contact|submit_application|subscribe|schedule|start_trial)([._]|$)/i;
 
 function asRecord(value: unknown): JsonRecord {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as JsonRecord
+    : {};
 }
+
 function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value !== "number" && typeof value !== "string") return null;
-  const result = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(result) ? result : null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
+
 function sumField(rows: JsonRecord[], key: string): number | null {
   if (!rows.length) return null;
   let total = 0;
@@ -28,26 +33,32 @@ function ratio(numerator: number | null, denominator: number | null, multiplier 
   if (numerator === null || denominator === null || denominator <= 0) return null;
   return Math.round((numerator / denominator * multiplier) * 100) / 100;
 }
+
 function sumMetaActions(rows: JsonRecord[], key: string): number | null {
   if (!rows.length) return null;
+  let fieldPresent = false;
+  let recognizedAction = false;
+  let unknownValue = false;
   let total = 0;
-  let found = false;
   for (const row of rows) {
-    const actions = Array.isArray(row[key]) ? row[key] as unknown[] : [];
-    for (const item of actions) {
+    if (!Array.isArray(row[key])) continue;
+    fieldPresent = true;
+    for (const item of row[key] as unknown[]) {
       const action = asRecord(item);
       const type = typeof action.action_type === "string" ? action.action_type : "";
       if (!META_CONVERSION_ACTION.test(type)) continue;
+      recognizedAction = true;
       const value = numberOrNull(action.value);
-      if (value === null) continue;
-      total += value;
-      found = true;
+      if (value === null) unknownValue = true;
+      else total += value;
     }
   }
-  return found ? total : null;
+  if (!fieldPresent) return null;
+  if (!recognizedAction) return 0;
+  return unknownValue ? null : total;
 }
 
-/** Normalizes provider rows without coercing absent metrics into zero. */
+/** Normalize provider campaign rows without treating unavailable values as zero. */
 export function buildCampaignInsightMetrics(
   rows: JsonRecord[],
   provider: CampaignInsightProvider,
@@ -55,9 +66,19 @@ export function buildCampaignInsightMetrics(
 ): CampaignInsightMetrics {
   if (!rows.length) {
     return {
-      spend: null, impressions: null, reach: null, frequency: null,
-      clicks: null, linkClicks: null, ctr: null, cpm: null, cpc: null,
-      conversions: null, conversionValue: null, cpa: null, roas: null,
+      spend: null,
+      impressions: null,
+      reach: null,
+      frequency: null,
+      clicks: null,
+      linkClicks: null,
+      ctr: null,
+      cpm: null,
+      cpc: null,
+      conversions: null,
+      conversionValue: null,
+      cpa: null,
+      roas: null,
     };
   }
 
@@ -71,8 +92,8 @@ export function buildCampaignInsightMetrics(
   let conversionValue: number | null;
 
   if (provider === "googleAds") {
-    const micros = sumField(rows, "costMicros");
-    spend = micros === null ? null : micros / 1_000_000;
+    const costMicros = sumField(rows, "costMicros");
+    spend = costMicros === null ? null : costMicros / 1_000_000;
     impressions = sumField(rows, "impressions");
     clicks = sumField(rows, "clicks");
     conversions = sumField(rows, "conversions");
@@ -80,7 +101,7 @@ export function buildCampaignInsightMetrics(
   } else {
     spend = sumField(rows, "spend");
     impressions = sumField(rows, "impressions");
-    // Reach is unique across the whole period; never sum daily reach values.
+    // Reach is unique across the reporting period; do not sum daily reach.
     reach = numberOrNull(aggregate?.reach);
     frequency = numberOrNull(aggregate?.frequency);
     clicks = sumField(rows, "clicks");

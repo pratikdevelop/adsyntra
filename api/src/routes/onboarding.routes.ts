@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { readFile } from "node:fs/promises";
-import sharp from "sharp";
+import sharp, { type Metadata, type Sharp } from "sharp";
 import { Types, type UpdateQuery } from "mongoose";
 import { getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
@@ -50,10 +50,16 @@ import {
   applyProviderDraftRecommendations,
   bindSelectedAccountToProviderDraft,
   buildAiProviderCampaignDrafts,
-  recommendDailyBudget,
   ProviderDraftFieldUpdateError,
+  recommendDailyBudget,
   updateProviderDraftField,
 } from "../ai-campaign-setup/mapping/provider-draft.builder.js";
+import {
+  getReviewableLanguageCandidates,
+  prioritizeLocationSuggestions,
+  selectUniqueExactCityResourceValues,
+  suggestedLanguageOptionValues,
+} from "../ai-campaign-setup/mapping/provider-draft-recovery.js";
 import type {
   AiCampaignBlueprint,
   AiCampaignCapabilityResolution,
@@ -65,7 +71,11 @@ import {
   AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS,
   isAiCampaignDraftGenerationLeaseExpired,
 } from "../ai-campaign-setup/ai-campaign-draft-generation.js";
-import { getCampaignTemplateById } from "../campaign-templates/campaign-template.service.js";
+import {
+  applyBlueprintSectionToProviderDraft,
+  decideAiCampaignDraftRetry,
+  mergeAiCampaignDraftRetry,
+} from "../ai-campaign-setup/ai-campaign-draft-retry.js";
 
 class ProviderAssetUploadError extends Error {
   readonly statusCode = 400;
@@ -108,6 +118,9 @@ function sendError(res: Response, status: number, message: string, code?: string
   });
 }
 
+function getSingleRouteParam(value: string | string[] | undefined): string {
+  return typeof value === "string" ? value : "";
+}
 
 type DraftResourceOption = { value: string; label: string };
 
@@ -116,20 +129,7 @@ function draftFieldValue(draft: { fields: Array<{ path: string; value: unknown }
 }
 
 function soleOption(options: DraftResourceOption[]): string | undefined {
-  return options.length === 1 ? options[0].value : undefined;
-}
-
-function recommendGoogleBiddingStrategy(blueprint: AiCampaignBlueprint, allowed: string[]): string | undefined {
-  const goal = blueprint.strategy.primaryGoal;
-  const intent = blueprint.providerRecommendations.googleAds.optimizationIntent;
-  const preferred = goal === "WEBSITE_TRAFFIC" || intent === "CLICKS"
-    ? ["MAXIMIZE_CLICKS", "MANUAL_CPC"]
-    : goal === "AWARENESS"
-      ? ["MAXIMIZE_CLICKS"]
-      : intent === "CONVERSION_VALUE"
-        ? ["MAXIMIZE_CONVERSION_VALUE", "MAXIMIZE_CONVERSIONS"]
-        : ["MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"];
-  return preferred.find((value) => allowed.includes(value));
+  return options.length === 1 ? options[0]?.value : undefined;
 }
 
 function recommendMetaCallToAction(blueprint: AiCampaignBlueprint): string {
@@ -181,7 +181,7 @@ async function normalizeOnboardingGoogleImage(
     LANDSCAPE_LOGO: { width: 1200, height: 300, minWidth: 512, minHeight: 128, brandMark: true },
   };
   const target = targetByType[fieldType];
-  let metadata: sharp.Metadata;
+  let metadata: Metadata;
   try {
     metadata = await sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).metadata();
   } catch {
@@ -237,7 +237,7 @@ async function normalizeOnboardingGoogleImage(
 }
 
 async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
-  let pipeline: sharp.Sharp;
+  let pipeline: Sharp;
   try {
     pipeline = sharp(buffer, { animated: false, failOn: "error", limitInputPixels: 80_000_000 }).rotate();
     const metadata = await pipeline.metadata();
@@ -345,201 +345,200 @@ function getProfileLanguageHints(profile: BusinessProfile | null, blueprint: AiC
 function applyGoogleDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
-  dailyBudget: number | undefined,
-  profileLocationSuggestions: string[] = [],
+  profile: BusinessProfile | null,
+  dailyBudget?: number,
+  onlyMissing = false,
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {};
-  const bidding = draft.fields.find((item) => item.path === "campaign.biddingStrategy");
-  if (bidding) {
-    const recommendation = recommendGoogleBiddingStrategy(blueprint, bidding.constraints?.acceptedValues ?? []);
-    if (recommendation) defaults["campaign.biddingStrategy"] = recommendation;
-  }
-  if (draft.fields.some((item) => item.path === "campaign.budget.period")) defaults["campaign.budget.period"] = "DAILY";
-  if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
-  if (profileLocationSuggestions.length && draft.fields.some((item) => item.path === "campaign.targeting.locations")) {
+  const fieldValue = (path: string) => draft.fields.find((item) => item.path === path)?.value;
+  const chosenNames = (path: string) => {
+    const field = draft.fields.find((item) => item.path === path);
+    if (!field || !Array.isArray(field.value)) return [];
+    const selected = new Set(field.value.filter((value): value is string => typeof value === "string"));
+    return (field.options ?? [])
+      .filter((option) => selected.has(option.value))
+      .map((option) => option.label.split(" · ")[0]?.trim() ?? "")
+      .filter(Boolean);
+  };
+  const userLocationValues = fieldValue("campaign.targeting.locations");
+  const userLocationNames = draft.fields.find((item) => item.path === "campaign.targeting.locations")?.source === "USER_INPUT" &&
+    Array.isArray(userLocationValues)
+    ? userLocationValues.filter((value): value is string => typeof value === "string")
+    : [];
+  const includedLocationProposals = prioritizeLocationSuggestions({
+    explicitLocations: profile?.targetLocations ?? [],
+    confirmedLocations: [
+      ...userLocationNames.filter((value) => !value.toLowerCase().startsWith("exclude:")),
+      ...chosenNames("locations.includedGeoTargetConstants"),
+    ],
+    serviceAreas: profile?.serviceAreas ?? [],
+    evidenceLocations: blueprint.targeting.includedLocations.map((item) => item.name),
+  });
+  const excludedLocationProposals = [
+    ...userLocationNames.filter((value) => value.toLowerCase().startsWith("exclude:")),
+    ...chosenNames("locations.excludedGeoTargetConstants"),
+    ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
+  ];
+  if (draft.fields.some((item) => item.path === "campaign.targeting.locations")) {
     defaults["campaign.targeting.locations"] = [
-      ...profileLocationSuggestions,
-      ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
+      ...includedLocationProposals,
+      ...excludedLocationProposals,
     ];
   }
+  if (draft.fields.some((item) => item.path === "campaign.budget.period")) {
+    defaults["campaign.budget.period"] = "DAILY";
+  }
+  if (dailyBudget !== undefined) defaults["budget.amount"] = dailyBudget;
   const searchKeywordCandidates = blueprint.strategy.keywordThemes.slice(0, 20);
-  if (
-    searchKeywordCandidates.length > 0 &&
-    draft.fields.some((item) => item.path === "keywords.positive")
-  ) {
+  if (searchKeywordCandidates.length > 0 && draft.fields.some((item) => item.path === "keywords.positive")) {
     defaults["keywords.positive"] = searchKeywordCandidates;
     defaults["keywords.matchType"] = "PHRASE";
+  }
+  const audienceThemes = blueprint.targeting.audienceThemes.length
+    ? blueprint.targeting.audienceThemes
+    : blueprint.strategy.audiences.map((item) => item.name);
+  if (draft.fields.some((item) => item.path === "adGroup.audienceThemes")) {
+    defaults["adGroup.audienceThemes"] = audienceThemes.length
+      ? audienceThemes
+      : profile?.marketingContext?.targetCustomer
+        ? [profile.marketingContext.targetCustomer]
+        : [];
   }
   const longHeadline = (blueprint.businessProfile.valueProposition || blueprint.businessProfile.offerings[0]?.summary || blueprint.messaging.angles[0] || "").trim().slice(0, 90);
   if (longHeadline) {
     defaults["adCreativeDraft.longHeadline"] = longHeadline;
     defaults["assetGroups[0].longHeadlines"] = [longHeadline];
   }
-  return applyProviderDraftRecommendations(draft, defaults);
+  return applyProviderDraftRecommendations(draft, defaults, { onlyMissing });
 }
 
 function applyMetaDraftRecommendations(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   blueprint: AiCampaignBlueprint,
-  dailyBudget: number | undefined,
-  profileLocationSuggestions: string[] = [],
+  profile: BusinessProfile | null,
+  dailyBudget?: number,
+  onlyMissing = false,
 ) {
   const defaults: Record<string, string | number | boolean | string[] | null> = {
     "adSets[0].placements.mode": "AUTOMATIC",
     "ads[0].creative.callToAction": recommendMetaCallToAction(blueprint),
   };
-  if (profileLocationSuggestions.length && draft.fields.some((item) => item.path === "adSets[0].targeting.includedGeoLocations")) {
-    defaults["adSets[0].targeting.includedGeoLocations"] = profileLocationSuggestions;
+  const includedLocationField = draft.fields.find((item) => item.path === "adSets[0].targeting.includedGeoLocations");
+  const includedLocationValue = includedLocationField?.value;
+  const confirmedNames = includedLocationField?.source === "USER_INPUT" && Array.isArray(includedLocationValue)
+    ? includedLocationValue.filter((value): value is string => typeof value === "string")
+    : [];
+  const includedLocations = prioritizeLocationSuggestions({
+    explicitLocations: profile?.targetLocations ?? [],
+    confirmedLocations: [
+      ...confirmedNames,
+      ...selectedLookupOptionLabels(draft, "adSets[0].targeting.includedGeoResourceIds"),
+    ],
+    serviceAreas: profile?.serviceAreas ?? [],
+    evidenceLocations: blueprint.targeting.includedLocations.map((item) => item.name),
+  });
+  const excludedLocationField = draft.fields.find((item) => item.path === "adSets[0].targeting.excludedGeoLocations");
+  const excludedLocationValue = excludedLocationField?.value;
+  const excludedLocations = [
+    ...(excludedLocationField?.source === "USER_INPUT" && Array.isArray(excludedLocationValue)
+      ? excludedLocationValue.filter((value): value is string => typeof value === "string")
+      : []),
+    ...selectedLookupOptionLabels(draft, "adSets[0].targeting.excludedGeoResourceIds"),
+    ...blueprint.targeting.excludedLocations.map((item) => item.name),
+  ];
+  if (draft.fields.some((item) => item.path === "adSets[0].targeting.includedGeoLocations")) {
+    defaults["adSets[0].targeting.includedGeoLocations"] = includedLocations;
   }
-  const budgetModeField = draft.fields.find((item) => item.path === "campaign.budgetMode");
-  const allowedBudgetModes = budgetModeField?.constraints?.acceptedValues ?? [];
-  const existingBudgetMode = budgetModeField?.source === "USER_INPUT" && typeof budgetModeField.value === "string"
-    ? budgetModeField.value
-    : undefined;
-  const budgetMode = existingBudgetMode && allowedBudgetModes.includes(existingBudgetMode)
-    ? existingBudgetMode
-    : allowedBudgetModes.includes("CAMPAIGN_DAILY")
-      ? "CAMPAIGN_DAILY"
-      : allowedBudgetModes.includes("AD_SET_DAILY")
-        ? "AD_SET_DAILY"
-        : undefined;
-  if (budgetMode) defaults["campaign.budgetMode"] = budgetMode;
+  if (draft.fields.some((item) => item.path === "adSets[0].targeting.excludedGeoLocations")) {
+    defaults["adSets[0].targeting.excludedGeoLocations"] = excludedLocations;
+  }
   if (dailyBudget !== undefined) {
-    if (budgetMode === "CAMPAIGN_DAILY") defaults["campaign.dailyBudgetAmount"] = dailyBudget;
-    if (budgetMode === "AD_SET_DAILY") defaults["adSets[0].dailyBudgetAmount"] = dailyBudget;
+    const budgetModeField = draft.fields.find((item) => item.path === "campaign.budgetMode");
+    const allowedBudgetModes = budgetModeField?.constraints?.acceptedValues ?? [];
+    const existingBudgetMode = budgetModeField?.source === "USER_INPUT" && typeof budgetModeField.value === "string"
+      ? budgetModeField.value
+      : undefined;
+    const budgetMode = existingBudgetMode && allowedBudgetModes.includes(existingBudgetMode)
+      ? existingBudgetMode
+      : allowedBudgetModes.includes("CAMPAIGN_DAILY")
+        ? "CAMPAIGN_DAILY"
+        : allowedBudgetModes.includes("AD_SET_DAILY")
+          ? "AD_SET_DAILY"
+          : undefined;
+    if (budgetMode) {
+      defaults["campaign.budgetMode"] = budgetMode;
+      if (budgetMode === "CAMPAIGN_DAILY") defaults["campaign.dailyBudgetAmount"] = dailyBudget;
+      if (budgetMode === "AD_SET_DAILY") defaults["adSets[0].dailyBudgetAmount"] = dailyBudget;
+    }
   }
-
   const bidStrategyField = draft.fields.find((item) => item.path === "adSets[0].bidStrategy");
   const allowedBidStrategies = bidStrategyField?.constraints?.acceptedValues ?? [];
   const bidStrategy = allowedBidStrategies.includes("LOWEST_COST_WITHOUT_CAP")
     ? "LOWEST_COST_WITHOUT_CAP"
     : allowedBidStrategies[0];
   if (bidStrategy) defaults["adSets[0].bidStrategy"] = bidStrategy;
-  return applyProviderDraftRecommendations(draft, defaults);
+  if (draft.fields.some((item) => item.path === "adSets[0].targeting.audienceThemes")) {
+    const audienceThemes = blueprint.targeting.audienceThemes.length
+      ? blueprint.targeting.audienceThemes
+      : blueprint.strategy.audiences.map((item) => item.name);
+    defaults["adSets[0].targeting.audienceThemes"] = audienceThemes.length
+      ? audienceThemes
+      : profile?.marketingContext?.targetCustomer
+        ? [profile.marketingContext.targetCustomer]
+        : [];
+  }
+  return applyProviderDraftRecommendations(draft, defaults, { onlyMissing });
 }
 
-function applyBlueprintSectionToProviderDraft(
-  provider: "googleAds" | "metaAds",
+function selectedLookupOptionLabels(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
-  blueprint: AiCampaignBlueprint,
-  section: "targeting" | "messaging",
-) {
-  const defaults: Record<string, string | number | boolean | string[] | null> = {};
-  const hasField = (path: string) => draft.fields.some((item) => item.path === path);
-
-  if (section === "targeting") {
-    if (provider === "googleAds") {
-      const locationProposals = [
-        ...blueprint.targeting.includedLocations.map((item) => item.name),
-        ...blueprint.targeting.excludedLocations.map((item) => "Exclude: " + item.name),
-      ];
-      const keywordThemes = blueprint.targeting.keywordThemes.length
-        ? blueprint.targeting.keywordThemes
-        : blueprint.strategy.keywordThemes;
-      if (hasField("campaign.targeting.locations")) defaults["campaign.targeting.locations"] = locationProposals;
-      if (hasField("keywords.themes")) defaults["keywords.themes"] = keywordThemes;
-      // Targeting refinement must refresh executable Search keyword candidates too.
-      // applyProviderDraftRecommendations preserves advertiser-authored USER_INPUT values.
-      if (hasField("keywords.positive") && keywordThemes.length) defaults["keywords.positive"] = keywordThemes.slice(0, 20);
-      if (hasField("keywords.matchType") && keywordThemes.length) defaults["keywords.matchType"] = "PHRASE";
-      if (hasField("keywords.negativeThemes")) defaults["keywords.negativeThemes"] = blueprint.strategy.negativeKeywordThemes;
-      if (hasField("adGroup.audienceThemes")) defaults["adGroup.audienceThemes"] = blueprint.targeting.audienceThemes.length
-        ? blueprint.targeting.audienceThemes
-        : blueprint.strategy.audiences.map((item) => item.name);
-      if (hasField("assetGroups[0].searchThemes")) defaults["assetGroups[0].searchThemes"] = keywordThemes;
-    } else {
-      if (hasField("adSets[0].targeting.includedGeoLocations")) {
-        defaults["adSets[0].targeting.includedGeoLocations"] = blueprint.targeting.includedLocations.map((item) => item.name);
-      }
-      if (hasField("adSets[0].targeting.excludedGeoLocations")) {
-        defaults["adSets[0].targeting.excludedGeoLocations"] = blueprint.targeting.excludedLocations.map((item) => item.name);
-      }
-      if (hasField("adSets[0].targeting.audienceThemes")) {
-        defaults["adSets[0].targeting.audienceThemes"] = blueprint.targeting.audienceThemes.length
-          ? blueprint.targeting.audienceThemes
-          : blueprint.strategy.audiences.map((item) => item.name);
-      }
-    }
-  } else {
-    const firstLongHeadline = (
-      blueprint.businessProfile.valueProposition ||
-      blueprint.messaging.angles[0] ||
-      blueprint.messaging.valuePropositions[0] ||
-      ""
-    ).trim().slice(0, 90);
-    if (provider === "googleAds") {
-      for (const fieldPath of [
-        "ad.headlines",
-        "adCreativeDraft.headlines",
-        "assetGroups[0].headlines",
-      ]) {
-        if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.headlines;
-      }
-      for (const fieldPath of [
-        "ad.descriptions",
-        "adCreativeDraft.descriptions",
-        "assetGroups[0].descriptions",
-      ]) {
-        if (hasField(fieldPath)) defaults[fieldPath] = blueprint.messaging.descriptions;
-      }
-      if (hasField("adCreativeDraft.headline")) {
-        defaults["adCreativeDraft.headline"] = blueprint.messaging.headlines[0] ?? "";
-      }
-      if (hasField("adCreativeDraft.description")) {
-        defaults["adCreativeDraft.description"] = blueprint.messaging.descriptions[0] ?? "";
-      }
-      if (firstLongHeadline && hasField("adCreativeDraft.longHeadline")) {
-        defaults["adCreativeDraft.longHeadline"] = firstLongHeadline;
-      }
-      if (firstLongHeadline && hasField("assetGroups[0].longHeadlines")) {
-        defaults["assetGroups[0].longHeadlines"] = [firstLongHeadline];
-      }
-    } else {
-      if (hasField("ads[0].creative.primaryText")) {
-        defaults["ads[0].creative.primaryText"] = blueprint.messaging.primaryTexts[0] ?? "";
-      }
-      if (hasField("ads[0].creative.headline")) {
-        defaults["ads[0].creative.headline"] = blueprint.messaging.headlines[0] ?? "";
-      }
-      if (hasField("ads[0].creative.description")) {
-        defaults["ads[0].creative.description"] = blueprint.messaging.descriptions[0] ?? "";
-      }
-    }
-  }
-
-  return applyProviderDraftRecommendations(draft, defaults);
+  fieldPath: string,
+): string[] {
+  const field = draft.fields.find((item) => item.path === fieldPath);
+  if (!field || !Array.isArray(field.value)) return [];
+  const selected = new Set(field.value.filter((value): value is string => typeof value === "string"));
+  return (field.options ?? [])
+    .filter((option) => selected.has(option.value))
+    .map((option) => option.label.split(" · ")[0]?.trim() ?? "")
+    .filter(Boolean);
 }
 
-const LANGUAGE_NAME_ALIASES: Record<string, string[]> = {
-  en: ["english"], hi: ["hindi"], bn: ["bengali"], ta: ["tamil"], te: ["telugu"],
-  mr: ["marathi"], gu: ["gujarati"], kn: ["kannada"], ml: ["malayalam"], pa: ["punjabi"],
-  es: ["spanish"], fr: ["french"], de: ["german"], pt: ["portuguese"], ar: ["arabic"],
-  zh: ["chinese"], ja: ["japanese"], ko: ["korean"], it: ["italian"], ru: ["russian"],
-};
-
-function suggestedLanguageOptionValues(
-  languageCodes: string[],
-  options: Array<{ value: string; label: string }>,
-): string[] {
-  const selected = new Set<string>();
-  for (const rawCode of languageCodes) {
-    const code = rawCode.trim().toLowerCase();
-    if (!code) continue;
-    const hints = [code, ...(LANGUAGE_NAME_ALIASES[code] ?? [])];
-    const matches = options.filter((option) => {
-      const label = option.label.toLowerCase();
-      return hints.some((hint) =>
-        label === hint ||
-        label.startsWith(hint + " ") ||
-        label.startsWith(hint + " (") ||
-        label.includes(" · " + hint) ||
-        label.includes("(" + hint + ")"),
-      );
-    });
-    // Ambiguous or unavailable provider values stay unselected for user review.
-    if (matches.length === 1) selected.add(matches[0]!.value);
-  }
-  return [...selected];
+function recoverSavedProviderDrafts(
+  savedDraft: {
+    blueprint?: AiCampaignBlueprint;
+    capabilityResolution?: AiCampaignCapabilityResolution;
+    providerDrafts?: AiProviderCampaignDrafts;
+    metadata?: { generatedAt?: string };
+  },
+  profile: BusinessProfile | null,
+): AiProviderCampaignDrafts | null {
+  if (!savedDraft.blueprint || !savedDraft.capabilityResolution) return null;
+  const generatedAt = savedDraft.metadata?.generatedAt ?? new Date().toISOString();
+  const providerDrafts = savedDraft.providerDrafts ?? buildAiProviderCampaignDrafts(
+    savedDraft.blueprint,
+    savedDraft.capabilityResolution,
+    generatedAt,
+  );
+  return {
+    ...providerDrafts,
+    providers: {
+      ...providerDrafts.providers,
+      googleAds: applyGoogleDraftRecommendations(
+        providerDrafts.providers.googleAds,
+        savedDraft.blueprint,
+        profile,
+        undefined,
+        true,
+      ),
+      metaAds: applyMetaDraftRecommendations(
+        providerDrafts.providers.metaAds,
+        savedDraft.blueprint,
+        profile,
+        undefined,
+        true,
+      ),
+    },
+  };
 }
 
 async function enrichSelectedAccountDraft(
@@ -571,15 +570,30 @@ async function enrichSelectedAccountDraft(
         ? listGoogleAdsAssets(userId, account.externalAccountId, { kind: "CREATIVE", limit: 100 }).then((result) => result.assets).catch(() => [])
         : Promise.resolve([]),
     ]);
-    const proposedGoogleLocations = draftFieldValue(draft, "campaign.targeting.locations");
+    const googleLocationsField = draft.fields.find((item) => item.path === "campaign.targeting.locations");
+    const proposedGoogleLocations = googleLocationsField?.value;
     const savedGoogleNames = Array.isArray(proposedGoogleLocations)
       ? proposedGoogleLocations.filter((item): item is string => typeof item === "string")
       : [];
-    const includedGoogleNames = profileLocationSuggestions.length
-      ? profileLocationSuggestions
-      : savedGoogleNames.length
-        ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
-        : blueprint.targeting.includedLocations.map((item) => item.name);
+    const explicitlySelectedGoogleNames = googleLocationsField?.source === "USER_INPUT"
+      ? savedGoogleNames
+        .filter((item) => !item.toLowerCase().startsWith("exclude:"))
+        .filter((item) => item.trim())
+      : [];
+    const explicitlySelectedGoogleExcludedNames = googleLocationsField?.source === "USER_INPUT"
+      ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:"))
+        .map((item) => item.replace(/^exclude:/i, "").trim()).filter(Boolean)
+      : [];
+    const profileExplicitLocations = (profile?.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
+    const includedGoogleNames = explicitlySelectedGoogleNames.length
+      ? explicitlySelectedGoogleNames
+      : profileExplicitLocations.length
+        ? profileExplicitLocations
+        : profileLocationSuggestions.length
+          ? profileLocationSuggestions
+          : savedGoogleNames.length
+            ? savedGoogleNames.filter((item) => !item.toLowerCase().startsWith("exclude:"))
+            : blueprint.targeting.includedLocations.map((item) => item.name);
     const excludedGoogleNames = savedGoogleNames.length
       ? savedGoogleNames.filter((item) => item.toLowerCase().startsWith("exclude:")).map((item) => item.slice(8).trim())
       : blueprint.targeting.excludedLocations.map((item) => item.name);
@@ -599,6 +613,16 @@ async function enrichSelectedAccountDraft(
         ? getGoogleAdsLanguages(context).then((result) => result.languages.filter((item) => item.resourceName).map((item) => ({ value: String(item.resourceName), label: [item.name, item.code].filter(Boolean).join(" · ") }))).catch(() => [])
         : Promise.resolve([]),
     ]);
+    const preselectedGoogleIncludedResources = selectUniqueExactCityResourceValues(
+      [...explicitlySelectedGoogleNames, ...profileExplicitLocations],
+      includedGeoOptions,
+      profile?.countryCode,
+    );
+    const preselectedGoogleExcludedResources = selectUniqueExactCityResourceValues(
+      explicitlySelectedGoogleExcludedNames,
+      excludedGeoOptions,
+      profile?.countryCode,
+    );
     const suggestedGoogleLanguages = suggestedLanguageOptionValues(languageHints, languageOptions);
     const audienceOptions = userListRows.map((row) => row.userList ?? {}).filter((item) => item.resourceName)
       .map((item) => ({ value: String(item.resourceName), label: String(item.name ?? "Google Ads audience") }));
@@ -676,11 +700,11 @@ async function enrichSelectedAccountDraft(
       { fieldPath: "adCreativeDraft.carouselCardAssetResourceNames", options: googleCarouselCardOptions, defaultValue: [], autoSelectSingle: false, note: "Demand Gen carousel cards. Select 2–10 native DEMAND_GEN_CAROUSEL_CARD assets already owned by the selected Google Ads customer." },
       { fieldPath: "campaign.branding.logoAssetResourceNames", options: googleLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned square LOGO image assets linked at Campaign level when brand guidelines are enabled." },
       { fieldPath: "campaign.branding.landscapeLogoAssetResourceNames", options: googleLandscapeLogoOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-owned landscape logo assets linked at Campaign level when brand guidelines are enabled." },
-      { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching included places. Review and select exact resources; ambiguous matches are not auto-selected." },
-      { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Google GeoTargetConstant resources matching excluded places. Review and select exact resources; ambiguous matches are not auto-selected." },
-      { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: "Targetable language constants returned by the selected Google Ads customer. AI suggestions are prefilled only when a unique provider option matches an evidenced language; confirm before use." },
+      { fieldPath: "locations.includedGeoTargetConstants", options: includedGeoOptions, defaultValue: preselectedGoogleIncludedResources, autoSelectSingle: false, note: "Exact, unique City matches for explicitly selected Business Profile locations in the same country are preselected. Review before creation; ambiguous matches remain unselected." },
+      { fieldPath: "locations.excludedGeoTargetConstants", options: excludedGeoOptions, defaultValue: preselectedGoogleExcludedResources, autoSelectSingle: false, note: "Only explicitly selected exclusions with an exact, unique City match in the same country are preselected." },
+      { fieldPath: "languages", options: languageOptions, defaultValue: suggestedGoogleLanguages, autoSelectSingle: false, requiresConfirmation: suggestedGoogleLanguages.length > 0, note: `Targetable language constants returned by the selected Google Ads customer. Suggestions come only from explicit Business Profile preferences or website language evidence; country and location are never used to infer a language. ${suggestedGoogleLanguages.length ? "Review and confirm the suggested language before using it." : "No language is selected; English may be considered as a reviewable starting option when available."}` },
     ]);
-    return applyGoogleDraftRecommendations(withResources, blueprint, dailyBudget, profileLocationSuggestions);
+    return applyGoogleDraftRecommendations(withResources, blueprint, profile, dailyBudget);
   }
 
   const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
@@ -703,13 +727,26 @@ async function enrichSelectedAccountDraft(
   const savedMetaIncludedNames = Array.isArray(metaIncludedValue)
     ? metaIncludedValue.filter((item): item is string => typeof item === "string")
     : [];
-  const metaIncludedNames = profileLocationSuggestions.length
-    ? profileLocationSuggestions
-    : savedMetaIncludedNames.length
-      ? savedMetaIncludedNames
-      : blueprint.targeting.includedLocations.map((item) => item.name);
-  const metaExcludedNames = Array.isArray(metaExcludedValue) && metaExcludedValue.length
+  const metaIncludedLocationsField = draft.fields.find((item) => item.path === "adSets[0].targeting.includedGeoLocations");
+  const explicitlySelectedMetaNames = metaIncludedLocationsField?.source === "USER_INPUT"
+    ? savedMetaIncludedNames
+    : [];
+  const profileExplicitLocations = (profile?.targetLocations ?? []).map((item) => item.trim()).filter(Boolean);
+  const metaIncludedNames = explicitlySelectedMetaNames.length
+    ? explicitlySelectedMetaNames
+    : profileExplicitLocations.length
+      ? profileExplicitLocations
+      : profileLocationSuggestions.length
+        ? profileLocationSuggestions
+        : savedMetaIncludedNames.length
+          ? savedMetaIncludedNames
+          : blueprint.targeting.includedLocations.map((item) => item.name);
+  const metaExcludedLocationsField = draft.fields.find((item) => item.path === "adSets[0].targeting.excludedGeoLocations");
+  const explicitlySelectedMetaExcludedNames = metaExcludedLocationsField?.source === "USER_INPUT" && Array.isArray(metaExcludedValue)
     ? metaExcludedValue.filter((item): item is string => typeof item === "string")
+    : [];
+  const metaExcludedNames = explicitlySelectedMetaExcludedNames.length
+    ? explicitlySelectedMetaExcludedNames
     : blueprint.targeting.excludedLocations.map((item) => item.name);
   const searchMetaGeoOptions = async (names: string[]) => {
     const normalized = names.map((item) => item.trim().slice(0, 100)).filter((value, index, all) => value.length >= 2 && all.indexOf(value) === index).slice(0, 12);
@@ -738,6 +775,16 @@ async function enrichSelectedAccountDraft(
       ),
     )),
   ]);
+  const preselectedMetaIncludedResources = selectUniqueExactCityResourceValues(
+    [...explicitlySelectedMetaNames, ...profileExplicitLocations],
+    includedGeoOptions,
+    profile?.countryCode,
+  );
+  const preselectedMetaExcludedResources = selectUniqueExactCityResourceValues(
+    explicitlySelectedMetaExcludedNames,
+    excludedGeoOptions,
+    profile?.countryCode,
+  );
   const suggestedMetaLanguages = suggestedLanguageOptionValues(languageHints, localeOptions);
   const flexibleSpecOptions = detailedTargetingResults
     .flatMap((result) => result?.results ?? [])
@@ -770,7 +817,7 @@ async function enrichSelectedAccountDraft(
   const eligiblePages = discovery.pages.items.filter((item) => item.canAdvertise === true);
   const pageOptions = eligiblePages.map((item) => ({ value: item.id, label: `${item.name} · Facebook Page` }));
   const promotedPages = eligiblePages.filter((item) => item.adAccountAssociation === "promoted_under_selected_account");
-  const preferredPage = promotedPages.length === 1 ? promotedPages[0].id : soleOption(pageOptions);
+  const preferredPage = promotedPages.length === 1 ? promotedPages[0]?.id : soleOption(pageOptions);
   const instagramOptions = discovery.instagramAccounts.items
     .map((item) => ({ value: item.id, label: item.username ? `@${item.username}` : item.name || `Instagram ${item.id}` }));
   const customAudienceOptions = customAudiences.filter((item) => item.id && !["DELETED", "ARCHIVED"].includes(String(item.operation_status ?? "").toUpperCase()))
@@ -780,9 +827,9 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].creative.image", options: metaImageOptions, defaultValue: undefined, autoSelectSingle: false, note: "Image hashes returned by the selected Meta Ad Account. Choose an image already uploaded to this account; no image upload is performed during onboarding preflight. Upload missing media to the account before returning to this picker." },
     { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
     { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
-    { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed included locations. Review exact geography before selection." },
-    { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: [], autoSelectSingle: false, note: "Meta location keys matched from proposed exclusions. Review exact geography before selection." },
-    { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: suggestedMetaLanguages, autoSelectSingle: false, requiresConfirmation: suggestedMetaLanguages.length > 0, note: "Locale IDs returned by Meta adlocale targeting search. AI suggestions are prefilled only when a unique provider option matches an evidenced language; confirm before use." },
+    { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: preselectedMetaIncludedResources, autoSelectSingle: false, note: "Exact, unique City matches for explicitly selected Business Profile locations in the same country are preselected. Review before creation; ambiguous matches remain unselected." },
+    { fieldPath: "adSets[0].targeting.excludedGeoResourceIds", options: excludedGeoOptions, defaultValue: preselectedMetaExcludedResources, autoSelectSingle: false, note: "Only explicitly selected exclusions with an exact, unique City match in the same country are preselected." },
+    { fieldPath: "adSets[0].targeting.locales", options: localeOptions, defaultValue: suggestedMetaLanguages, autoSelectSingle: false, requiresConfirmation: suggestedMetaLanguages.length > 0, note: `Locale IDs returned by Meta adlocale targeting search. Suggestions come only from explicit Business Profile preferences or website language evidence; country and location are never used to infer a language. ${suggestedMetaLanguages.length ? "Review and confirm the suggested locale before using it." : "No locale is selected; English may be considered as a reviewable starting option when available."}` },
     { fieldPath: "adSets[0].targeting.flexibleSpec", options: flexibleSpecOptions, defaultValue: [], autoSelectSingle: false, note: "Provider-returned interests and behaviors based on reviewed audience themes. Select only relevant, policy-eligible options; demographic/protected categories are not suggested here." },
     { fieldPath: "adSets[0].targeting.includedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for inclusion." },
     { fieldPath: "adSets[0].targeting.excludedCustomAudiences", options: customAudienceOptions, defaultValue: [], note: "Account-owned Custom Audiences available for exclusion." },
@@ -830,7 +877,7 @@ async function enrichSelectedAccountDraft(
     { fieldPath: "ads[0].measurement.customConversionId", options: customConversionOptions, defaultValue: undefined, autoSelectSingle: false, note: "Active Meta Custom Conversions sourced from the currently selected Pixel/Dataset and returned by the selected Ad Account." },
     { fieldPath: "adSets[0].billingEvent", options: billingOptions, defaultValue: billingOptions.find((item) => item.value === "IMPRESSIONS")?.value ?? billingOptions[0]?.value, note: "Allowed billing events from AdSyntra's server-side objective/optimization/API-version matrix." },
   ]);
-  return applyMetaDraftRecommendations(next, blueprint, dailyBudget, profileLocationSuggestions);
+  return applyMetaDraftRecommendations(next, blueprint, profile, dailyBudget);
 }
 
 async function lookupTargetingLocations(
@@ -1148,12 +1195,22 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
 
   try {
+    // Only surface drafts that still have at least one provider available.
+    // Completed/partial provider work is resumed from the saved campaign, never
+    // from the onboarding draft card. The onboarding run itself is retained
+    // because the first builder handoff still needs its run ID for consumption.
     const run = await OnboardingRunModel.findOne({
       clerkUserId,
       mode: "beginner",
       aiCampaignDraft: { $exists: true, $ne: null },
+      $or: [
+        { "aiCampaignDraftConsumption.providers.googleAds.status": { $exists: false } },
+        { "aiCampaignDraftConsumption.providers.googleAds.status": "AVAILABLE" },
+        { "aiCampaignDraftConsumption.providers.metaAds.status": { $exists: false } },
+        { "aiCampaignDraftConsumption.providers.metaAds.status": "AVAILABLE" },
+      ],
     })
-      .select("_id status currentStep aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration updatedAt")
+      .select("_id status currentStep aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration aiCampaignDraftConsumption updatedAt")
       .sort({ updatedAt: -1 })
       .lean()
       .exec();
@@ -1168,70 +1225,16 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
   }
 });
 
-function applyOnboardingTemplateToGeneratedDraft(
-  generated: Awaited<ReturnType<typeof generateOnboardingAiCampaignDraft>>,
-  templateId: string,
-) {
-  if (!templateId) return generated;
-  const template = getCampaignTemplateById(templateId);
-  if (!template) throw new AiCampaignDraftGenerationError("The selected campaign template could not be found.", 404);
-
-  const blueprint: AiCampaignBlueprint = {
-    ...generated.blueprint,
-    campaignDefaults: {
-      ...generated.blueprint.campaignDefaults,
-      campaignName: template.name,
-    },
-    strategy: {
-      ...generated.blueprint.strategy,
-      primaryGoal: template.objective,
-    },
-    messaging: {
-      ...generated.blueprint.messaging,
-      headlines: template.googleHeadlines?.length ? template.googleHeadlines : generated.blueprint.messaging.headlines,
-      descriptions: template.googleDescriptions?.length ? template.googleDescriptions : generated.blueprint.messaging.descriptions,
-      primaryTexts: template.metaPrimaryText ? [template.metaPrimaryText] : generated.blueprint.messaging.primaryTexts,
-    },
-    providerRecommendations: {
-      ...generated.blueprint.providerRecommendations,
-      googleAds: {
-        ...generated.blueprint.providerRecommendations.googleAds,
-        recommended: template.providers.includes("googleAds"),
-        campaignType: template.hierarchy.campaign.googleAds?.campaignType ?? generated.blueprint.providerRecommendations.googleAds.campaignType,
-      },
-      metaAds: {
-        ...generated.blueprint.providerRecommendations.metaAds,
-        recommended: template.providers.includes("metaAds"),
-        objective: template.marketingPlaybook?.providerPlans.metaAds?.objective ?? generated.blueprint.providerRecommendations.metaAds.objective,
-      },
-    },
-  };
-  const providerDrafts = buildAiProviderCampaignDrafts(
-    blueprint,
-    generated.capabilityResolution,
-    generated.metadata.generatedAt,
-  );
-  return {
-    ...generated,
-    blueprint,
-    providerDrafts,
-    metadata: {
-      ...generated.metadata,
-      templateId,
-      templateName: template.name,
-    },
-  };
-}
-
 router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
     : {};
-  const templateId = typeof body.templateId === "string" ? body.templateId.trim() : "";
+  // Accept the retired onboarding field so older clients can continue safely;
+  // template IDs no longer alter or regenerate the saved AI draft.
   const unexpected = Object.keys(body).find((key) => key !== "templateId");
   if (unexpected) return sendError(res, 400, `Unsupported field: ${unexpected}.`);
   const generationRequestId = new Types.ObjectId().toString();
@@ -1248,6 +1251,14 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
     }
 
+    // Completing onboarding hands the saved draft off to Campaign Builder.
+    // The builder reads the run through GET /runs/:runId and provider-level
+    // consumption guards prevent replay. The onboarding preview endpoint must
+    // not return/recover the same saved draft after that handoff.
+    if (run.status === "completed") {
+      return sendError(res, 409, "This onboarding session has already been handed off. Continue from Campaign Builder or start a new campaign from your workspace.");
+    }
+
     if (run.aiCampaignDraft) {
       const savedDraft = run.aiCampaignDraft as {
         blueprint?: AiCampaignBlueprint;
@@ -1255,65 +1266,64 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         providerDrafts?: unknown;
         metadata?: { generatedAt?: string };
       };
+      if (run.aiCampaignDraftRetry?.status === "GENERATING" &&
+          !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftRetry)) {
+        return res.status(200).json({
+          success: true,
+          draft: savedDraft,
+          reused: true,
+          retryInProgress: true,
+          retryAvailable: false,
+        });
+      }
+      const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
 
-      if (templateId && savedDraft.blueprint && savedDraft.capabilityResolution) {
-        const generatedAt = typeof savedDraft.metadata?.generatedAt === "string"
-          ? savedDraft.metadata.generatedAt
-          : new Date().toISOString();
-        const templateApplied = applyOnboardingTemplateToGeneratedDraft({
-          blueprint: savedDraft.blueprint,
-          capabilityResolution: savedDraft.capabilityResolution,
-          providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts,
-          metadata: {
-            schemaVersion: "1.0.0",
-            promptVersion: "1.5.0",
-            model: "saved-draft",
-            generatedAt,
-            researchStatus: "COMPLETE",
-            researchLimitations: [],
-          },
-        }, templateId);
-        const savedTemplateDraft = {
-          ...templateApplied,
-          metadata: {
-            ...templateApplied.metadata,
-            ...(typeof savedDraft.metadata?.generatedAt === "string" ? {} : { generatedAt }),
-          },
-        };
-        run.aiCampaignDraft = savedTemplateDraft;
-        run.markModified("aiCampaignDraft");
-        await run.save();
-        return res.status(200).json({ success: true, draft: savedTemplateDraft, reused: true, templateApplied: true });
+      const recoveredProviderDrafts = recoverSavedProviderDrafts({
+        ...savedDraft,
+        providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts | undefined,
+      }, profile as BusinessProfile | null);
+      const recoveredDraft = recoveredProviderDrafts
+        ? {
+            ...savedDraft,
+            providerDrafts: recoveredProviderDrafts,
+            metadata: {
+              ...(savedDraft.metadata ?? {}),
+              generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
+            },
+          }
+        : savedDraft;
+      const changed = JSON.stringify(recoveredDraft) !== JSON.stringify(run.aiCampaignDraft);
+      if (changed) {
+        const savedRun = await OnboardingRunModel.findOneAndUpdate(
+          { _id: req.params.runId, clerkUserId, updatedAt: run.updatedAt },
+          { $set: { aiCampaignDraft: recoveredDraft } },
+          { new: true, runValidators: true },
+        ).exec();
+        if (savedRun) {
+          return res.status(200).json({
+            success: true,
+            draft: savedRun.aiCampaignDraft,
+            reused: true,
+            recovered: true,
+          });
+        }
+
+        const latestRun = await OnboardingRunModel.findOne({
+          _id: req.params.runId,
+          clerkUserId,
+        }).select("aiCampaignDraft").lean().exec();
+        if (!latestRun?.aiCampaignDraft) {
+          return sendError(res, 409, "The campaign draft changed while missing suggestions were being recovered. Reload the onboarding session.");
+        }
+        return res.status(200).json({
+          success: true,
+          draft: latestRun.aiCampaignDraft,
+          reused: true,
+          recoveryConflict: true,
+        });
       }
 
-      // Backfill older saved onboarding blueprints without another AI request.
-      if (!savedDraft.providerDrafts && savedDraft.blueprint && savedDraft.capabilityResolution) {
-        const generatedAt = typeof savedDraft.metadata?.generatedAt === "string"
-          ? savedDraft.metadata.generatedAt
-          : new Date().toISOString();
-        const migratedDraft = {
-          ...savedDraft,
-          providerDrafts: buildAiProviderCampaignDrafts(
-            savedDraft.blueprint,
-            savedDraft.capabilityResolution,
-            generatedAt,
-          ),
-          metadata: {
-            ...(savedDraft.metadata ?? {}),
-            generatedAt,
-          },
-        };
-        run.aiCampaignDraft = migratedDraft;
-        run.markModified("aiCampaignDraft");
-        await run.save();
-        return res.status(200).json({ success: true, draft: migratedDraft, reused: true, migrated: true });
-      }
-
-      return res.status(200).json({ success: true, draft: run.aiCampaignDraft, reused: true });
-    }
-
-    if (run.status === "completed") {
-      return sendError(res, 409, "This onboarding session is already complete. Start a new campaign from your workspace.");
+      return res.status(200).json({ success: true, draft: recoveredDraft, reused: true });
     }
 
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
@@ -1382,7 +1392,10 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       selectedProviders: claimedRun.selectedProviders,
       requestId: generationRequestId,
     });
-    const generated = applyOnboardingTemplateToGeneratedDraft(generatedResult, templateId);
+    const recoveredProviderDrafts = recoverSavedProviderDrafts(generatedResult, profile as BusinessProfile | null);
+    const generated = recoveredProviderDrafts
+      ? { ...generatedResult, providerDrafts: recoveredProviderDrafts }
+      : generatedResult;
     const generatedAt = new Date(generated.metadata.generatedAt);
     const safeGeneratedAt = Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt;
     const completedAt = new Date();
@@ -1460,6 +1473,319 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
     }
     console.error("Failed to generate onboarding AI campaign draft:", error);
     return sendError(res, 500, safeMessage);
+  }
+});
+
+router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, async (req: Request, res: Response) => {
+  const clerkUserId = getAuthenticatedUserId(req);
+  if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+  const runId = getSingleRouteParam(req.params.runId);
+  if (!Types.ObjectId.isValid(runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const unexpected = Object.keys(body).find((key) => key !== "requestId");
+  if (unexpected) return sendError(res, 400, "Unsupported field: " + unexpected + ".");
+  if (typeof body.requestId !== "string" || !/^[A-Za-z0-9._:-]{16,64}$/.test(body.requestId)) {
+    return sendError(res, 400, "requestId must be a stable request identifier between 16 and 64 characters.");
+  }
+  const requestId = body.requestId;
+  const startedAt = new Date();
+  const claimId = new Types.ObjectId().toString();
+  let retryClaimed = false;
+
+  try {
+    const initialRun = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).lean().exec();
+    if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
+    if (initialRun.mode !== "beginner") {
+      return sendError(res, 409, "AI campaign suggestions can only be retried in beginner onboarding.");
+    }
+    if (initialRun.status === "completed") {
+      return sendError(res, 409, "This onboarding session is already complete.");
+    }
+    if (!initialRun.aiCampaignDraft) {
+      return sendError(res, 409, "Save an AI campaign draft before requesting alternative suggestions.");
+    }
+
+    const decision = decideAiCampaignDraftRetry(initialRun.aiCampaignDraftRetry, requestId);
+    if (decision === "REPLAY_SUCCESS") {
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(200).json({
+        success: true,
+        draft: initialRun.aiCampaignDraft,
+        retryAvailable: false,
+        reused: true,
+      });
+    }
+    if (decision === "ALREADY_USED") {
+      return sendError(res, 409, "Your one-time AI suggestions retry has already been used.", "AI_CAMPAIGN_RETRY_USED");
+    }
+    if (decision === "IN_PROGRESS") {
+      return res.status(202).json({
+        success: true,
+        retryInProgress: true,
+        retryAvailable: false,
+        requestId: initialRun.aiCampaignDraftRetry?.requestId,
+      });
+    }
+    if (decision === "PREVIOUSLY_FAILED") {
+      return sendError(
+        res,
+        409,
+        initialRun.aiCampaignDraftRetry?.lastError || "The previous retry did not complete. Please start a new retry.",
+        "AI_CAMPAIGN_RETRY_FAILED",
+      );
+    }
+
+    if (initialRun.aiCampaignDraftGeneration?.status === "GENERATING" &&
+        !isAiCampaignDraftGenerationLeaseExpired(initialRun.aiCampaignDraftGeneration)) {
+      return sendError(res, 409, "Another AI campaign draft update is in progress. Wait for it to finish, then retry.");
+    }
+
+    const initialDraft = initialRun.aiCampaignDraft as {
+      blueprint?: AiCampaignBlueprint;
+      providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    if (!initialDraft.blueprint || !initialDraft.providerDrafts?.providers) {
+      return sendError(res, 409, "The saved draft is incomplete and cannot be safely retried.");
+    }
+    const profileBeforeClaim = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!profileBeforeClaim) {
+      return sendError(res, 409, "The saved Business Profile is required before retrying suggestions.");
+    }
+
+    const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
+    const claimedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: runId,
+        clerkUserId,
+        mode: "beginner",
+        status: { $ne: "completed" },
+        updatedAt: initialRun.updatedAt,
+        aiCampaignDraft: { $exists: true, $ne: null },
+        $and: [
+          {
+            $or: [
+              { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+              { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+              { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+            ],
+          },
+          {
+            $or: [
+              { "aiCampaignDraftRetry.status": { $ne: "GENERATING" } },
+              { "aiCampaignDraftRetry.startedAt": { $lte: staleBefore } },
+              { "aiCampaignDraftRetry.startedAt": { $exists: false } },
+            ],
+          },
+        ],
+      },
+      {
+        $set: {
+          aiCampaignDraftGeneration: {
+            status: "GENERATING",
+            requestId: claimId,
+            startedAt,
+            completedAt: null,
+            lastError: null,
+          },
+          aiCampaignDraftRetry: {
+            status: "GENERATING",
+            requestId,
+            claimId,
+            startedAt,
+            completedAt: null,
+            lastError: null,
+          },
+        },
+      },
+      { returnDocument: "after", runValidators: true },
+    ).exec();
+
+    if (!claimedRun) {
+      const currentRun = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).lean().exec();
+      const currentDecision = decideAiCampaignDraftRetry(currentRun?.aiCampaignDraftRetry, requestId);
+      if (currentDecision === "IN_PROGRESS") {
+        return res.status(202).json({
+          success: true,
+          retryInProgress: true,
+          retryAvailable: false,
+          requestId: currentRun?.aiCampaignDraftRetry?.requestId,
+        });
+      }
+      if (currentDecision === "REPLAY_SUCCESS" && currentRun?.aiCampaignDraft) {
+        return res.status(200).json({
+          success: true,
+          draft: currentRun.aiCampaignDraft,
+          retryAvailable: false,
+          reused: true,
+        });
+      }
+      if (currentDecision === "ALREADY_USED") {
+        return sendError(res, 409, "Your one-time AI suggestions retry has already been used.", "AI_CAMPAIGN_RETRY_USED");
+      }
+      return sendError(res, 409, "The saved draft changed or another AI update started. Reload it before retrying.");
+    }
+    retryClaimed = true;
+
+    const savedDraft = claimedRun.aiCampaignDraft as typeof initialDraft;
+    if (!savedDraft.blueprint || !savedDraft.providerDrafts?.providers) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved draft changed before retry started. Reload it before trying again.",
+        409,
+      );
+    }
+    const startingBlueprint = savedDraft.blueprint;
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+    if (!profile) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved Business Profile is no longer available. Restore it before retrying suggestions.",
+        409,
+      );
+    }
+
+    const generateSection = async (section: "targeting" | "messaging", blueprint: AiCampaignBlueprint) => {
+      await checkAiDraftDailyQuota("refinement", clerkUserId);
+      const generated = await generateOnboardingAiCampaignDraft({
+        profile: profile as BusinessProfile,
+        primaryGoal: claimedRun.primaryGoal,
+        selectedProviders: claimedRun.selectedProviders,
+        requestId: `${claimId}-${section}`,
+        refinement: {
+          section,
+          instruction: "Create an alternative evidence-backed set of " + section +
+            " suggestions for this one-time draft retry. Do not change any confirmed configuration or invent unsupported details.",
+          existingBlueprint: blueprint,
+        },
+      }, section === "targeting" ? {
+        resolveTargetingLocations: (names) =>
+          lookupTargetingLocations(clerkUserId, names, savedDraft.providerDrafts!),
+      } : undefined);
+
+      const latestProfile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+      if (!latestProfile ||
+          latestProfile.businessName.trim() !== profile.businessName.trim() ||
+          !generated.metadata.refinementContext ||
+          aiCampaignSectionContextFingerprint(latestProfile, section) !== generated.metadata.refinementContext.fingerprint) {
+        throw new AiCampaignDraftGenerationError(
+          "Business Profile evidence changed while suggestions were being retried. The saved draft was not changed; reload and try again.",
+          409,
+        );
+      }
+      await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
+      return generated;
+    };
+
+    const targeting = await generateSection("targeting", startingBlueprint);
+    const messaging = await generateSection("messaging", targeting.blueprint);
+    const retriedAt = new Date().toISOString();
+    const updatedDraft = mergeAiCampaignDraftRetry(savedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
+    const completedAt = new Date();
+    const savedRun = await OnboardingRunModel.findOneAndUpdate(
+      {
+        _id: runId,
+        clerkUserId,
+        updatedAt: claimedRun.updatedAt,
+        status: { $ne: "completed" },
+        "aiCampaignDraftGeneration.requestId": claimId,
+        "aiCampaignDraftGeneration.status": "GENERATING",
+        "aiCampaignDraftRetry.claimId": claimId,
+        "aiCampaignDraftRetry.requestId": requestId,
+        "aiCampaignDraftRetry.status": "GENERATING",
+      },
+      {
+        $set: {
+          aiCampaignDraft: updatedDraft,
+          aiCampaignDraftGeneratedAt: completedAt,
+          aiCampaignDraftGeneration: {
+            status: "SUCCEEDED",
+            requestId: claimId,
+            startedAt,
+            completedAt,
+            lastError: null,
+          },
+          aiCampaignDraftRetry: {
+            status: "SUCCEEDED",
+            requestId,
+            claimId,
+            startedAt,
+            completedAt,
+            lastError: null,
+          },
+        },
+      },
+      { returnDocument: "after", runValidators: true },
+    ).exec();
+
+    if (!savedRun) {
+      throw new AiCampaignDraftGenerationError(
+        "The saved draft changed while alternative suggestions were being prepared. Your latest draft was preserved; reload it before retrying.",
+        409,
+      );
+    }
+
+    retryClaimed = false;
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({
+      success: true,
+      draft: savedRun.aiCampaignDraft,
+      retryAvailable: false,
+      reused: false,
+    });
+  } catch (error) {
+    const safeMessage = error instanceof AiCampaignDraftGenerationError
+      ? error.message
+      : "Unable to generate alternative AI suggestions right now. Your saved draft is unchanged.";
+    if (retryClaimed) {
+      try {
+        await OnboardingRunModel.findOneAndUpdate(
+          {
+            _id: runId,
+            clerkUserId,
+            "aiCampaignDraftRetry.claimId": claimId,
+            "aiCampaignDraftRetry.status": "GENERATING",
+          },
+          {
+            $set: {
+              aiCampaignDraftRetry: {
+                status: "FAILED",
+                requestId,
+                claimId,
+                startedAt,
+                completedAt: new Date(),
+                lastError: safeMessage.slice(0, 500),
+              },
+              aiCampaignDraftGeneration: {
+                status: "FAILED",
+                requestId: claimId,
+                startedAt,
+                completedAt: new Date(),
+                lastError: safeMessage.slice(0, 500),
+              },
+            },
+          },
+          { runValidators: true },
+        ).exec();
+      } catch (stateError) {
+        console.error("Failed to persist AI campaign retry failure state:", stateError);
+      }
+    }
+    if (error instanceof AiCampaignDraftGenerationError) {
+      if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(Math.ceil(error.retryAfterSeconds)));
+      }
+      return sendError(
+        res,
+        error.statusCode,
+        error.message,
+        retryClaimed ? "AI_CAMPAIGN_RETRY_FAILED" : error.code,
+      );
+    }
+    console.error("AI campaign draft retry failed:", error instanceof Error ? error.message : "unknown error");
+    return sendError(res, 500, safeMessage, retryClaimed ? "AI_CAMPAIGN_RETRY_FAILED" : undefined);
   }
 });
 
@@ -1625,7 +1951,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
           },
           updatedProviderDraft,
           generated.blueprint,
-          claimedRun.selectedProviders ?? [provider],
+          claimedRun.selectedProviders,
           profile as BusinessProfile | null,
         );
       }
@@ -1725,7 +2051,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
               startedAt: generationStartedAt,
               completedAt: new Date(),
               lastError: "The saved draft changed during section refinement; no section was overwritten.",
-            },
+            }
           },
         },
         { returnDocument: "after", runValidators: true },
@@ -1786,7 +2112,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
 router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
   if (req.body && Object.keys(req.body).length > 0) {
     return sendError(res, 400, "This endpoint resolves only the currently selected accounts and does not accept account IDs.");
   }
@@ -1806,7 +2132,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
-    if (!providerDrafts?.providers) {
+    const savedBlueprint = savedDraft?.blueprint as AiCampaignBlueprint | undefined;
+    if (!savedBlueprint || !providerDrafts?.providers) {
       return sendError(res, 409, "Generate the AI campaign draft before resolving connected accounts.");
     }
 
@@ -1858,8 +2185,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
       // Persist safe planning proposals before optional provider-resource lookups.
       // A failed audience/asset/geography lookup must not discard a valid budget suggestion.
       const suggestedAccountDraft = provider === "googleAds"
-        ? applyGoogleDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations)
-        : applyMetaDraftRecommendations(accountBoundDraft, blueprint, accountDailyBudget, profileLocations);
+        ? applyGoogleDraftRecommendations(accountBoundDraft, blueprint, profile as BusinessProfile | null, accountDailyBudget)
+        : applyMetaDraftRecommendations(accountBoundDraft, blueprint, profile as BusinessProfile | null, accountDailyBudget);
       try {
         nextProviders[provider] = await enrichSelectedAccountDraft(
           clerkUserId,
@@ -1930,7 +2257,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
 router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
     ? req.body as Record<string, unknown>
@@ -2382,7 +2709,7 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
 router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   let input;
   try {
@@ -2417,7 +2744,7 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
 router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
   if (req.body && Object.keys(req.body).length > 0) return sendError(res, 400, "This completion endpoint does not accept a request body.");
 
   try {
@@ -2502,7 +2829,7 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
 router.get("/runs/:runId", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).lean().exec();
@@ -2517,7 +2844,7 @@ router.get("/runs/:runId", async (req: Request, res: Response) => {
 router.patch("/runs/:runId", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
-  if (!Types.ObjectId.isValid(req.params.runId)) return sendError(res, 400, "Invalid onboarding run ID.");
+  if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   let input;
   try {

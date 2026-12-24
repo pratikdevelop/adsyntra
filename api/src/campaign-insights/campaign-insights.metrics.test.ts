@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
 
-test("Google normalizes micros and derives CPC, CPM, CTR, CPA and ROAS without inventing unsupported metrics", () => {
+test("Google normalizes cost micros and derives campaign cost metrics", () => {
   const metrics = buildCampaignInsightMetrics([
     { metrics: { costMicros: "2500000", impressions: "10000", clicks: "250", conversions: "10", conversionsValue: "12500" } },
     { metrics: { costMicros: "500000", impressions: "2000", clicks: "50", conversions: "2", conversionsValue: "2500" } },
@@ -22,7 +22,7 @@ test("Google normalizes micros and derives CPC, CPM, CTR, CPA and ROAS without i
   assert.equal(metrics.linkClicks, null);
 });
 
-test("Meta uses period aggregate for unique reach/frequency and sums daily link clicks", () => {
+test("Meta uses period aggregate for reach and frequency and sums conversion actions", () => {
   const metrics = buildCampaignInsightMetrics([
     {
       spend: "12.50", impressions: "1000", clicks: "100", inline_link_clicks: "80",
@@ -44,10 +44,24 @@ test("Meta uses period aggregate for unique reach/frequency and sums daily link 
   assert.equal(metrics.conversionValue, 350);
 });
 
-test("missing rows and zero denominators remain unavailable rather than becoming zero", () => {
+test("distinguishes explicit zero Meta conversions from missing action fields", () => {
+  const explicitZero = buildCampaignInsightMetrics([
+    { spend: "10", impressions: "500", clicks: "10", inline_link_clicks: "5", actions: [{ action_type: "link_click", value: "5" }], action_values: [] },
+  ], "metaAds");
+  assert.equal(explicitZero.conversions, 0);
+  assert.equal(explicitZero.conversionValue, 0);
+
+  const unavailable = buildCampaignInsightMetrics([
+    { spend: "10", impressions: "500", clicks: "10", inline_link_clicks: "5" },
+  ], "metaAds");
+  assert.equal(unavailable.conversions, null);
+  assert.equal(unavailable.conversionValue, null);
+});
+test("missing metrics stay null and zero denominators do not produce misleading ratios", () => {
   const missing = buildCampaignInsightMetrics([], "googleAds");
   assert.equal(missing.spend, null);
   assert.equal(missing.impressions, null);
+
   const zero = buildCampaignInsightMetrics([
     { metrics: { costMicros: "0", impressions: "0", clicks: "0", conversions: "0", conversionsValue: "0" } },
   ], "googleAds");

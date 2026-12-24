@@ -358,10 +358,215 @@ function TemplateCreativeArtwork({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Ad previews
+// ---------------------------------------------------------------------------
+
+function MetaFeedAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
+  return (
+    <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_22px_60px_-30px_rgba(15,23,42,.38)]">
+      <Box sx={{ p: 2 }}>
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-black text-white" style={{ background: template.creative?.accentColor ?? "#4f46e5" }}>
+            {(businessName?.trim() || "B").slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <Typography variant="body2" fontWeight={850} noWrap>{businessName?.trim() || "[Brand Name]"}</Typography>
+            <Typography variant="caption" color="text.secondary">Sponsored · Meta Feed</Typography>
+          </div>
+          <span className="text-xs font-bold text-slate-400">•••</span>
+        </div>
+        <Typography variant="body2" sx={{ mt: 1.5, lineHeight: 1.6 }}>
+          {personalizeTemplateCopy(template.metaPrimaryText, businessName)}
+        </Typography>
+      </Box>
+      <Box sx={{ px: 1.5 }}>
+        <TemplateCreativeArtwork template={template} businessName={businessName} compact />
+      </Box>
+      <Box sx={{ p: 2 }}>
+        <Typography variant="caption" color="text.secondary">{personalizeTemplateCopy(template.metaDescription, businessName)}</Typography>
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <Typography variant="body2" fontWeight={900} sx={{ lineHeight: 1.3 }}>{personalizeTemplateCopy(template.metaHeadline, businessName)}</Typography>
+          <span className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-extrabold text-white" style={{ background: template.creative?.accentColor ?? "#4f46e5" }}>
+            {template.creative?.cta ?? "Learn more"}
+          </span>
+        </div>
+      </Box>
+      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 text-[10px] font-semibold text-slate-500">
+        <span>Illustrative feed preview</span><span>Not a live placement render</span>
+      </div>
+    </div>
+  );
+}
+
+function GoogleVisualAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
+  const isApp = template.googleCampaignType === "APP";
+  const eyebrow = isApp ? "Google App campaign" : template.googleCampaignType === "DEMAND_GEN" ? "Google Demand Gen" : "Google Display";
+  return (
+    <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_22px_60px_-30px_rgba(15,23,42,.38)]">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-sm font-black text-blue-600">G</span>
+          <div><Typography variant="body2" fontWeight={850}>Google Ads</Typography><Typography variant="caption" color="text.secondary">{eyebrow}</Typography></div>
+        </div>
+        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700">Ad preview</span>
+      </div>
+      <Box sx={{ p: 1.5 }}><TemplateCreativeArtwork template={template} businessName={businessName} compact /></Box>
+      <Box sx={{ px: 2, pb: 2 }}>
+        <Typography variant="body2" fontWeight={850} sx={{ lineHeight: 1.35 }}>
+          {personalizeTemplateCopy(safeArray(template.googleHeadlines)[0] ?? template.name, businessName)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.6, lineHeight: 1.55 }}>
+          {personalizeTemplateCopy(safeArray(template.googleDescriptions)[0] ?? template.description, businessName)}
+        </Typography>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className="truncate text-[10px] font-semibold text-slate-500">{businessName?.trim() || "[Brand Name]"}</span>
+          <span className="rounded-lg bg-blue-600 px-3 py-2 text-[11px] font-extrabold text-white">Learn more</span>
+        </div>
+      </Box>
+      <div className="border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 text-[10px] font-semibold text-slate-500">
+        Illustrative creative layout · provider requirements shown separately
+      </div>
+    </div>
+  );
+}
+
+function GoogleSearchAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
+  const headlines = safeArray(template.googleHeadlines).slice(0, 3);
+  const descriptions = safeArray(template.googleDescriptions);
+  if (headlines.length === 0 && descriptions.length === 0) return null;
+
+  return (
+    <div className="rounded-3xl p-4 border border-solid border-[color:var(--mui-palette-divider)]">
+      <Typography variant="caption" color="text.secondary" fontWeight={800}>
+        Google search ad preview
+      </Typography>
+      <Typography variant="caption" display="block" sx={{ mt: 1, color: "success.dark", fontWeight: 800 }}>
+        Ad · {(template.googleCampaignType ?? "").replace(/_/g, " ")}
+      </Typography>
+      {headlines.length > 0 && (
+        <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17 }}>
+          {headlines.map((h) => personalizeTemplateCopy(h, businessName)).join(" | ")}
+        </Typography>
+      )}
+      {descriptions.length > 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
+          {descriptions.map((d) => personalizeTemplateCopy(d, businessName)).join(" ")}
+        </Typography>
+      )}
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+        Destination URL will be added in the campaign builder.
+      </Typography>
+    </div>
+  );
+}
+
+function getTemplateCreativeFormats(
+  template: CampaignStarterTemplate,
+): CampaignCreativeFormatTemplate[] {
+  const campaign = template.hierarchy?.campaign;
+  const google = campaign?.googleAds?.adGroups.flatMap((group) =>
+    group.ads.flatMap((ad) => ad.creativeFormats ?? []),
+  ) ?? [];
+  const meta = campaign?.metaAds?.adSets.flatMap((adSet) =>
+    adSet.ads.flatMap((ad) => ad.creativeFormats ?? []),
+  ) ?? [];
+  const unique = new Map<string, CampaignCreativeFormatTemplate>();
+  for (const format of [...google, ...meta]) {
+    const key = `${format.provider}:${format.format}:${format.placements.join(",")}`;
+    if (!unique.has(key)) unique.set(key, format);
+  }
+  return [...unique.values()];
+}
+
+function getCreativeFormatSummaries(
+  template: CampaignStarterTemplate,
+): CampaignCreativeFormatSummary[] {
+  return getTemplateCreativeFormats(template).map((format) => ({
+    provider: format.provider,
+    format: format.format,
+    placements: format.placements,
+    placementRequirements: format.placementRequirements,
+    copyRequirements: format.copyRequirements,
+    deliveryModel: format.deliveryModel,
+    aspectRatios: format.format === "CAROUSEL"
+      ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
+      : format.media.aspectRatios,
+    ...(format.format === "SINGLE_VIDEO" && format.media.recommendedDurationSeconds
+      ? { recommendedDurationSeconds: format.media.recommendedDurationSeconds }
+      : {}),
+    ...(format.format === "CAROUSEL"
+      ? {
+          carouselCards: {
+            min: format.media.minCards,
+            max: format.media.maxCards,
+            ...(format.media.maxCardsWithMultiShareOptimization
+              ? { maxWithMultiShareOptimization: format.media.maxCardsWithMultiShareOptimization }
+              : {}),
+          },
+        }
+      : {}),
+  }));
+}
+
+function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
+  const grouped = new Map<string, { formats: Set<string>; placements: Set<string> }>();
+  for (const provider of template.providers ?? []) {
+    grouped.set(provider, { formats: new Set<string>(), placements: new Set<string>() });
+  }
+  for (const format of getTemplateCreativeFormats(template)) {
+    const current = grouped.get(format.provider) ?? { formats: new Set<string>(), placements: new Set<string>() };
+    current.formats.add(format.format.replace(/_/g, " ").replace("SINGLE ", ""));
+    for (const placement of format.placements) current.placements.add(placement.replace(/_/g, " "));
+    grouped.set(format.provider, current);
+  }
+  return [...grouped.entries()].map(([provider, values]) => ({
+    provider,
+    formats: values.formats.size > 0
+      ? [...values.formats]
+      : provider === "googleAds" && template.googleCampaignType === "SEARCH"
+        ? ["Text-only search"]
+        : ["Campaign setup"],
+    placements: [...values.placements],
+  }));
+}
+
+function TemplateFlowProgress({ activeStep }: { activeStep: 1 | 2 }) {
+  return (
+    <nav className="template-flow-progress" aria-label="Campaign template steps">
+      <div
+        className={`template-flow-step ${activeStep === 1 ? "is-active" : "is-complete"}`}
+        aria-current={activeStep === 1 ? "step" : undefined}
+      >
+        <span className="template-flow-step-number">{activeStep === 1 ? "01" : "✓"}</span>
+        <span className="template-flow-step-copy">
+          <strong>Business details</strong>
+          <small>Tell us what you offer</small>
+        </span>
+      </div>
+      <span className={`template-flow-connector ${activeStep === 2 ? "is-complete" : ""}`} aria-hidden="true" />
+      <div
+        className={`template-flow-step ${activeStep === 2 ? "is-active" : "is-upcoming"}`}
+        aria-current={activeStep === 2 ? "step" : undefined}
+      >
+        <span className="template-flow-step-number">02</span>
+        <span className="template-flow-step-copy">
+          <strong>Choose a template</strong>
+          <small>Explore campaign starters</small>
+        </span>
+      </div>
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Skeleton
+// ---------------------------------------------------------------------------
+
 function TemplateCardSkeleton() {
   return (
     <Card variant="outlined" sx={{ borderRadius: 3, height: "100%" }}>
-      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, aspectRatio: "4/5", height: "auto" }} />
+      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, height: 210, minHeight: 210 }} />
       <CardContent sx={{ p: 2.5 }}>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
           <Skeleton variant="rounded" width={60} height={24} />
@@ -1693,6 +1898,8 @@ export default function CampaignTemplatePickerPage() {
             Back to campaigns
           </Button>
 
+          <TemplateFlowProgress activeStep={1} />
+
           <Card
             variant="outlined"
             sx={{
@@ -2106,6 +2313,7 @@ export default function CampaignTemplatePickerPage() {
         }}
       >
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
+        <TemplateFlowProgress activeStep={2} />
         <Stack spacing={{ xs: 2, md: 3 }}>
           <Box
             className="template-finder-hero"
@@ -2170,6 +2378,7 @@ export default function CampaignTemplatePickerPage() {
 
 
           <Box
+            className="template-filter-panel"
             sx={{
               position: { md: "sticky" },
               top: { md: 72 },
@@ -2341,6 +2550,7 @@ export default function CampaignTemplatePickerPage() {
               : templates.map((item) => (
                   <Card
                     key={item.id}
+                    className="template-result-card"
                     variant="outlined"
                     sx={{
                       minWidth: 0,

@@ -6,8 +6,10 @@ import { Suspense } from "react";
 export const metadata = {
   title: {
     absolute: "AdSyntra | Two Ad Platforms. One Command Center.",
+    absolute: "AdSyntra | One Workspace for Google Ads & Meta Ads",
   },
   description:
+    "Bring Google Ads and Meta Ads campaign workflows, performance reporting and creative assets together in one clear workspace.",
     "Bring Google Ads and Meta Ads campaign workflows, performance reporting and creative assets together in one clear workspace.",
   openGraph: {
     type: "website",

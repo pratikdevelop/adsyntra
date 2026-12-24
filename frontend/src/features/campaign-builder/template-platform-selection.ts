@@ -7,6 +7,21 @@ import type { ProviderConnection } from "../../interfaces/campaign-creation.inte
 
 const providers: Provider[] = ["googleAds", "metaAds"];
 const EMPTY_STRING_LIST: string[] = [];
+export function resolveSavedGoogleKeywordPrefill(executableValue: unknown, themeValue: unknown): string[] {
+  const normalize = (value: unknown): string[] => {
+    const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\n,]/) : [];
+    return values.map((item) => String(item).trim()).filter(Boolean);
+  };
+  const executable = normalize(executableValue);
+  const source = executable.length ? executable : normalize(themeValue);
+  const seen = new Set<string>();
+  return source.filter((item) => {
+    const key = item.toLocaleLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 type Accounts = Record<Provider, Pick<ProviderConnection, "connected" | "selectedAccountId">>;
 
 export function availablePlatforms(accounts: Accounts): Provider[] {
@@ -98,6 +113,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     templateName, businessName, websiteUrl, objective,
     campaignName: field("campaignName").trim() || [templateName, businessName].filter(Boolean).join(" - "),
     googleObjective: google ? objective : "",
+    googleDraftAccountId: googleField("googleDraftAccountId"),
+    googleLocationSuggestions: googleField("googleLocationSuggestions"),
+    googleAudienceSuggestions: googleField("googleAudienceSuggestions"),
+    googleLanguageSuggestions: googleField("googleLanguageSuggestions"),
     googleCampaignType: oneOf(googleField("googleCampaignType"),
       ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"], "SEARCH"),
     googleDemandGenFormat: oneOf(googleField("googleDemandGenFormat"),
@@ -120,6 +139,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleDescriptions: googleField("googleDescriptions"),
     googleDailyBudget: googleField("googleDailyBudget"),
     googleCampaignTotalBudget: googleField("googleCampaignTotalBudget"),
+    googleGeoTargetResources: googleField("googleGeoTargetResources"),
+    googleExcludedGeoTargetResources: googleField("googleExcludedGeoTargetResources"),
+    googleLanguageResourceNames: googleField("googleLanguageResourceNames"),
+    googlePmaxAudienceResourceNames: googleField("pmaxAudienceResourceNames"),
     googleStartDate: googleField("googleStartDate"),
     googleEndDate: googleField("googleEndDate"),
     googleTargetCpa: googleField("googleTargetCpa"),
@@ -141,10 +164,27 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleUrl: google ? websiteUrl : "",
     pmax,
     metaAdSetName: campaign?.metaAds?.adSets[0]?.name ?? metaField("metaAdSetName"),
+    metaDraftAccountId: metaField("metaDraftAccountId"),
+    metaLocationSuggestions: metaField("metaLocationSuggestions"),
+    metaExcludedLocationSuggestions: metaField("metaExcludedLocationSuggestions"),
+    metaAudienceSuggestions: metaField("metaAudienceSuggestions"),
+    metaLanguageSuggestions: metaField("metaLanguageSuggestions"),
     metaBudgetLevel: metaField("metaBudgetLevel") === "AD_SET" ? "AD_SET" : "CAMPAIGN",
     metaBudgetMode: metaField("metaBudgetMode") === "LIFETIME" ? "LIFETIME" : "DAILY",
     metaDailyBudget: metaField("metaDailyBudget"),
     metaLifetimeBudget: metaField("metaLifetimeBudget"),
+    metaCountries: metaField("metaCountry"),
+    metaRegionKeys: metaField("metaRegion"),
+    metaCityKeys: metaField("metaCity"),
+    metaZipKeys: metaField("metaZip"),
+    metaExcludedCountries: metaField("metaExcludedCountry"),
+    metaExcludedRegionKeys: metaField("metaExcludedRegion"),
+    metaExcludedCityKeys: metaField("metaExcludedCity"),
+    metaExcludedZipKeys: metaField("metaExcludedZip"),
+    metaLocaleResourceIds: metaField("metaLocaleResourceIds"),
+    metaAgeMin: metaField("metaAgeMin"),
+    metaAgeMax: metaField("metaAgeMax"),
+    metaGender: oneOf(metaField("metaGender"), ["ALL", "MEN", "WOMEN"], "ALL"),
     metaStartTime: metaField("metaStartTime"),
     metaEndTime: metaField("metaEndTime"),
     metaBillingEvent: metaField("metaBillingEvent") || "IMPRESSIONS",
@@ -159,13 +199,13 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     metaMessengerPositions: metaList("metaMessengerPositions"),
     metaIncludedCustomAudienceIds: metaField("metaIncludedCustomAudienceIds"),
     metaExcludedCustomAudienceIds: metaField("metaExcludedCustomAudienceIds"),
+    metaAudienceInterestIds: metaField("metaAudienceInterestIds"),
     metaPageId: metaField("metaPageId"),
     metaInstagramActorId: metaField("metaInstagramActorId"),
     metaPixelId: metaField("metaPixelId"),
     metaConversionEvent: metaField("metaConversionEvent"),
+    metaCustomConversionId: metaField("metaCustomConversionId"),
     metaInstantFormId: metaField("metaInstantFormId"),
-    metaIncludedCustomAudienceIds: metaField("metaIncludedCustomAudienceIds"),
-    metaExcludedCustomAudienceIds: metaField("metaExcludedCustomAudienceIds"),
     metaOptimizationGoal,
     metaDestinationType: app ? "APP" : metaDestinationType,
     metaCreativeFormat,

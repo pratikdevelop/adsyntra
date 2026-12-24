@@ -61,7 +61,6 @@ test("ranks segment rows by conversions and calculates contribution shares", () 
   const result = buildCampaignInsightSegmentAnalysis({
     provider: "googleAds",
     campaignMetrics: currentCampaign,
-    previousCampaignMetrics: previousCampaign,
     currentSources: current,
     previousSources: previous,
   });
@@ -69,7 +68,7 @@ test("ranks segment rows by conversions and calculates contribution shares", () 
   assert.equal(result.audience.rankingMetric, "roas");
   assert.equal(result.audience.bestSegment?.label, "25–34");
   assert.equal(result.audience.bestSegment?.contribution.conversions, 80);
-  assert.equal(result.audience.rows.find((row) => row.label === "18–24")?.sampleStatus, "sufficient");
+  assert.equal(result.audience.rows.find((row) => row.label === "18–24")?.sampleStatus, "low");
   assert.equal(result.audience.rows.find((row) => row.label === "25–34")?.changes.conversions, 100);
   assert.equal(result.audience.status, "available");
 });
@@ -86,7 +85,6 @@ test("keeps insufficient segment samples directional and does not invent a conve
   const result = buildCampaignInsightSegmentAnalysis({
     provider: "googleAds",
     campaignMetrics: googleMetrics({ impressions: 120, clicks: 4, costMicros: 1_000_000 }),
-    previousCampaignMetrics: googleMetrics({ impressions: 100, clicks: 3, costMicros: 900_000 }),
     currentSources: current,
     previousSources: previous,
   });
@@ -106,7 +104,6 @@ test("reports unsupported provider dimensions explicitly", () => {
   const result = buildCampaignInsightSegmentAnalysis({
     provider: "metaAds",
     campaignMetrics: buildCampaignInsightMetrics([], "metaAds"),
-    previousCampaignMetrics: buildCampaignInsightMetrics([], "metaAds"),
     currentSources: current,
     previousSources: previous,
   });
@@ -128,7 +125,6 @@ test("retains successful dimensions and flags partial segment coverage", () => {
   const result = buildCampaignInsightSegmentAnalysis({
     provider: "googleAds",
     campaignMetrics: googleMetrics({ impressions: 2_000, clicks: 70, costMicros: 5_000_000 }),
-    previousCampaignMetrics: googleMetrics({ impressions: 1_500, clicks: 50, costMicros: 4_000_000 }),
     currentSources: current,
     previousSources: previous,
   });

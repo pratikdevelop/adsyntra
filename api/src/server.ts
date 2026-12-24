@@ -194,6 +194,7 @@ app.use("/api/auth/google-assets", googleAssetReadinessRoutes);
 app.use("/api/ai-creative", aiCreativeRouter);
 app.use("/api/audiences", audiencesRouter);
 app.use("/api/overview", overviewRouter);
+app.use("/api/campaign-insights", createLimiter("RATE_LIMIT_AI_PER_MIN", 15));
 app.use("/api/campaign-insights", campaignInsightsRouter);
 app.use("/api/conversions", conversionsRouter);
 app.use("/api/user-settings", userSettingsRouter);

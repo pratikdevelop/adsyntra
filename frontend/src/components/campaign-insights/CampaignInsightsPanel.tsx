@@ -1104,10 +1104,22 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                       Current daily budget: {formatMoney(report.budgetGuidance.currentDailyAmount ?? null, report.budgetGuidance.currency ?? currency)}
                       {" · "}Provider recommended amount: {formatMoney(report.budgetGuidance.recommendedDailyAmount ?? null, report.budgetGuidance.currency ?? currency)}
                     </Typography>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap", mt: 1 }}>
+                      <Chip size="small" color="info" variant="outlined" label="Suggested only" />
+                      <Typography variant="caption" color="text.secondary">
+                        Google Ads recommendation type: {report.budgetGuidance.recommendationType ?? "Provider recommendation"}
+                      </Typography>
+                    </Stack>
                     <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                      Google Ads recommendation type: {report.budgetGuidance.recommendationType ?? "Provider recommendation"}
-                      {report.budgetGuidance.fetchedAt ? " · Fetched " + new Date(report.budgetGuidance.fetchedAt).toLocaleString() : ""}
-                      {report.budgetGuidance.sourceEndpoint ? " · " + report.budgetGuidance.sourceEndpoint : ""}
+                      Reporting window: {report.current.period.since}–{report.current.period.until}
+                      {" · "}Report freshness: {report.current.period.freshness}
+                      {report.budgetGuidance.fetchedAt ? " · Budget data fetched " + new Date(report.budgetGuidance.fetchedAt).toLocaleString() : ""}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                      Source: {report.budgetGuidance.sourceEndpoint ?? "Google Ads recommendation data"}. Google's underlying forecast sample and confidence score are not exposed here; verify the recommendation in Google Ads before acting.
+                    </Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}>
+                      Proposed next step: review the provider recommendation in Google Ads. This report does not apply or prefill a budget change.
                     </Typography>
                   </>
                 ) : (

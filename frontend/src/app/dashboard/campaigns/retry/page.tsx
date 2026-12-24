@@ -101,6 +101,7 @@ export default function CampaignRetryPage() {
   const [imageUrl, setImageUrl] = useState("");
   const [destinationUrl, setDestinationUrl] = useState("");
   const [callToAction, setCallToAction] = useState("");
+  const [reconcilingMetaAd, setReconcilingMetaAd] = useState(false);
 
   // The page never disables retries based on retry count or API eligibility flags.
   // The API still serializes in-flight attempts and prevents duplicate resources.
@@ -183,6 +184,38 @@ export default function CampaignRetryPage() {
       });
     return () => { active = false; };
   }, [recovery?.failedStep, useExistingPagePost, pageId, getToken]);
+
+  async function reconcileExistingMetaAd() {
+    if (!campaignId || reconcilingMetaAd) return;
+    setReconcilingMetaAd(true);
+    setError("");
+    setNotice("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const response = await fetch(
+        `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad/reconcile`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ confirm: true }),
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.success !== true) throw new Error(payload.message || "Unable to check for the existing Meta Ad.");
+      setNotice(payload.message || "Meta Ads Manager was checked.");
+      const refreshed = await fetch(`${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const refreshedPayload = await refreshed.json().catch(() => ({}));
+      if (refreshed.ok && refreshedPayload.recovery) setRecovery(refreshedPayload.recovery as RecoveryDetails);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reconcile the existing Meta Ad.");
+    } finally {
+      setReconcilingMetaAd(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -456,8 +489,11 @@ export default function CampaignRetryPage() {
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
               <p><strong>Ad name:</strong> Saved campaign Ad name</p>
-              <p className="mt-1">The new Ad will be created in PAUSED status. It will not be published or activated by this recovery action.</p>
+              <p className="mt-1">If you already created this Ad manually in Meta Ads Manager, check and link that existing Ad first. This check is read-only and never creates, edits or activates a Meta resource.</p>
             </div>
+            <button type="button" onClick={() => void reconcileExistingMetaAd()} disabled={saving || reconcilingMetaAd} className="w-full rounded-xl border border-blue-300 bg-white px-5 py-3 text-sm font-bold text-blue-800 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
+              {reconcilingMetaAd ? "Checking Meta Ads Manager…" : "I already created the Ad — Find and link it"}
+            </button>
             <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
               {saving ? "Creating Meta Ad…" : "Create Ad using existing Creative"}
             </button>

@@ -75,6 +75,33 @@ function boundedText(value: unknown, maxLength: number): string | null {
   return normalized && normalized.length <= maxLength ? normalized : null;
 }
 
+function numericValues(value: string): number[] {
+  return (value.match(/\\b\\d+(?:\\.\\d+)?%?x?\\b/g) ?? [])
+    .map((token) => Number(token.replace(/[x%]$/i, "")))
+    .filter((number) => Number.isFinite(number));
+}
+
+function safeFindingExplanation(
+  explanation: string,
+  finding: CampaignInsightAnalysis["findings"][number],
+): boolean {
+  const causalClaim = /\\b(because|caused by|due to|driven by|resulted from|proves|guarantees|will increase|will improve)\\b/i.test(explanation);
+  if (causalClaim) return false;
+  const allowedNumbers = new Set([
+    ...numericValues(finding.title),
+    ...numericValues(finding.summary),
+    ...numericValues(finding.limitation ?? ""),
+    ...finding.evidence.flatMap((item) => [
+      item.currentValue.toString(),
+      item.previousValue.toString(),
+      item.changePercent.toString(),
+    ]).flatMap(numericValues),
+  ]);
+  return numericValues(explanation).every((number) =>
+    [...allowedNumbers].some((allowed) => Math.abs(allowed - number) < 0.000001),
+  );
+}
+
 export function validateCampaignInsightNarrative(
   value: unknown,
   analysis: EnrichedCampaignInsightAnalysis,
@@ -104,7 +131,17 @@ export function validateCampaignInsightNarrative(
       return null;
     }
     seen.add(findingId);
-    explanations.push({ findingId, explanation, uncertainty });
+    const finding = analysis.findings.find((item) => item.id === findingId);
+    if (!finding) return null;
+    if (safeFindingExplanation(explanation, finding)) {
+      explanations.push({ findingId, explanation, uncertainty });
+    } else {
+      explanations.push({
+        findingId,
+        explanation: finding.summary,
+        uncertainty: finding.limitation ?? "The available provider metrics do not establish the cause of this result.",
+      });
+    }
   }
 
   // AI may explain deterministic findings, but it cannot add, remove, rank or

@@ -59,6 +59,47 @@ test("creates evidence-based creative and efficiency recommendations for weak en
   assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
 });
 
+test("flags high CPC and low ROAS against campaign averages", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [
+      { adGroup: { id: "group-1", name: "Expensive group" }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adGroup: { id: "group-1", name: "Expensive group" }, adGroupAd: { ad: { id: "ad-1", name: "Weak ad" } }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+  assert.ok(result.recommendations.some((item) => item.title === "Cost per click is above the campaign average"));
+  assert.ok(result.recommendations.some((item) => item.title === "Return on ad spend is below the campaign average"));
+});
+
+test("flags a potential scaling candidate only when entity ROAS and conversion volume exceed thresholds", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: campaignMetrics(),
+    currentAdSetRows: [
+      { adset_id: "set-1", adset_name: "High-return set", spend: "60", impressions: "4000", reach: "3000", frequency: "1.3", clicks: "300", inline_link_clicks: "250", actions: [{ action_type: "purchase", value: "8" }], action_values: [{ action_type: "purchase", value: "700" }] },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adset_id: "set-1", ad_id: "ad-1", ad_name: "High-return creative", spend: "60", impressions: "4000", reach: "3000", frequency: "1.3", clicks: "300", inline_link_clicks: "250", actions: [{ action_type: "purchase", value: "8" }], action_values: [{ action_type: "purchase", value: "700" }] },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+  assert.ok(result.recommendations.some((item) => item.title === "Potential scaling candidate"));
+  assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
+});
 test("keeps rankings visible but withholds recommendations for partial provider data", () => {
   const result = buildCampaignHierarchyAnalysis({
     provider: "metaAds",

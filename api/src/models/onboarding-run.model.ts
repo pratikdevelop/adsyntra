@@ -16,6 +16,7 @@ import {
   type OnboardingRunStatus,
   type OnboardingRunStep,
   type OnboardingAiCampaignDraftGeneration,
+  type OnboardingAiCampaignDraftRetry,
   AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES,
   type OnboardingAiCampaignDraftConsumption,
   type OnboardingAiCampaignProviderConsumption,
@@ -48,6 +49,7 @@ export interface OnboardingRun {
   aiCampaignDraft?: unknown;
   aiCampaignDraftGeneratedAt?: Date;
   aiCampaignDraftGeneration?: OnboardingAiCampaignDraftGeneration;
+  aiCampaignDraftRetry?: OnboardingAiCampaignDraftRetry;
   aiCampaignDraftConsumption?: OnboardingAiCampaignDraftConsumption;
   idempotencyKey: string;
   createdAt: Date;
@@ -65,6 +67,48 @@ const aiCampaignDraftGenerationSchema =
         required: true,
       },
       requestId: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 64,
+      },
+      startedAt: {
+        type: Date,
+        required: true,
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+      },
+      lastError: {
+        type: String,
+        default: null,
+        maxlength: 500,
+      },
+    },
+    {
+      _id: false,
+      id: false,
+      versionKey: false,
+      strict: "throw",
+    },
+  );
+
+const aiCampaignDraftRetrySchema =
+  new Schema<OnboardingAiCampaignDraftRetry>(
+    {
+      status: {
+        type: String,
+        enum: ["GENERATING", "FAILED", "SUCCEEDED"],
+        required: true,
+      },
+      requestId: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 64,
+      },
+      claimId: {
         type: String,
         required: true,
         trim: true,
@@ -231,6 +275,10 @@ const onboardingRunSchema = new Schema<OnboardingRun>(
     },
     aiCampaignDraftGeneration: {
       type: aiCampaignDraftGenerationSchema,
+      default: undefined,
+    },
+    aiCampaignDraftRetry: {
+      type: aiCampaignDraftRetrySchema,
       default: undefined,
     },
     aiCampaignDraftConsumption: {

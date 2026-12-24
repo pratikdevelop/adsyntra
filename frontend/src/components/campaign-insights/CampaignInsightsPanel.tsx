@@ -1,0 +1,641 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Divider,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+
+type ProviderKey = "googleAds" | "metaAds";
+type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMonth" | "lastMonth" | "custom";
+
+interface Metrics {
+  spend: number | null;
+  impressions: number | null;
+  reach: number | null;
+  frequency: number | null;
+  clicks: number | null;
+  linkClicks: number | null;
+  ctr: number | null;
+  cpm: number | null;
+  cpc: number | null;
+  conversions: number | null;
+  conversionValue: number | null;
+  cpa: number | null;
+  roas: number | null;
+}
+interface Period {
+  since: string;
+  until: string;
+  timezone: string | null;
+  currency: string | null;
+  attributionSetting: string | null;
+  source: { endpoint: string; metricLevel: "campaign"; apiVersion: string; attributionReportTime: string | null };
+  freshness: "fresh" | "partial";
+  fetchedAt: string;
+}
+interface Finding {
+  id: string;
+  category: string;
+  title: string;
+  summary: string;
+  priority: "low" | "medium" | "high";
+  confidence: "high" | "moderate" | "inconclusive";
+  limitation: string | null;
+}
+interface Recommendation {
+  id: string;
+  title: string;
+  rationale: string;
+  priority: "low" | "medium" | "high";
+  proposedAction: { type: string; description: string };
+  limitations: string[];
+  advisoryOnly: true;
+}
+interface EntityPerformanceRow {
+  id: string;
+  name: string;
+  level: "adSet" | "ad" | "assetGroup";
+  metrics: Metrics;
+  previousMetrics: Metrics;
+  changes: Partial<Record<keyof Metrics, number | null>>;
+  rank: number | null;
+  isBest: boolean;
+}
+interface EntityRecommendation {
+  id: string;
+  level: "adSet" | "ad" | "assetGroup";
+  entityId: string;
+  entityName: string;
+  category: string;
+  priority: "low" | "medium" | "high";
+  title: string;
+  rationale: string;
+  recommendedAction: string;
+  metric: keyof Metrics;
+  currentValue: number;
+  comparisonValue: number | null;
+  confidence: "moderate" | "inconclusive";
+  limitations: string[];
+  advisoryOnly: true;
+}
+interface HierarchyAnalysis {
+  rankingMetric: keyof Metrics;
+  rankingLabel: string;
+  adSets: EntityPerformanceRow[];
+  ads: EntityPerformanceRow[];
+  assetGroups: EntityPerformanceRow[];
+  bestAdSet: EntityPerformanceRow | null;
+  bestAd: EntityPerformanceRow | null;
+  bestAssetGroup: EntityPerformanceRow | null;
+  recommendations: EntityRecommendation[];
+  limitations: string[];
+}
+interface SegmentPerformanceRow {
+  id: string;
+  dimension: string;
+  label: string;
+  metrics: Metrics;
+  previousMetrics: Metrics;
+  changes: Partial<Record<keyof Metrics, number | null>>;
+  contribution: { spend: number | null; impressions: number | null; clicks: number | null; conversions: number | null };
+  rank: number | null;
+  isBest: boolean;
+  sampleStatus: "sufficient" | "low" | "unknown";
+}
+interface SegmentBreakdown {
+  category: "placement" | "audience" | "device" | "keyword";
+  status: "available" | "empty" | "unsupported" | "partial" | "error";
+  rankingMetric: keyof Metrics;
+  rankingLabel: string;
+  rows: SegmentPerformanceRow[];
+  bestSegment: SegmentPerformanceRow | null;
+  sourceEndpoints: string[];
+  limitations: string[];
+  partial: boolean;
+  advisoryOnly: true;
+}
+interface SegmentAnalysis {
+  placement: SegmentBreakdown;
+  audience: SegmentBreakdown;
+  device: SegmentBreakdown;
+  keyword: SegmentBreakdown;
+}
+interface Report {
+  current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
+  previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
+  findings: Finding[];
+  recommendations: Recommendation[];
+  coverage: { complete: boolean; reasons: string[] };
+  hierarchy?: HierarchyAnalysis;
+  segments?: SegmentAnalysis;
+}
+interface Narrative {
+  executiveSummary: string;
+  explanations: Array<{ findingId: string; explanation: string; uncertainty: string }>;
+  model: string;
+  generatedAt: string;
+}
+interface Props {
+  provider: ProviderKey;
+  campaignId: string;
+  campaignName: string;
+  backendUrl: string;
+}
+
+const RANGE_OPTIONS: Array<{ value: RangeKey; label: string }> = [
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "14d", label: "Last 14 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "90d", label: "Last 90 days" },
+  { value: "thisMonth", label: "This month" },
+  { value: "lastMonth", label: "Last month" },
+  { value: "custom", label: "Custom range" },
+];
+
+function dateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+function rangeDates(range: RangeKey, customSince: string, customUntil: string): { since: string; until: string } {
+  if (range === "custom") return { since: customSince, until: customUntil };
+  const today = new Date();
+  if (range === "today") return { since: dateKey(today), until: dateKey(today) };
+  if (range === "yesterday") {
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return { since: dateKey(yesterday), until: dateKey(yesterday) };
+  }
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (range === "thisMonth") {
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    const end = yesterday >= monthStart ? yesterday : today;
+    return { since: dateKey(monthStart), until: dateKey(end) };
+  }
+  if (range === "lastMonth") {
+    const monthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const monthEnd = new Date(today.getFullYear(), today.getMonth(), 0);
+    return { since: dateKey(monthStart), until: dateKey(monthEnd) };
+  }
+  const days = Number.parseInt(range, 10);
+  const start = new Date(yesterday);
+  start.setDate(start.getDate() - (days - 1));
+  return { since: dateKey(start), until: dateKey(yesterday) };
+}
+function formatNumber(value: number | null): string {
+  return value === null ? "—" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+}
+function formatMoney(value: number | null, currency: string | null): string {
+  if (value === null) return "—";
+  if (!currency) return formatNumber(value);
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+  } catch {
+    return `${formatNumber(value)} ${currency}`;
+  }
+}
+function metricValue(key: keyof Metrics, metrics: Metrics, currency: string | null): string {
+  if (key === "spend" || key === "cpm" || key === "cpc" || key === "cpa" || key === "conversionValue") return formatMoney(metrics[key], currency);
+  if (key === "ctr") return metrics.ctr === null ? "—" : `${formatNumber(metrics.ctr)}%`;
+  if (key === "roas") return metrics.roas === null ? "—" : `${formatNumber(metrics.roas)}x`;
+  return formatNumber(metrics[key]);
+}
+function formatChange(value: number | null): string {
+  if (value === null) return "No comparable data";
+  return (value > 0 ? "+" : "") + value.toFixed(1) + "% vs previous period";
+}
+function formatShare(value: number | null): string {
+  return value === null ? "—" : value.toFixed(1) + "%";
+}
+function delta(current: number | null, previous: number | null): string {
+  if (current === null || previous === null || previous === 0) return "No comparable data";
+  const change = ((current - previous) / Math.abs(previous)) * 100;
+  return `${change > 0 ? "+" : ""}${change.toFixed(1)}% vs previous period`;
+}
+
+export default function CampaignInsightsPanel({ provider, campaignId, campaignName, backendUrl }: Props) {
+  const [range, setRange] = useState<RangeKey>("30d");
+  const [customSince, setCustomSince] = useState("");
+  const [customUntil, setCustomUntil] = useState("");
+  const [report, setReport] = useState<Report | null>(null);
+  const [narrative, setNarrative] = useState<Narrative | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSequence = useRef(0);
+
+  const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
+  const validDates = /^\d{4}-\d{2}-\d{2}$/.test(dates.since)
+    && /^\d{4}-\d{2}-\d{2}$/.test(dates.until)
+    && dates.since <= dates.until;
+
+  const requestReport = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+    setAnalyzing(false);
+    if (!validDates) {
+      setReport(null);
+      setNarrative(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setNarrative(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.get(
+        `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/report`,
+        { headers: { Authorization: `Bearer ${token}` }, params: { ...dates, range } },
+      );
+      if (requestId !== requestSequence.current) return;
+      if (!response.data?.success || !response.data.analysis) throw new Error(response.data?.message || "Campaign report could not be loaded.");
+      setReport(response.data.analysis as Report);
+    } catch (requestError) {
+      if (requestId !== requestSequence.current) return;
+      setReport(null);
+      setError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "Campaign report could not be loaded.");
+    } finally {
+      if (requestId === requestSequence.current) setLoading(false);
+    }
+  }, [backendUrl, campaignId, dates, provider, validDates]);
+
+  useEffect(() => {
+    void requestReport();
+  }, [requestReport]);
+
+  const explainWithAi = async () => {
+    if (!validDates || analyzing) return;
+    const requestId = ++requestSequence.current;
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/analyze`,
+        { ...dates, range },
+        { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
+      );
+      if (requestId !== requestSequence.current) return;
+      if (!response.data?.success || !response.data.analysis || !response.data.narrative) {
+        throw new Error(response.data?.message || "AI explanation could not be generated.");
+      }
+      setReport(response.data.analysis as Report);
+      setNarrative(response.data.narrative as Narrative);
+    } catch (requestError) {
+      if (requestId !== requestSequence.current) return;
+      setError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "AI explanation could not be generated.");
+    } finally {
+      if (requestId === requestSequence.current) setAnalyzing(false);
+    }
+  };
+
+  const hierarchy = report?.hierarchy;
+  const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
+  const renderSegmentBreakdown = (title: string, breakdown: SegmentBreakdown) => (
+    <Box sx={{ mt: 1.5 }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+        <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
+        <Chip size="small" variant="outlined" label={breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : "No rows returned"} />
+      </Stack>
+      {breakdown.rows.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          {breakdown.status === "unsupported"
+            ? "This breakdown is not exposed by the selected provider or campaign type."
+            : breakdown.status === "error"
+              ? "The provider could not return this breakdown for the selected period."
+              : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
+        </Typography>
+      ) : (
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          {breakdown.rows.slice(0, 10).map((row) => (
+            <Box key={row.id} sx={{ border: 1, borderColor: row.isBest ? "primary.main" : "divider", borderRadius: 2, p: 1.25 }}>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                    <Typography variant="body2" fontWeight={800}>{row.label}</Typography>
+                    {row.isBest && <Chip size="small" color="primary" label="Highest measured" />}
+                    <Chip size="small" variant="outlined" label={row.sampleStatus === "sufficient" ? "Sample threshold met" : row.sampleStatus === "low" ? "Low sample" : "Sample unavailable"} />
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    {breakdown.rankingLabel}: {metricValue(breakdown.rankingMetric, row.metrics, currency)} · {formatChange(row.changes[breakdown.rankingMetric] ?? null)}
+                  </Typography>
+                </Box>
+                <Typography variant="caption" color="text.secondary">
+                  Spend {formatMoney(row.metrics.spend, currency)} · CTR {metricValue("ctr", row.metrics, currency)} · Conversions {formatNumber(row.metrics.conversions)}
+                </Typography>
+              </Stack>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
+                <Typography variant="caption" color="text.secondary">Spend share: {formatShare(row.contribution.spend)}</Typography>
+                <Typography variant="caption" color="text.secondary">Impression share: {formatShare(row.contribution.impressions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Click share: {formatShare(row.contribution.clicks)}</Typography>
+                <Typography variant="caption" color="text.secondary">Conversion share: {formatShare(row.contribution.conversions)}</Typography>
+                <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)} · ROAS: {row.metrics.roas === null ? "—" : row.metrics.roas.toFixed(2) + "x"}</Typography>
+              </Stack>
+            </Box>
+          ))}
+        </Stack>
+      )}
+      {breakdown.limitations.length > 0 && (
+        <Box sx={{ mt: 0.75 }}>
+          {breakdown.limitations.map((limitation) => (
+            <Typography key={limitation} variant="caption" color="text.secondary" display="block">• {limitation}</Typography>
+          ))}
+        </Box>
+      )}
+      {breakdown.partial && <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>Some segment pages or dimensions are incomplete. Treat this ranking as provisional.</Typography>}
+    </Box>
+  );
+
+  const renderEntityRows = (title: string, entityLabel: string, rows: EntityPerformanceRow[]) => (
+    <Box sx={{ mt: 1.5 }}>
+      <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
+      {rows.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>No {entityLabel.toLowerCase()} performance rows were returned by the provider for this period.</Typography>
+      ) : (
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          {rows.slice(0, 8).map((row) => (
+            <Box key={row.id} sx={{ border: 1, borderColor: row.isBest ? "success.main" : "divider", borderRadius: 2, p: 1.25 }}>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  {row.rank !== null && <Chip size="small" label={"#" + row.rank} variant="outlined" />}
+                  <Typography variant="body2" fontWeight={800}>{row.name}</Typography>
+                  {row.isBest && <Chip size="small" color="success" label="Top performer" />}
+                </Stack>
+                <Typography variant="caption" color="text.secondary">{hierarchy?.rankingLabel ?? "Performance"}: {metricValue(hierarchy?.rankingMetric ?? "clicks", row.metrics, currency)}</Typography>
+              </Stack>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
+                <Typography variant="caption" color="text.secondary">Spend: {formatMoney(row.metrics.spend, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">Impressions: {formatNumber(row.metrics.impressions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Reach: {formatNumber(row.metrics.reach)}</Typography>
+                <Typography variant="caption" color="text.secondary">Frequency: {formatNumber(row.metrics.frequency)}</Typography>
+                <Typography variant="caption" color="text.secondary">Clicks: {formatNumber(row.metrics.clicks)}</Typography>
+                <Typography variant="caption" color="text.secondary">Link clicks: {formatNumber(row.metrics.linkClicks)}</Typography>
+                <Typography variant="caption" color="text.secondary">CTR: {row.metrics.ctr === null ? "—" : formatNumber(row.metrics.ctr) + "%"}</Typography>
+                <Typography variant="caption" color="text.secondary">CPC: {formatMoney(row.metrics.cpc, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">CPM: {formatMoney(row.metrics.cpm, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">Conversions: {formatNumber(row.metrics.conversions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Conversion value: {formatMoney(row.metrics.conversionValue, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">CPA: {formatMoney(row.metrics.cpa, currency)}</Typography>
+                <Typography variant="caption" color="text.secondary">ROAS: {row.metrics.roas === null ? "—" : formatNumber(row.metrics.roas) + "x"}</Typography>
+                <Typography variant="caption" color="text.secondary">CTR change: {formatChange(row.changes.ctr ?? null)}</Typography>
+              </Stack>
+            </Box>
+          ))}
+          {rows.length > 8 && <Typography variant="caption" color="text.secondary">Showing the top 8 of {rows.length} returned {entityLabel.toLowerCase()}.</Typography>}
+        </Stack>
+      )}
+    </Box>
+  );
+
+  const currency = report?.current.period.currency ?? null;
+  const current = report?.current.metrics;
+  const previous = report?.previous.metrics;
+  const metrics: Array<{ key: keyof Metrics; label: string }> = [
+    { key: "spend", label: "Spend" },
+    { key: "impressions", label: "Impressions" },
+    { key: "reach", label: "Reach" },
+    { key: "frequency", label: "Frequency" },
+    { key: "clicks", label: "Clicks" },
+    { key: "linkClicks", label: "Link clicks" },
+    { key: "ctr", label: "CTR" },
+    { key: "cpm", label: "CPM" },
+    { key: "cpc", label: "CPC" },
+    { key: "conversions", label: "Conversions" },
+    { key: "cpa", label: "Cost per conversion" },
+    { key: "conversionValue", label: "Conversion value" },
+    { key: "roas", label: "ROAS" },
+  ];
+
+  return (
+    <Card variant="outlined" sx={{ borderRadius: 3 }}>
+      <CardContent sx={{ p: { xs: 2, md: 2.75 } }}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { xs: "stretch", md: "center" } }}>
+          <Box>
+            <Typography variant="h6" fontWeight={800}>Campaign performance & AI insights</Typography>
+            <Typography variant="body2" color="text.secondary">{campaignName} · Provider-reported data and an equal-length previous-period comparison.</Typography>
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates} sx={{ textTransform: "none" }}>Refresh</Button>
+            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
+          </Stack>
+        </Stack>
+
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mt: 2, alignItems: { xs: "stretch", sm: "center" } }}>
+          <TextField select size="small" label="Reporting period" value={range} onChange={(event) => setRange(event.target.value as RangeKey)} sx={{ minWidth: 170 }}>
+            {RANGE_OPTIONS.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
+          </TextField>
+          {range === "custom" && (
+            <>
+              <TextField size="small" type="date" label="From" value={customSince} onChange={(event) => setCustomSince(event.target.value)} InputLabelProps={{ shrink: true }} />
+              <TextField size="small" type="date" label="To" value={customUntil} onChange={(event) => setCustomUntil(event.target.value)} InputLabelProps={{ shrink: true }} />
+            </>
+          )}
+          <Typography variant="caption" color="text.secondary">{report?.current.period.since ?? dates.since} – {report?.current.period.until ?? dates.until}</Typography>
+        </Stack>
+
+        {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
+        {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+        {loading && !report && <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}><CircularProgress size={26} /></Box>}
+
+        {report && current && previous && (
+          <>
+            <Divider sx={{ my: 2 }} />
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", mb: 1.5 }}>
+              <Chip size="small" label={report.current.period.currency ?? "Currency unavailable"} variant="outlined" />
+              <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
+              <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
+              {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
+              <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
+              <Chip size="small" color="warning" label="Preliminary — awaiting real-world validation" />
+            </Stack>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+              Fetched {new Date(report.current.period.fetchedAt).toLocaleString()} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
+            </Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 1.25 }}>
+              {metrics.map((metric) => (
+                <Box key={metric.key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>
+                  <Typography variant="caption" color="text.secondary">{metric.label}</Typography>
+                  <Typography variant="h6" fontWeight={800} sx={{ mt: 0.4, overflowWrap: "anywhere" }}>{metricValue(metric.key, current, currency)}</Typography>
+                  <Typography variant="caption" color="text.secondary">{delta(current[metric.key], previous[metric.key])}</Typography>
+                </Box>
+              ))}
+            </Box>
+
+            {hierarchy && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" fontWeight={800}>Best-performing ad and {provider === "googleAds" ? "ad group" : "ad set"}</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Ranked within this campaign by {hierarchy.rankingLabel.toLowerCase()}. When conversion data is unavailable or the conversion sample is too small, clicks or impressions are used as leading indicators—not proof of sales or leads.
+                </Typography>
+                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 1.25, mt: 1.25 }}>
+                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                    <Typography variant="caption" color="text.secondary">Top {provider === "googleAds" ? "ad group" : "ad set"}</Typography>
+                    <Typography variant="subtitle1" fontWeight={800}>{hierarchy.bestAdSet?.name ?? "Not enough data"}</Typography>
+                    <Typography variant="body2" color="text.secondary">{hierarchy.bestAdSet ? hierarchy.rankingLabel + ": " + metricValue(hierarchy.rankingMetric, hierarchy.bestAdSet.metrics, currency) : "No entity has a measurable result for the selected ranking metric."}</Typography>
+                  </Box>
+                  <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                    <Typography variant="caption" color="text.secondary">Top ad</Typography>
+                    <Typography variant="subtitle1" fontWeight={800}>{hierarchy.bestAd?.name ?? "Not enough data"}</Typography>
+                    <Typography variant="body2" color="text.secondary">{hierarchy.bestAd ? hierarchy.rankingLabel + ": " + metricValue(hierarchy.rankingMetric, hierarchy.bestAd.metrics, currency) : "No individual ad has a measurable result for the selected ranking metric."}</Typography>
+                  </Box>
+                </Box>
+                {renderEntityRows(adSetLabel + " performance", adSetLabel, hierarchy.adSets)}
+                {renderEntityRows("Individual ad performance", "Ads", hierarchy.ads)}
+                {provider === "googleAds" && hierarchy.assetGroups.length > 0 && (
+                  <>
+                    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, mt: 1.5 }}>
+                      <Typography variant="caption" color="text.secondary">Top Performance Max asset group</Typography>
+                      <Typography variant="subtitle1" fontWeight={800}>{hierarchy.bestAssetGroup?.name ?? "Not enough data"}</Typography>
+                      <Typography variant="body2" color="text.secondary">{hierarchy.bestAssetGroup ? hierarchy.rankingLabel + ": " + metricValue(hierarchy.rankingMetric, hierarchy.bestAssetGroup.metrics, currency) : "No asset group has a measurable result for this period."}</Typography>
+                    </Box>
+                    {renderEntityRows("Performance Max asset groups", "Asset groups", hierarchy.assetGroups)}
+                  </>
+                )}
+                {hierarchy.limitations.length > 0 && (
+                  <Alert severity="info" sx={{ mt: 1.5 }}>
+                    <Typography variant="subtitle2" fontWeight={800}>Ad-level reporting notes</Typography>
+                    {hierarchy.limitations.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
+                  </Alert>
+                )}
+              </>
+            )}
+
+            {report.segments && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" fontWeight={800}>Placement, audience, device & keyword breakdowns</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Segment shares show where measured spend, delivery and conversions were recorded. They indicate association, not proof that a segment caused the result. Rows are ranked by {report.segments.placement.rankingLabel.toLowerCase()} where available.
+                </Typography>
+                {renderSegmentBreakdown("Placement / network breakdown", report.segments.placement)}
+                {renderSegmentBreakdown("Audience breakdown (age and gender)", report.segments.audience)}
+                {renderSegmentBreakdown("Device breakdown", report.segments.device)}
+                {renderSegmentBreakdown("Keyword breakdown", report.segments.keyword)}
+                <Alert severity="info" sx={{ mt: 1.5 }}>
+                  <Typography variant="body2">
+                    Low-sample, unsupported or missing segments remain inconclusive. Google keyword rows refer to targeted keywords, not the actual search terms people typed; Meta Insights does not provide a standard keyword-performance breakdown. Google Search placement coverage is reported as network performance. Search-term mining remains in PRA-58.
+                  </Typography>
+                </Alert>
+              </>
+            )}
+
+            {report.coverage.reasons.length > 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800}>Reporting notes</Typography>
+                {report.coverage.reasons.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
+              </Alert>
+            )}
+
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle1" fontWeight={800}>Performance findings</Typography>
+            {report.findings.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>No material changes met the evidence and sample thresholds for this comparison.</Typography>
+            ) : (
+              <Stack spacing={1.25} sx={{ mt: 1 }}>
+                {report.findings.map((finding) => {
+                  const explanation = narrative?.explanations.find((item) => item.findingId === finding.id);
+                  return (
+                    <Box key={finding.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                        <Typography variant="subtitle2" fontWeight={800}>{finding.title}</Typography>
+                        <Chip size="small" label={finding.priority} color={finding.priority === "high" ? "error" : finding.priority === "medium" ? "warning" : "default"} />
+                        <Chip size="small" variant="outlined" label={finding.confidence} />
+                      </Stack>
+                      <Typography variant="body2" sx={{ mt: 0.75 }}>{finding.summary}</Typography>
+                      {explanation && <Typography variant="body2" sx={{ mt: 1 }}>{explanation.explanation}</Typography>}
+                      {(finding.limitation || explanation?.uncertainty) && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Limitations: {[finding.limitation, explanation?.uncertainty].filter(Boolean).join(" ")}</Typography>}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+
+            {hierarchy && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle1" fontWeight={800}>Ad and {provider === "googleAds" ? "ad-group" : "ad-set"} improvement recommendations</Typography>
+                {hierarchy.recommendations.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                    No entity-level recommendation met the current evidence thresholds. This can occur when conversion volume is low or provider data is incomplete.
+                  </Typography>
+                ) : (
+                  <Stack spacing={1.25} sx={{ mt: 1 }}>
+                    {hierarchy.recommendations.map((item) => (
+                      <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                          <Chip size="small" label={item.level === "assetGroup" ? "Asset group" : item.level === "ad" ? "Ad" : provider === "googleAds" ? "Ad group" : "Ad set"} variant="outlined" />
+                          <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                          <Chip size="small" label={item.priority} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
+                          <Chip size="small" variant="outlined" label={item.confidence} />
+                        </Stack>
+                        <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>{item.entityName}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.5 }}>{item.rationale}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Recommended next step:</strong> {item.recommendedAction}</Typography>
+                        {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+              </>
+            )}
+
+            {narrative && (
+              <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800}>AI summary</Typography>
+                <Typography variant="body2">{narrative.executiveSummary}</Typography>
+              </Alert>
+            )}
+
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle1" fontWeight={800}>Optimization recommendations</Typography>
+            {report.recommendations.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>No actionable recommendation is supported by the current evidence. Recommendations will not be generated from incomplete or low-volume comparisons.</Typography>
+            ) : (
+              <Stack spacing={1.25} sx={{ mt: 1 }}>
+                {report.recommendations.map((recommendation) => (
+                  <Box key={recommendation.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                      <Typography variant="subtitle2" fontWeight={800}>{recommendation.title}</Typography>
+                      <Chip size="small" label={recommendation.priority} />
+                      <Chip size="small" color="info" variant="outlined" label="Suggestion only" />
+                    </Stack>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}>{recommendation.rationale}</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {recommendation.proposedAction.description}</Typography>
+                    {recommendation.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                  </Box>
+                ))}
+              </Stack>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

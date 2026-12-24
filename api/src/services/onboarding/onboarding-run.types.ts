@@ -55,6 +55,15 @@ export interface OnboardingAiCampaignDraftGeneration {
   lastError?: string | null;
 }
 
+export interface OnboardingAiCampaignDraftRetry {
+  status: AiCampaignDraftGenerationStatus;
+  requestId: string;
+  claimId: string;
+  startedAt: Date;
+  completedAt?: Date | null;
+  lastError?: string | null;
+}
+
 export const AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES = [
   "AVAILABLE",
   "IN_PROGRESS",

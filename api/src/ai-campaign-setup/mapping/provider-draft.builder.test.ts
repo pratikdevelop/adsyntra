@@ -81,6 +81,9 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "keywords.matchType").blocking, true);
   assert.equal(fieldByPath(search, "keywords.themes").requirement, "AI_PROPOSABLE");
   assert.equal(fieldByPath(search, "keywords.positive").requirement, "ADVERTISER_REQUIRED");
+  assert.deepEqual(fieldByPath(search, "keywords.positive").value, blueprint.strategy.keywordThemes);
+  assert.equal(fieldByPath(search, "keywords.positive").source, "AI_BLUEPRINT");
+  assert.equal(fieldByPath(search, "keywords.positive").requiresConfirmation, true);
   assert.ok(search.fields.some((item) => item.path === "ad.headlines"));
   assert.equal(search.fields.some((item) => item.path.startsWith("assetGroups[")), false);
 });
@@ -321,7 +324,7 @@ test("repeated recommendation and account enrichment keeps notes and reasons ide
   assert.equal(geoNote.split("1 eligible resource option(s) loaded from the selected account.").length - 1, 1);
   assert.deepEqual(fieldByPath(enriched, "locations.includedGeoTargetConstants").value, ["geoTargetConstants/101"]);
   assert.equal(fieldByPath(enriched, "locations.includedGeoTargetConstants").source, "USER_INPUT");
-  assert.equal(budgetNote.split("Estimated from the user-provided monthly budget").length - 1, 1);
+  assert.equal(budgetNote.split("Suggested deterministically from the saved Business Profile and selected ad account currency").length - 1, 1);
   assert.equal(enriched.reasons.filter((reason) => reason === "Selected account resolved: Selected account.").length, 1);
   assert.equal(enriched.reasons.filter((reason) => reason === "Keep this meaningful provider warning.").length, 1);
 });
@@ -988,7 +991,7 @@ test("Demand Gen format requires only its matching provider-owned creative asset
   assert.equal(video.appliesWhen?.equals, "VIDEO_RESPONSIVE");
   assert.equal(video.appliesWhen?.required, false);
   assert.equal(video.constraints?.maxItems, 10);
-  assert.equal(carousel.required, true);
+  assert.equal(carousel.required, false);
   assert.equal(carousel.appliesWhen?.equals, "CAROUSEL");
 
   const formatWithoutImages = fieldByPath(draft, "adCreativeDraft.format");
@@ -999,8 +1002,12 @@ test("Demand Gen format requires only its matching provider-owned creative asset
     options: [{ value: "customers/123/assets/456", label: "Square image" }],
     defaultValue: ["customers/123/assets/456"],
   }]);
-  assert.notEqual(fieldByPath(withSquareImage, "adCreativeDraft.format").state, "INVALID");
-  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").blocking, false);
+  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").state, "INVALID");
+  assert.equal(fieldByPath(withSquareImage, "adCreativeDraft.format").blocking, true);
+  assert.equal(
+    fieldByPath(withSquareImage, "adCreativeDraft.format").validationMessages?.some((message) => message.includes("marketing image")),
+    false,
+  );
 
   const carouselDraft = updateProviderDraftField(draft, "adCreativeDraft.format", "CAROUSEL");
   const carouselCardsField = fieldByPath(carouselDraft, "adCreativeDraft.carouselCardAssetResourceNames");
@@ -1287,7 +1294,8 @@ test("Meta manual placement draft only exposes the v26.0 prerequisite allowlist"
   );
   assert.equal(draft.fields.some((item) => item.path.includes("threadsPositions")), false);
   assert.equal(draft.fields.some((item) => item.path.includes("whatsappPositions")), false);
-  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("explore_home"), true);
+  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("ig_search"), true);
+  assert.equal(fieldByPath(draft, "adSets[0].placements.instagramPositions").constraints?.acceptedValues?.includes("explore_home"), false);
 });
 
 test("Meta Ad Set schedule requires an end later than the start", () => {

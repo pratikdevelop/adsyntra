@@ -491,6 +491,11 @@ export function classifyAiCampaignDraftProviderOutcome(
   if (hasRemoteResources || status === "partial" || status === "needs_attention") {
     return "NEEDS_ATTENTION";
   }
+  // A provider left pending because execution never reached it has no remote
+  // resources and remains available for the next draft handoff.
+  if (status === "pending" || status === "not_started" || status === "available") {
+    return "AVAILABLE";
+  }
 
   const code = outcome.lastErrorStatusCode;
   if (status === "failed" && typeof code === "number" && code >= 400 && code < 500) {
@@ -604,6 +609,18 @@ export async function finalizeAiCampaignDraftProviders(input: {
         },
       },
       { runValidators: true },
+    ).exec();
+  }
+
+  const hasPartialProvider = Object.values(input.outcomes).some((outcome) =>
+    outcome && classifyAiCampaignDraftProviderOutcome(outcome) === "NEEDS_ATTENTION"
+  );
+  if (hasPartialProvider) {
+    // A partially-created provider is no longer a reusable campaign draft.
+    // Recovery must operate on the persisted campaign/resource record instead.
+    await OnboardingRunModel.updateOne(
+      { _id: input.runId, clerkUserId: input.clerkUserId },
+      { $unset: { aiCampaignDraft: 1, aiCampaignDraftGeneratedAt: 1 } },
     ).exec();
   }
 

@@ -1,315 +1,519 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "@clerk/nextjs";
 
-const RETRY_OPTIONS = {
-  META_AD_SET: {
-    label: "Meta Ads — Retry Ad Set",
-    path: "meta/ad-set/retry",
-    description: "Retry creation of the missing Meta Ad Set.",
-    defaultPayload: { confirm: true },
-  },
-  META_CREATIVE: {
-    label: "Meta Ads — Retry Creative",
-    path: "meta/creative/retry",
-    description: "Retry creation of the Meta Ad Creative.",
-    defaultPayload: { confirm: true },
-  },
-} as const;
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
-type RetryType = keyof typeof RETRY_OPTIONS;
+type MetaRecoveryPagePost = {
+  id: string;
+  message: string;
+  permalinkUrl: string | null;
+  createdTime: string | null;
+};
 
-interface ApiResult {
-  status: number;
-  success: boolean;
-  data: unknown;
+async function requestMetaRecoveryPagePosts(
+  getToken: () => Promise<string | null>,
+  pageId: string,
+  after?: string,
+): Promise<{ posts: MetaRecoveryPagePost[]; nextCursor: string | null }> {
+  const token = await getToken();
+  if (!token) throw new Error("Please sign in again.");
+  const url = new URL(`${API_BASE_URL}/api/campaigns/lookups/meta/pages/${encodeURIComponent(pageId)}/posts`);
+  if (after) url.searchParams.set("after", after);
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.success !== true) {
+    throw new Error(payload.message || "Unable to load published posts for this Facebook Page.");
+  }
+  return {
+    posts: Array.isArray(payload.posts) ? payload.posts as MetaRecoveryPagePost[] : [],
+    nextCursor: payload.pagination?.nextCursor ?? null,
+  };
 }
 
+type RecoveryDetails = {
+  campaignName: string;
+  platformLabel: string;
+  failedStep: string;
+  status: string;
+  message: string;
+  retryCount: number;
+  retryLimit: number | null;
+  retryAllowed: boolean;
+  creativeSettings: {
+    name: string;
+    pageId: string;
+    format: string;
+    destinationType: string;
+    existingPostId: string;
+    primaryText: string;
+    headline: string;
+    description: string;
+    imageUrl: string;
+    destinationUrl: string;
+    callToAction: string;
+  };
+  settings: {
+    name: string;
+    budgetLevel: string;
+    dailyBudgetAmount: number | null;
+    lifetimeBudgetAmount: number | null;
+    startTime: string;
+    endTime: string;
+    optimizationGoal: string;
+    billingEvent: string;
+    targeting: Record<string, unknown>;
+  };
+  availableBillingEvents: string[];
+};
+
 export default function CampaignRetryPage() {
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const [campaignId, setCampaignId] = useState("");
-
-  const [retryType, setRetryType] = useState<RetryType>("META_AD_SET");
-
-  const [payload, setPayload] = useState(
-    JSON.stringify(RETRY_OPTIONS.META_AD_SET.defaultPayload, null, 2),
-  );
-
-  const [loading, setLoading] = useState(false);
-  const [apiResult, setApiResult] = useState<ApiResult | null>(null);
+  const [recovery, setRecovery] = useState<RecoveryDetails | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [name, setName] = useState("");
+  const [dailyBudget, setDailyBudget] = useState("");
+  const [lifetimeBudget, setLifetimeBudget] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
+  const [billingEvent, setBillingEvent] = useState("");
+  const [targetingText, setTargetingText] = useState("{}");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [creativeName, setCreativeName] = useState("");
+  const [pageId, setPageId] = useState("");
+  const [useExistingPagePost, setUseExistingPagePost] = useState(false);
+  const [existingPostId, setExistingPostId] = useState("");
+  const [pagePosts, setPagePosts] = useState<MetaRecoveryPagePost[]>([]);
+  const [pagePostsLoading, setPagePostsLoading] = useState(false);
+  const [pagePostsError, setPagePostsError] = useState("");
+  const [pagePostsNextCursor, setPagePostsNextCursor] = useState<string | null>(null);
+  const [primaryText, setPrimaryText] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [description, setDescription] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [destinationUrl, setDestinationUrl] = useState("");
+  const [callToAction, setCallToAction] = useState("");
+  const [reconcilingMetaAd, setReconcilingMetaAd] = useState(false);
 
-  const selectedRetry = RETRY_OPTIONS[retryType];
-
-  const requestPath = `/api/campaigns/${campaignId.trim()}/${selectedRetry.path}`;
+  // The page never disables retries based on retry count or API eligibility flags.
+  // The API still serializes in-flight attempts and prevents duplicate resources.
+  const retryDisabled = saving;
 
   useEffect(() => {
-    const requestedCampaignId = new URLSearchParams(window.location.search).get("campaignId")?.trim();
-    if (requestedCampaignId && /^[a-fA-F0-9]{24}$/.test(requestedCampaignId)) {
-      setCampaignId(requestedCampaignId);
-    }
+    const id = new URLSearchParams(window.location.search).get("campaignId")?.trim() ?? "";
+    setCampaignId(id);
   }, []);
 
-  function handleRetryTypeChange(value: RetryType) {
-    setRetryType(value);
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setLoading(false);
+      return;
+    }
+    if (!campaignId) {
+      setLoading(false);
+      setError("A campaign recovery link is required. Open recovery from the saved campaign.");
+      return;
+    }
+    const controller = new AbortController();
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Please sign in again.");
+        const response = await fetch(
+          `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`,
+          { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store", signal: controller.signal },
+        );
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.recovery) throw new Error(payload.message || "Unable to load this campaign's recovery details.");
+        const value = payload.recovery as RecoveryDetails;
+        setRecovery(value);
+        setName(value.settings.name);
+        setDailyBudget(value.settings.dailyBudgetAmount == null ? "" : String(value.settings.dailyBudgetAmount));
+        setLifetimeBudget(value.settings.lifetimeBudgetAmount == null ? "" : String(value.settings.lifetimeBudgetAmount));
+        setStartTime(value.settings.startTime ? value.settings.startTime.slice(0, 16) : "");
+        setEndTime(value.settings.endTime ? value.settings.endTime.slice(0, 16) : "");
+        setBillingEvent(value.settings.billingEvent);
+        setTargetingText(JSON.stringify(value.settings.targeting ?? {}, null, 2));
+        setCreativeName(value.creativeSettings?.name ?? "");
+        setPageId(value.creativeSettings?.pageId ?? "");
+        setUseExistingPagePost(Boolean(value.creativeSettings?.existingPostId));
+        setExistingPostId(value.creativeSettings?.existingPostId ?? "");
+        setPrimaryText(value.creativeSettings?.primaryText ?? "");
+        setHeadline(value.creativeSettings?.headline ?? "");
+        setDescription(value.creativeSettings?.description ?? "");
+        setImageUrl(value.creativeSettings?.imageUrl ?? "");
+        setDestinationUrl(value.creativeSettings?.destinationUrl ?? "");
+        setCallToAction(value.creativeSettings?.callToAction ?? "");
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to load recovery details.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [campaignId, getToken, isLoaded, isSignedIn]);
 
-    setPayload(JSON.stringify(RETRY_OPTIONS[value].defaultPayload, null, 2));
+  useEffect(() => {
+    if (!recovery || recovery.failedStep !== "Ad Creative" || !useExistingPagePost || !pageId.trim()) return;
+    let active = true;
+    setPagePostsLoading(true);
+    setPagePostsError("");
+    requestMetaRecoveryPagePosts(getToken, pageId.trim())
+      .then(result => {
+        if (!active) return;
+        setPagePosts(result.posts);
+        setPagePostsNextCursor(result.nextCursor);
+      })
+      .catch(err => {
+        if (active) setPagePostsError(err instanceof Error ? err.message : "Unable to load Facebook Page posts.");
+      })
+      .finally(() => {
+        if (active) setPagePostsLoading(false);
+      });
+    return () => { active = false; };
+  }, [recovery?.failedStep, useExistingPagePost, pageId, getToken]);
 
-    setApiResult(null);
+  async function reconcileExistingMetaAd() {
+    if (!campaignId || reconcilingMetaAd) return;
+    setReconcilingMetaAd(true);
     setError("");
+    setNotice("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const response = await fetch(
+        `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad/reconcile`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ confirm: true }),
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.success !== true) throw new Error(payload.message || "Unable to check for the existing Meta Ad.");
+      setNotice(payload.message || "Meta Ads Manager was checked.");
+      const refreshed = await fetch(`${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const refreshedPayload = await refreshed.json().catch(() => ({}));
+      if (refreshed.ok && refreshedPayload.recovery) setRecovery(refreshedPayload.recovery as RecoveryDetails);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reconcile the existing Meta Ad.");
+    } finally {
+      setReconcilingMetaAd(false);
+    }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
+    if (!recovery || !campaignId || saving) return;
+    setSaving(true);
     setError("");
-    setApiResult(null);
-
-    const id = campaignId.trim();
-
-    // MongoDB campaign document ID validation.
-    if (!/^[a-fA-F0-9]{24}$/.test(id)) {
-      setError("Enter a valid 24-character MongoDB campaign ID.");
-      return;
-    }
-
-    let parsedPayload: unknown;
-
+    setNotice("");
     try {
-      parsedPayload = JSON.parse(payload);
-    } catch {
-      setError("Invalid JSON payload. Please correct the JSON.");
-      return;
-    }
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      let requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad-set/retry`;
+      let requestBody: Record<string, unknown>;
+      if (recovery.failedStep === "Ad Creative" && useExistingPagePost) {
+        if (
+          recovery.creativeSettings.format.toUpperCase() !== "SINGLE_IMAGE" ||
+          recovery.creativeSettings.destinationType.toUpperCase() !== "WEBSITE" ||
+          !existingPostId.startsWith(pageId.trim() + "_")
+        ) {
+          throw new Error("Choose a published post belonging to the saved Facebook Page. Existing Page posts currently support Website Single Image creatives.");
+        }
+      }
+      if (recovery.failedStep === "Ad") {
+        requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad/retry`;
+        requestBody = { confirm: true };
+      } else if (recovery.failedStep === "Ad Set") {
+        let targeting: Record<string, unknown>;
+        try {
+          const parsed = JSON.parse(targetingText);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+          targeting = parsed as Record<string, unknown>;
+        } catch {
+          throw new Error("Targeting settings are invalid. Open Advanced settings and correct the targeting object.");
+        }
+        const adSet: Record<string, unknown> = {
+          name: name.trim(),
+          targeting,
+          ...(billingEvent ? { billing_event: billingEvent } : {}),
+          ...(recovery.settings.budgetLevel === "AD_SET" && dailyBudget.trim() ? { dailyBudgetAmount: Number(dailyBudget) } : {}),
+          ...(recovery.settings.budgetLevel === "AD_SET" && lifetimeBudget.trim() ? { lifetimeBudgetAmount: Number(lifetimeBudget) } : {}),
+          ...(startTime ? { startTime: new Date(startTime).toISOString() } : {}),
+          ...(endTime ? { endTime: new Date(endTime).toISOString() } : {}),
+        };
+        requestBody = { confirm: true, adSet };
+      } else {
+        requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/creative/retry`;
+        requestBody = {
+          confirm: true,
+          creative: {
+            ...(creativeName.trim() ? { name: creativeName.trim() } : {}),
+            ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
+            existingPostId: useExistingPagePost ? existingPostId : "",
 
-    if (
-      !parsedPayload ||
-      typeof parsedPayload !== "object" ||
-      Array.isArray(parsedPayload)
-    ) {
-      setError("Payload must be a JSON object.");
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `You are about to execute:\n\n` +
-        `POST ${requestPath}\n\n` +
-        `This can perform a live operation in Meta Ads. Continue?`,
-    );
-
-    if (!confirmed) return;
-
-    setLoading(true);
-
-    try {
+            ...(!useExistingPagePost && primaryText.trim() ? { primaryText: primaryText.trim() } : {}),
+            ...(!useExistingPagePost && headline.trim() ? { headline: headline.trim() } : {}),
+            ...(!useExistingPagePost && description.trim() ? { description: description.trim() } : {}),
+            ...(!useExistingPagePost && imageUrl.trim() ? { imageUrl: imageUrl.trim() } : {}),
+            ...(!useExistingPagePost && destinationUrl.trim() ? { destinationUrl: destinationUrl.trim() } : {}),
+            ...(callToAction.trim() ? { callToAction: callToAction.trim() } : {}),
+          },
+        };
+      }
       const response = await fetch(requestPath, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(parsedPayload),
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(requestBody),
       });
-
-      const rawResponse = await response.text();
-
-      let responseData: unknown;
-
-      try {
-        responseData = rawResponse ? JSON.parse(rawResponse) : {};
-      } catch {
-        responseData = { raw: rawResponse };
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "The selected Meta resource could not be created. Review the settings and try again.");
+      setNotice(payload.message || "The failed Meta resource was created under the existing campaign.");
+      const refreshed = await fetch(`${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const refreshedPayload = await refreshed.json().catch(() => ({}));
+      if (refreshed.ok && refreshedPayload.recovery) {
+        setRecovery(refreshedPayload.recovery as RecoveryDetails);
+      } else {
+        setRecovery(current => current ? { ...current, retryAllowed: false, status: "partial" } : current);
       }
-
-      setApiResult({
-        status: response.status,
-        success: response.ok,
-        data: responseData,
-      });
     } catch (err) {
-      setApiResult({
-        status: 0,
-        success: false,
-        data: {
-          message:
-            err instanceof Error ? err.message : "Unable to reach the API.",
-        },
-      });
+      setError(err instanceof Error ? err.message : "The recovery attempt failed.");
+      try {
+        const token = await getToken();
+        if (token) {
+          const response = await fetch(`${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/recovery`, {
+            headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (response.ok && payload.recovery) setRecovery(payload.recovery as RecoveryDetails);
+        }
+      } catch { /* Keep the original retry error visible. */ }
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
+  if (!isLoaded || loading) {
+    return <main className="min-h-screen bg-slate-50 p-8"><div className="mx-auto max-w-3xl rounded-2xl bg-white p-8 text-sm text-slate-600">Loading campaign recovery…</div></main>;
+  }
+  if (!isSignedIn) {
+    return <main className="min-h-screen bg-slate-50 p-8"><div className="mx-auto max-w-3xl rounded-2xl bg-white p-8">Please sign in to recover this campaign.</div></main>;
+  }
+  if (error && !recovery) {
+    return <main className="min-h-screen bg-slate-50 p-8"><div className="mx-auto max-w-3xl space-y-4 rounded-2xl bg-white p-8"><h1 className="text-xl font-bold text-slate-900">Campaign recovery unavailable</h1><p className="text-sm text-red-700">{error}</p><a className="font-semibold text-blue-700 underline" href="/dashboard/campaigns">Back to campaigns</a></div></main>;
+  }
+  if (!recovery) return null;
+
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Page header */}
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900">
-              Campaign Retry Console
-            </h1>
+    <main className="min-h-screen bg-slate-50 px-4 py-8">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <header>
+          <a href="/dashboard/campaigns" className="text-sm font-semibold text-blue-700 hover:underline">← Back to campaigns</a>
+          <p className="mt-5 text-xs font-bold uppercase tracking-wider text-blue-700">Guided campaign recovery</p>
+          <h1 className="mt-2 text-2xl font-bold text-slate-900">Partially Created Campaign Recovery</h1>
+          <p className="mt-2 text-sm text-slate-600">{recovery.campaignName}</p>
+        </header>
 
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
-              Developer Tool
-            </span>
-          </div>
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+          <p className="text-sm font-bold text-amber-900">{recovery.platformLabel} — {recovery.failedStep}</p>
+          <p className="mt-2 text-sm leading-6 text-amber-900">{recovery.message}</p>
+          <p className="mt-3 text-xs text-amber-800">Recovery attempts used: {recovery.retryCount}. Retry-count restriction is temporarily disabled.</p>
+          <p role="status" className="mt-2 text-sm text-amber-900">Retry-count limits are disabled. Each retry still requires verified Campaign and Ad Set IDs, and the API blocks retries when a Creative or Ad is already recorded.</p>
+        </section>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Retry individual campaign creation steps using the existing backend
-            APIs.
-          </p>
-        </div>
+        {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
+        {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
 
-        {/* Retry form */}
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-        >
-          {/* Campaign ID */}
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
-              Campaign Document ID
+        {recovery.failedStep === "Ad Set" ? (
+          <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Review Ad Set settings</h2>
+              <p className="mt-1 text-sm text-slate-600">Only the missing Ad Set will be retried. Your existing Meta campaign will be reused.</p>
+            </div>
+            <label className="block text-sm font-semibold text-slate-700">Ad Set name
+              <input value={name} onChange={e => setName(e.target.value)} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
             </label>
-
-            <input
-              type="text"
-              value={campaignId}
-              onChange={(e) => setCampaignId(e.target.value)}
-              placeholder="Enter MongoDB campaign ID"
-              required
-              className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-
-            <p className="mt-1 text-xs text-slate-400">
-              Enter your application's MongoDB campaign ID, not the Meta
-              campaign ID.
-            </p>
-          </div>
-
-          {/* Retry operation */}
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
-              Retry Operation
-            </label>
-
-            <select
-              value={retryType}
-              onChange={(e) =>
-                handleRetryTypeChange(e.target.value as RetryType)
-              }
-              className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
-            >
-              {Object.entries(RETRY_OPTIONS).map(([key, option]) => (
-                <option key={key} value={key}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-
-            <p className="mt-2 text-xs text-slate-500">
-              {selectedRetry.description}
-            </p>
-          </div>
-
-          {/* Endpoint preview */}
-          <div className="rounded-lg bg-slate-900 p-4">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
-              API Request
-            </p>
-
-            <p className="mb-2 text-xs font-bold text-green-400">POST</p>
-
-            <code className="break-all text-sm text-slate-100">
-              {requestPath}
-            </code>
-          </div>
-
-          {/* Payload editor */}
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <label className="text-sm font-semibold text-slate-700">
-                Request Payload (JSON)
+            {recovery.settings.budgetLevel === "AD_SET" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-semibold text-slate-700">Daily budget
+                  <input type="number" min="0.01" step="0.01" value={dailyBudget} onChange={e => setDailyBudget(e.target.value)} placeholder="Keep saved budget" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                </label>
+                <label className="block text-sm font-semibold text-slate-700">Lifetime budget
+                  <input type="number" min="0.01" step="0.01" value={lifetimeBudget} onChange={e => setLifetimeBudget(e.target.value)} placeholder="Keep saved budget" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                </label>
+              </div>
+            ) : (
+              <p className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">This campaign uses a campaign-level budget. The existing campaign budget is preserved while the missing Ad Set is recovered.</p>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-semibold text-slate-700">Start time
+                <input type="datetime-local" value={startTime} onChange={e => setStartTime(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
               </label>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setPayload(
-                    JSON.stringify(selectedRetry.defaultPayload, null, 2),
-                  )
-                }
-                className="text-xs font-medium text-blue-600 hover:text-blue-800"
-              >
-                Reset Payload
-              </button>
+              <label className="block text-sm font-semibold text-slate-700">End time
+                <input type="datetime-local" value={endTime} onChange={e => setEndTime(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+              </label>
             </div>
-
-            <textarea
-              value={payload}
-              onChange={(e) => setPayload(e.target.value)}
-              rows={10}
-              spellCheck={false}
-              className="w-full rounded-lg border border-slate-300 bg-slate-950 p-4 font-mono text-sm text-green-300 outline-none focus:border-blue-500"
-            />
-
-            <p className="mt-1 text-xs text-slate-400">
-              Edit the JSON fields according to the selected backend retry
-              endpoint.
-            </p>
-          </div>
-
-          {/* Error */}
-          {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {error}
+            <label className="block text-sm font-semibold text-slate-700">Billing event
+              <select value={billingEvent} onChange={e => setBillingEvent(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
+                {recovery.availableBillingEvents.map(event => <option key={event} value={event}>{event.replace(/_/g, " ")}</option>)}
+              </select>
+            </label>
+            <div className="rounded-xl border border-slate-200 p-4">
+              <button type="button" onClick={() => setShowAdvanced(value => !value)} className="text-sm font-semibold text-slate-700">{showAdvanced ? "Hide" : "Show"} advanced targeting settings</button>
+              {showAdvanced && <div className="mt-3"><p className="mb-2 text-xs text-slate-500">Edit the saved Meta targeting object only if required. The existing campaign itself will not be recreated.</p><textarea value={targetingText} onChange={e => setTargetingText(e.target.value)} rows={9} spellCheck={false} className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs text-green-200" /></div>}
             </div>
-          )}
-
-          {/* Submit */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading ? "Executing Retry..." : "Execute Retry API"}
-          </button>
-        </form>
-
-        {/* API response */}
-        {apiResult && (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-200 p-4">
-              <h2 className="font-semibold text-slate-800">API Response</h2>
-
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  apiResult.success
-                    ? "bg-green-100 text-green-700"
-                    : "bg-red-100 text-red-700"
-                }`}
-              >
-                {apiResult.status === 0
-                  ? "Network Error"
-                  : `HTTP ${apiResult.status}`}
-              </span>
+            <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+              {saving ? "Retrying Ad Set…" : "Save settings & retry Ad Set"}
+            </button>
+            <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
+          </form>
+        ) : recovery.failedStep === "Ad Creative" ? (
+          <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Review Ad Creative settings</h2>
+              <p className="mt-1 text-sm text-slate-600">Only the missing creative will be retried. The existing Meta Campaign and Ad Set will be reused.</p>
             </div>
+            <label className="block text-sm font-semibold text-slate-700">Creative name<input value={creativeName} onChange={e => setCreativeName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Facebook Page ID<input value={pageId} onChange={e => { setPageId(e.target.value); setExistingPostId(""); setPagePosts([]); setPagePostsNextCursor(null); }} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
 
-            <pre className="max-h-[500px] overflow-auto bg-slate-950 p-5 text-xs leading-6 text-green-300">
-              {JSON.stringify(apiResult.data, null, 2)}
-            </pre>
-          </div>
+            <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={useExistingPagePost}
+                  disabled={recovery.creativeSettings.format.toUpperCase() !== "SINGLE_IMAGE" || recovery.creativeSettings.destinationType.toUpperCase() !== "WEBSITE" || !pageId.trim()}
+                  onChange={event => {
+                    setUseExistingPagePost(event.target.checked);
+                    setExistingPostId("");
+                    setPagePosts([]);
+                    setPagePostsNextCursor(null);
+                    setPagePostsError("");
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                />
+                <span>Use an existing published Facebook Page post</span>
+              </label>
+              <p className="mt-2 text-xs leading-5 text-slate-600">
+                Meta will use the selected post's published copy, image and destination. This is available for Single Image + Website creatives.
+              </p>
+              {useExistingPagePost && (
+                <div className="mt-3 space-y-2">
+                  <label className="block text-sm font-semibold text-slate-700">Published Page post *</label>
+                  <select
+                    value={existingPostId}
+                    onChange={e => setExistingPostId(e.target.value)}
+                    disabled={pagePostsLoading || !pagePosts.length}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  >
+                    <option value="">{pagePostsLoading ? "Loading Page posts..." : pagePosts.length ? "Select a published post" : "No Page posts loaded"}</option>
+                    {existingPostId && !pagePosts.some(post => post.id === existingPostId) && (
+                      <option value={existingPostId}>Previously selected Page post (not in the latest results)</option>
+                    )}
+                    {pagePosts.map(post => (
+                      <option key={post.id} value={post.id}>
+                        {post.createdTime ? new Date(post.createdTime).toLocaleString() : "Date unavailable"} · {post.message.replace(/\s+/g, " ").slice(0, 100) || "Post without text"}
+                      </option>
+                    ))}
+                  </select>
+                  {pagePostsError && <p role="alert" className="text-xs text-red-700">{pagePostsError}</p>}
+                  {existingPostId && pagePosts.find(post => post.id === existingPostId)?.permalinkUrl && (
+                    <a
+                      href={pagePosts.find(post => post.id === existingPostId)!.permalinkUrl!}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-blue-700 hover:underline"
+                    >
+                      View original Facebook post
+                    </a>
+                  )}
+                  {pagePostsNextCursor && (
+                    <button
+                      type="button"
+                      disabled={pagePostsLoading}
+                      onClick={async () => {
+                        setPagePostsLoading(true);
+                        setPagePostsError("");
+                        try {
+                          const result = await requestMetaRecoveryPagePosts(getToken, pageId, pagePostsNextCursor ?? undefined);
+                          setPagePosts(current => [...current, ...result.posts.filter(post => !current.some(item => item.id === post.id))]);
+                          setPagePostsNextCursor(result.nextCursor);
+                        } catch (err) {
+                          setPagePostsError(err instanceof Error ? err.message : "Unable to load more Page posts.");
+                        } finally {
+                          setPagePostsLoading(false);
+                        }
+                      }}
+                      className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                    >
+                      {pagePostsLoading ? "Loading..." : "Load more Page posts"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <label className="block text-sm font-semibold text-slate-700">Primary text<textarea value={primaryText} onChange={e => setPrimaryText(e.target.value)} required={!useExistingPagePost} disabled={useExistingPagePost} rows={3} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Headline<input value={headline} onChange={e => setHeadline(e.target.value)} required={!useExistingPagePost} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Description<input value={description} onChange={e => setDescription(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Image URL<input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} disabled={useExistingPagePost} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <button type="submit" disabled={retryDisabled} aria-disabled={retryDisabled} title={retryDisabled ? "A retry request is already being submitted." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 disabled:text-slate-100 disabled:opacity-100">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
+            <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
+          </form>
+        ) : recovery.failedStep === "Ad" ? (
+          <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Create the Meta Ad</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                The Campaign, Ad Set and Ad Creative are already saved. This step creates only the missing Ad and reuses those saved Meta IDs.
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              <p><strong>Ad name:</strong> Saved campaign Ad name</p>
+              <p className="mt-1">If you already created this Ad manually in Meta Ads Manager, check and link that existing Ad first. This check is read-only and never creates, edits or activates a Meta resource.</p>
+            </div>
+            <button type="button" onClick={() => void reconcileExistingMetaAd()} disabled={saving || reconcilingMetaAd} className="w-full rounded-xl border border-blue-300 bg-white px-5 py-3 text-sm font-bold text-blue-800 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
+              {reconcilingMetaAd ? "Checking Meta Ads Manager…" : "I already created the Ad — Find and link it"}
+            </button>
+            <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+              {saving ? "Creating Meta Ad…" : "Create Ad using existing Creative"}
+            </button>
+            <p className="text-xs text-slate-500">Only the missing Ad is created. The saved Campaign, Ad Set and Creative are reused.</p>
+          </form>
+        ) : recovery.failedStep === "Complete" ? (
+          <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-6">
+            <div>
+              <h2 className="text-lg font-bold text-emerald-800">Meta campaign setup complete</h2>
+              <p className="mt-2 text-sm text-slate-600">The Campaign, Ad Set, Ad Creative and Ad have all been saved successfully. The Meta resources remain PAUSED.</p>
+            </div>
+            <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+          </section>
+        ) : (
+          <section className="rounded-2xl border border-slate-200 bg-white p-6">
+            <h2 className="font-bold text-slate-900">This recovery step needs review</h2>
+            <p className="mt-2 text-sm text-slate-600">The failed resource could not be identified safely. Review the campaign in Ads Manager before attempting another operation.</p>
+          </section>
         )}
-
-        {/* Warning */}
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm font-semibold text-amber-800">Important</p>
-
-          <p className="mt-1 text-xs leading-5 text-amber-700">
-            Retry requests can create live advertising resources. Verify
-            existing provider resources before executing a retry. Do not use the
-            complete campaign creation endpoint to retry an individual step.
-          </p>
-        </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -332,6 +332,175 @@ function upsertMetaCampaignResource(
     metaProvider.deliveryStatus = "PAUSED";
 }
 
+interface MetaAdsExistingAdMatch {
+    id: string;
+    name: string | null;
+    creativeId: string | null;
+    status: string | null;
+    effectiveStatus: string | null;
+}
+
+async function findExistingMetaAdForSavedSetup(
+    context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
+    input: {
+        campaignId: string;
+        adSetId: string;
+        creativeId: string;
+        adName: string;
+    },
+): Promise<MetaAdsExistingAdMatch | null> {
+    const url = new URL(
+        "https://graph.facebook.com/" + context.apiVersion + "/" + input.adSetId + "/ads",
+    );
+    url.searchParams.set(
+        "fields",
+        "id,name,adset_id,campaign_id,creative{id},status,effective_status",
+    );
+    // Meta documents a maximum of 50 non-deleted Ads in one Ad Set.
+    // A 100-item page therefore covers the entire current Ad Set inventory.
+    url.searchParams.set("limit", "100");
+
+    let response: Response;
+    let responseBody: unknown;
+    try {
+        response = await fetch(url, {
+            method: "GET",
+            headers: {
+                Authorization: "Bearer " + context.accessToken,
+                Accept: "application/json",
+            },
+            signal: AbortSignal.timeout(15_000),
+        });
+        responseBody = await response.json().catch(() => null);
+    } catch (error) {
+        throw new MetaAdsCampaignCreationError(
+            "AdSyntra could not verify the existing Ads in Meta Ads Manager. No new Ad was created. " +
+                (error instanceof Error ? error.message : "Meta Ads lookup failed."),
+            502,
+        );
+    }
+
+    if (!response.ok) {
+        throw new MetaAdsCampaignCreationError(
+            "AdSyntra could not verify whether this Ad already exists in Meta Ads Manager. " +
+                "No new Ad was created. Check the Meta connection and Ads read permissions, then retry the check.",
+            response.status >= 400 && response.status < 600 ? response.status : 502,
+            responseBody,
+        );
+    }
+
+    const body = isRecord(responseBody) ? responseBody : {};
+    const rawAds = Array.isArray(body.data) ? body.data : [];
+    const matches: MetaAdsExistingAdMatch[] = [];
+
+    for (const rawAd of rawAds) {
+        if (!isRecord(rawAd) || typeof rawAd.id !== "string" || !/^\d+$/.test(rawAd.id)) {
+            continue;
+        }
+
+        const adSetId = typeof rawAd.adset_id === "string" ? rawAd.adset_id : "";
+        const campaignId = typeof rawAd.campaign_id === "string" ? rawAd.campaign_id : "";
+        if (adSetId && adSetId !== input.adSetId) continue;
+        if (campaignId && campaignId !== input.campaignId) continue;
+
+        const creative = isRecord(rawAd.creative) ? rawAd.creative : {};
+        const creativeId = typeof creative.id === "string" ? creative.id : null;
+        const name = typeof rawAd.name === "string" ? rawAd.name.trim() : "";
+        const sameCreative = Boolean(creativeId && creativeId === input.creativeId);
+        const sameSavedAdName = Boolean(input.adName.trim() && name === input.adName.trim());
+        if (!sameCreative && !sameSavedAdName) continue;
+
+        matches.push({
+            id: rawAd.id,
+            name: name || null,
+            creativeId,
+            status: typeof rawAd.status === "string" ? rawAd.status : null,
+            effectiveStatus: typeof rawAd.effective_status === "string"
+                ? rawAd.effective_status
+                : null,
+        });
+    }
+
+    if (matches.length > 1) {
+        throw new MetaAdsCampaignCreationError(
+            "Meta returned more than one Ad matching this saved Ad Set and Creative/name. " +
+                "AdSyntra did not choose one or create another Ad; review the Ads in Meta Ads Manager.",
+            409,
+            { matchingAdIds: matches.map((item) => item.id) },
+        );
+    }
+
+    return matches[0] ?? null;
+}
+
+async function persistMetaAdReconciliation(
+    campaign: any,
+    clerkUserId: string,
+    ad: MetaAdsExistingAdMatch,
+    previousCreativeId: string,
+): Promise<void> {
+    const metaProvider = campaign?.providers?.metaAds;
+    if (!metaProvider) {
+        throw new MetaAdsCampaignCreationError(
+            "The saved Meta provider configuration is missing.",
+            409,
+        );
+    }
+
+    if (ad.creativeId && /^\d+$/.test(ad.creativeId) && ad.creativeId !== previousCreativeId) {
+        upsertMetaCampaignResource(metaProvider, "creative", ad.creativeId);
+    }
+    upsertMetaCampaignResource(metaProvider, "ad", ad.id);
+
+    const resources = Array.isArray(metaProvider.resources) ? metaProvider.resources : [];
+    const adResource = resources.find((item: unknown) =>
+        isRecord(item) &&
+        normalizeMetaCampaignResourceType(item.resourceType) === "ad" &&
+        String(item.resourceId ?? item.id ?? "") === ad.id,
+    );
+    if (isRecord(adResource)) {
+        adResource.status = "created";
+        adResource.providerStatus = ad.status ?? "UNKNOWN";
+        adResource.deliveryStatus = ad.effectiveStatus ?? ad.status ?? "UNKNOWN";
+        adResource.source = "META_ADS_MANAGER";
+        adResource.reconciledAt = new Date();
+    }
+
+    const configuration = isRecord(metaProvider.configuration)
+        ? metaProvider.configuration
+        : {};
+    metaProvider.configuration = {
+        ...configuration,
+        adManagerReconciliation: {
+            source: "META_ADS_MANAGER",
+            adId: ad.id,
+            adName: ad.name,
+            previousCreativeId,
+            matchedCreativeId: ad.creativeId,
+            providerStatus: ad.status,
+            effectiveStatus: ad.effectiveStatus,
+            reconciledAt: new Date(),
+        },
+    };
+    metaProvider.creationStatus = "created";
+    metaProvider.lastError = null;
+    metaProvider.lastErrorStatusCode = null;
+    metaProvider.lastSyncedAt = new Date();
+    metaProvider.deliveryStatus = ad.effectiveStatus ?? ad.status ?? metaProvider.deliveryStatus ?? "UNKNOWN";
+
+    campaign.markModified("providers.metaAds");
+    await campaign.save();
+
+    try {
+        await finalizeRecoveredAiCampaignDraftProvider(campaign, clerkUserId, "metaAds");
+    } catch (draftError) {
+        console.error(
+            "Failed to finalize the AI campaign draft after reconciling the Meta Ad:",
+            getErrorMessage(draftError),
+        );
+    }
+}
+
 function getMetaCampaignResourceId(
     resources: unknown,
     acceptedType: MetaCampaignResourceType,
@@ -6334,8 +6503,9 @@ router.get(
                 failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
                 !hasCreative && !hasResource("ad") &&
                 (meta.creationStatus !== "creative_retry_in_progress" || staleCreativeRetry);
+            const adDeliveryStatus = String(meta.deliveryStatus ?? "UNKNOWN");
             const humanMessage = failedStep === "Complete"
-                ? "The Meta Campaign, Ad Set, Creative and Ad are all saved. All resources remain PAUSED."
+                ? "The Meta Campaign, Ad Set, Creative and Ad are recorded in AdSyntra. Current Ad delivery status in Meta: " + adDeliveryStatus + ". AdSyntra did not change the Ad's delivery status."
                 : staleCreativeRetry || staleAdSetRetry || staleAdRetry
                     ? "The previous retry appears to have stalled. The already-created Meta resources were preserved. You can retry the missing resource."
                     : failedStep === "Ad Set"
@@ -6353,6 +6523,7 @@ router.get(
                     platformLabel: "Meta Ads",
                     failedStep,
                     status: meta.creationStatus,
+                    deliveryStatus: adDeliveryStatus,
                     message: humanMessage,
                     retryCount,
                     retryLimit: null,
@@ -7987,6 +8158,210 @@ router.post(
 
 
 router.post(
+    "/:campaignId/meta/ad/reconcile",
+    async (req: Request, res: Response) => {
+        let campaign: any = null;
+        let reconciliationClaimed = false;
+        let claimedAt: Date | null = null;
+        let previousStatus = "";
+        let previousError: string | null = null;
+        const releaseReconciliationClaim = async () => {
+            if (!reconciliationClaimed || !campaign || !claimedAt) return;
+            try {
+                await CampaignModel.updateOne(
+                    {
+                        _id: campaign._id,
+                        ownerUserId: campaign.ownerUserId,
+                        "providers.metaAds.creationStatus": "ad_retry_in_progress",
+                        "providers.metaAds.lastSyncedAt": claimedAt,
+                    },
+                    {
+                        $set: {
+                            "providers.metaAds.creationStatus": previousStatus,
+                            "providers.metaAds.lastError": previousError,
+                            "providers.metaAds.lastSyncedAt": new Date(),
+                        },
+                    },
+                ).exec();
+            } catch (releaseError) {
+                console.error("Failed to release Meta Ad reconciliation claim:", getErrorMessage(releaseError));
+            }
+        };
+
+        try {
+            const { userId } = getAuth(req);
+            if (!userId) {
+                return res.status(401).json({ success: false, message: "Authentication required." });
+            }
+
+            const campaignId = String(req.params.campaignId ?? "");
+            const body = isRecord(req.body) ? req.body : {};
+            if (!/^[a-fA-F0-9]{24}$/.test(campaignId)) {
+                return res.status(400).json({ success: false, message: "Invalid application campaign ID." });
+            }
+            if (body.confirm !== true) {
+                return res.status(400).json({ success: false, message: "Confirm the read-only Meta Ad check before continuing." });
+            }
+
+            campaign = await CampaignModel.findOne({ _id: campaignId, ownerUserId: userId });
+            if (!campaign) {
+                return res.status(404).json({ success: false, message: "Campaign was not found." });
+            }
+            const metaProvider = campaign.providers?.metaAds;
+            if (!metaProvider || !campaign.platforms.includes("metaAds")) {
+                return res.status(409).json({ success: false, message: "This campaign has no Meta Ads recovery record." });
+            }
+
+            const resources = Array.isArray(metaProvider.resources) ? metaProvider.resources : [];
+            const findResourceId = (resourceType: string): string | null => {
+                const normalizedType = resourceType.replace(/[\s_-]/g, "").toLowerCase();
+                const found = resources.find((item: unknown) => {
+                    if (!isRecord(item)) return false;
+                    const type = String(item.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase();
+                    const id = item.resourceId ?? item.id;
+                    return type === normalizedType && typeof id === "string" && /^\d+$/.test(id.trim());
+                });
+                if (!isRecord(found)) return null;
+                const id = found.resourceId ?? found.id;
+                return typeof id === "string" ? id.trim() : null;
+            };
+
+            const campaignExternalId = typeof metaProvider.providerCampaignId === "string"
+                ? metaProvider.providerCampaignId.trim()
+                : findResourceId("campaign") ?? "";
+            const adSetId = findResourceId("adset");
+            const creativeId = findResourceId("creative");
+            const existingAdId = findResourceId("ad");
+            if (existingAdId) {
+                return res.status(200).json({
+                    success: true,
+                    matched: true,
+                    adId: existingAdId,
+                    message: "This Meta Ad is already recorded in AdSyntra. No new Ad was created.",
+                });
+            }
+            if (!/^\d+$/.test(campaignExternalId) || !adSetId || !creativeId) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A saved Meta Campaign, Ad Set and Creative are required before Ad reconciliation.",
+                });
+            }
+
+            const activeOperationStatuses = new Set([
+                "ad_retry_in_progress",
+                "adset_retry_in_progress",
+                "creative_retry_in_progress",
+                "meta_creation_in_progress",
+                "meta_resume_in_progress",
+            ]);
+            if (activeOperationStatuses.has(String(metaProvider.creationStatus ?? ""))) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Another Meta resource operation is in progress. Refresh recovery after it finishes, then check for the existing Ad.",
+                });
+            }
+
+            previousStatus = String(metaProvider.creationStatus ?? "partial");
+            previousError = typeof metaProvider.lastError === "string" ? metaProvider.lastError : null;
+            claimedAt = new Date();
+            const claim = await CampaignModel.updateOne(
+                {
+                    _id: campaignId,
+                    ownerUserId: userId,
+                    "providers.metaAds.creationStatus": previousStatus,
+                    "providers.metaAds.lastError": previousError,
+                    "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt ?? null,
+                },
+                {
+                    $set: {
+                        "providers.metaAds.creationStatus": "ad_retry_in_progress",
+                        "providers.metaAds.lastSyncedAt": claimedAt,
+                    },
+                },
+            ).exec();
+            if (claim.matchedCount !== 1) {
+                return res.status(409).json({
+                    success: false,
+                    message: "The Meta campaign changed while reconciliation was starting. Refresh recovery and try again.",
+                });
+            }
+            reconciliationClaimed = true;
+
+            const account = await AdAccountModel.findOne({
+                userId,
+                provider: "metaAds",
+                externalAccountId: metaProvider.accountId,
+                status: "active",
+            }).select("_id externalAccountId").lean();
+            if (!account) {
+                throw new MetaAdsCampaignCreationError(
+                    "The Meta Ad Account is inactive, unavailable, or does not belong to this user.",
+                    403,
+                );
+            }
+
+            const context = await getMetaAdsCreationContext(userId, metaProvider.accountId);
+            const adConfig = isRecord(metaProvider.configuration) && isRecord(metaProvider.configuration.ad)
+                ? metaProvider.configuration.ad
+                : {};
+            const adName = typeof adConfig.name === "string" && adConfig.name.trim()
+                ? adConfig.name.trim()
+                : campaign.name + " - Ad";
+            const existingAd = await findExistingMetaAdForSavedSetup(context, {
+                campaignId: campaignExternalId,
+                adSetId,
+                creativeId,
+                adName,
+            });
+
+            if (!existingAd) {
+                await releaseReconciliationClaim();
+                reconciliationClaimed = false;
+                return res.status(200).json({
+                    success: true,
+                    matched: false,
+                    message: "No Ad matching this saved Ad Set and Creative/name was found in Meta Ads Manager. AdSyntra did not create or change any Meta resource.",
+                });
+            }
+
+            // The external Ad is reused exactly as it exists. Reconciliation
+            // never creates, edits, pauses or activates a Meta resource.
+            metaProvider.creationStatus = "ad_retry_in_progress";
+            metaProvider.lastSyncedAt = claimedAt;
+            await persistMetaAdReconciliation(campaign, userId, existingAd, creativeId);
+            reconciliationClaimed = false;
+
+            return res.status(200).json({
+                success: true,
+                matched: true,
+                reconciled: true,
+                message: "AdSyntra found the existing Ad in Meta Ads Manager and linked it to this campaign. No new Ad was created and its Meta delivery status was not changed.",
+                ad: {
+                    id: existingAd.id,
+                    name: existingAd.name,
+                    status: existingAd.status,
+                    effectiveStatus: existingAd.effectiveStatus,
+                },
+            });
+        } catch (error) {
+            await releaseReconciliationClaim();
+            const message = getErrorMessage(error);
+            const statusCode = error instanceof MetaAdsCampaignCreationError
+                ? error.statusCode
+                : 500;
+            console.error("[META AD RECONCILIATION FAILED]", {
+                campaignId: String(req.params.campaignId ?? ""),
+                message,
+            });
+            return res.status(statusCode).json({
+                success: false,
+                message,
+            });
+        }
+    },
+);
+
+router.post(
     "/:campaignId/meta/ad/retry",
     async (req: Request, res: Response) => {
         let retryClaimed = false;
@@ -8018,11 +8393,6 @@ router.post(
             if (!metaProvider) {
                 return res.status(409).json({ success: false, message: "Meta provider configuration is missing." });
             }
-            const liveCreationBlockReason = getMetaLiveCreationBlockReason(metaProvider.configuration);
-            if (liveCreationBlockReason) {
-                return res.status(403).json({ success: false, message: liveCreationBlockReason });
-            }
-
             const resources = Array.isArray(metaProvider.resources) ? metaProvider.resources : [];
             const findResourceId = (resourceType: string): string | null => {
                 const normalizedType = resourceType.replace(/[\s_-]/g, "").toLowerCase();
@@ -8135,6 +8505,44 @@ router.post(
             }
 
             const context = await getMetaAdsCreationContext(userId, metaProvider.accountId);
+            // Always inspect the existing Ad Set before creating an Ad. This
+            // prevents a manually-created Ads Manager Ad (or a prior request
+            // whose response was lost) from being duplicated by AdSyntra.
+            const existingMetaAd = await findExistingMetaAdForSavedSetup(context, {
+                campaignId: existingCampaignId,
+                adSetId: existingAdSetId,
+                creativeId: existingCreativeId,
+                adName,
+            });
+            if (existingMetaAd) {
+                await persistMetaAdReconciliation(campaign, userId, existingMetaAd, existingCreativeId);
+                return res.status(200).json({
+                    success: true,
+                    reconciled: true,
+                    message: "AdSyntra found the existing Ad in Meta Ads Manager and linked it to this campaign. No new Ad was created and its Meta delivery status was not changed.",
+                    campaign: {
+                        id: campaign._id.toString(),
+                        name: campaign.name,
+                        campaignId: existingCampaignId,
+                    },
+                    provider: {
+                        provider: "metaAds",
+                        accountId: metaProvider.accountId,
+                        creationStatus: metaProvider.creationStatus,
+                        campaignId: existingCampaignId,
+                        adSetId: existingAdSetId,
+                        creativeId: existingMetaAd.creativeId ?? existingCreativeId,
+                        adId: existingMetaAd.id,
+                        deliveryStatus: existingMetaAd.effectiveStatus ?? existingMetaAd.status ?? "UNKNOWN",
+                    },
+                });
+            }
+
+            const liveCreationBlockReason = getMetaLiveCreationBlockReason(metaProvider.configuration);
+            if (liveCreationBlockReason) {
+                return res.status(403).json({ success: false, message: liveCreationBlockReason });
+            }
+
             const retryStartedAt = new Date();
             const retryCount = Number(metaProvider.recoveryRetryCount ?? 0);
             const claim = await CampaignModel.updateOne(

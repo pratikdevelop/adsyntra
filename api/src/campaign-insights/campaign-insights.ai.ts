@@ -126,9 +126,7 @@ export async function generateCampaignInsightNarrative(
 
   if (analysis.findings.length === 0) {
     return {
-      executiveSummary: analysis.coverage.complete
-        ? "No material performance changes met the current evidence and sample thresholds for this reporting period."
-        : "There is not enough complete or comparable reporting data to produce a reliable performance explanation.",
+      executiveSummary: buildDeterministicExecutiveSummary(analysis),
       explanations: [],
       model: "deterministic-no-findings",
       generatedAt: new Date().toISOString(),

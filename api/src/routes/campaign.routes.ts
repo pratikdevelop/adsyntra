@@ -7774,6 +7774,7 @@ router.post(
                 };
             }
 
+            const recoveryRetryCount = Number(metaProvider.recoveryRetryCount ?? 0);
             const retryStartedAt = new Date();
             const creativeRetryClaim = await CampaignModel.updateOne(
                 {

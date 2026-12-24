@@ -1195,12 +1195,22 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
 
   try {
+    // Only surface drafts that still have at least one provider available.
+    // Completed/partial provider work is resumed from the saved campaign, never
+    // from the onboarding draft card. The onboarding run itself is retained
+    // because the first builder handoff still needs its run ID for consumption.
     const run = await OnboardingRunModel.findOne({
       clerkUserId,
       mode: "beginner",
       aiCampaignDraft: { $exists: true, $ne: null },
+      $or: [
+        { "aiCampaignDraftConsumption.providers.googleAds.status": { $exists: false } },
+        { "aiCampaignDraftConsumption.providers.googleAds.status": "AVAILABLE" },
+        { "aiCampaignDraftConsumption.providers.metaAds.status": { $exists: false } },
+        { "aiCampaignDraftConsumption.providers.metaAds.status": "AVAILABLE" },
+      ],
     })
-      .select("_id status currentStep aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration updatedAt")
+      .select("_id status currentStep aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration aiCampaignDraftConsumption updatedAt")
       .sort({ updatedAt: -1 })
       .lean()
       .exec();

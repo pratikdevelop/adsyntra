@@ -1,0 +1,191 @@
+export interface GoogleCampaignBudgetRecommendationOption {
+  budgetAmountMicros: number;
+}
+
+export interface GoogleCampaignBudgetRecommendation {
+  type: string;
+  currentBudgetAmountMicros: number;
+  recommendedBudgetAmountMicros: number;
+  budgetOptions: GoogleCampaignBudgetRecommendationOption[];
+}
+
+export interface GoogleCampaignBudgetContext {
+  resourceName: string | null;
+  period: string | null;
+  amountMicros: number | null;
+  explicitlyShared: boolean | null;
+  referenceCount: number | null;
+}
+
+export interface CampaignBudgetGuidance {
+  status: "recommended" | "withheld";
+  provider: "googleAds" | "metaAds";
+  source: "google_ads_recommendation" | "none";
+  currency: string | null;
+  range: { minDailyAmount: number; maxDailyAmount: number } | null;
+  currentDailyAmount: number | null;
+  recommendedDailyAmount: number | null;
+  recommendationType: string | null;
+  sourceEndpoint: string | null;
+  fetchedAt: string;
+  reason: string;
+  advisoryOnly: true;
+}
+
+const ALLOWED_BUDGET_RECOMMENDATION_TYPES = new Set([
+  "CAMPAIGN_BUDGET",
+  "FORECASTING_CAMPAIGN_BUDGET",
+  "MARGINAL_ROI_CAMPAIGN_BUDGET",
+  "MOVE_UNUSED_BUDGET",
+]);
+
+function positiveFinite(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function buildGoogleCampaignBudgetLookupQuery(campaignId: string): string {
+  if (!/^\d+$/.test(campaignId)) throw new Error("A numeric Google Ads campaign ID is required.");
+  return [
+    "SELECT campaign.campaign_budget, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count, customer.currency_code",
+    "FROM campaign",
+    "WHERE campaign.id = " + campaignId + " AND campaign.status != 'REMOVED'",
+    "LIMIT 1",
+  ].join(" ");
+}
+
+export function buildGoogleCampaignBudgetRecommendationQuery(budgetResourceName: string): string {
+  if (!/^customers\/\d+\/campaignBudgets\/\d+$/.test(budgetResourceName)) {
+    throw new Error("A valid Google Ads campaign budget resource name is required.");
+  }
+  return [
+    "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign_budget, recommendation.dismissed, recommendation.campaign_budget_recommendation.current_budget_amount_micros, recommendation.campaign_budget_recommendation.recommended_budget_amount_micros, recommendation.campaign_budget_recommendation.budget_options.budget_amount_micros",
+    "FROM recommendation",
+    "WHERE recommendation.campaign_budget = '" + budgetResourceName + "' AND recommendation.dismissed = FALSE",
+    "AND recommendation.type IN ('CAMPAIGN_BUDGET', 'FORECASTING_CAMPAIGN_BUDGET', 'MARGINAL_ROI_CAMPAIGN_BUDGET', 'MOVE_UNUSED_BUDGET')",
+  ].join(" ");
+}
+
+export function buildGoogleCampaignBudgetGuidance(input: {
+  budget: GoogleCampaignBudgetContext;
+  currency: string | null;
+  recommendations: GoogleCampaignBudgetRecommendation[];
+  fetchedAt: string;
+}): CampaignBudgetGuidance {
+  const withheld = (reason: string): CampaignBudgetGuidance => ({
+    status: "withheld",
+    provider: "googleAds",
+    source: "none",
+    currency: input.currency,
+    range: null,
+    currentDailyAmount: null,
+    recommendedDailyAmount: null,
+    recommendationType: null,
+    sourceEndpoint: "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)",
+    fetchedAt: input.fetchedAt,
+    reason,
+    advisoryOnly: true,
+  });
+
+  if (!input.currency || !/^[A-Z]{3}$/.test(input.currency.toUpperCase())) {
+    return withheld("The Google Ads account currency is unavailable, so a monetary budget range cannot be displayed safely.");
+  }
+  if (!input.budget.resourceName || !/^customers\/\d+\/campaignBudgets\/\d+$/.test(input.budget.resourceName)) {
+    return withheld("A campaign-specific Google Ads budget resource could not be verified.");
+  }
+  if (input.budget.period !== "DAILY") {
+    return withheld("Only an explicitly identified daily campaign budget is supported for this guidance. Custom-period budgets are not converted.");
+  }
+  if (input.budget.explicitlyShared !== false || input.budget.referenceCount !== 1) {
+    return withheld("The campaign budget is shared or its single-campaign ownership could not be verified. No campaign-only budget range is shown.");
+  }
+
+  const currentBudgetMicros = positiveFinite(input.budget.amountMicros);
+  if (currentBudgetMicros === null) {
+    return withheld("The current provider budget amount is missing or invalid.");
+  }
+  if (input.recommendations.length !== 1) {
+    return withheld(input.recommendations.length === 0
+      ? "Google Ads has not returned an eligible, active campaign-budget recommendation for this campaign."
+      : "Google Ads returned multiple budget recommendations for the same budget. The report withholds an ambiguous range.");
+  }
+
+  const recommendation = input.recommendations[0];
+  if (!ALLOWED_BUDGET_RECOMMENDATION_TYPES.has(recommendation.type)) {
+    return withheld("The provider recommendation type is not supported for campaign budget guidance.");
+  }
+  const recommendedCurrentMicros = positiveFinite(recommendation.currentBudgetAmountMicros);
+  const recommendedMicros = positiveFinite(recommendation.recommendedBudgetAmountMicros);
+  if (
+    recommendedCurrentMicros === null
+    || recommendedMicros === null
+    || Math.abs(recommendedCurrentMicros - currentBudgetMicros) > 1
+    || recommendedMicros <= currentBudgetMicros
+  ) {
+    return withheld("The provider recommendation is missing a valid increase or no longer matches the current campaign budget. Refresh before considering budget guidance.");
+  }
+
+  const options = [...new Set(
+    recommendation.budgetOptions
+      .map((option) => positiveFinite(option.budgetAmountMicros))
+      .filter((value): value is number => value !== null),
+  )].sort((a, b) => a - b);
+  if (options.length < 2 || recommendedMicros < options[0] || recommendedMicros > options[options.length - 1]) {
+    return withheld("Google Ads did not return at least two valid budget options containing its recommended amount. A range cannot be grounded in provider options.");
+  }
+
+  const microsToCurrency = (value: number) => value / 1_000_000;
+  const range = {
+    minDailyAmount: microsToCurrency(options[0]),
+    maxDailyAmount: microsToCurrency(options[options.length - 1]),
+  };
+  const currentDailyAmount = microsToCurrency(currentBudgetMicros);
+  const recommendedDailyAmount = microsToCurrency(recommendedMicros);
+  if (
+    !Number.isFinite(range.minDailyAmount)
+    || !Number.isFinite(range.maxDailyAmount)
+    || range.minDailyAmount <= 0
+    || range.maxDailyAmount <= range.minDailyAmount
+    || !Number.isFinite(currentDailyAmount)
+    || !Number.isFinite(recommendedDailyAmount)
+  ) {
+    return withheld("Google Ads returned a budget range that could not be normalized safely.");
+  }
+
+  return {
+    status: "recommended",
+    provider: "googleAds",
+    source: "google_ads_recommendation",
+    currency: input.currency.toUpperCase(),
+    range,
+    currentDailyAmount,
+    recommendedDailyAmount,
+    recommendationType: recommendation.type,
+    sourceEndpoint: "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)",
+    fetchedAt: input.fetchedAt,
+    reason: "This daily budget range comes from active Google Ads campaign-budget recommendation options. It is advisory only and has not changed the campaign budget.",
+    advisoryOnly: true,
+  };
+}
+
+export function buildWithheldCampaignBudgetGuidance(
+  provider: "googleAds" | "metaAds",
+  currency: string | null,
+  fetchedAt: string,
+  reason: string,
+): CampaignBudgetGuidance {
+  return {
+    status: "withheld",
+    provider,
+    source: "none",
+    currency,
+    range: null,
+    currentDailyAmount: null,
+    recommendedDailyAmount: null,
+    recommendationType: null,
+    sourceEndpoint: null,
+    fetchedAt,
+    reason,
+    advisoryOnly: true,
+  };
+}

@@ -4,6 +4,7 @@ import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
+import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insights.metrics.js";
 import { analyzeCampaignPerformance, type CampaignInsightMetrics, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
@@ -24,27 +25,6 @@ function stringValue(value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const result = String(value).trim();
   return result || null;
-}
-function numberOrNull(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const result = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(result) ? result : null;
-}
-function sumField(rows: JsonRecord[], key: string): number | null {
-  if (!rows.length) return null;
-  let total = 0;
-  let found = false;
-  for (const row of rows) {
-    const value = numberOrNull(asRecord(row.metrics)[key] ?? row[key]);
-    if (value === null) continue;
-    total += value;
-    found = true;
-  }
-  return found ? total : null;
-}
-function ratio(numerator: number | null, denominator: number | null, multiplier = 1): number | null {
-  if (numerator === null || denominator === null || denominator <= 0) return null;
-  return Math.round((numerator / denominator * multiplier) * 100) / 100;
 }
 function validDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -88,79 +68,6 @@ async function getSelectedAccount(userId: string, provider: CampaignInsightProvi
     throw new CampaignInsightsRouteError(`Select an active ${provider === "googleAds" ? "Google Ads" : "Meta Ads"} account first.`, 409);
   }
   return account;
-}
-function emptyMetrics(): CampaignInsightMetrics {
-  return {
-    spend: null, impressions: null, reach: null, frequency: null,
-    clicks: null, linkClicks: null, ctr: null, cpm: null, cpc: null,
-    conversions: null, conversionValue: null, cpa: null, roas: null,
-  };
-}
-function buildMetrics(
-  rows: JsonRecord[],
-  provider: CampaignInsightProvider,
-  aggregate: JsonRecord | null = null,
-): CampaignInsightMetrics {
-  if (!rows.length) return emptyMetrics();
-  let spend: number | null;
-  let impressions: number | null;
-  let reach: number | null = null;
-  let frequency: number | null = null;
-  let clicks: number | null;
-  let linkClicks: number | null = null;
-  let conversions: number | null;
-  let conversionValue: number | null;
-  if (provider === "googleAds") {
-    const micros = sumField(rows, "costMicros");
-    spend = micros === null ? null : micros / 1_000_000;
-    impressions = sumField(rows, "impressions");
-    clicks = sumField(rows, "clicks");
-    conversions = sumField(rows, "conversions");
-    conversionValue = sumField(rows, "conversionsValue");
-  } else {
-    spend = sumField(rows, "spend");
-    impressions = sumField(rows, "impressions");
-    reach = numberOrNull(aggregate?.reach);
-    frequency = numberOrNull(aggregate?.frequency);
-    clicks = sumField(rows, "clicks");
-    linkClicks = sumField(rows, "inline_link_clicks");
-    conversions = sumMetaActions(rows, "actions");
-    conversionValue = sumMetaActions(rows, "action_values");
-  }
-  return {
-    spend,
-    impressions,
-    reach,
-    frequency,
-    clicks,
-    linkClicks,
-    ctr: ratio(clicks, impressions, 100),
-    cpm: ratio(spend, impressions, 1_000),
-    cpc: ratio(spend, clicks),
-    conversions,
-    conversionValue,
-    cpa: ratio(spend, conversions),
-    roas: ratio(conversionValue, spend),
-  };
-}
-const META_CONVERSION_ACTION = /(^|[._])(purchase|lead(?:_grouped)?|complete_registration|contact|submit_application|subscribe|schedule|start_trial)([._]|$)/i;
-function sumMetaActions(rows: JsonRecord[], key: string): number | null {
-  if (!rows.length) return null;
-  let total = 0;
-  let found = false;
-  for (const row of rows) {
-    const actions = Array.isArray(row[key]) ? row[key] as unknown[] : [];
-    for (const item of actions) {
-      const action = asRecord(item);
-      const type = stringValue(action.action_type) ?? "";
-      if (!META_CONVERSION_ACTION.test(type)) continue;
-      const value = numberOrNull(action.value);
-      if (value === null) continue;
-      total += value;
-      found = true;
-    }
-  }
-  return found ? total : null;
 }
 async function fetchGoogleRows(
   context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
@@ -381,7 +288,7 @@ async function loadSnapshot(
     campaignId,
     campaignName,
     objective: stringValue(campaign.objective ?? campaign.advertisingChannelType),
-    metrics: buildMetrics(rows, provider, aggregate),
+    metrics: buildCampaignInsightMetrics(rows, provider, aggregate),
     period: {
       ...range,
       timezone,

@@ -42,6 +42,23 @@ test("AI narrative validator accepts explanations tied to every deterministic fi
   assert.equal(result.explanations[0]?.findingId, finding.id);
 });
 
+test("AI-supplied executive summary is replaced with deterministic evidence text", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "Sales increased by 500% and this ad is guaranteed to convert.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "The measured click-through rate is lower than the comparison period.",
+      uncertainty: "The metrics do not identify the cause of the change.",
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.notEqual(result.executiveSummary, "Sales increased by 500% and this ad is guaranteed to convert.");
+  assert.ok(result.executiveSummary.includes(finding.title));
+  assert.ok(!result.executiveSummary.includes("500%"));
+});
+
 test("AI narrative validator rejects invented, missing, duplicate or unbounded finding references", () => {
   const finding = analysis.findings[0]!;
   const base = {

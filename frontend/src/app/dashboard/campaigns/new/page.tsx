@@ -122,6 +122,7 @@ import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefi
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
+import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
   CampaignStarterTemplate,
   CampaignTemplateProvider,
@@ -19900,6 +19901,18 @@ function CampaignBuilder({
                 </div>
 
                 {googleCampaignType === "SEARCH" && (
+                  <div className="mt-5">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      businessName={pmaxBusinessName || campaignName}
+                      finalUrl={googleSearchFinalUrl}
+                      headlines={googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
+                    />
+                  </div>
+                )}
+
+                {googleCampaignType === "SEARCH" && (
                   <div className="mt-5 space-y-4">
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -20963,6 +20976,29 @@ function CampaignBuilder({
                   >
                     Open Asset Library
                   </button>
+                </div>
+                <div className="mt-5">
+                  <ProviderAdPreview
+                    provider="metaAds"
+                    pageName={selectedMetaPage?.name || "Facebook Page"}
+                    primaryText={metaPrimaryText}
+                    headline={metaAdHeadline}
+                    description={metaAdDescription}
+                    callToAction={metaCallToAction}
+                    destinationUrl={
+                      metaDestinationType === "WEBSITE"
+                        ? (metaDestinationUrl || websiteUrl)
+                        : (websiteUrl || "")
+                    }
+                    imageUrl={
+                      (metaCreativeImageAssetId
+                        ? assetLibraryPreviewUrls[metaCreativeImageAssetId]
+                        : "") ||
+                      metaCreativeImageUrl ||
+                      selectedMetaPrivateImageAsset?.contentUrl ||
+                      undefined
+                    }
+                  />
                 </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>

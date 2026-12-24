@@ -68,7 +68,7 @@ interface Recommendation {
 interface EntityPerformanceRow {
   id: string;
   name: string;
-  level: "adSet" | "ad";
+  level: "adSet" | "ad" | "assetGroup";
   metrics: Metrics;
   previousMetrics: Metrics;
   changes: Partial<Record<keyof Metrics, number | null>>;
@@ -97,8 +97,10 @@ interface HierarchyAnalysis {
   rankingLabel: string;
   adSets: EntityPerformanceRow[];
   ads: EntityPerformanceRow[];
+  assetGroups: EntityPerformanceRow[];
   bestAdSet: EntityPerformanceRow | null;
   bestAd: EntityPerformanceRow | null;
+  bestAssetGroup: EntityPerformanceRow | null;
   recommendations: EntityRecommendation[];
   limitations: string[];
 }
@@ -412,6 +414,16 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 </Box>
                 {renderEntityRows(adSetLabel + " performance", adSetLabel, hierarchy.adSets)}
                 {renderEntityRows("Individual ad performance", "Ads", hierarchy.ads)}
+                {provider === "googleAds" && hierarchy.assetGroups.length > 0 && (
+                  <>
+                    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, mt: 1.5 }}>
+                      <Typography variant="caption" color="text.secondary">Top Performance Max asset group</Typography>
+                      <Typography variant="subtitle1" fontWeight={800}>{hierarchy.bestAssetGroup?.name ?? "Not enough data"}</Typography>
+                      <Typography variant="body2" color="text.secondary">{hierarchy.bestAssetGroup ? hierarchy.rankingLabel + ": " + metricValue(hierarchy.rankingMetric, hierarchy.bestAssetGroup.metrics, currency) : "No asset group has a measurable result for this period."}</Typography>
+                    </Box>
+                    {renderEntityRows("Performance Max asset groups", "Asset groups", hierarchy.assetGroups)}
+                  </>
+                )}
                 {hierarchy.limitations.length > 0 && (
                   <Alert severity="info" sx={{ mt: 1.5 }}>
                     <Typography variant="subtitle2" fontWeight={800}>Ad-level reporting notes</Typography>
@@ -465,7 +477,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                     {hierarchy.recommendations.map((item) => (
                       <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                          <Chip size="small" label={item.level === "ad" ? "Ad" : provider === "googleAds" ? "Ad group" : "Ad set"} variant="outlined" />
+                          <Chip size="small" label={item.level === "assetGroup" ? "Asset group" : item.level === "ad" ? "Ad" : provider === "googleAds" ? "Ad group" : "Ad set"} variant="outlined" />
                           <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
                           <Chip size="small" label={item.priority} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
                           <Chip size="small" variant="outlined" label={item.confidence} />

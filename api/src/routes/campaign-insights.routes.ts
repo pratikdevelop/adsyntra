@@ -500,14 +500,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
   });
   return { ...analysis, hierarchy };
 }
-  const account = await getSelectedAccount(userId, provider);
-  const prior = previousRange(range);
-  const [current, previous] = await Promise.all([
-    loadSnapshot(userId, provider, campaignId, account, range),
-    loadSnapshot(userId, provider, campaignId, account, prior),
-  ]);
-  return analyzeCampaignPerformance(current, previous);
-}
+
 function parseProvider(value: string): CampaignInsightProvider {
   if (value === "googleAds" || value === "metaAds") return value;
   throw new CampaignInsightsRouteError("provider must be googleAds or metaAds.");

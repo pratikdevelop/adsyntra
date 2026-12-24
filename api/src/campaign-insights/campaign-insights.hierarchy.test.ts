@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildCampaignHierarchyAnalysis } from "./campaign-insights.hierarchy.js";
+import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
+
+function campaignMetrics(overrides: Record<string, number | null> = {}) {
+  return {
+    ...buildCampaignInsightMetrics([
+      { spend: "100", impressions: "10000", clicks: "500", inline_link_clicks: "420", actions: [{ action_type: "purchase", value: "10" }], action_values: [{ action_type: "purchase", value: "800" }] },
+    ], "metaAds", { reach: "7000", frequency: "1.4" }),
+    ...overrides,
+  };
+}
+
+test("ranks the best Meta ad and ad set by ROAS when conversion value is available", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: campaignMetrics(),
+    currentAdSetRows: [
+      { adset_id: "set-1", adset_name: "Prospecting", spend: "50", impressions: "5000", reach: "4000", frequency: "1.2", clicks: "200", inline_link_clicks: "160", actions: [{ action_type: "purchase", value: "5" }], action_values: [{ action_type: "purchase", value: "500" }] },
+      { adset_id: "set-2", adset_name: "Retargeting", spend: "50", impressions: "5000", reach: "3000", frequency: "1.6", clicks: "300", inline_link_clicks: "260", actions: [{ action_type: "purchase", value: "5" }], action_values: [{ action_type: "purchase", value: "300" }] },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adset_id: "set-1", adset_name: "Prospecting", ad_id: "ad-1", ad_name: "Product video", spend: "50", impressions: "5000", reach: "4000", frequency: "1.2", clicks: "200", inline_link_clicks: "160", actions: [{ action_type: "purchase", value: "5" }], action_values: [{ action_type: "purchase", value: "500" }] },
+      { adset_id: "set-2", adset_name: "Retargeting", ad_id: "ad-2", ad_name: "Static product", spend: "50", impressions: "5000", reach: "3000", frequency: "1.6", clicks: "300", inline_link_clicks: "260", actions: [{ action_type: "purchase", value: "5" }], action_values: [{ action_type: "purchase", value: "300" }] },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+  assert.equal(result.rankingMetric, "roas");
+  assert.equal(result.bestAdSet?.id, "set-1");
+  assert.equal(result.bestAd?.id, "ad-1");
+  assert.equal(result.bestAd?.rank, 1);
+});
+
+test("creates evidence-based creative and efficiency recommendations for weak entities", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [
+      { adGroup: { id: "group-1", name: "Weak group" }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adGroup: { id: "group-1", name: "Weak group" }, adGroupAd: { ad: { id: "ad-1", name: "Weak ad" } }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+  assert.ok(result.recommendations.some((item) => item.category === "creative" && item.metric === "ctr"));
+  assert.ok(result.recommendations.some((item) => item.category === "efficiency" && item.metric === "cpa"));
+  assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
+});
+
+test("keeps rankings visible but withholds recommendations for partial provider data", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "metaAds",
+    objective: "TRAFFIC",
+    campaignMetrics: campaignMetrics({ conversions: 0, conversionValue: 0, roas: 0 }),
+    currentAdSetRows: [
+      { adset_id: "set-1", adset_name: "Traffic", spend: "25", impressions: "3000", reach: "2500", frequency: "1.2", clicks: "100", inline_link_clicks: "80" },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adset_id: "set-1", ad_id: "ad-1", ad_name: "Creative", spend: "25", impressions: "3000", reach: "2500", frequency: "1.2", clicks: "100", inline_link_clicks: "80" },
+    ],
+    previousAdRows: [],
+    currentPartial: true,
+    previousPartial: false,
+  });
+  assert.equal(result.rankingMetric, "linkClicks");
+  assert.equal(result.bestAd?.id, "ad-1");
+  assert.equal(result.recommendations.length, 0);
+  assert.match(result.limitations.join(" "), /partial/);
+});

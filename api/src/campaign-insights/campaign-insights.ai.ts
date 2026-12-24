@@ -76,7 +76,7 @@ function boundedText(value: unknown, maxLength: number): string | null {
 }
 
 function numericValues(value: string): number[] {
-  return (value.match(/\\b\\d+(?:\\.\\d+)?%?x?\\b/g) ?? [])
+  return (value.match(/\b\d+(?:\.\d+)?%?x?\b/g) ?? [])
     .map((token) => Number(token.replace(/[x%]$/i, "")))
     .filter((number) => Number.isFinite(number));
 }
@@ -85,7 +85,7 @@ function safeFindingExplanation(
   explanation: string,
   finding: CampaignInsightAnalysis["findings"][number],
 ): boolean {
-  const causalClaim = /\\b(because|caused by|due to|driven by|resulted from|proves|guarantees|will increase|will improve)\\b/i.test(explanation);
+  const causalClaim = /\b(because|caused by|due to|driven by|resulted from|proves|guarantees|will increase|will improve)\b/i.test(explanation);
   if (causalClaim) return false;
   const allowedNumbers = new Set([
     ...numericValues(finding.title),

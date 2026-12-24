@@ -1111,6 +1111,7 @@ export default function CampaignDetailPage() {
   const metrics = campaign ? asRecord(campaign.source.metrics ?? campaign.metrics) : {};
   const budget = campaign ? getBudget(campaign) : { amount: null, period: null };
   const totalAdsLoaded = Object.values(adsByGroup).reduce((total, rows) => total + rows.length, 0);
+  const hasLoadedAds = Object.values(adsLoaded).some(Boolean);
   const totalAssetsLoaded = groups.reduce((total, group) => {
     const assetGroupId = stringValue(group.id);
     return total + (assetGroupId ? (assetsByGroup[`googleAds:pmax:${assetGroupId}`]?.length ?? 0) : 0);
@@ -1335,7 +1336,19 @@ export default function CampaignDetailPage() {
               end={
                 <Stack sx={{ flexWrap: "wrap" }} direction="row" spacing={1} useFlexGap>
                   <Chip size="small" label={`${groups.length} ${provider === "googleAds" ? (isPerformanceMax ? "asset groups" : "ad groups") : "ad sets"}`} variant="outlined" />
-                  <Chip size="small" label={isPerformanceMax ? `${totalAssetsLoaded} assets loaded` : `${totalAdsLoaded} ads loaded`} variant="outlined" />
+                  <Chip
+                    size="small"
+                    label={
+                      isPerformanceMax
+                        ? `${totalAssetsLoaded} assets loaded`
+                        : groups.length === 0
+                          ? "No ad groups"
+                          : hasLoadedAds
+                            ? `${totalAdsLoaded} ads loaded`
+                            : "Expand a group to load ads"
+                    }
+                    variant="outlined"
+                  />
                 </Stack>
               }
             />

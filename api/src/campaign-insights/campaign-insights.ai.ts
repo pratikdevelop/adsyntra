@@ -77,7 +77,7 @@ function boundedText(value: unknown, maxLength: number): string | null {
 
 export function validateCampaignInsightNarrative(
   value: unknown,
-  analysis: CampaignInsightAnalysis,
+  analysis: EnrichedCampaignInsightAnalysis,
 ): Omit<CampaignInsightNarrative, "model" | "generatedAt"> | null {
   if (!isRecord(value)) return null;
   const executiveSummary = boundedText(value.executiveSummary, 700);
@@ -113,7 +113,7 @@ export function validateCampaignInsightNarrative(
   return {
     // Never expose a free-form AI summary as a statement of provider fact.
     // Compose the summary from deterministic findings and validated row rankings.
-    executiveSummary: buildDeterministicExecutiveSummary(analysis as EnrichedCampaignInsightAnalysis),
+    executiveSummary: buildDeterministicExecutiveSummary(analysis),
     explanations,
   };
 }
@@ -124,8 +124,7 @@ export async function generateCampaignInsightNarrative(
 ): Promise<CampaignInsightNarrative> {
   if (!options.userId.trim()) throw new Error("Authenticated user ID is required for campaign insight analysis.");
 
-  const hasHierarchyData = Boolean(analysis.hierarchy && (analysis.hierarchy.adSets.length > 0 || analysis.hierarchy.ads.length > 0 || analysis.hierarchy.assetGroups.length > 0));
-  if (analysis.findings.length === 0 && !hasHierarchyData) {
+  if (analysis.findings.length === 0) {
     return {
       executiveSummary: analysis.coverage.complete
         ? "No material performance changes met the current evidence and sample thresholds for this reporting period."

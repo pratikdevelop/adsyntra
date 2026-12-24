@@ -892,6 +892,12 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     },
     hierarchy,
     segments,
+    budgetGuidance: {
+      status: "withheld" as const,
+      range: null,
+      advisoryOnly: true as const,
+      reason: "No account-level historical budget trend or verified provider-native budget-limited recommendation is loaded in this report. A budget range would be speculative, so no amount is suggested.",
+    },
   };
 }
 

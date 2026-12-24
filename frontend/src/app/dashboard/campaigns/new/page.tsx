@@ -5704,7 +5704,6 @@ function CampaignBuilder({
     if (
       metaUseExistingPagePost &&
       (
-        templateMetaLaunchEnabled ||
         metaCreativeFormat !== "SINGLE_IMAGE" ||
         metaDestinationType !== "WEBSITE"
       )
@@ -5715,7 +5714,7 @@ function CampaignBuilder({
       setMetaPagePostsNextCursor(null);
       setMetaPagePostsError("");
     }
-  }, [metaUseExistingPagePost, templateMetaLaunchEnabled, metaCreativeFormat, metaDestinationType]);
+  }, [metaUseExistingPagePost, metaCreativeFormat, metaDestinationType]);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -8565,10 +8564,6 @@ function CampaignBuilder({
           setError("The initial Meta Catalog Dynamic Product Ad workflow requires Automatic placements.");
           return false;
         }
-      }
-      if (templateMetaLaunchEnabled && metaUseExistingPagePost) {
-        setError("Template Meta launch creates a new Single Image Ad Creative. Turn off existing Page-post mode and use the template copy and image.");
-        return false;
       }
       if (!metaUseExistingPagePost && (!metaPrimaryText.trim() || !metaAdHeadline.trim())) {
         setError("Enter the Meta ad primary text and headline.");
@@ -21291,7 +21286,7 @@ function CampaignBuilder({
                       <input
                         type="checkbox"
                         checked={metaUseExistingPagePost}
-                        disabled={templateMetaLaunchEnabled || !metaPageId || metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE"}
+                        disabled={!metaPageId || metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE"}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setMetaUseExistingPagePost(checked);
@@ -21307,9 +21302,7 @@ function CampaignBuilder({
                       <span>Use an existing published Facebook Page post as the ad creative</span>
                     </label>
                     <p className="mt-2 text-xs leading-5 text-slate-600">
-                      {templateMetaLaunchEnabled
-                        ? "Template launch creates a new Single Image Ad Creative from the template's copy and selected image. Existing Page-post mode is unavailable for this launch path."
-                        : "Select one of the posts published by this Page. Meta will use the post's existing copy, media and link. This option is currently available for Single Image + Website creatives."}
+                      Select one of the posts published by this Page. Meta will use the post's existing copy, media and link instead of the template-generated copy and image. This option is currently available for Single Image + Website creatives.
                     </p>
                     {metaUseExistingPagePost && (
                       <div className="mt-3 space-y-2">

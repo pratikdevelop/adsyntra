@@ -2353,6 +2353,9 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
         "adSets[0].targeting.audienceThemes",
       ].includes(fieldPath));
     if (shouldRefreshAccountResources) {
+      if (!savedBlueprint) {
+        throw new ProviderDraftFieldUpdateError("The saved AI campaign blueprint is missing. Reload the campaign draft before refreshing account resources.", 409);
+      }
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
       updatedProviderDraft = await enrichSelectedAccountDraft(
         clerkUserId,
@@ -2365,7 +2368,7 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
           providerData: selectedAccount.providerData as Record<string, unknown> | undefined,
         },
         updatedProviderDraft,
-        savedBlueprint ?? (() => { throw new ProviderDraftFieldUpdateError("The saved AI campaign blueprint is missing.", 409); })(),
+        savedBlueprint,
         run.selectedProviders ?? [provider],
         profile as BusinessProfile | null,
       );

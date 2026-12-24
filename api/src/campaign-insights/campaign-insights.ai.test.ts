@@ -83,7 +83,7 @@ test("AI explanations with invented numbers, causal claims or mismatched currenc
     executiveSummary: "The measured cost per conversion changed in the selected period.",
     explanations: [{
       findingId: finding.id,
-      explanation: "The campaign CPA is $50 and the measured rate changed.",
+      explanation: "CTR is 4.5% and the reported rate was $4.5.",
       uncertainty: "The metrics do not identify the cause of the change.",
     }],
   }, analysis);

@@ -55,8 +55,8 @@ interface BuildInput {
   previousAdSetRows: JsonRecord[];
   currentAdRows: JsonRecord[];
   previousAdRows: JsonRecord[];
-  currentAssetGroupRows: JsonRecord[];
-  previousAssetGroupRows: JsonRecord[];
+  currentAssetGroupRows?: JsonRecord[];
+  previousAssetGroupRows?: JsonRecord[];
   currentPartial: boolean;
   previousPartial: boolean;
   limitations?: string[];
@@ -105,6 +105,7 @@ function identity(row: JsonRecord, provider: CampaignInsightProvider, level: Ent
         ?? textValue(readPath(row, ["adGroup", "name"])),
     };
   }
+  if (level === "assetGroup") return { id: null, name: null };
   return level === "adSet"
     ? { id: textValue(row.adset_id), name: textValue(row.adset_name) }
     : { id: textValue(row.ad_id), name: textValue(row.ad_name) };
@@ -361,7 +362,7 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   const rankingMetric = selectRankingMetric(input.provider, input.objective, input.campaignMetrics);
   const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric);
   const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric);
-  const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows, input.previousAssetGroupRows, rankingMetric);
+  const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows ?? [], input.previousAssetGroupRows ?? [], rankingMetric);
   const limitations = [...(input.limitations ?? [])];
 
   if (input.currentPartial || input.previousPartial) {
@@ -370,8 +371,10 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   if (adSets.length === 0) limitations.push("No ad group / ad set performance rows were returned for this campaign and reporting period.");
   if (ads.length === 0) limitations.push("No individual ad performance rows were returned for this campaign and reporting period.");
   if (assetGroups.length === 0 && input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) limitations.push("No Google Performance Max asset-group performance rows were returned for this campaign and reporting period.");
-  if (input.provider === "googleAds" && /PERFORMANCE_MAX|DEMAND_GEN|APP|VIDEO/.test((input.objective ?? "").toUpperCase())) {
-    limitations.push("This Google campaign type may use asset-group or asset reporting rather than the standard ad-group/ad hierarchy; this report does not rank asset groups.");
+  if (input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) {
+    limitations.push("Performance Max asset groups are ranked separately above; individual asset-level performance and creative asset ratings are not included in this report.");
+  } else if (input.provider === "googleAds" && /DEMAND_GEN|APP|VIDEO/.test((input.objective ?? "").toUpperCase())) {
+    limitations.push("This Google campaign type can use additional asset-level reporting; the current report focuses on available ad-group and ad metrics and does not rank every underlying asset.");
   }
 
   const partial = input.currentPartial || input.previousPartial;

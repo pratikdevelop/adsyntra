@@ -32,8 +32,28 @@ test("uses Google provider budget options as a currency-normalized advisory dail
     currency: "INR",
     recommendations: [recommendation],
     fetchedAt,
+    scope: {
+      accountId: "1234567890",
+      campaignId: "456",
+      reportingPeriod: {
+        since: "2026-12-01",
+        until: "2026-12-07",
+        timezone: "Asia/Kolkata",
+        currency: "INR",
+      },
+    },
   });
   assert.equal(result.status, "recommended");
+  assert.equal(result.state, "suggested");
+  assert.equal(result.accountId, "1234567890");
+  assert.equal(result.campaignId, "456");
+  assert.equal(result.reportingPeriod?.timezone, "Asia/Kolkata");
+  assert.equal(result.freshness, "fresh");
+  assert.equal(result.sampleSufficiency, "sufficient");
+  assert.equal(result.confidence, "provider_native");
+  assert.equal(result.evidence.optionCount, 3);
+  assert.equal(result.proposedAction.type, "review_campaign");
+  assert.equal(result.limitations.length >= 1, true);
   assert.deepEqual(result.range, { minDailyAmount: 15, maxDailyAmount: 25 });
   assert.equal(result.currentDailyAmount, 10);
   assert.equal(result.recommendedDailyAmount, 20);
@@ -50,6 +70,8 @@ test("withholds provider budget guidance for shared or ambiguous campaign budget
     fetchedAt,
   });
   assert.equal(shared.status, "withheld");
+  assert.equal(shared.state, "withheld");
+  assert.equal(shared.sampleSufficiency, "inconclusive");
   assert.match(shared.reason, /shared/);
 
   const unknownOwnership = buildGoogleCampaignBudgetGuidance({

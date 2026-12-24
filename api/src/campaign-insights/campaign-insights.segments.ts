@@ -129,7 +129,6 @@ function percentChange(current: number | null, previous: number | null): number 
 }
 
 function aggregateSourceRows(
-  provider: CampaignInsightProvider,
   sources: CampaignInsightSegmentSource[],
 ): Map<string, { dimension: string; label: string; rows: JsonRecord[] }> {
   const groups = new Map<string, { dimension: string; label: string; rows: JsonRecord[] }>();
@@ -151,8 +150,8 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     currentSources, previousSources,
   } = input;
   const metric = rankingMetric(provider, campaignMetrics);
-  const currentGroups = aggregateSourceRows(provider, currentSources);
-  const previousGroups = aggregateSourceRows(provider, previousSources);
+  const currentGroups = aggregateSourceRows(currentSources);
+  const previousGroups = aggregateSourceRows(previousSources);
   const ids = new Set([...currentGroups.keys(), ...previousGroups.keys()]);
   const rows: CampaignInsightSegmentRow[] = [];
 
@@ -172,11 +171,14 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 
     const impressions = current.impressions;
     const clicks = provider === "metaAds" && current.linkClicks !== null ? current.linkClicks : current.clicks;
-    const sampleStatus = impressions === null || clicks === null
-      ? "unknown"
-      : impressions >= 1_000 && clicks >= 30
-        ? "sufficient"
-        : "low";
+    const conversionRank = metric === "conversions" || metric === "roas";
+    const sampleStatus = conversionRank
+      ? current.conversions === null ? "unknown" : current.conversions >= 5 ? "sufficient" : "low"
+      : impressions === null || clicks === null
+        ? "unknown"
+        : impressions >= 1_000 && clicks >= 30
+          ? "sufficient"
+          : "low";
 
     rows.push({
       id,

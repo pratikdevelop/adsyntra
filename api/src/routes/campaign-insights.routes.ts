@@ -5,6 +5,7 @@ import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-c
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insights.metrics.js";
+import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
@@ -330,7 +331,175 @@ async function loadSnapshot(
     ],
   };
 }
+
+async function fetchGoogleEntityRows(
+  context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
+  campaignId: string,
+  range: DateRange,
+  level: "adSet" | "ad",
+): Promise<{ rows: JsonRecord[]; partial: boolean }> {
+  const resource = level === "adSet" ? "ad_group" : "ad_group_ad";
+  const entityFields = level === "adSet"
+    ? "ad_group.id, ad_group.name, ad_group.status"
+    : "ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.name, ad_group_ad.status";
+  const statusFilter = level === "adSet"
+    ? "ad_group.status != 'REMOVED'"
+    : "ad_group.status != 'REMOVED' AND ad_group_ad.status != 'REMOVED'";
+  const query = [
+    "SELECT campaign.id, " + entityFields + ", segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value",
+    "FROM " + resource,
+    "WHERE campaign.id = " + campaignId + " AND segments.date BETWEEN '" + range.since + "' AND '" + range.until + "' AND " + statusFilter,
+    "ORDER BY metrics.impressions DESC",
+  ].join(" ");
+  const rows: JsonRecord[] = [];
+  let pageToken: string | undefined;
+  let pages = 0;
+  do {
+    const response = await fetch(
+      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
+        body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    const payload = asRecord(await response.json().catch(() => ({})));
+    if (!response.ok) {
+      throw new Error(stringValue(asRecord(payload.error).message) ?? "Google Ads " + level + " performance request failed.");
+    }
+    if (Array.isArray(payload.results)) rows.push(...payload.results.map(asRecord));
+    pageToken = stringValue(payload.nextPageToken) ?? undefined;
+    pages += 1;
+  } while (pageToken && pages < 5);
+  return { rows, partial: Boolean(pageToken) };
+}
+
+async function fetchMetaEntityRows(
+  context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
+  campaignId: string,
+  range: DateRange,
+  level: "adSet" | "ad",
+): Promise<{ rows: JsonRecord[]; partial: boolean }> {
+  const fields = level === "adSet"
+    ? "campaign_id,adset_id,adset_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values"
+    : "campaign_id,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values";
+  const rows: JsonRecord[] = [];
+  let after: string | undefined;
+  let pages = 0;
+  do {
+    const url = new URL("https://graph.facebook.com/" + context.apiVersion + "/" + campaignId + "/insights");
+    url.searchParams.set("level", level === "adSet" ? "adset" : "ad");
+    url.searchParams.set("fields", fields);
+    url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
+    url.searchParams.set("use_account_attribution_setting", "true");
+    url.searchParams.set("action_report_time", "conversion");
+    url.searchParams.set("limit", "200");
+    if (after) url.searchParams.set("after", after);
+    const response = await fetch(url, {
+      headers: { Authorization: "Bearer " + context.accessToken, Accept: "application/json" },
+      signal: AbortSignal.timeout(30_000),
+    });
+    const payload = asRecord(await response.json().catch(() => ({})));
+    if (!response.ok || payload.error) {
+      throw new Error(stringValue(asRecord(payload.error).message) ?? "Meta " + level + " performance request failed.");
+    }
+    if (Array.isArray(payload.data)) rows.push(...payload.data.map(asRecord));
+    const paging = asRecord(payload.paging);
+    const cursors = asRecord(paging.cursors);
+    after = stringValue(paging.next) ? stringValue(cursors.after) ?? undefined : undefined;
+    if (stringValue(paging.next) && !after) {
+      return { rows, partial: true };
+    }
+    pages += 1;
+  } while (after && pages < 5);
+  return { rows, partial: Boolean(after) };
+}
+
+async function loadHierarchyRows(
+  userId: string,
+  provider: CampaignInsightProvider,
+  campaignId: string,
+  account: Awaited<ReturnType<typeof getSelectedAccount>>,
+  range: DateRange,
+): Promise<{
+  adSets: JsonRecord[];
+  ads: JsonRecord[];
+  partial: boolean;
+  limitations: string[];
+}> {
+  const limitations: string[] = [];
+  let adSets: JsonRecord[] = [];
+  let ads: JsonRecord[] = [];
+  let partial = false;
+  if (provider === "googleAds") {
+    const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    const [adSetResult, adResult] = await Promise.allSettled([
+      fetchGoogleEntityRows(context, campaignId, range, "adSet"),
+      fetchGoogleEntityRows(context, campaignId, range, "ad"),
+    ]);
+    if (adSetResult.status === "fulfilled") {
+      adSets = adSetResult.value.rows;
+      partial ||= adSetResult.value.partial;
+    } else {
+      partial = true;
+      limitations.push("Google Ads ad-group data is unavailable: " + (adSetResult.reason instanceof Error ? adSetResult.reason.message : "provider request failed."));
+    }
+    if (adResult.status === "fulfilled") {
+      ads = adResult.value.rows;
+      partial ||= adResult.value.partial;
+    } else {
+      partial = true;
+      limitations.push("Google Ads individual-ad data is unavailable: " + (adResult.reason instanceof Error ? adResult.reason.message : "provider request failed."));
+    }
+  } else {
+    const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
+    const [adSetResult, adResult] = await Promise.allSettled([
+      fetchMetaEntityRows(context, campaignId, range, "adSet"),
+      fetchMetaEntityRows(context, campaignId, range, "ad"),
+    ]);
+    if (adSetResult.status === "fulfilled") {
+      adSets = adSetResult.value.rows;
+      partial ||= adSetResult.value.partial;
+    } else {
+      partial = true;
+      limitations.push("Meta ad-set data is unavailable: " + (adSetResult.reason instanceof Error ? adSetResult.reason.message : "provider request failed."));
+    }
+    if (adResult.status === "fulfilled") {
+      ads = adResult.value.rows;
+      partial ||= adResult.value.partial;
+    } else {
+      partial = true;
+      limitations.push("Meta individual-ad data is unavailable: " + (adResult.reason instanceof Error ? adResult.reason.message : "provider request failed."));
+    }
+  }
+  return { adSets, ads, partial, limitations };
+}
+
 async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange) {
+  const account = await getSelectedAccount(userId, provider);
+  const prior = previousRange(range);
+  const [current, previous, currentHierarchy, previousHierarchy] = await Promise.all([
+    loadSnapshot(userId, provider, campaignId, account, range),
+    loadSnapshot(userId, provider, campaignId, account, prior),
+    loadHierarchyRows(userId, provider, campaignId, account, range),
+    loadHierarchyRows(userId, provider, campaignId, account, prior),
+  ]);
+  const analysis = analyzeCampaignPerformance(current, previous);
+  const hierarchy = buildCampaignHierarchyAnalysis({
+    provider,
+    objective: current.objective,
+    campaignMetrics: current.metrics,
+    currentAdSetRows: currentHierarchy.adSets,
+    previousAdSetRows: previousHierarchy.adSets,
+    currentAdRows: currentHierarchy.ads,
+    previousAdRows: previousHierarchy.ads,
+    currentPartial: current.partial || currentHierarchy.partial,
+    previousPartial: previous.partial || previousHierarchy.partial,
+    limitations: [...currentHierarchy.limitations, ...previousHierarchy.limitations],
+  });
+  return { ...analysis, hierarchy };
+}
   const account = await getSelectedAccount(userId, provider);
   const prior = previousRange(range);
   const [current, previous] = await Promise.all([

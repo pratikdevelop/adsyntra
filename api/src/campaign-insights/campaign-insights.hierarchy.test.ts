@@ -100,6 +100,24 @@ test("flags a potential scaling candidate only when entity ROAS and conversion v
   assert.ok(result.recommendations.some((item) => item.title === "Potential scaling candidate"));
   assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
 });
+test("does not claim zero conversions when the provider omits the conversion metric", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: campaignMetrics(),
+    currentAdSetRows: [
+      { adset_id: "set-1", adset_name: "Unknown conversion data", spend: "30", impressions: "3000", reach: "2500", frequency: "1.2", clicks: "100", inline_link_clicks: "80" },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adset_id: "set-1", ad_id: "ad-1", ad_name: "Unknown conversion ad", spend: "30", impressions: "3000", reach: "2500", frequency: "1.2", clicks: "100", inline_link_clicks: "80" },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+  assert.equal(result.recommendations.some((item) => item.title === "Spend and clicks without recorded conversions"), false);
+});
 test("keeps rankings visible but withholds recommendations for partial provider data", () => {
   const result = buildCampaignHierarchyAnalysis({
     provider: "metaAds",

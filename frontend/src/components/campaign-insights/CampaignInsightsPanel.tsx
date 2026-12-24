@@ -13,6 +13,8 @@ import {
   Divider,
   MenuItem,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from "@mui/material";
@@ -203,9 +205,23 @@ interface Report {
   segments?: SegmentAnalysis;
   budgetGuidance?: BudgetGuidance;
 }
+interface EvidenceReference { id: string; label: string; detail: string; source: string; }
+interface DeepAnalysis {
+  overallAssessment: string;
+  keyDrivers: Array<{ title: string; interpretation: string; direction: "positive" | "negative" | "mixed" | "neutral"; confidence: "moderate" | "low"; evidence: EvidenceReference[] }>;
+  hypotheses: Array<{ title: string; hypothesis: string; alternativeExplanations: string[]; verificationSteps: string[]; confidence: "moderate" | "low"; evidence: EvidenceReference[] }>;
+  researchPlan: Array<{ area: string; whyItMatters: string; nextDataToCollect: string; sourceKey: string; sourceLabel: string; sourceUrl: string | null; status: "already_in_report" | "partially_available" | "not_collected" | "not_applicable" }>;
+}
+interface AiRecommendation {
+  id: string; category: string; title: string; rationale: string; priority: "high" | "medium" | "low";
+  actionSteps: string[]; expectedOutcome: string; validationPlan: string[]; prerequisites: string[];
+  risk: "high" | "medium" | "low"; confidence: "moderate" | "low"; evidence: EvidenceReference[]; advisoryOnly: true;
+}
 interface Narrative {
   executiveSummary: string;
   explanations: Array<{ findingId: string; explanation: string; uncertainty: string }>;
+  deepAnalysis?: DeepAnalysis;
+  recommendations?: AiRecommendation[];
   model: string;
   generatedAt: string;
 }
@@ -692,6 +708,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const [customUntil, setCustomUntil] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [narrative, setNarrative] = useState<Narrative | null>(null);
+  const [activeReportTab, setActiveReportTab] = useState<"analysis" | "recommendations">("analysis");
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -828,6 +845,12 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   };
 
   const hierarchy = report?.hierarchy;
+  const segmentOutliers = report?.segments ? Object.values(report.segments).flatMap((segment) => segment.outliers ?? []) : [];
+  const recommendationCount = (narrative?.recommendations?.length ?? 0)
+    + (report?.recommendations.length ?? 0)
+    + (hierarchy?.recommendations.length ?? 0)
+    + segmentOutliers.length
+    + (report?.budgetGuidance ? 1 : 0);
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
   const googleHasNoDelivery = provider === "googleAds"
     && report?.current.metrics.spend === 0
@@ -1034,6 +1057,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
               {isDemoMode ? "Sample data generated locally" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()}`} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
             </Typography>
+
+            <Tabs
+              value={activeReportTab}
+              onChange={(_, nextValue: "analysis" | "recommendations") => setActiveReportTab(nextValue)}
+              variant="scrollable"
+              allowScrollButtonsMobile
+              sx={{ mt: 1, borderBottom: 1, borderColor: "divider" }}
+            >
+              <Tab value="analysis" label="Performance analysis" />
+              <Tab value="recommendations" label={recommendationCount > 0 ? "Recommendations (" + recommendationCount + ")" : "Recommendations"} />
+            </Tabs>
+            {activeReportTab === "analysis" && (
+              <>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 1.25 }}>
               {metrics.map((metric) => (
                 <Box key={metric.key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>
@@ -1109,98 +1145,12 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 {renderSegmentBreakdown("Audience breakdown (age and gender)", report.segments.audience)}
                 {renderSegmentBreakdown("Device breakdown", report.segments.device)}
                 {renderSegmentBreakdown("Keyword breakdown", report.segments.keyword)}
-                <Divider sx={{ my: 1.5 }} />
-                <Typography variant="subtitle2" fontWeight={800}>Deterministic segment outliers</Typography>
-                {Object.values(report.segments).flatMap((segment) => segment.outliers ?? []).length === 0 ? (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                    No segment-level outlier met the complete-data and metric-specific sample thresholds for this reporting window.
-                  </Typography>
-                ) : (
-                  <Stack spacing={1} sx={{ mt: 1 }}>
-                    {Object.values(report.segments).flatMap((segment) => segment.outliers ?? []).map((outlier) => (
-                      <Box key={outlier.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25 }}>
-                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                          <Chip size="small" variant="outlined" label={outlier.dimension} />
-                          <Typography variant="subtitle2" fontWeight={800}>{outlier.title}</Typography>
-                          <Chip size="small" label={outlier.priority} color={outlier.priority === "high" ? "warning" : "default"} />
-                          <Chip size="small" variant="outlined" label="Sample sufficient" />
-                        </Stack>
-                        <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>{outlier.segmentLabel}</Typography>
-                        <Typography variant="body2" sx={{ mt: 0.5 }}>{outlier.rationale}</Typography>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                          Evidence: {outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)}
-                          {" · "}Campaign average {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}
-                          {" · "}{(outlier.deviationPercent > 0 ? "+" : "") + formatNumber(outlier.deviationPercent) + "% vs campaign average"}
-                        </Typography>
-                        <Typography variant="body2" sx={{ mt: 0.75 }}>
-                          <strong>Suggested review:</strong> {outlier.proposedAction.description}
-                        </Typography>
-                        {outlier.limitations.map((limitation) => (
-                          <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>
-                        ))}
-                      </Box>
-                    ))}
-                  </Stack>
-                )}
                 <Alert severity="info" sx={{ mt: 1.5 }}>
                   <Typography variant="body2">
                     Low-sample, unsupported or missing segments remain inconclusive. Google keyword rows refer to targeted keywords, not the actual search terms people typed; Meta Insights does not provide a standard keyword-performance breakdown. Google Search placement coverage is reported as network performance. Search-term mining remains in PRA-58.
                   </Typography>
                 </Alert>
               </>
-            )}
-
-            {report.budgetGuidance && (
-              <Alert severity="info" sx={{ mt: 2 }}>
-                <Typography variant="subtitle2" fontWeight={800}>
-                  {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range
-                    ? "Provider-native daily budget range"
-                    : "Budget guidance withheld"}
-                </Typography>
-                {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
-                  <>
-                    <Typography variant="body2">
-                      Google Ads returned a daily budget option range of {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)}
-                      {" – "}{formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)}.
-                    </Typography>
-                    <Typography variant="body2" sx={{ mt: 0.5 }}>
-                      Current daily budget: {formatMoney(report.budgetGuidance.currentDailyAmount ?? null, report.budgetGuidance.currency ?? currency)}
-                      {" · "}Provider recommended amount: {formatMoney(report.budgetGuidance.recommendedDailyAmount ?? null, report.budgetGuidance.currency ?? currency)}
-                    </Typography>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap", mt: 1 }}>
-                      <Chip size="small" color="info" variant="outlined" label="Suggested only" />
-                      <Typography variant="caption" color="text.secondary">
-                        Google Ads recommendation type: {report.budgetGuidance.recommendationType ?? "Provider recommendation"}
-                      </Typography>
-                    </Stack>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                      Reporting window: {report.current.period.since}–{report.current.period.until}
-                      {" · "}Report freshness: {report.current.period.freshness}
-                      {report.budgetGuidance.fetchedAt ? " · Budget data fetched " + new Date(report.budgetGuidance.fetchedAt).toLocaleString() : ""}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                      Source: {report.budgetGuidance.sourceEndpoint ?? "Google Ads recommendation data"}. Google's underlying forecast sample and confidence score are not exposed here; verify the recommendation in Google Ads before acting.
-                    </Typography>
-                    <Typography variant="body2" sx={{ mt: 0.75 }}>
-                      Proposed next step: {report.budgetGuidance.proposedAction?.description ?? "Review the provider recommendation in Google Ads. This report does not apply or prefill a budget change."}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                      Evidence sufficiency: {report.budgetGuidance.sampleSufficiency ?? "provider returned"}
-                      {" · "}Confidence: {report.budgetGuidance.confidence === "provider_native" ? "provider-native (no AdSyntra confidence score)" : report.budgetGuidance.confidence ?? "not scored"}
-                      {" · "}Freshness: {report.budgetGuidance.freshness ?? "unknown"}
-                      {report.budgetGuidance.evidence ? " · " + report.budgetGuidance.evidence.optionCount + " provider budget options" : ""}
-                    </Typography>
-                    {(report.budgetGuidance.limitations ?? []).map((limitation) => (
-                      <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>
-                    ))}
-                  </>
-                ) : (
-                  <Typography variant="body2">{report.budgetGuidance.reason}</Typography>
-                )}
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                  Advisory only. No live budget is changed or prefilled by this report.
-                </Typography>
-              </Alert>
             )}
 
             {report.coverage.reasons.length > 0 && (
@@ -1238,75 +1188,167 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               </Stack>
             )}
 
-            {hierarchy && (
+
+            {narrative && (
               <>
-                <Divider sx={{ my: 2 }} />
-                <Typography variant="subtitle1" fontWeight={800}>Ad and {provider === "googleAds" ? "ad-group" : "ad-set"} improvement recommendations</Typography>
-                {hierarchy.recommendations.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                    No entity-level recommendation met the current evidence thresholds. This can occur when conversion volume is low or provider data is incomplete.
-                  </Typography>
-                ) : (
-                  <Stack spacing={1.25} sx={{ mt: 1 }}>
-                    {hierarchy.recommendations.map((item) => (
-                      <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                <Alert severity="info" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
+                  <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "PRA-17 simulation analysis" : "AI-assisted performance analysis"}</Typography>
+                  <Typography variant="body2">{narrative.executiveSummary}</Typography>
+                </Alert>
+                {narrative.deepAnalysis && (
+                  <>
+                    <Divider sx={{ my: 2 }} />
+                    <Typography variant="subtitle1" fontWeight={800}>Deeper diagnostic analysis</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>The AI connects campaign trends, entity performance, segment comparisons and available provider evidence. Possible causes are hypotheses, not confirmed facts.</Typography>
+                    <Typography variant="body2" sx={{ mt: 1 }}>{narrative.deepAnalysis.overallAssessment}</Typography>
+                    {narrative.deepAnalysis.keyDrivers.map((driver, index) => (
+                      <Box key={driver.title + index} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25, mt: 1 }}>
                         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                          <Chip size="small" label={item.level === "assetGroup" ? "Asset group" : item.level === "ad" ? "Ad" : provider === "googleAds" ? "Ad group" : "Ad set"} variant="outlined" />
-                          <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
-                          <Chip size="small" label={item.priority} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
-                          <Chip size="small" variant="outlined" label={item.confidence} />
-                          <Chip size="small" color="info" variant="outlined" label="Suggested only" />
-                          <Chip size="small" variant="outlined" label={item.sampleSufficiency === "sufficient" ? "Sample sufficient" : "Inconclusive sample"} />
+                          <Typography variant="subtitle2" fontWeight={800}>{driver.title}</Typography>
+                          <Chip size="small" variant="outlined" label={driver.direction} />
+                          <Chip size="small" variant="outlined" label={driver.confidence + " confidence"} />
                         </Stack>
-                        <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>{item.entityName}</Typography>
-                        <Typography variant="body2" sx={{ mt: 0.5 }}>{item.rationale}</Typography>
-                        <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Recommended next step:</strong> {item.proposedAction.description}</Typography>
-                        {item.evidence[0] && (
-                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                            Evidence: {item.metric} {formatMetricAmount(item.metric, item.evidence[0].currentValue, currency)}
-                            {item.evidence[0].comparisonValue !== null ? ` · comparison ${formatMetricAmount(item.metric, item.evidence[0].comparisonValue, currency)}` : ""}
-                            {item.evidence[0].changePercent !== null ? ` · ${formatChange(item.evidence[0].changePercent)}` : ""}
-                          </Typography>
-                        )}
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                          Source: {item.sourceEndpoint ?? "Provider entity report"} · {item.reportingPeriod ? `${item.reportingPeriod.since}–${item.reportingPeriod.until}` : "Period unavailable"} · Freshness: {item.freshness}
-                        </Typography>
-                        {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                        <Typography variant="body2" sx={{ mt: 0.75 }}>{driver.interpretation}</Typography>
+                        {driver.evidence.map((item) => <Typography key={item.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{item.label}: {item.detail} · {item.source}</Typography>)}
                       </Box>
                     ))}
-                  </Stack>
+                    {narrative.deepAnalysis.hypotheses.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 2 }}>Possible explanations to verify</Typography>
+                        {narrative.deepAnalysis.hypotheses.map((item, index) => (
+                          <Box key={item.title + index} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25, mt: 1 }}>
+                            <Typography variant="subtitle2" fontWeight={800}>{item.title} · {item.confidence} confidence hypothesis</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.hypothesis}</Typography>
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Alternative explanations: {item.alternativeExplanations.join(" · ")}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>How to verify:</strong> {item.verificationSteps.join(" · ")}</Typography>
+                            {item.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {evidence.label} — {evidence.detail}</Typography>)}
+                          </Box>
+                        ))}
+                      </>
+                    )}
+                    {narrative.deepAnalysis.researchPlan.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800} sx={{ mt: 2 }}>Additional research needed</Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>These are data sources to collect next, not research that has already been completed.</Typography>
+                        {narrative.deepAnalysis.researchPlan.map((item) => (
+                          <Box key={item.sourceKey} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25, mt: 1 }}>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Typography variant="subtitle2" fontWeight={800}>{item.area}</Typography>
+                              <Chip size="small" variant="outlined" label={item.status.replace(/_/g, " ")} />
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.whyItMatters}</Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Next data to collect: {item.nextDataToCollect}</Typography>
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                              {item.sourceUrl ? <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceLabel}</a> : item.sourceLabel}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </>
+                    )}
+                  </>
                 )}
               </>
             )}
-
-            {narrative && (
-              <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                  <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "PRA-17 demo analysis result" : "Evidence-backed report summary"}</Typography>
-                  <Chip size="small" variant="outlined" label={narrative.model === "deterministic-no-findings" ? "No qualifying findings · AI call skipped" : `AI model: ${narrative.model}`} />
-                </Stack>
-                <Typography variant="body2">{narrative.executiveSummary}</Typography>
-              </Alert>
+              </>
             )}
-
-            <Divider sx={{ my: 2 }} />
-            <Typography variant="subtitle1" fontWeight={800}>Optimization recommendations</Typography>
-            {report.recommendations.length === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>No actionable recommendation is supported by the current evidence. Recommendations will not be generated from incomplete or low-volume comparisons.</Typography>
-            ) : (
-              <Stack spacing={1.25} sx={{ mt: 1 }}>
-                {report.recommendations.map((recommendation) => (
-                  <Box key={recommendation.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                      <Typography variant="subtitle2" fontWeight={800}>{recommendation.title}</Typography>
-                      <Chip size="small" label={recommendation.priority} />
-                      <Chip size="small" color="info" variant="outlined" label="Suggestion only" />
-                    </Stack>
-                    <Typography variant="body2" sx={{ mt: 0.75 }}>{recommendation.rationale}</Typography>
-                    <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {recommendation.proposedAction.description}</Typography>
-                    {recommendation.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
-                  </Box>
-                ))}
+            {activeReportTab === "recommendations" && (
+              <Stack spacing={2} sx={{ pt: 2 }}>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={800}>Recommendations and next actions</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    Suggestions are advisory. Nothing is applied to Google Ads or Meta automatically.
+                    {isDemoMode ? " Demo recommendations are illustrative and scenario-only, not live account advice." : ""}
+                  </Typography>
+                </Box>
+                {recommendationCount === 0 ? (
+                  <Alert severity="info">No actionable recommendation is supported by the current evidence. Review additional research needed before deciding what to investigate next.</Alert>
+                ) : (
+                  <>
+                    {narrative?.recommendations && narrative.recommendations.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800}>AI-generated recommendations</Typography>
+                        {narrative.recommendations.map((recommendation) => (
+                          <Box key={recommendation.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Typography variant="subtitle2" fontWeight={800}>{recommendation.title}</Typography>
+                              <Chip size="small" variant="outlined" label={recommendation.category.replace(/_/g, " ")} />
+                              <Chip size="small" label={recommendation.priority} />
+                              <Chip size="small" variant="outlined" label={recommendation.confidence + " confidence"} />
+                              <Chip size="small" variant="outlined" label={"Risk: " + recommendation.risk} />
+                              <Chip size="small" color="info" variant="outlined" label="Advisory only" />
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{recommendation.rationale}</Typography>
+                            <Typography variant="body2" fontWeight={700} sx={{ mt: 1 }}>Recommended action plan</Typography>
+                            <Stack component="ol" spacing={0.5} sx={{ pl: 2.5, mt: 0.5, mb: 0 }}>
+                              {recommendation.actionSteps.map((step, index) => <li key={index}><Typography variant="body2">{step}</Typography></li>)}
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 1 }}><strong>Expected outcome:</strong> {recommendation.expectedOutcome}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>How to validate:</strong> {recommendation.validationPlan.join(" · ")}</Typography>
+                            {recommendation.prerequisites.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}><strong>Prerequisites:</strong> {recommendation.prerequisites.join(" · ")}</Typography>}
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Evidence references</Typography>
+                            {recommendation.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{evidence.label}: {evidence.detail} · {evidence.source}</Typography>)}
+                          </Box>
+                        ))}
+                      </>
+                    )}
+                    {report.recommendations.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800}>Campaign-level recommendations</Typography>
+                        {report.recommendations.map((item) => (
+                          <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                            <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {item.proposedAction.description}</Typography>
+                            {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                          </Box>
+                        ))}
+                      </>
+                    )}
+                    {hierarchy && hierarchy.recommendations.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800}>Ad and {provider === "googleAds" ? "ad-group" : "ad-set"} recommendations</Typography>
+                        {hierarchy.recommendations.map((item) => (
+                          <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                            <Typography variant="subtitle2" fontWeight={800}>{item.entityName}: {item.title}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Next step:</strong> {item.proposedAction.description}</Typography>
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {item.metric} {formatMetricAmount(item.metric, item.currentValue, currency)}</Typography>
+                            {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                          </Box>
+                        ))}
+                      </>
+                    )}
+                    {segmentOutliers.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800}>Segment-level opportunities and outliers</Typography>
+                        {segmentOutliers.map((outlier) => (
+                          <Box key={outlier.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25 }}>
+                            <Typography variant="subtitle2" fontWeight={800}>{outlier.segmentLabel}: {outlier.title}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{outlier.rationale}</Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {outlier.proposedAction.description}</Typography>
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)} vs campaign {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}</Typography>
+                            {outlier.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                          </Box>
+                        ))}
+                      </>
+                    )}
+                    {report.budgetGuidance && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800}>Provider budget guidance</Typography>
+                        <Alert severity="info">
+                          <Typography variant="subtitle2" fontWeight={800}>{report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? "Provider-native daily budget range" : "Budget guidance withheld"}</Typography>
+                          {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
+                            <Typography variant="body2">
+                              Google Ads returned {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)} – {formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)} per day.
+                            </Typography>
+                          ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Advisory only. No live budget is changed or prefilled.</Typography>
+                          {(report.budgetGuidance.limitations ?? []).map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block">{limitation}</Typography>)}
+                        </Alert>
+                      </>
+                    )}
+                  </>
+                )}
               </Stack>
             )}
           </>

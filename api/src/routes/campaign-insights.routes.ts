@@ -3,7 +3,7 @@ import { getAuth } from "@clerk/express";
 import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
-import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
+import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insights.metrics.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
@@ -1137,7 +1137,14 @@ router.post("/demo/analyze", async (req: Request, res: Response) => {
       currentMetrics,
       previousMetrics,
     });
-    if (analysis.findings.length > 0) await enforceCampaignInsightAiQuota(userId);
+    analysis.coverage = {
+      complete: false,
+      reasons: [...new Set([
+        ...analysis.coverage.reasons,
+        "Synthetic customer-simulation inputs only; no provider account or API was queried.",
+      ])],
+    };
+    if (hasCampaignInsightAiEvidence(analysis)) await enforceCampaignInsightAiQuota(userId);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,
@@ -1189,7 +1196,7 @@ router.post("/:provider/:campaignId/analyze", async (req: Request, res: Response
     const account = await getSelectedAccount(userId, provider);
     const range = getRequestedRange(req, stringValue(account.timezone));
     const analysis = await buildReport(userId, provider, campaignId, range, account);
-    if (analysis.findings.length > 0) await enforceCampaignInsightAiQuota(userId);
+    if (hasCampaignInsightAiEvidence(analysis)) await enforceCampaignInsightAiQuota(userId);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,

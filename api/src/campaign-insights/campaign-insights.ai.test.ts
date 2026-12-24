@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildCampaignInsightEvidenceCatalog,
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
 import {
@@ -161,4 +162,169 @@ test("AI narrative validator rejects invented, missing, duplicate or unbounded f
   assert.equal(validateCampaignInsightNarrative({ ...base, explanations: [] }, analysis), null);
   assert.equal(validateCampaignInsightNarrative({ ...base, explanations: [base.explanations[0], base.explanations[0]] }, analysis), null);
   assert.equal(validateCampaignInsightNarrative({ ...base, executiveSummary: "x".repeat(701) }, analysis), null);
+});
+
+
+test("deep analysis evidence catalog exposes campaign, entity and finding evidence references", () => {
+  const catalog = buildCampaignInsightEvidenceCatalog({
+    ...analysis,
+    hierarchy: {
+      rankingMetric: "roas",
+      rankingLabel: "ROAS",
+      adSets: [{
+        id: "ad-group-1",
+        name: "Brand intent",
+        level: "adSet",
+        metrics: snapshot().metrics,
+        previousMetrics: snapshot().metrics,
+        changes: {},
+        rank: 1,
+        isBest: true,
+      }],
+      ads: [],
+      assetGroups: [],
+      bestAdSet: null,
+      bestAd: null,
+      bestAssetGroup: null,
+      recommendations: [],
+      limitations: [],
+    },
+  });
+  assert.ok(catalog.some((item) => item.id === "campaign:ctr"));
+  assert.ok(catalog.some((item) => item.id === "entity:adSet:ad-group-1:roas"));
+  assert.ok(catalog.some((item) => item.id.startsWith("finding:")));
+  assert.ok(catalog.every((item) => item.id && item.source));
+});
+
+test("AI recommendations with invented evidence references are discarded", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report shows a measured change that should be investigated.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [{
+      id: "invented-rec",
+      category: "creative",
+      title: "Review the delivered creative",
+      rationale: "The report shows a meaningful change in the click-through rate.",
+      priority: "medium",
+      actionSteps: ["Compare the delivered creative variants for the current and previous periods."],
+      expectedOutcome: "A review can identify which messages should be tested next.",
+      validationPlan: ["Compare the next test period using the same reporting settings."],
+      prerequisites: [],
+      risk: "low",
+      confidence: "low",
+      evidenceRefs: ["not-a-real-evidence-id"],
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.recommendations.length, 0);
+});
+
+test("AI budget recommendations require a verified provider-native budget reference", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report shows a measured change that should be investigated.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [{
+      id: "budget-rec",
+      category: "budget",
+      title: "Review campaign budget options",
+      rationale: "The current report alone is not enough to propose a budget amount.",
+      priority: "low",
+      actionSteps: ["Check whether the provider returned a native recommendation for this campaign budget."],
+      expectedOutcome: "A verified provider response can clarify whether a budget review is available.",
+      validationPlan: ["Confirm any amount in the advertising provider before taking action."],
+      prerequisites: ["A provider-native campaign budget recommendation must be returned."],
+      risk: "low",
+      confidence: "low",
+      evidenceRefs: ["campaign:spend"],
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.recommendations.length, 0);
+});
+
+test("research plans cannot cite provider-specific sources for a different provider", () => {
+  const current = snapshot({ provider: "metaAds", accountId: "meta-1", campaignId: "meta-campaign" });
+  const previous = snapshot({
+    provider: "metaAds",
+    accountId: "meta-1",
+    campaignId: "meta-campaign",
+    period: period("2026-12-01", "2026-12-07"),
+  });
+  const metaAnalysis = analyzeCampaignPerformance(current, previous);
+  const finding = metaAnalysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured Meta campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report shows a measured change that needs further context.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [{
+        area: "Change history",
+        whyItMatters: "Campaign changes can be relevant context for performance movements.",
+        nextDataToCollect: "Collect the provider change-history record for the reporting period.",
+        sourceKey: "google_change_history",
+      }],
+    },
+    recommendations: [],
+  }, metaAnalysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.researchPlan.length, 0);
+});
+
+test("AI-generated numeric claims must be present in cited evidence", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "CTR improved by 87% and the campaign should be scaled.",
+      keyDrivers: [{
+        title: "CTR movement",
+        interpretation: "The reported rate changed during the comparison period.",
+        direction: "negative",
+        confidence: "low",
+        evidenceRefs: ["finding:" + finding.id],
+      }],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.overallAssessment.includes("87%"), false);
 });

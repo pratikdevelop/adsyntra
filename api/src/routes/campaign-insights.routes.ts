@@ -18,6 +18,7 @@ import {
   buildGoogleCampaignBudgetLookupQuery,
   buildGoogleCampaignBudgetRecommendationQuery,
   buildWithheldCampaignBudgetGuidance,
+  type GoogleCampaignBudgetContext,
   type GoogleCampaignBudgetRecommendation,
 } from "../campaign-insights/campaign-insights.budget.js";
 

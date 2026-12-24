@@ -7038,18 +7038,6 @@ router.post(
                 ? metaProvider.resources
                 : [];
 
-            // A second request must not overlap a currently running Creative retry.
-            // The active attempt clears lastError when it claims this state, so stale
-            // errors from an earlier attempt cannot be mistaken for its current result.
-            if (metaProvider.creationStatus === "creative_retry_in_progress") {
-                return res.status(409).json({
-                    success: false,
-                    errorCode: "META_CREATIVE_RETRY_ALREADY_IN_PROGRESS",
-                    message: "A Meta Creative retry is already in progress. Refresh the campaign recovery status before starting another retry.",
-                    creationStatus: metaProvider.creationStatus,
-                });
-            }
-
             const hasStoredResourceType = (acceptedTypes: string[]): boolean =>
                 resources.some((item: unknown) => {
                     if (!isRecord(item)) return false;
@@ -7059,11 +7047,59 @@ router.post(
                     return acceptedTypes.includes(type);
                 });
             const lastCreativeRetryError = String(metaProvider.lastError ?? "");
-            const knownPreflightCreativeFailure =
-                metaProvider.creationStatus === "needs_attention" &&
+            const isKnownPreProviderReferenceError =
                 /cannot access ['"]?existingpostid['"]? before initialization/i.test(lastCreativeRetryError) &&
                 !hasStoredResourceType(["creative"]) &&
                 !hasStoredResourceType(["ad"]);
+
+            // Recover only the old stuck state produced by the known local
+            // ReferenceError. New attempts clear lastError and refresh lastSyncedAt
+            // atomically when they claim the retry, so a current retry is never
+            // mistaken for this stale pre-provider failure.
+            if (
+                metaProvider.creationStatus === "creative_retry_in_progress" &&
+                isKnownPreProviderReferenceError
+            ) {
+                const lastSyncMillis = metaProvider.lastSyncedAt
+                    ? new Date(metaProvider.lastSyncedAt).getTime()
+                    : Number.NaN;
+                const staleRetry = Number.isFinite(lastSyncMillis) &&
+                    Date.now() - lastSyncMillis >= 2 * 60 * 1000;
+
+                if (staleRetry) {
+                    const recovered = await CampaignModel.updateOne(
+                        {
+                            _id: campaignId,
+                            ownerUserId: userId,
+                            "providers.metaAds.creationStatus": "creative_retry_in_progress",
+                            "providers.metaAds.lastError": metaProvider.lastError,
+                            "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt,
+                        },
+                        {
+                            $set: {
+                                "providers.metaAds.creationStatus": "needs_attention",
+                            },
+                        },
+                    ).exec();
+
+                    if (recovered.matchedCount === 1) {
+                        metaProvider.creationStatus = "needs_attention";
+                    }
+                }
+            }
+
+            if (metaProvider.creationStatus === "creative_retry_in_progress") {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_CREATIVE_RETRY_ALREADY_IN_PROGRESS",
+                    message: "A Meta Creative retry is already in progress. Refresh the campaign recovery status before starting another retry.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
+
+            const knownPreflightCreativeFailure =
+                metaProvider.creationStatus === "needs_attention" &&
+                isKnownPreProviderReferenceError;
             const retryablePartialCreativeFailure =
                 metaProvider.creationStatus === "partial" &&
                 (!lastCreativeRetryError || /during\s+creative/i.test(lastCreativeRetryError));

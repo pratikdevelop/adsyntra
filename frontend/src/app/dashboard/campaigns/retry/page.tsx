@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@clerk/nextjs";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
@@ -102,12 +102,9 @@ export default function CampaignRetryPage() {
   const [destinationUrl, setDestinationUrl] = useState("");
   const [callToAction, setCallToAction] = useState("");
 
-  const retryRemaining = useMemo(
-    () => Math.max(0, (recovery?.retryLimit ?? 10) - (recovery?.retryCount ?? 0)),
-    [recovery],
-  );
-  // Global safety hold: keep every recovery retry disabled until verification is explicitly completed.
-  const retryDisabled = saving || !recovery?.retryAllowed;
+  // The page never disables retries based on retry count or API eligibility flags.
+  // The API still serializes in-flight attempts and prevents duplicate resources.
+  const retryDisabled = saving;
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("campaignId")?.trim() ?? "";
@@ -189,7 +186,7 @@ export default function CampaignRetryPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!recovery || !campaignId || !recovery.retryAllowed) return;
+    if (!recovery || !campaignId || saving) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -347,10 +344,10 @@ export default function CampaignRetryPage() {
               <button type="button" onClick={() => setShowAdvanced(value => !value)} className="text-sm font-semibold text-slate-700">{showAdvanced ? "Hide" : "Show"} advanced targeting settings</button>
               {showAdvanced && <div className="mt-3"><p className="mb-2 text-xs text-slate-500">Edit the saved Meta targeting object only if required. The existing campaign itself will not be recreated.</p><textarea value={targetingText} onChange={e => setTargetingText(e.target.value)} rows={9} spellCheck={false} className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs text-green-200" /></div>}
             </div>
-            <button type="submit" disabled={saving || !recovery.retryAllowed} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
               {saving ? "Retrying Ad Set…" : "Save settings & retry Ad Set"}
             </button>
-            {!recovery.retryAllowed ? <p role="status" className="text-sm font-semibold text-amber-800">This Ad Set is not currently safe to retry automatically. Review the campaign in Ads Manager before continuing.</p> : <p className="text-xs text-slate-500">Retry count is not capped while the update review is in progress. Retries can create live Meta resources.</p>}
+            <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
           </form>
         ) : recovery.failedStep === "Ad Creative" ? (
           <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
@@ -444,7 +441,7 @@ export default function CampaignRetryPage() {
             <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} disabled={useExistingPagePost} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <button type="submit" disabled={retryDisabled} aria-disabled={retryDisabled} title={retryDisabled ? "Retry is disabled until the campaign recovery safety checks pass." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 disabled:text-slate-100 disabled:opacity-100">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
-            {!recovery.retryAllowed ? <p role="status" className="text-sm font-semibold text-amber-800">This Ad Creative is not currently safe to retry automatically. Review the campaign in Ads Manager before continuing.</p> : <p className="text-xs text-slate-500">Retry count is not capped while the update review is in progress. Retries can create live Meta resources.</p>}
+            <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
           </form>
         ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-6">

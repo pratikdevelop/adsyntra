@@ -1,5 +1,5 @@
 import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
-import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign-insights.analysis.js";
+import type { CampaignInsightActionType, CampaignInsightMetrics, CampaignInsightPeriod, CampaignInsightProvider } from "./campaign-insights.analysis.js";
 
 type JsonRecord = Record<string, unknown>;
 type EntityLevel = "adSet" | "ad" | "assetGroup";
@@ -18,6 +18,24 @@ export interface CampaignEntityPerformanceRow {
 
 export interface CampaignEntityRecommendation {
   id: string;
+  provider: CampaignInsightProvider;
+  accountId: string | null;
+  campaignId: string | null;
+  sourceEndpoint: string | null;
+  reportingPeriod: CampaignInsightPeriod | null;
+  freshness: "fresh" | "partial" | "unknown";
+  sampleSufficiency: "sufficient" | "inconclusive";
+  status: "suggested";
+  evidence: Array<{
+    metric: MetricKey;
+    currentValue: number;
+    comparisonValue: number | null;
+    changePercent: number | null;
+  }>;
+  proposedAction: {
+    type: CampaignInsightActionType;
+    description: string;
+  };
   level: EntityLevel;
   entityId: string;
   entityName: string;
@@ -60,6 +78,11 @@ interface BuildInput {
   currentPartial: boolean;
   previousPartial: boolean;
   limitations?: string[];
+  scope?: {
+    accountId: string;
+    campaignId: string;
+    reportingPeriod: CampaignInsightPeriod;
+  };
 }
 
 const METRIC_KEYS: MetricKey[] = [
@@ -260,6 +283,7 @@ function buildRecommendations(input: {
   level: EntityLevel;
   campaign: CampaignInsightMetrics;
   partial: boolean;
+  scope?: BuildInput["scope"];
 }): CampaignEntityRecommendation[] {
   if (input.partial) return [];
   const result: CampaignEntityRecommendation[] = [];
@@ -354,7 +378,42 @@ function buildRecommendations(input: {
       ));
     }
   }
-  return result;
+  const sourceEndpoint = input.provider === "googleAds"
+    ? "Google Ads API GoogleAdsService.Search (entity-level reporting)"
+    : "Meta Marketing API Insights (level=adset/ad)";
+  return result.map((item) => ({
+    ...item,
+    provider: input.provider,
+    accountId: input.scope?.accountId ?? null,
+    campaignId: input.scope?.campaignId ?? null,
+    sourceEndpoint,
+    reportingPeriod: input.scope?.reportingPeriod ?? null,
+    freshness: input.scope?.reportingPeriod.freshness ?? "unknown",
+    sampleSufficiency: item.confidence === "inconclusive" ? "inconclusive" : "sufficient",
+    status: "suggested" as const,
+    evidence: [{
+      metric: item.metric,
+      currentValue: item.currentValue,
+      comparisonValue: item.comparisonValue,
+      changePercent: rowChangeForRecommendation(input.rows, item.entityId, item.metric),
+    }],
+    proposedAction: {
+      type: item.category === "measurement"
+        ? "verify_measurement" as const
+        : item.category === "creative"
+          ? "review_creative" as const
+          : "review_campaign" as const,
+      description: item.recommendedAction,
+    },
+  }));
+}
+
+function rowChangeForRecommendation(
+  rows: CampaignEntityPerformanceRow[],
+  entityId: string,
+  metric: MetricKey,
+): number | null {
+  return rows.find((row) => row.id === entityId)?.changes[metric] ?? null;
 }
 
 /** Builds campaign-local ad group/ad set and individual-ad performance rankings and recommendations. */
@@ -379,9 +438,9 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
 
   const partial = input.currentPartial || input.previousPartial;
   const recommendations = [
-    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial }),
-    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial }),
-    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: input.campaignMetrics, partial }),
+    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial, scope: input.scope }),
+    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial, scope: input.scope }),
+    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: input.campaignMetrics, partial, scope: input.scope }),
   ].sort((a, b) => {
     const weight = { high: 3, medium: 2, low: 1 };
     return weight[b.priority] - weight[a.priority];

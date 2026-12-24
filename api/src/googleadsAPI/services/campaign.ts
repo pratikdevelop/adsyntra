@@ -6,6 +6,7 @@ import type {
     GoogleCampaignListResponse,
     GoogleAdsSearchResponse,
 } from "../../interfaces/campaign.js";
+import { requestProviderResponse } from "../../services/provider-api-resilience.js";
 
 function getGoogleAdsApiVersion(): string {
     const version = process.env.GOOGLE_ADS_API_VERSION?.trim() || "v26";
@@ -13,10 +14,6 @@ function getGoogleAdsApiVersion(): string {
         throw new Error("Invalid GOOGLE_ADS_API_VERSION. Expected a major version such as v26.");
     }
     return version;
-}
-
-function getGoogleAdsDeveloperToken(): string | undefined {
-    return process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 }
 
 function normalizeCustomerResourceName(customerId: string): string {
@@ -179,8 +176,6 @@ export const getCampaigns = async (
     const customerResourceName = normalizeCustomerResourceName(customerId);
     // const datePreset = normalizeDatePreset(options.datePreset);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const apiVersion = getGoogleAdsApiVersion();
 
     try {
@@ -234,7 +229,6 @@ export const getCampaigns = async (
         const headers: Record<string, string> = {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
-            ...(developerToken ? { "developer-token": developerToken } : {}),
         };
 
         // Required when accessing a client account through an MCC.
@@ -244,7 +238,8 @@ export const getCampaigns = async (
             headers["login-customer-id"] = loginCustomerId.replace(/-/g, "");
         }
 
-        const response = await fetch(
+        const response = await requestProviderResponse(
+            "googleAds",
             `https://googleads.googleapis.com/${apiVersion}/${customerResourceName}/googleAds:search`,
             {
                 method: "POST",
@@ -252,6 +247,7 @@ export const getCampaigns = async (
                 body: JSON.stringify(requestBody),
                 signal: AbortSignal.timeout(30000),
             },
+            { retrySafe: true },
         );
 
         const responseBody: unknown = await response.json().catch(() => null);
@@ -320,6 +316,163 @@ export const getCampaigns = async (
             : new Error("Failed to retrieve Google Ads campaigns.");
     }
 };
+export async function updateGoogleAdsCampaignConfiguration(
+    userId: string,
+    campaignId: string,
+    customerId: string,
+    input: { name?: string; budgetAmount?: number; startDateTime?: string; endDateTime?: string; idempotencyKey?: string },
+    validateOnly = true,
+): Promise<{ validateOnly: boolean; googleResponse: unknown }> {
+    if (!/^\d+$/.test(campaignId) || !/^\d+$/.test(customerId)) {
+        throw new Error("A valid Google Ads campaign and customer ID is required.");
+    }
+    const accessToken = await getProviderAccessToken(userId, "googleAds");
+    const customerResourceName = normalizeCustomerResourceName(customerId);
+    const baseUrl = `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${customerResourceName}`;
+    const headers: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+    };
+    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim();
+    if (loginCustomerId) headers["login-customer-id"] = loginCustomerId.replace(/-/g, "");
+
+    const lookupResponse = await requestProviderResponse(
+        "googleAds",
+        `${baseUrl}/googleAds:search`,
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                query: `SELECT campaign.id, campaign.status, campaign.campaign_budget, campaign_budget.period, campaign_budget.explicitly_shared FROM campaign WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+            }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const lookupData: unknown = await lookupResponse.json().catch(() => null);
+    if (!lookupResponse.ok) {
+        throw new Error(getGoogleApiErrorMessage(lookupData, lookupResponse.status));
+    }
+    const lookupResults = lookupData && typeof lookupData === "object" && "results" in lookupData
+        ? (lookupData as { results?: Array<Record<string, any>> }).results
+        : undefined;
+    const campaignRow = lookupResults?.[0];
+    if (!campaignRow) throw new Error("Google Ads campaign was not found in the selected account.");
+    const campaign = campaignRow.campaign ?? {};
+    const budget = campaignRow.campaignBudget ?? {};
+    const campaignBudgetResourceName = campaign.campaignBudget;
+    const expectedBudgetPattern = new RegExp(
+        `^${customerResourceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/campaignBudgets/\\d+$`,
+    );
+    if (typeof campaignBudgetResourceName !== "string" || !expectedBudgetPattern.test(campaignBudgetResourceName)) {
+        throw new Error("The Google Ads campaign budget does not belong to its selected account.");
+    }
+    if (input.budgetAmount !== undefined
+        && budget.explicitlyShared !== false
+        && String(budget.explicitlyShared).toLowerCase() !== "false") {
+        throw new Error("Shared Google Ads budgets cannot be edited through this endpoint.");
+    }
+    if (input.budgetAmount !== undefined
+        && (typeof input.budgetAmount !== "number" || !Number.isFinite(input.budgetAmount) || input.budgetAmount <= 0)) {
+        throw new Error("Google Ads budget amount must be a positive number in account currency.");
+    }
+
+    const operations: Array<Record<string, unknown>> = [];
+    if (input.budgetAmount !== undefined) {
+        const amountMicros = String(Math.round(input.budgetAmount * 1_000_000));
+        const isCustomPeriod = String(budget.period ?? "").toUpperCase() === "CUSTOM_PERIOD";
+        operations.push({
+            campaignBudgetOperation: {
+                update: {
+                    resourceName: campaignBudgetResourceName,
+                    ...(isCustomPeriod
+                        ? { totalAmountMicros: amountMicros }
+                        : { amountMicros }),
+                },
+                updateMask: isCustomPeriod ? "total_amount_micros" : "amount_micros",
+            },
+        });
+    }
+    const update: Record<string, unknown> = {
+        resourceName: `${customerResourceName}/campaigns/${campaignId}`,
+    };
+    const updateMask: string[] = [];
+    if (typeof input.name === "string" && input.name.trim()) {
+        update.name = input.name.trim();
+        updateMask.push("name");
+    }
+    if (typeof input.startDateTime === "string") {
+        update.startDateTime = input.startDateTime;
+        updateMask.push("start_date_time");
+    }
+    if (typeof input.endDateTime === "string") {
+        update.endDateTime = input.endDateTime;
+        updateMask.push("end_date_time");
+    }
+    if (updateMask.length > 0) {
+        operations.push({
+            campaignOperation: {
+                update,
+                updateMask: updateMask.join(","),
+            },
+        });
+    }
+    if (operations.length === 0) {
+        throw new Error("No supported Google Ads configuration fields were supplied.");
+    }
+    const response = await requestProviderResponse(
+        "googleAds",
+        `${baseUrl}/googleAds:mutate`,
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ mutateOperations: operations, validateOnly }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: validateOnly || Boolean(input.idempotencyKey) },
+    );
+    const data = await response.json();
+    if (!response.ok) {
+        throw new Error(getGoogleApiErrorMessage(data, response.status));
+    }
+    return { validateOnly, googleResponse: data };
+}
+
+export async function getGoogleAdsCampaignStatus(
+    userId: string,
+    campaignId: string,
+    customerId: string,
+): Promise<string | null> {
+    if (!/^\d+$/.test(campaignId)) throw new Error("A valid Google Ads campaign ID is required.");
+    const customerResourceName = normalizeCustomerResourceName(customerId);
+    const accessToken = await getProviderAccessToken(userId, "googleAds");
+    const response = await requestProviderResponse(
+        "googleAds",
+        `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${customerResourceName}/googleAds:search`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": "application/json",
+                ...(process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim()
+                    ? { "login-customer-id": process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID.trim().replace(/-/g, "") }
+                    : {}),
+            },
+            body: JSON.stringify({
+                query: `SELECT campaign.status FROM campaign WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+            }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(getGoogleApiErrorMessage(data, response.status));
+    const rows = data && typeof data === "object" && "results" in data
+        ? (data as { results?: Array<{ campaign?: { status?: string } }> }).results
+        : undefined;
+    return rows?.[0]?.campaign?.status ?? null;
+}
+
 export const renameCampaign = async (
     userId: string,
     campaignId: any,
@@ -341,7 +494,6 @@ export const renameCampaign = async (
         }
 
         const accessToken = await getProviderAccessToken(userId, "googleAds");
-        const developerToken = getGoogleAdsDeveloperToken();
 
         const resourceName = `${customerId}/campaigns/${campaignId}`;
 
@@ -352,7 +504,6 @@ export const renameCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [
@@ -404,7 +555,6 @@ export const updateGoogleAdsStatus = async (
 ) => {
     try {
         const accessToken = await getProviderAccessToken(userId, "googleAds");
-        const developerToken = getGoogleAdsDeveloperToken();
         const newStatus = status.toUpperCase();
         const campaignResourceName = `${customerId}/campaigns/${campaignId}`;
         const response = await fetch(
@@ -415,7 +565,6 @@ export const updateGoogleAdsStatus = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
 
                 body: JSON.stringify({
@@ -491,8 +640,6 @@ export const removeGoogleAdsCampaign = async (
         throw new Error("Connect your Google Ads account first.");
     }
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const campaignResourceName =
         `customers/${normalizedCustomerId}/campaigns/${normalizedCampaignId}`;
 
@@ -504,7 +651,6 @@ export const removeGoogleAdsCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [

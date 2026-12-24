@@ -6,6 +6,7 @@ import type {
   CampaignProvider,
   CapabilityOption,
 } from "./campaign-capability.types.js";
+import { evaluateMetaCampaignMatrix } from "../metaadsAPI/services/meta-campaign-capability-matrix.js";
 
 export interface CampaignCreateGateResult {
   allowed: boolean;
@@ -42,6 +43,33 @@ function optionContains(
   ));
 }
 
+export interface MetaGuardedLiveCreateCandidateInput {
+  objective: string | null | undefined;
+  optimizationGoal: string | null | undefined;
+  destinationType: string | null | undefined;
+  creativeFormat: string | null | undefined;
+  buyingType?: string | null;
+}
+
+/**
+ * Shared, fail-closed objective/optimization/destination/format policy for the
+ * Meta objective/optimization/destination/format combinations connected to a
+ * gated provider pipeline. Draft planning and the provider create gate share it.
+ */
+export function isMetaGuardedLiveCreateCandidate(
+  input: MetaGuardedLiveCreateCandidateInput,
+): boolean {
+  const buyingType = input.buyingType?.trim().toUpperCase() || "AUCTION";
+  const creativeFormat = input.creativeFormat?.trim().toUpperCase() || "";
+  if (buyingType !== "AUCTION") return false;
+  return evaluateMetaCampaignMatrix({
+  objective: input.objective,
+  optimizationGoal: input.optimizationGoal,
+  destination: input.destinationType,
+  creativeFormat,
+  }).allowed;
+}
+
 export interface MetaLiveCreationSupportResult {
   allowed: boolean;
   reason: string | null;
@@ -53,8 +81,8 @@ export interface MetaLiveCreationSupportResult {
 
 /**
  * Live Meta template launch is deliberately narrower than Meta's full API
- * surface. Only the source-connected, account-validated Single Image flows
- * below are eligible. Other formats/objectives remain validation-only.
+ * surface. Formats in the matrix are allowed only when their default-off
+ * feature flag is explicitly enabled and their input passes these checks.
  *
  * Accepts both the route's persisted provider configuration and the direct
  * Campaign -> Ad Set -> Creative -> Ad service bundle shape.
@@ -98,9 +126,7 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
   if (!configuration || !campaign || !adSet || !creative) {
     return result(false, "A complete Meta Campaign, Ad Set and Creative configuration is required for live creation.");
   }
-  if (creativeFormat?.toUpperCase() !== "SINGLE_IMAGE") {
-    return result(false, "Live Meta template creation currently supports Single Image creatives only. Video, Carousel and Catalog formats remain validation/preview-only.");
-  }
+  if (!creativeFormat) return result(false, "Select a supported Meta creative format.");
   if (existingPostId) {
     return result(false, "Template launch must create a new Single Image Ad Creative. Existing Page-post mode is not supported by this launch path.");
   }
@@ -111,16 +137,14 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
     return result(false, "Catalog campaigns must use the separately gated Meta Catalog Dynamic Product Ads workflow.");
   }
 
-  const supportedCombinations = new Set([
-    "OUTCOME_SALES|OFFSITE_CONVERSIONS|WEBSITE",
-    "OUTCOME_TRAFFIC|LANDING_PAGE_VIEWS|WEBSITE",
-    "OUTCOME_TRAFFIC|LINK_CLICKS|WEBSITE",
-    "OUTCOME_LEADS|LEAD_GENERATION|INSTANT_FORM",
-    "OUTCOME_LEADS|OFFSITE_CONVERSIONS|WEBSITE",
-  ]);
-  const combination = `${objective ?? ""}|${optimizationGoal ?? ""}|${destinationType ?? ""}`;
-  if (!supportedCombinations.has(combination)) {
-    return result(false, "This Meta objective, optimization goal and destination combination is not enabled for live template launch. Use a supported Website traffic/sales setup or a Page-owned Instant Form lead setup.");
+  if (!isMetaGuardedLiveCreateCandidate({
+    objective,
+    optimizationGoal,
+    destinationType,
+    creativeFormat,
+    buyingType,
+  })) {
+    return result(false, "This Meta objective, optimization goal, destination, creative format or buying type is not enabled for live template launch.");
   }
 
   const pageId = readString(creative, "pageId", "page_id");
@@ -185,6 +209,32 @@ export function evaluateCampaignCreateGate(
     : "";
 
   if (createStatus === "IMPLEMENTED_IN_SOURCE") {
+    if (
+      provider === "googleAds" &&
+      providerCampaignType.trim().toUpperCase() === "DEMAND_GEN" &&
+      !validateOnly &&
+      process.env.GOOGLE_DEMAND_GEN_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true"
+    ) {
+      return {
+        allowed: false,
+        capability,
+        reason: "Live Google Demand Gen creation is disabled for this server. It remains available for validation-only preflight.",
+        warning: null,
+      };
+    }
+    if (
+      provider === "googleAds" &&
+      providerCampaignType.trim().toUpperCase() === "APP" &&
+      !validateOnly &&
+      process.env.GOOGLE_APP_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true"
+    ) {
+      return {
+        allowed: false,
+        capability,
+        reason: "Live Google App campaign creation is disabled for this server. It remains available for validation-only preflight.",
+        warning: null,
+      };
+    }
     return { allowed: true, capability, reason: null, warning: null };
   }
 
@@ -194,7 +244,7 @@ export function evaluateCampaignCreateGate(
         allowed: true,
         capability,
         reason: null,
-        warning: `${capability.label} is partially implemented. This request is validation-only; only the explicit Single Image Website/Instant Form subset is currently eligible for live template creation.${limitationText}`,
+        warning: `${capability.label} is partially implemented. This request validates configuration only and does not create provider resources. Video and Carousel live paths remain behind separate opt-in flags.${limitationText}`,
       };
     }
 
@@ -204,7 +254,7 @@ export function evaluateCampaignCreateGate(
       const creative = asRecord(configuration?.creative) ??
         asRecord(ad?.creativeDraft) ??
         asRecord(ad?.creative_draft);
-      const creativeFormat = readString(creative, "format", "creativeFormat").toUpperCase();
+      const creativeFormat = (readString(creative, "format", "creativeFormat") ?? "").toUpperCase();
       if (
         creativeFormat === "CATALOG_TEMPLATE" &&
         process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() === "true"
@@ -223,7 +273,7 @@ export function evaluateCampaignCreateGate(
           allowed: true,
           capability,
           reason: null,
-          warning: "Limited Meta live creation is enabled for a new Single Image creative with a supported Website or Page-owned Instant Form destination. Provider account resources are revalidated before each mutation; the created campaign remains PAUSED.",
+          warning: "The selected Meta combination passed the matrix and its default-off format gate. Provider resources are revalidated before each mutation; the created campaign remains PAUSED.",
         };
       }
       return {

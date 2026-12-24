@@ -2,6 +2,7 @@ import {
   BUSINESS_MODELS,
   type BusinessAddress,
   type BusinessIndustry,
+  type BusinessMarketingContext,
   type BusinessModelType,
 } from "./business-profile.types.js";
 
@@ -9,7 +10,14 @@ export interface BusinessProfileInput {
   businessName: string;
   industry: BusinessIndustry;
   businessModel: BusinessModelType;
+  brandName?: string;
   websiteUrl?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations: string[];
+  preferredLanguages: string[];
+  landingPageUrl?: string;
+  competitorWebsites: string[];
   businessEmail: string;
   phoneE164?: string;
   countryCode: string;
@@ -18,6 +26,7 @@ export interface BusinessProfileInput {
   timezone: string;
   currency: string;
   description?: string;
+  marketingContext?: BusinessMarketingContext;
 }
 
 export type ExistingBusinessProfile = Partial<BusinessProfileInput>;
@@ -27,7 +36,14 @@ const ALLOWED_KEYS = [
   "businessName",
   "industry",
   "businessModel",
+  "brandName",
   "websiteUrl",
+  "productPriceRange",
+  "monthlyAdBudget",
+  "targetLocations",
+  "preferredLanguages",
+  "landingPageUrl",
+  "competitorWebsites",
   "businessEmail",
   "phoneE164",
   "countryCode",
@@ -36,6 +52,7 @@ const ALLOWED_KEYS = [
   "timezone",
   "currency",
   "description",
+  "marketingContext",
 ] as const;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -74,23 +91,56 @@ function assertOnlyKeys(value: JsonRecord, allowed: readonly string[], field: st
   if (unexpected) throw new Error(`Unsupported ${field} field: ${unexpected}.`);
 }
 
-function normalizeWebsite(value: unknown): string | undefined {
-  const candidate = optionalString(value, "websiteUrl", 2048);
+function normalizeWebsite(value: unknown, field = "websiteUrl"): string | undefined {
+  const candidate = optionalString(value, field, 2048);
   if (!candidate) return undefined;
 
   let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch {
-    throw new Error("websiteUrl must be a valid HTTP or HTTPS URL.");
+    throw new Error(`${field} must be a valid HTTP or HTTPS URL.`);
   }
 
   if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
       !parsed.hostname || parsed.username || parsed.password) {
-    throw new Error("websiteUrl must be a valid HTTP or HTTPS URL without embedded credentials.");
+    throw new Error(`${field} must be a valid HTTP or HTTPS URL without embedded credentials.`);
   }
 
   return parsed.toString();
+}
+
+function optionalNumber(value: unknown, field: string, maximum: number): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > maximum) {
+    throw new Error(`${field} must be a number between 0 and ${maximum}.`);
+  }
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeStringList(value: unknown, field: string, maxItems: number, maxLength: number): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${field} must be an array of strings.`);
+  if (value.length > maxItems) throw new Error(`${field} must contain ${maxItems} items or fewer.`);
+  const items = value.map((item, index) => requiredString(item, `${field}[${index}]`, maxLength));
+  const unique = new Map<string, string>();
+  for (const item of items) {
+    const key = item.toLocaleLowerCase();
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  return [...unique.values()];
+}
+
+function normalizeCompetitorWebsites(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error("competitorWebsites must be an array of URLs.");
+  if (value.length > 10) throw new Error("competitorWebsites must contain 10 URLs or fewer.");
+  const urls = value.map((item, index) => {
+    const url = normalizeWebsite(item, `competitorWebsites[${index}]`);
+    if (!url) throw new Error(`competitorWebsites[${index}] is required.`);
+    return url;
+  });
+  return [...new Set(urls)];
 }
 
 function normalizeIndustry(value: unknown): BusinessIndustry {
@@ -132,6 +182,35 @@ function normalizeAddress(value: unknown, expectedCountry: string): BusinessAddr
     ...(postalCode ? { postalCode } : {}),
     countryCode,
   };
+}
+
+function normalizeMarketingContext(
+  value: unknown,
+  existing?: BusinessMarketingContext,
+): BusinessMarketingContext | undefined {
+  if (value === undefined) return existing;
+  if (value === null) return undefined;
+
+  const context = requireRecord(value, "marketingContext");
+  assertOnlyKeys(
+    context,
+    ["productOrService", "targetCustomer", "differentiator", "workflow"],
+    "marketingContext",
+  );
+
+  const merged: JsonRecord = { ...(existing ?? {}), ...context };
+  const result: BusinessMarketingContext = {};
+  const productOrService = optionalString(merged.productOrService, "marketingContext.productOrService", 500);
+  const targetCustomer = optionalString(merged.targetCustomer, "marketingContext.targetCustomer", 500);
+  const differentiator = optionalString(merged.differentiator, "marketingContext.differentiator", 500);
+  const workflow = optionalString(merged.workflow, "marketingContext.workflow", 500);
+
+  if (productOrService) result.productOrService = productOrService;
+  if (targetCustomer) result.targetCustomer = targetCustomer;
+  if (differentiator) result.differentiator = differentiator;
+  if (workflow) result.workflow = workflow;
+
+  return Object.keys(result).length ? result : undefined;
 }
 
 function normalizeServiceAreas(value: unknown): string[] {
@@ -206,18 +285,29 @@ export function parseBusinessProfile(
     throw new Error("Add at least one service area for a service-area business.");
   }
 
+  const brandName = optionalString(merged.brandName, "brandName", 160);
   const websiteUrl = normalizeWebsite(merged.websiteUrl);
+  const productPriceRange = optionalString(merged.productPriceRange, "productPriceRange", 120);
+  const monthlyAdBudget = optionalNumber(merged.monthlyAdBudget, "monthlyAdBudget", 1_000_000_000);
+  const targetLocations = normalizeStringList(merged.targetLocations, "targetLocations", 30, 160);
+  const preferredLanguages = normalizeStringList(merged.preferredLanguages, "preferredLanguages", 12, 80);
+  const landingPageUrl = normalizeWebsite(merged.landingPageUrl, "landingPageUrl");
+  const competitorWebsites = normalizeCompetitorWebsites(merged.competitorWebsites);
   const businessEmail = validateBusinessEmail(merged.businessEmail);
   const phoneE164 = optionalString(merged.phoneE164, "phoneE164", 16);
   if (phoneE164 && !/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
     throw new Error("phoneE164 must use international E.164 format, for example +919876543210.");
   }
   const description = optionalString(merged.description, "description", 2000);
+  const marketingContext = normalizeMarketingContext(patch.marketingContext, existing?.marketingContext);
 
   const result: BusinessProfileInput = {
     businessName,
     industry,
     businessModel,
+    targetLocations,
+    preferredLanguages,
+    competitorWebsites,
     businessEmail,
     countryCode,
     serviceAreas,
@@ -225,9 +315,14 @@ export function parseBusinessProfile(
     currency: validateCurrency(merged.currency),
   };
 
+  if (brandName) result.brandName = brandName;
   if (websiteUrl) result.websiteUrl = websiteUrl;
+  if (productPriceRange) result.productPriceRange = productPriceRange;
+  if (monthlyAdBudget !== undefined) result.monthlyAdBudget = monthlyAdBudget;
+  if (landingPageUrl) result.landingPageUrl = landingPageUrl;
   if (phoneE164) result.phoneE164 = phoneE164;
   if (description) result.description = description;
   if (address) result.address = address;
+  if (marketingContext) result.marketingContext = marketingContext;
   return result;
 }

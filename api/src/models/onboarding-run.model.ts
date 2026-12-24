@@ -15,6 +15,10 @@ import {
   type OnboardingProvider,
   type OnboardingRunStatus,
   type OnboardingRunStep,
+  type OnboardingAiCampaignDraftGeneration,
+  AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES,
+  type OnboardingAiCampaignDraftConsumption,
+  type OnboardingAiCampaignProviderConsumption,
 } from "../services/onboarding/onboarding-run.types.js";
 
 export {
@@ -41,12 +45,130 @@ export interface OnboardingRun {
   discoveredProviders: OnboardingProvider[];
   status: OnboardingRunStatus;
   currentStep: OnboardingRunStep;
+  aiCampaignDraft?: unknown;
+  aiCampaignDraftGeneratedAt?: Date;
+  aiCampaignDraftGeneration?: OnboardingAiCampaignDraftGeneration;
+  aiCampaignDraftConsumption?: OnboardingAiCampaignDraftConsumption;
   idempotencyKey: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type OnboardingRunDocument = HydratedDocument<OnboardingRun>;
+
+const aiCampaignDraftGenerationSchema =
+  new Schema<OnboardingAiCampaignDraftGeneration>(
+    {
+      status: {
+        type: String,
+        enum: ["GENERATING", "FAILED", "SUCCEEDED"],
+        required: true,
+      },
+      requestId: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 64,
+      },
+      startedAt: {
+        type: Date,
+        required: true,
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+      },
+      lastError: {
+        type: String,
+        default: null,
+        maxlength: 500,
+      },
+    },
+    {
+      _id: false,
+      id: false,
+      versionKey: false,
+      strict: "throw",
+    },
+  );
+
+const aiCampaignProviderConsumptionSchema =
+  new Schema<OnboardingAiCampaignProviderConsumption>(
+    {
+      status: {
+        type: String,
+        enum: AI_CAMPAIGN_DRAFT_CONSUMPTION_STATES,
+        required: true,
+      },
+      campaignId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 64,
+      },
+      accountId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 150,
+      },
+      requestId: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 200,
+      },
+      startedAt: {
+        type: Date,
+        default: null,
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+      },
+      lastError: {
+        type: String,
+        default: null,
+        maxlength: 500,
+      },
+    },
+    {
+      _id: false,
+      id: false,
+      versionKey: false,
+      strict: "throw",
+    },
+  );
+
+const aiCampaignDraftConsumptionSchema =
+  new Schema<OnboardingAiCampaignDraftConsumption>(
+    {
+      expectedProviders: {
+        type: [{ type: String, enum: ["googleAds", "metaAds"] }],
+        default: [],
+      },
+      providers: {
+        googleAds: {
+          type: aiCampaignProviderConsumptionSchema,
+          default: undefined,
+        },
+        metaAds: {
+          type: aiCampaignProviderConsumptionSchema,
+          default: undefined,
+        },
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+      },
+    },
+    {
+      _id: false,
+      id: false,
+      versionKey: false,
+      strict: "throw",
+    },
+  );
 
 const onboardingRunSchema = new Schema<OnboardingRun>(
   {
@@ -91,12 +213,29 @@ const onboardingRunSchema = new Schema<OnboardingRun>(
       type: String,
       enum: [
         "business_profile",
+        "ai_campaign_draft",
         "provider_connection",
         "asset_discovery",
         "asset_review",
         "workspace",
       ],
       required: true,
+    },
+    aiCampaignDraft: {
+      type: Schema.Types.Mixed,
+      default: undefined,
+    },
+    aiCampaignDraftGeneratedAt: {
+      type: Date,
+      default: undefined,
+    },
+    aiCampaignDraftGeneration: {
+      type: aiCampaignDraftGenerationSchema,
+      default: undefined,
+    },
+    aiCampaignDraftConsumption: {
+      type: aiCampaignDraftConsumptionSchema,
+      default: undefined,
     },
     idempotencyKey: {
       type: String,

@@ -6,6 +6,7 @@ import type {
 import type { ProviderConnection } from "../../interfaces/campaign-creation.interface";
 
 const providers: Provider[] = ["googleAds", "metaAds"];
+const EMPTY_STRING_LIST: string[] = [];
 type Accounts = Record<Provider, Pick<ProviderConnection, "connected" | "selectedAccountId">>;
 
 export function availablePlatforms(accounts: Accounts): Provider[] {
@@ -18,16 +19,19 @@ export function selectTemplatePlatforms(
   explicit: readonly Provider[] | null = null,
 ) {
   const available = availablePlatforms(accounts);
-  const supported = providers.filter(key => start.kind !== "invalid" &&
-    (start.kind !== "restored" || start.hierarchy.campaign[key]));
-  const raw = start.kind === "invalid" ? [] : start.params.getAll("providers");
+  const supported = start.kind === "invalid" || start.kind === "completed"
+    ? []
+    : providers.filter(key => start.kind !== "restored" || start.hierarchy.campaign[key]);
+  const raw = "params" in start ? start.params.getAll("providers") : [];
   const requested = [...new Set(raw.flatMap(value => value.split(",")).map(value => value.trim()).filter(Boolean))];
   const unsupported = requested.filter(value => !supported.some(key => key === value));
   const restricted = raw.length > 0 && (start.kind !== "manual" || requested.some(value => providers.some(key => key === value)));
   const eligible = supported.filter(key => !restricted || requested.includes(key));
   const missing = eligible.filter(key => !available.includes(key));
   // An explicit empty list is meaningful after the selected account was removed.
-  const selected = start.kind === "invalid" ? [] : available.filter(key => (explicit ?? eligible).includes(key));
+  const selected = start.kind === "invalid" || start.kind === "completed"
+    ? []
+    : available.filter(key => (explicit ?? eligible).includes(key));
   return { available, supported, selected, missing, unsupported, emptyRestriction: restricted && !requested.length };
 }
 
@@ -43,14 +47,16 @@ export function alternativeStarters(
 
 // Catalog rows can contain flat copy for a platform with no hierarchy branch.
 // Shared fields remain available when the advertiser adds that platform manually.
-export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" }>) {
+export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>) {
   const params = start.kind === "manual" ? new URLSearchParams() : start.params;
   const campaign = start.kind === "restored" ? start.hierarchy.campaign : undefined;
-  const google = !campaign || Boolean(campaign.googleAds);
-  const meta = !campaign || Boolean(campaign.metaAds);
+  const google = start.kind === "manual" ? false : (!campaign || Boolean(campaign.googleAds));
+  const meta = start.kind === "manual" ? false : (!campaign || Boolean(campaign.metaAds));
   const field = (name: string) => params.get(name) ?? "";
   const googleField = (name: string) => google ? field(name) : "";
   const metaField = (name: string) => meta ? field(name) : "";
+  const parseList = (value: string) => value.split(/[\r\n,]+/).map(item => item.trim()).filter(Boolean);
+  const metaList = (name: string) => meta ? parseList(field(name)) : EMPTY_STRING_LIST;
   const businessName = field("businessName").trim();
   const websiteUrl = field("websiteUrl").trim();
   const templateName = start.kind === "manual" ? "" : field("templateName").trim() || "Campaign template";
@@ -72,10 +78,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     : [];
   const metaSupportedCreativeFormats = [
     ...new Set(metaPlan?.supportedCreativeFormats ?? metaHierarchyFormats),
-  ];
+  ].length ? [...new Set(metaPlan?.supportedCreativeFormats ?? metaHierarchyFormats)] : EMPTY_STRING_LIST;
   const metaPreviewOnlyCreativeFormats = [
     ...new Set(metaPlan?.previewOnlyCreativeFormats ?? []),
-  ];
+  ].length ? [...new Set(metaPlan?.previewOnlyCreativeFormats ?? [])] : EMPTY_STRING_LIST;
   const requestedMetaFormat = metaField("metaCreativeFormat");
   const defaultMetaFormat = requestedMetaFormat === "SINGLE_VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE";
   const metaCreativeFormat = metaSupportedCreativeFormats.length
@@ -94,22 +100,79 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleObjective: google ? objective : "",
     googleCampaignType: oneOf(googleField("googleCampaignType"),
       ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"], "SEARCH"),
+    googleDemandGenFormat: oneOf(googleField("googleDemandGenFormat"),
+      ["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"], "MULTI_ASSET"),
+    googleDemandGenLandscapeImageResources: google ? parseList(field("googleDemandGenLandscapeImageResources")) : EMPTY_STRING_LIST,
+    googleDemandGenSquareImageResources: google ? parseList(field("googleDemandGenSquareImageResources")) : EMPTY_STRING_LIST,
+    googleDemandGenLogoResources: google ? parseList(field("googleDemandGenLogoResources")) : EMPTY_STRING_LIST,
+    googleDemandGenVideoResources: google ? parseList(field("googleDemandGenVideoResources")) : EMPTY_STRING_LIST,
+    googleDemandGenCarouselCardResources: google ? parseList(field("googleDemandGenCarouselCardResources")) : EMPTY_STRING_LIST,
+    googleDemandGenCarouselHeadline: googleField("googleDemandGenCarouselHeadline"),
+    googleDemandGenCarouselDescription: googleField("googleDemandGenCarouselDescription"),
     googlePerformanceGoal: oneOf(googleField("googlePerformanceGoal"),
       ["CONVERSIONS", "CLICKS", "IMPRESSIONS", "IMPRESSION_SHARE", "CONVERSION_VALUE"], "CONVERSIONS"),
-    googleAdGroupName: campaign?.googleAds?.adGroups[0]?.name ?? "",
+    googleBiddingMode: oneOf(googleField("googleBiddingMode"), ["AUTOMATED", "MANUAL_CPC", "MANUAL_CPM"], "AUTOMATED"),
+    googleBudgetMode: oneOf(googleField("googleBudgetMode"), ["DAILY", "CAMPAIGN_TOTAL"], "DAILY"),
+    googleDefaultCpcBid: googleField("googleDefaultCpcBid"),
+    googleSearchPartners: googleField("googleSearchPartners") === "true",
+    googleDisplayExpansion: googleField("googleDisplayExpansion") === "true",
     googleHeadlines: googleField("googleHeadlines"),
     googleDescriptions: googleField("googleDescriptions"),
+    googleDailyBudget: googleField("googleDailyBudget"),
+    googleCampaignTotalBudget: googleField("googleCampaignTotalBudget"),
+    googleStartDate: googleField("googleStartDate"),
+    googleEndDate: googleField("googleEndDate"),
+    googleTargetCpa: googleField("googleTargetCpa"),
+    googleTargetRoas: googleField("googleTargetRoas"),
+    googleKeywordLines: googleField("googleKeywordLines"),
+    googleNegativeKeywordLines: googleField("googleNegativeKeywordLines"),
+    googleKeywordMatchType: googleField("googleKeywordMatchType"),
+    googleAdGroupUserLists: googleField("googleAdGroupUserLists"),
+    googleFinalUrl: google ? (googleField("googleFinalUrl") || websiteUrl) : "",
+    googleAdGroupName: googleField("googleAdGroupName") || (campaign?.googleAds?.adGroups[0]?.name ?? ""),
+    pmaxAssetGroupName: googleField("pmaxAssetGroupName") || pmax?.name || "",
+    pmaxFinalUrl: google ? (googleField("pmaxFinalUrl") || googleField("googleFinalUrl") || websiteUrl) : "",
+    pmaxBusinessName: googleField("pmaxBusinessName") || pmax?.businessName || businessName,
+    pmaxHeadlines: googleField("pmaxHeadlines"),
+    pmaxLongHeadline: googleField("pmaxLongHeadline"),
+    pmaxDescriptions: googleField("pmaxDescriptions"),
+    pmaxSearchThemes: googleField("pmaxSearchThemes"),
     googleBusinessName: google ? businessName : "",
     googleUrl: google ? websiteUrl : "",
     pmax,
-    metaAdSetName: campaign?.metaAds?.adSets[0]?.name ?? "",
+    metaAdSetName: campaign?.metaAds?.adSets[0]?.name ?? metaField("metaAdSetName"),
+    metaBudgetLevel: metaField("metaBudgetLevel") === "AD_SET" ? "AD_SET" : "CAMPAIGN",
+    metaBudgetMode: metaField("metaBudgetMode") === "LIFETIME" ? "LIFETIME" : "DAILY",
+    metaDailyBudget: metaField("metaDailyBudget"),
+    metaLifetimeBudget: metaField("metaLifetimeBudget"),
+    metaStartTime: metaField("metaStartTime"),
+    metaEndTime: metaField("metaEndTime"),
+    metaBillingEvent: metaField("metaBillingEvent") || "IMPRESSIONS",
+    metaBidStrategy: metaField("metaBidStrategy") || "LOWEST_COST_WITHOUT_CAP",
+    metaBidAmount: metaField("metaBidAmount"),
+    metaMinimumRoas: metaField("metaMinimumRoas"),
+    metaPlacementMode: oneOf(metaField("metaPlacementMode"), ["AUTOMATIC", "MANUAL"], "AUTOMATIC"),
+    metaPublisherPlatforms: metaList("metaPublisherPlatforms"),
+    metaFacebookPositions: metaList("metaFacebookPositions"),
+    metaInstagramPositions: metaList("metaInstagramPositions"),
+    metaAudienceNetworkPositions: metaList("metaAudienceNetworkPositions"),
+    metaMessengerPositions: metaList("metaMessengerPositions"),
+    metaIncludedCustomAudienceIds: metaField("metaIncludedCustomAudienceIds"),
+    metaExcludedCustomAudienceIds: metaField("metaExcludedCustomAudienceIds"),
+    metaPageId: metaField("metaPageId"),
+    metaInstagramActorId: metaField("metaInstagramActorId"),
+    metaPixelId: metaField("metaPixelId"),
+    metaConversionEvent: metaField("metaConversionEvent"),
+    metaInstantFormId: metaField("metaInstantFormId"),
+    metaIncludedCustomAudienceIds: metaField("metaIncludedCustomAudienceIds"),
+    metaExcludedCustomAudienceIds: metaField("metaExcludedCustomAudienceIds"),
     metaOptimizationGoal,
     metaDestinationType: app ? "APP" : metaDestinationType,
     metaCreativeFormat,
     metaSupportedCreativeFormats,
     metaPreviewOnlyCreativeFormats,
     metaCallToAction: oneOf(metaField("metaCallToAction"),
-      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
+      ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP", "CONTACT_US", "DOWNLOAD", "SUBSCRIBE", "APPLY_NOW"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
     metaUrl: meta ? websiteUrl : "",
     metaPrimaryText: metaField("metaPrimaryText"),
     metaHeadline: metaField("metaHeadline"),

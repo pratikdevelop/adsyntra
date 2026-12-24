@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
-import { rateLimit } from "express-rate-limit";
 import { getAuth } from "@clerk/express";
+import { isAiModelConfigured, isAiModelTimeout } from "../ai/ai-model.adapter.js";
+import { createDailyAiQuota, createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import BusinessProfileModel from "../models/business-profile.model.js";
 import UserModel from "../models/user.model.js";
 import { validateCampaignTemplateFinderContext } from "../campaign-templates/campaign-template-context.validation.js";
@@ -29,26 +30,28 @@ import {
 
 const router = Router();
 
-const personalizationSuggestionsLimiter = rateLimit({
-  windowMs: 60_000,
+// Keyed by Clerk user id (not IP): requests arrive through the Next.js server,
+// so an IP key would make every advertiser share one bucket.
+const personalizationSuggestionsLimiter = createPerUserAiLimiter({
   limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many personalization analyses. Please wait a moment and try again.",
-  },
+  message: "Too many personalization analyses. Please wait a moment and try again.",
+});
+const personalizationDailyQuota = createDailyAiQuota({
+  scope: "template-personalization",
+  envVar: "AI_PERSONALIZATION_DAILY_LIMIT",
+  defaultLimit: 30,
+  message: "You have reached today's limit for AI business analyses. Please try again tomorrow or fill the details manually.",
 });
 
-const keywordAssistanceLimiter = rateLimit({
-  windowMs: 60_000,
+const keywordAssistanceLimiter = createPerUserAiLimiter({
   limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many AI keyword requests. Please wait a moment and try again.",
-  },
+  message: "Too many AI keyword requests. Please wait a moment and try again.",
+});
+const keywordAssistanceDailyQuota = createDailyAiQuota({
+  scope: "template-keywords",
+  envVar: "AI_KEYWORD_ASSISTANCE_DAILY_LIMIT",
+  defaultLimit: 60,
+  message: "You have reached today's limit for AI keyword suggestions. Please try again tomorrow or add keywords manually.",
 });
 
 function readOptionalQueryString(
@@ -202,7 +205,7 @@ router.get("/", async (req: Request, res: Response) => {
       ...(objective ? { objective } : {}),
       ...(search !== undefined ? { query: search } : {}),
       ...(provider ? { provider } : {}),
-    });
+    }, { userId });
 
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({
@@ -228,6 +231,7 @@ router.get("/", async (req: Request, res: Response) => {
 router.post(
   "/personalization/suggestions",
   personalizationSuggestionsLimiter,
+  personalizationDailyQuota,
   async (req: Request, res: Response) => {
     const { userId } = getAuth(req);
     if (!userId) {
@@ -250,7 +254,7 @@ router.post(
       throw error;
     }
 
-    if (!process.env.GROQ_API_KEY?.trim()) {
+    if (!isAiModelConfigured()) {
       return res.status(503).json({
         success: false,
         message: "AI personalization suggestions are temporarily unavailable.",
@@ -266,7 +270,7 @@ router.post(
         });
       }
 
-      const data = await suggestCampaignTemplatePersonalization(profile ?? null, input);
+      const data = await suggestCampaignTemplatePersonalization(profile ?? null, input, { ownerUserId: userId });
       res.setHeader("Cache-Control", "private, no-store");
       return res.status(200).json({
         success: true,
@@ -281,8 +285,7 @@ router.post(
         });
       }
 
-      if (error && typeof error === "object" && "code" in error &&
-        (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
+      if (isAiModelTimeout(error)) {
         return res.status(504).json({
           success: false,
           message: "The personalization analysis took too long. Please try again.",
@@ -302,6 +305,7 @@ router.post(
 router.post(
   "/keyword-assistance",
   keywordAssistanceLimiter,
+  keywordAssistanceDailyQuota,
   async (req: Request, res: Response) => {
     const { userId } = getAuth(req);
     if (!userId) {
@@ -324,7 +328,7 @@ router.post(
       throw error;
     }
 
-    if (!process.env.GROQ_API_KEY?.trim()) {
+    if (!isAiModelConfigured()) {
       return res.status(503).json({
         success: false,
         message: "AI keyword suggestions are temporarily unavailable.",
@@ -344,8 +348,7 @@ router.post(
         });
       }
 
-      if (error && typeof error === "object" &&
-        "code" in error && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
+      if (isAiModelTimeout(error)) {
         return res.status(504).json({
           success: false,
           message: "AI keyword suggestions took too long. Please try again.",

@@ -21,11 +21,25 @@ export interface BusinessAddress {
   countryCode: string;
 }
 
+export interface BusinessMarketingContext {
+  productOrService?: string;
+  targetCustomer?: string;
+  differentiator?: string;
+  workflow?: string;
+}
+
 export interface BusinessProfileFields {
   businessName: string;
   industry: BusinessIndustry;
   businessModel: BusinessModelType;
+  brandName?: string;
   websiteUrl?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations?: string[];
+  preferredLanguages?: string[];
+  landingPageUrl?: string;
+  competitorWebsites?: string[];
   businessEmail: string;
   phoneE164?: string;
   countryCode: string;
@@ -34,4 +48,5 @@ export interface BusinessProfileFields {
   timezone: string;
   currency: string;
   description?: string;
+  marketingContext?: BusinessMarketingContext;
 }

@@ -284,13 +284,13 @@ export default function OnboardingAssetReadinessPage() {
   }, [applyInventory, isLoaded, isSignedIn, readInventory, runId]);
 
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
+  const isBeginnerJourney = snapshot?.run.mode === "beginner";
   // Keep the journey predictable even when channel recommendations or
   // checkbox interactions saved providers in a different order.
   const providerSequence = useMemo(
     () => (["google", "meta"] as const).filter((provider) => selectedProviders.includes(provider)),
     [selectedProviders],
   );
-  const isBeginnerJourney = snapshot?.run.mode === "beginner";
 
   const startProviderConnection = async (provider: OnboardingProvider) => {
     try {
@@ -439,6 +439,63 @@ export default function OnboardingAssetReadinessPage() {
     : providerSequence.length;
 
   const canFinishSetup = providerSequence.length > 0 && activeProvider === null;
+  const [savingProviderChoices, setSavingProviderChoices] = useState(false);
+  const [finishingSetup, setFinishingSetup] = useState(false);
+
+  const updateBeginnerProviderChoices = async (providers: OnboardingProvider[]) => {
+    try {
+      setSavingProviderChoices(true);
+      setError("");
+      setNotice("");
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const response = await fetch(API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/advance-to-connections", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ selectedProviders: providers }),
+      });
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(payload.message || "Unable to save your platform choices.");
+      const nextSnapshot = await readInventory();
+      applyInventory(nextSnapshot);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save your platform choices.");
+    } finally {
+      setSavingProviderChoices(false);
+    }
+  };
+
+  const completeBeginnerSetup = async () => {
+    try {
+      setFinishingSetup(true);
+      setError("");
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const response = await fetch(API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/complete", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(payload.message || "Unable to complete onboarding.");
+      router.push("/dashboard");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to complete onboarding.");
+    } finally {
+      setFinishingSetup(false);
+    }
+  };
+
+  const continueToDashboard = () => {
+    if (isBeginnerJourney) {
+      router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}&afterConnections=1`);
+    } else {
+      router.push("/dashboard");
+    }
+  };
 
   // After the OAuth provider redirects back, automatically run discovery for
   // the current step. A failed attempt is not looped; the user can retry below.
@@ -493,8 +550,11 @@ export default function OnboardingAssetReadinessPage() {
     <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:py-12">
       <div className="mx-auto max-w-5xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
-          <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
-            ← Back to Get Started
+          <Link
+            href={isBeginnerJourney ? `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}` : "/onboarding"}
+            className="text-sm font-medium text-slate-500 hover:text-slate-900"
+          >
+            {isBeginnerJourney ? "← Back to Business Details" : "← Back to Get Started"}
           </Link>
           <button
             type="button"
@@ -507,7 +567,7 @@ export default function OnboardingAssetReadinessPage() {
         </div>
 
         <header className="mb-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Phase 3 · Provider connections and account setup</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">{isBeginnerJourney ? "Step 2 of 3 · Connectivity" : "Provider connections and account setup"}</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">
             {isBeginnerJourney ? "Let’s connect your advertising platforms" : "Connect your advertising accounts"}
           </h1>
@@ -529,9 +589,34 @@ export default function OnboardingAssetReadinessPage() {
           </div>
         )}
 
-        {providerSequence.length === 0 ? (
+        {isBeginnerJourney && providerSequence.length === 0 ? (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+            <p className="text-xs font-bold uppercase tracking-wide text-blue-700">Choose when you are ready</p>
+            <h2 className="mt-1 text-lg font-bold text-slate-950">Which advertising account would you like to connect now?</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Your business details and platform choices are saved on this onboarding run. Choose one platform, both, or skip account connections for now. You can connect accounts later from Provider Settings.
+            </p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <button type="button" onClick={() => void updateBeginnerProviderChoices(["google"])} disabled={savingProviderChoices} className="rounded-xl border border-slate-200 p-4 text-left hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50">
+                <span className="block text-sm font-bold text-slate-900">Connect Google Ads</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-500">Connect a Google identity, discover accounts and select one.</span>
+              </button>
+              <button type="button" onClick={() => void updateBeginnerProviderChoices(["meta"])} disabled={savingProviderChoices} className="rounded-xl border border-slate-200 p-4 text-left hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50">
+                <span className="block text-sm font-bold text-slate-900">Connect Meta Ads</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-500">Connect Meta, discover ad accounts and select one.</span>
+              </button>
+              <button type="button" onClick={() => void updateBeginnerProviderChoices(["google", "meta"])} disabled={savingProviderChoices} className="rounded-xl border border-blue-200 bg-blue-50/60 p-4 text-left hover:bg-blue-100 disabled:opacity-50 sm:col-span-2">
+                <span className="block text-sm font-bold text-blue-950">Connect both platforms</span>
+                <span className="mt-1 block text-xs leading-5 text-blue-800">Complete Google Ads first, then Meta Ads.</span>
+              </button>
+            </div>
+            <button type="button" onClick={() => void completeBeginnerSetup()} disabled={finishingSetup || savingProviderChoices} className="mt-5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              {finishingSetup ? "Finishing onboarding…" : "Skip connections for now"}
+            </button>
+          </section>
+        ) : providerSequence.length === 0 ? (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">
-            No advertising platform is selected for this setup. Go back to Business Details and choose Google Ads, Meta Ads, or both.
+            No advertising platform is selected for this setup. Return to the previous step and select the accounts you already use.
           </section>
         ) : (
           <>
@@ -813,17 +898,18 @@ export default function OnboardingAssetReadinessPage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">Setup complete</p>
-                <h2 className="mt-1 text-lg font-bold text-emerald-950">Your advertising workspace is ready</h2>
+                <h2 className="mt-1 text-lg font-bold text-emerald-950">{isBeginnerJourney ? "Your advertising accounts are connected" : "Your advertising workspace is ready"}</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-emerald-900">
-                  {completedProviders.map((provider) => PROVIDER_DETAILS[provider].title).join(" and ")} {completedProviders.length === 1 ? "is" : "are"} connected, verified and selected. You can now continue to your AdSyntra dashboard.
+                  {completedProviders.map((provider) => PROVIDER_DETAILS[provider].title).join(" and ")} {completedProviders.length === 1 ? "is" : "are"} connected, verified and selected. {isBeginnerJourney ? "Review the account-specific AI campaign draft next. Remaining Page, Pixel, Form, location and audience resources still require authenticated lookups." : "You can now continue to your AdSyntra dashboard."}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => router.push("/dashboard")}
+                onClick={continueToDashboard}
+                disabled={finishingSetup}
                 className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
               >
-                Continue to Dashboard
+                {finishingSetup ? "Opening…" : isBeginnerJourney ? "Review campaign configuration" : "Continue to Dashboard"}
               </button>
             </div>
           </section>
@@ -835,6 +921,15 @@ export default function OnboardingAssetReadinessPage() {
             AdSyntra verifies provider access and saves the advertising account you select. Any required account creation, identity checks or payment details are completed with Google or Meta. AdSyntra does not publish a campaign or start advertising during onboarding.
           </p>
         </section>
+
+        {isBeginnerJourney && providerSequence.length > 0 && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs leading-5 text-slate-600">Your business details and completed connection steps are saved as you go. Nothing is published or changed on your advertising accounts.</p>
+            <button type="button" onClick={() => void completeBeginnerSetup()} disabled={finishingSetup || savingProviderChoices} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              {finishingSetup ? "Finishing…" : "Skip remaining connections"}
+            </button>
+          </div>
+        )}
 
         {canFinishSetup && (
           <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">

@@ -440,7 +440,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         if (cancelled) return;
         setGoogle(normalizeProvider(data.providers?.googleAds));
         setMeta(normalizeProvider(data.providers?.metaAds));
-      } catch (err) {
+          } catch (err) {
         if (!cancelled) {
           console.error("Connection loading error:", err);
           setError(

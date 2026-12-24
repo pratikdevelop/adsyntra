@@ -6,7 +6,6 @@ export const GOOGLE_ADS_BASE_URL =
 
 export type GoogleAdsConfig = {
     customerId: string;
-    developerToken: string | undefined;
 };
 
 export type GoogleAdsRow = {
@@ -56,9 +55,6 @@ export const getGoogleAdsConfig = (res: Response): GoogleAdsConfig | null => {
     const customerId =
         process.env.GOOGLE_ADS_CUSTOMER_ID?.replace(/-/g, "");
 
-    const developerToken =
-        process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     if (!customerId || !/^\d+$/.test(customerId)) {
         res.status(500).json({
             message: "Missing or invalid GOOGLE_ADS_CUSTOMER_ID",
@@ -66,13 +62,12 @@ export const getGoogleAdsConfig = (res: Response): GoogleAdsConfig | null => {
         return null;
     }
 
-    return { customerId, developerToken };
+    return { customerId };
 }
 
 export const googleAdsRequest = async (
     endpoint: string,
     accessToken: string,
-    developerToken: string | undefined,
     body: Record<string, unknown>,
 ): Promise<{
     response: globalThis.Response;
@@ -83,7 +78,6 @@ export const googleAdsRequest = async (
         headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
-            ...(developerToken ? { "developer-token": developerToken } : {}),
         },
         body: JSON.stringify(body),
     });
@@ -383,7 +377,7 @@ export async function associateAsset(
 
     if (!config) return;
 
-    const { customerId, developerToken } = config;
+    const { customerId } = config;
     const { endpoint, resourceKey } = ASSOCIATION_CONFIG[level];
 
     const parentResource =
@@ -409,7 +403,6 @@ export async function associateAsset(
     const raw: any = await googleAdsRequest(
         `${GOOGLE_ADS_BASE_URL}/${customerId}/${endpoint}`,
         accessToken,
-        developerToken,
         payload
     );
 
@@ -460,7 +453,6 @@ export async function associateAsset(
 interface CreateVideoAssetParams {
     customerId: string;
     accessToken: string;
-    developerToken: string | undefined;
     videoId: string;
     videoTitle: string;
     assetName?: string;
@@ -469,7 +461,6 @@ interface CreateVideoAssetParams {
 export async function createGoogleAdsVideoAsset({
     customerId,
     accessToken,
-    developerToken,
     videoId,
     videoTitle,
     assetName,
@@ -481,7 +472,6 @@ export async function createGoogleAdsVideoAsset({
     const response: any = await googleAdsRequest(
         `${GOOGLE_ADS_BASE_URL}/${customerId}/assets:mutate`,
         accessToken,
-        developerToken,
         {
             operations: [
                 {
@@ -623,7 +613,6 @@ export async function createAssetAssociation(
         if (!config) return;
 
         const customerId = String(config.customerId).replace(/-/g, "");
-        const { developerToken } = config;
 
         const targetResourceNames = {
             campaign: `customers/${customerId}/campaigns/${targetId}`,
@@ -670,7 +659,6 @@ export async function createAssetAssociation(
         const rawResponse: any = await googleAdsRequest(
             `${GOOGLE_ADS_BASE_URL}/${customerId}/${service}:mutate`,
             accessToken,
-            developerToken,
             {
                 operations: [{ create }],
                 validateOnly,

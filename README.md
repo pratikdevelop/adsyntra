@@ -294,7 +294,7 @@ All API variables are read from `api/.env`. See [`api/.env.example`](./api/.env.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google OAuth client for customer account connection. |
 | `GOOGLE_ADS_API_VERSION` | Google Ads API version (example: `v26`). |
 | `GOOGLE_ADS_API_ACCESS_LEVEL` | Confirmed API access level: `EXPLORER`, `BASIC` or `STANDARD`. The code defaults to `EXPLORER` and **blocks account creation/linking methods** unless `BASIC` or `STANDARD` is confirmed. |
-| `GOOGLE_ADS_DEVELOPER_TOKEN` | Optional legacy compatibility only. Developer tokens were sunset on 9 September 2026. |
+| Google Ads API access | Managed by the Google Cloud project that owns the OAuth client; no developer-token variable is used. |
 | `GOOGLE_ADS_CUSTOMER_ID` | Default customer ID for server-side helpers. Hyphens are stripped. |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Optional manager (MCC) login customer ID sent as `login-customer-id`. |
 
@@ -472,10 +472,6 @@ cd api
 CLEANUP_USER_ID=<clerk-user-id> npx tsx src/scripts/cleanup-stale-campaigns.ts
 CLEANUP_USER_ID=<clerk-user-id> npx tsx src/scripts/cleanup-stale-campaigns.ts --execute
 ```
-
-### Continuous integration
-
-`.github/workflows/pra-25-campaign-template-validation.yml` runs on pull requests to `main`: API and frontend dependency install, the campaign-template regression suites, changed-file typecheck/lint and the full typecheck, lint and build (the full-project checks currently report an existing baseline and are non-blocking).
 
 ### Conventions
 

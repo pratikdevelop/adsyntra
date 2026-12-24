@@ -170,7 +170,6 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       const snapshots = googleAccountSnapshots(accounts);
       const discoveryCompleted = (run.discoveredProviders ?? []).includes("google");
       const manager = snapshots.find(isGoogleManagerCandidate);
-      const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
       const apiAccessLevel = getGoogleAdsApiAccessLevel();
       let managerValidation: GoogleManagerValidation | null = null;
 
@@ -188,7 +187,6 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
             const accessToken = await getProviderAccessToken(userId, "googleAds");
             managerValidation = await validateGoogleManagerCanCreateClient({
               accessToken,
-              developerToken,
               managerCustomerId: manager.id,
               apiAccessLevel,
               profile: {

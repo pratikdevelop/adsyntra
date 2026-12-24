@@ -1,3 +1,4 @@
+import { fixAdTextList } from "../../utils/ad-text.js";
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 import type {
     BuildGoogleAdsSearchAdGroupOperationInput,
@@ -26,6 +27,7 @@ import type {
     GoogleAdsCampaignConfig,
     GoogleAdsCreatedResource,
     GoogleAdsCreationContext,
+    GoogleEuPoliticalAdvertisingStatus,
     GoogleAdsKeywordCreationResult,
     GoogleAdsKeywordInput,
     GoogleAdsProximityTargetInput,
@@ -35,10 +37,19 @@ import type {
     GoogleAdsDisplayCampaignFlowResult,
     CreateGoogleAdsPerformanceMaxCampaignFlowInput,
     GoogleAdsPerformanceMaxCampaignFlowResult,
+    CreateGoogleAdsDemandGenCampaignFlowInput,
+    GoogleAdsDemandGenCampaignFlowResult,
+    CreateGoogleAdsAppCampaignFlowInput,
+    GoogleAdsAppCampaignFlowResult,
 } from "../../interfaces/campaign-creation.js";
 
 
 import { buildBiddingConfig } from "../../utils/bidding.js";
+import {
+    ProviderHttpError,
+    requestProviderResponse,
+    type ProviderErrorClass,
+} from "../../services/provider-api-resilience.js";
 import { getGoogleAdsKeywordTextError } from "../../utils/google-ads-keyword.validation.js";
 import { imageSize } from "image-size";
 import { randomUUID } from "node:crypto";
@@ -63,8 +74,6 @@ export async function getGoogleAdsCreationContext(
 
     const customerId = normalizeCustomerId(selectedAccountId);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const apiVersion =
         process.env[`GOOGLE_ADS_API_VERSION`]?.trim() || DEFAULT_API_VERSION;
 
@@ -77,7 +86,6 @@ export async function getGoogleAdsCreationContext(
     return {
         customerId,
         accessToken,
-        developerToken,
         apiVersion,
     };
 }
@@ -91,11 +99,30 @@ export class GoogleAdsCreationError extends Error {
         message: string,
         public statusCode = 500,
         public details?: unknown,
+        public providerErrorClass?: ProviderErrorClass,
+        public retryAfterSeconds?: number | null,
     ) {
         super(message);
         this.name = "GoogleAdsCreationError";
     }
 }
+
+export function validateGoogleEuPoliticalAdvertisingStatus(
+    value: unknown,
+    campaignTypeLabel = "Google Ads",
+): GoogleEuPoliticalAdvertisingStatus {
+    if (
+        value !== "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING" &&
+        value !== "CONTAINS_EU_POLITICAL_ADVERTISING"
+    ) {
+        throw new GoogleAdsCreationError(
+            `A valid EU political advertising declaration is required for ${campaignTypeLabel} campaigns.`,
+            400,
+        );
+    }
+    return value;
+}
+
 
 const GOOGLE_ADS_CAMPAIGN_CONFIG: Record<
     GoogleAdsCampaignType,
@@ -566,6 +593,25 @@ export function buildGoogleAdsSearchCampaignOperation(
 
     // 3. Validate Search bidding strategy
 
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.containsEuPoliticalAdvertising,
+        "Google Search",
+    );
+
+    if (
+        !input.networkSettings ||
+        typeof input.networkSettings.targetSearchNetwork !== "boolean" ||
+        typeof input.networkSettings.targetContentNetwork !== "boolean"
+    ) {
+        throw new GoogleAdsCreationError("Google Search network settings must explicitly declare Search Partners and Display expansion.", 400);
+    }
+
+    const startDate = normalizePmaxCampaignDate(input.startDate, "Search campaign start date", false);
+    const endDate = normalizePmaxCampaignDate(input.endDate, "Search campaign end date", true);
+    if (startDate && endDate && endDate.date <= startDate.date) {
+        throw new GoogleAdsCreationError("Search campaign end date must be later than its start date.", 400);
+    }
+
     const biddingStrategy = input.biddingStrategy?.trim().toUpperCase();
 
     const supportedStrategies =
@@ -609,13 +655,25 @@ export function buildGoogleAdsSearchCampaignOperation(
 
                 campaignBudget: budgetResourceName,
 
-                containsEuPoliticalAdvertising:
-                    "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+                containsEuPoliticalAdvertising: politicalStatus,
+
+                networkSettings: {
+                    targetGoogleSearch: true,
+                    targetSearchNetwork: input.networkSettings.targetSearchNetwork,
+                    targetContentNetwork: input.networkSettings.targetContentNetwork,
+                },
 
                 ...biddingConfig,
             },
         },
     };
+
+    if (startDate) {
+        operation.campaignOperation!.create!.startDateTime = startDate.dateTime;
+    }
+    if (endDate) {
+        operation.campaignOperation!.create!.endDateTime = endDate.dateTime;
+    }
 
     // 7. Return operation and temporary resource name
 
@@ -960,13 +1018,17 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
         );
     }
 
-    // 4. Validate logo assets
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
+
+    const validateOnly = resolveAssetValidateOnly(input);
+
+    // Live creation requires a provider-owned logo. Validate-only preflight may omit it.
 
     const logoImages = validateGoogleAdsAssetList(
         context,
-        input.logoAssetResourceNames,
+        input.logoAssetResourceNames ?? [],
         "Logo images",
-        1,
+        validateOnly ? 0 : 1,
         5,
     );
 
@@ -1016,10 +1078,11 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
             asset,
         })),
 
-        logoImages: logoImages.map((asset) => ({
-            asset,
-        })),
     };
+
+    if (logoImages.length > 0) {
+        adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+    }
 
     if (classicDisplayImages.length > 0) {
         adConfiguration[`classicDisplayImages`] = classicDisplayImages.map(
@@ -1030,10 +1093,6 @@ export async function createGoogleAdsDemandGenMultiAssetAd(
     if (callToActionText) {
         adConfiguration[`callToActionText`] = callToActionText;
     }
-
-    // 8. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
 
     // 9. Create Demand Gen Multi Asset Ad
 
@@ -1104,36 +1163,45 @@ export async function createGoogleAdsDemandGenCarouselAd(
         );
     }
 
-    // 4. Validate logo asset
+    // 4. Validate mutation mode before applying mode-specific asset requirements.
 
-    const logoImage = validateGoogleAdsAssetReference(
-        context,
-        input.logoAssetResourceName,
-        "Carousel logo",
-    );
+    const validateOnly = resolveAssetValidateOnly(input);
 
-    // 5. Validate carousel card assets
+    // Live creation requires a provider-owned logo and 2–10 cards.
+    // Validate-only preflight may omit both so the rest of the draft can be checked.
+
+    const logoResourceName = input.logoAssetResourceName?.trim();
+    const logoImage = logoResourceName
+        ? validateGoogleAdsAssetReference(context, logoResourceName, "Carousel logo")
+        : null;
+
+    if (!validateOnly && !logoImage) {
+        throw new GoogleAdsCreationError(
+            "Live Demand Gen carousel creation requires a provider-owned logo asset.",
+            400,
+        );
+    }
 
     const carouselCards = validateGoogleAdsAssetList(
         context,
-        input.carouselCardAssetResourceNames,
+        input.carouselCardAssetResourceNames ?? [],
         "Carousel cards",
-        2,
+        validateOnly ? 0 : 2,
         10,
     );
-
-    // 6. Validate mutation mode
-
-    const validateOnly = resolveAssetValidateOnly(input);
+    if (validateOnly && carouselCards.length === 1) {
+        throw new GoogleAdsCreationError(
+            "Demand Gen carousel preflight may omit cards or include 2–10 cards; a single card is not a valid carousel.",
+            400,
+        );
+    }
 
     // 7. Prepare carousel configuration
 
     const adConfiguration: any = {
         businessName,
 
-        logoImage: {
-            asset: logoImage,
-        },
+        ...(logoImage ? { logoImage: { asset: logoImage } } : {}),
 
         headline: {
             text: headline,
@@ -1759,21 +1827,21 @@ export async function createGoogleAdsPerformanceMaxCampaignFlow(
         }
 
         const headlines = validateDemandGenTextList(
-            group.headlines,
+            fixAdTextList(group.headlines, 30, 15),
             `Asset Group "${name}" headlines`,
             3,
             15,
             30,
         );
         const longHeadlines = validateDemandGenTextList(
-            group.longHeadlines,
+            fixAdTextList(group.longHeadlines, 90, 5),
             `Asset Group "${name}" long headlines`,
             1,
             5,
             90,
         );
         const descriptions = validateDemandGenTextList(
-            group.descriptions,
+            fixAdTextList(group.descriptions, 90, 5),
             `Asset Group "${name}" descriptions`,
             2,
             5,
@@ -2188,12 +2256,10 @@ export async function createGoogleAdsPerformanceMaxCampaignFlow(
     });
 
     // Campaign and mandatory CampaignAsset resources must be in the same request.
-    const politicalStatus = input.campaign.containsEuPoliticalAdvertising ??
-        "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING";
-
-    if (!["DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING", "CONTAINS_EU_POLITICAL_ADVERTISING"].includes(politicalStatus)) {
-        throw new GoogleAdsCreationError("Invalid EU political advertising declaration.", 400);
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Performance Max",
+    );
 
     const campaignPayload: Record<string, unknown> = {
         resourceName: campaignResourceName,
@@ -2752,7 +2818,9 @@ function createUniqueAssetName(inputName?: string): string {
         .replace(/\.[^/.]+$/, "")
         .replace(/[^a-zA-Z0-9 _-]/g, "")
         .trim()
-        .slice(0, 150);
+        // Google asset names are limited to 128 characters; keep room for " <uuid>".
+        .slice(0, 91)
+        .trim();
 
     return `${cleanName || "Google Ads Asset"} ${randomUUID()}`;
 }
@@ -2916,19 +2984,34 @@ async function googleAdsMutate(
     resource: string,
     body: Record<string, unknown>,
 ): Promise<GoogleAdsMutateResponse> {
-    const response = await fetch(
-        `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/${resource}`,
-        {
+    let response: Response;
+    try {
+        response = await requestProviderResponse(
+            "googleAds",
+            `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/${resource}`,
+            {
             method: "POST",
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
                 "Content-Type": "application/json",
-                ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
-        },
-    );
+            },
+            { retrySafe: body.validateOnly === true },
+        );
+    } catch (error) {
+        if (error instanceof ProviderHttpError) {
+            throw new GoogleAdsCreationError(
+                error.message,
+                error.httpStatus,
+                undefined,
+                error.errorClass,
+                error.retryAfterSeconds,
+            );
+        }
+        throw error;
+    }
 
     const responseText = await response.text();
 
@@ -3019,6 +3102,7 @@ export async function createGoogleAdsBudget(
                         name,
                         amountMicros,
                         deliveryMethod: "STANDARD",
+                        explicitlyShared: false,
                     },
                 },
             ],
@@ -3078,6 +3162,11 @@ export async function createGoogleAdsCampaign(
             400,
         );
     }
+
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.containsEuPoliticalAdvertising,
+        campaignType,
+    );
 
     // 3. Validate budget resource name
 
@@ -3144,7 +3233,7 @@ export async function createGoogleAdsCampaign(
 
         campaignBudget: budgetResourceName,
 
-        containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+        containsEuPoliticalAdvertising: politicalStatus,
         brandGuidelinesEnabled:
             campaignType === "PERFORMANCE_MAX" ? false : undefined,
         ...biddingConfig,
@@ -3712,6 +3801,7 @@ export function buildGoogleAdsBudgetOperation(
                 name,
                 amountMicros: String(amountMicrosNumber),
                 deliveryMethod: "STANDARD",
+                explicitlyShared: false,
             },
         },
     };
@@ -4434,6 +4524,648 @@ export function buildGoogleAdsSearchRSAOperation(
 }
 
 // ==========================================
+// GOOGLE ADS APP CAMPAIGN FLOW
+// ==========================================
+
+export async function createGoogleAdsAppCampaignFlow(
+    context: GoogleAdsCreationContext,
+    input: CreateGoogleAdsAppCampaignFlowInput,
+): Promise<GoogleAdsAppCampaignFlowResult> {
+    const validateOnly = input.validateOnly !== false;
+    if (!validateOnly && input.confirm !== true) {
+        throw new GoogleAdsCreationError(
+            "Live Google App campaign creation requires explicit confirmation.",
+            400,
+        );
+    }
+
+    const campaignName = input.campaign.name?.trim();
+    if (!campaignName || campaignName.length > 255) {
+        throw new GoogleAdsCreationError("A valid App campaign name is required.", 400);
+    }
+    if (!["APP_CAMPAIGN", "APP_CAMPAIGN_FOR_ENGAGEMENT", "APP_CAMPAIGN_FOR_PRE_REGISTRATION"].includes(input.campaign.subtype)) {
+        throw new GoogleAdsCreationError("Unsupported Google App campaign subtype.", 400);
+    }
+    if (!["GOOGLE_APP_STORE", "APPLE_APP_STORE"].includes(input.campaign.appStore)) {
+        throw new GoogleAdsCreationError("Select a supported Google App store.", 400);
+    }
+    if (input.campaign.appStore === "GOOGLE_APP_STORE") {
+        if (!/^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(input.campaign.appId.trim())) {
+            throw new GoogleAdsCreationError("Provide a valid Android application package name.", 400);
+        }
+    } else if (!/^\d{7,12}$/.test(input.campaign.appId.trim())) {
+        throw new GoogleAdsCreationError("Provide a valid numeric iOS App Store ID.", 400);
+    }
+
+    const supportedStrategies = [
+        "MAXIMIZE_CONVERSIONS",
+        "TARGET_CPA",
+        "MAXIMIZE_CONVERSION_VALUE",
+        "TARGET_ROAS",
+    ];
+    const goalType = input.campaign.biddingStrategyGoalType;
+    const goalsBySubtype: Record<
+        typeof input.campaign.subtype,
+        readonly CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategyGoalType"][]
+    > = {
+        APP_CAMPAIGN: [
+            "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST",
+            "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+        ],
+        APP_CAMPAIGN_FOR_ENGAGEMENT: [
+            "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            "OPTIMIZE_IN_APP_CONVERSIONS",
+            "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+        ],
+        APP_CAMPAIGN_FOR_PRE_REGISTRATION: [
+            "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME",
+        ],
+    };
+    if (!goalsBySubtype[input.campaign.subtype].includes(goalType)) {
+        throw new GoogleAdsCreationError(
+            "The selected App campaign bidding goal is not supported for this campaign subtype.",
+            400,
+        );
+    }
+    const biddingStrategy = input.campaign.biddingStrategy?.trim().toUpperCase();
+    if (!biddingStrategy || !supportedStrategies.includes(biddingStrategy)) {
+        throw new GoogleAdsCreationError("Unsupported Google App campaign bidding strategy.", 400);
+    }
+    const strategyByGoal: Record<
+        CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategyGoalType"],
+        readonly string[]
+    > = {
+        OPTIMIZE_INSTALLS_TARGET_INSTALL_COST: ["TARGET_CPA"],
+        OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST: ["MAXIMIZE_CONVERSIONS"],
+        OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST: ["TARGET_CPA"],
+        OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST: ["MAXIMIZE_CONVERSIONS"],
+        OPTIMIZE_IN_APP_CONVERSIONS: ["MAXIMIZE_CONVERSIONS"],
+        OPTIMIZE_RETURN_ON_ADVERTISING_SPEND: ["TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"],
+        OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME: ["MAXIMIZE_CONVERSIONS"],
+    };
+    if (!strategyByGoal[goalType].includes(biddingStrategy)) {
+        throw new GoogleAdsCreationError(
+            "The selected bidding strategy is incompatible with the App campaign bidding goal.",
+            400,
+        );
+    }
+    if (biddingStrategy === "TARGET_CPA" && !input.campaign.biddingOptions?.targetCpa) {
+        throw new GoogleAdsCreationError("Target CPA is required for App campaigns using TARGET_CPA.", 400);
+    }
+    if (biddingStrategy === "TARGET_ROAS" && !input.campaign.biddingOptions?.targetRoas) {
+        throw new GoogleAdsCreationError("Target ROAS is required for App campaigns using TARGET_ROAS.", 400);
+    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Google App",
+    );
+
+    const adGroupName = input.adGroup.name?.trim();
+    if (!adGroupName || adGroupName.length > 255) {
+        throw new GoogleAdsCreationError("A valid App Ad Group name is required.", 400);
+    }
+
+    let nextTemporaryId = -1;
+    const getNextTemporaryId = () => nextTemporaryId--;
+    const budgetBuilt = buildGoogleAdsBudgetOperation(context, {
+        name: input.budget.name?.trim(),
+        amount: input.budget.amount,
+    }, getNextTemporaryId());
+    if (input.budget.period === "CUSTOM_PERIOD") {
+        if (!input.campaign.startDate || !input.campaign.endDate) {
+            throw new GoogleAdsCreationError(
+                "A custom-period App budget requires campaign start and end dates.",
+                400,
+            );
+        }
+        const budgetOperation = isRecord(budgetBuilt.operation.campaignBudgetOperation)
+            ? budgetBuilt.operation.campaignBudgetOperation
+            : null;
+        const budgetCreate = isRecord(budgetOperation?.create)
+            ? budgetOperation.create
+            : null;
+        if (budgetCreate) {
+            delete budgetCreate.amountMicros;
+            budgetCreate.totalAmountMicros = String(Math.round(input.budget.amount * 1_000_000));
+        }
+    }
+
+    const campaignResourceName = createGoogleAdsTemporaryResourceName(context, "campaigns", getNextTemporaryId());
+    const adGroupResourceName = createGoogleAdsTemporaryResourceName(context, "adGroups", getNextTemporaryId());
+    const adResourceName = createGoogleAdsTemporaryResourceName(context, "adGroupAds", getNextTemporaryId());
+    const startDate = normalizePmaxCampaignDate(input.campaign.startDate, "App campaign start date", false);
+    const endDate = normalizePmaxCampaignDate(input.campaign.endDate, "App campaign end date", true);
+    if (startDate && endDate && endDate.date <= startDate.date) {
+        throw new GoogleAdsCreationError("App campaign end date must be later than its start date.", 400);
+    }
+
+    const biddingConfig = buildBiddingConfig(
+        biddingStrategy,
+        input.campaign.biddingOptions ?? {},
+        "APP",
+    );
+    const campaignPayload: Record<string, unknown> = {
+        resourceName: campaignResourceName,
+        name: campaignName,
+        advertisingChannelType: "MULTI_CHANNEL",
+        advertisingChannelSubType: input.campaign.subtype,
+        status: "PAUSED",
+        campaignBudget: budgetBuilt.resourceName,
+        containsEuPoliticalAdvertising: politicalStatus,
+        appCampaignSetting: {
+            appId: input.campaign.appId.trim(),
+            appStore: input.campaign.appStore,
+            biddingStrategyGoalType: goalType,
+        },
+        ...biddingConfig,
+    };
+    if (startDate) campaignPayload.startDateTime = startDate.dateTime;
+    if (endDate) campaignPayload.endDateTime = endDate.dateTime;
+
+    const operations: GoogleAdsMutateOperation[] = [
+        budgetBuilt.operation,
+        { campaignOperation: { create: campaignPayload } },
+        {
+            adGroupOperation: {
+                create: {
+                    resourceName: adGroupResourceName,
+                    name: adGroupName,
+                    campaign: campaignResourceName,
+                    status: "PAUSED",
+                    ...(input.campaign.subtype === "APP_CAMPAIGN_FOR_ENGAGEMENT"
+                        ? { audienceSetting: { useAudienceGrouped: true } }
+                        : {}),
+                },
+            },
+        },
+    ];
+
+    const operationIndexes = {
+        budget: 0,
+        campaign: 1,
+        adGroup: 2,
+        locations: [] as number[],
+        languages: [] as number[],
+        audiences: [] as number[],
+        ad: -1,
+    };
+    for (const location of input.locations ?? []) {
+        if (!/^geoTargetConstants\/\d+$/.test(location.geoTargetConstantResourceName)) {
+            throw new GoogleAdsCreationError("App campaign includes an invalid location resource.", 400);
+        }
+        operationIndexes.locations.push(operations.length);
+        operations.push({
+            campaignCriterionOperation: {
+                create: {
+                    campaign: campaignResourceName,
+                    negative: location.negative === true,
+                    location: { geoTargetConstant: location.geoTargetConstantResourceName },
+                },
+            },
+        });
+    }
+    for (const language of input.languages ?? []) {
+        if (!/^languageConstants\/\d+$/.test(language.languageConstantResourceName)) {
+            throw new GoogleAdsCreationError("App campaign includes an invalid language resource.", 400);
+        }
+        operationIndexes.languages.push(operations.length);
+        operations.push({
+            adGroupCriterionOperation: {
+                create: {
+                    adGroup: adGroupResourceName,
+                    language: { languageConstant: language.languageConstantResourceName },
+                },
+            },
+        });
+    }
+    for (const audienceResourceName of input.adGroup.audienceResourceNames ?? []) {
+        if (!/^customers\/[^/]+\/audiences\/\d+$/.test(audienceResourceName)) {
+            throw new GoogleAdsCreationError("App campaign includes an invalid audience resource.", 400);
+        }
+        operationIndexes.audiences.push(operations.length);
+        operations.push({
+            adGroupCriterionOperation: {
+                create: {
+                    adGroup: adGroupResourceName,
+                    audience: { audience: audienceResourceName },
+                },
+            },
+        });
+    }
+
+    const headlineAssets = validateDemandGenTextList(input.assets.headlineAssets, "App headlines", 1, 5, 30);
+    const descriptionAssets = validateDemandGenTextList(input.assets.descriptionAssets, "App descriptions", 1, 5, 90);
+    if (headlineAssets.length < 2) {
+        throw new GoogleAdsCreationError("Google App campaigns require at least two text headlines.", 400);
+    }
+    const imageResources = validateGoogleAdsAssetList(context, input.assets.imageAssetResourceNames, "App image assets", 0, 20);
+    const videoResources = validateGoogleAdsAssetList(context, input.assets.youtubeVideoAssetResourceNames, "App YouTube video assets", 0, 20);
+    if (imageResources.length === 0 && videoResources.length === 0) {
+        throw new GoogleAdsCreationError("Google App campaigns require at least one image or YouTube video asset.", 400);
+    }
+    operationIndexes.ad = operations.length;
+    operations.push({
+        adGroupAdOperation: {
+            create: {
+                resourceName: adResourceName,
+                adGroup: adGroupResourceName,
+                status: "PAUSED",
+                ad: {
+                    finalUrls: [],
+                    appAd: {
+                        headlines: headlineAssets.map((text) => ({ text })),
+                        descriptions: descriptionAssets.map((text) => ({ text })),
+                        images: imageResources.map((asset) => ({ asset })),
+                        youtubeVideos: videoResources.map((asset) => ({ asset })),
+                    },
+                },
+            },
+        },
+    });
+
+    const googleResponse = await googleAdsBulkMutate(context, {
+        operations,
+        validateOnly,
+        confirm: input.confirm,
+    });
+    const extractRequiredResource = (operationIndex: number, label: string): string => {
+        const resourceName = getGoogleAdsBulkMutationResourceName(googleResponse, operationIndex);
+        if (!resourceName) {
+            throw new GoogleAdsCreationError(
+                `Google Ads did not return the ${label} resource name.`,
+                502,
+                googleResponse,
+            );
+        }
+        return resourceName;
+    };
+    const extractMultipleResources = (indexes: number[], label: string): string[] =>
+        indexes.map((index) => extractRequiredResource(index, label));
+    const createdResources = validateOnly ? null : {
+        budget: extractRequiredResource(operationIndexes.budget, "App Campaign Budget"),
+        campaign: extractRequiredResource(operationIndexes.campaign, "App Campaign"),
+        adGroup: extractRequiredResource(operationIndexes.adGroup, "App Ad Group"),
+        ad: extractRequiredResource(operationIndexes.ad, "App Ad"),
+        locationCriteria: extractMultipleResources(operationIndexes.locations, "App Location Criterion"),
+        languageCriteria: extractMultipleResources(operationIndexes.languages, "App Language Criterion"),
+        audienceCriteria: extractMultipleResources(operationIndexes.audiences, "App Audience Criterion"),
+    };
+    return {
+        validateOnly,
+        operationCount: operations.length,
+        temporaryResourceNames: {
+            budget: budgetBuilt.resourceName,
+            campaign: campaignResourceName,
+            adGroup: adGroupResourceName,
+            ad: adResourceName,
+        },
+        createdResources,
+        googleResponse,
+    };
+}
+
+// ==========================================
+// GOOGLE ADS DEMAND GEN CAMPAIGN FLOW
+// ==========================================
+
+export async function createGoogleAdsDemandGenCampaignFlow(
+    context: GoogleAdsCreationContext,
+    input: CreateGoogleAdsDemandGenCampaignFlowInput,
+): Promise<GoogleAdsDemandGenCampaignFlowResult> {
+    const validateOnly = input.validateOnly !== false;
+    if (!validateOnly && input.confirm !== true) {
+        throw new GoogleAdsCreationError(
+            "Live Demand Gen campaign creation requires explicit confirmation.",
+            400,
+        );
+    }
+
+    const budgetName = input.budget?.name?.trim();
+    if (!budgetName || budgetName.length > 255) {
+        throw new GoogleAdsCreationError("A valid Demand Gen budget name is required.", 400);
+    }
+    if (!Number.isFinite(input.budget.amount) || input.budget.amount <= 0) {
+        throw new GoogleAdsCreationError("Demand Gen budget must be greater than zero.", 400);
+    }
+    if (input.budget.period && !["DAILY", "CUSTOM_PERIOD"].includes(input.budget.period)) {
+        throw new GoogleAdsCreationError("Demand Gen budget period is not supported.", 400);
+    }
+
+    const campaignName = input.campaign?.name?.trim();
+    if (!campaignName || campaignName.length > 255) {
+        throw new GoogleAdsCreationError("A valid Demand Gen campaign name is required.", 400);
+    }
+    const biddingStrategy = input.campaign.biddingStrategy?.trim().toUpperCase();
+    if (!biddingStrategy ||
+        !GOOGLE_ADS_CAMPAIGN_CONFIG.DEMAND_GEN.biddingStrategies.includes(biddingStrategy)) {
+        throw new GoogleAdsCreationError(
+            `Unsupported Demand Gen bidding strategy: ${input.campaign.biddingStrategy ?? ""}`,
+            400,
+        );
+    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Google Demand Gen",
+    );
+
+    const adGroupName = input.adGroup?.name?.trim();
+    if (!adGroupName || adGroupName.length > 255) {
+        throw new GoogleAdsCreationError("A valid Demand Gen Ad Group name is required.", 400);
+    }
+    const adFormat = input.ad?.format?.trim().toUpperCase();
+    if (!["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"].includes(adFormat)) {
+        throw new GoogleAdsCreationError(
+            "Demand Gen ad format must be MULTI_ASSET, VIDEO_RESPONSIVE or CAROUSEL.",
+            400,
+        );
+    }
+    const finalUrl = validateDemandGenFinalUrl(input.ad.finalUrl);
+    const businessName = input.ad.businessName?.trim();
+    if (!businessName || businessName.length > 25) {
+        throw new GoogleAdsCreationError(
+            "Demand Gen business name is required and must not exceed 25 characters.",
+            400,
+        );
+    }
+
+    let nextTemporaryId = -1;
+    const getNextTemporaryId = (): number => nextTemporaryId--;
+    const budgetBuilt = buildGoogleAdsBudgetOperation(context, {
+        name: budgetName,
+        amount: input.budget.amount,
+    }, getNextTemporaryId());
+    if (input.budget.period === "CUSTOM_PERIOD") {
+        if (!input.campaign.startDate || !input.campaign.endDate) {
+            throw new GoogleAdsCreationError(
+                "A custom-period Demand Gen budget requires campaign start and end dates.",
+                400,
+            );
+        }
+        const budgetOperation = isRecord(budgetBuilt.operation.campaignBudgetOperation)
+            ? budgetBuilt.operation.campaignBudgetOperation
+            : null;
+        const budgetCreate = isRecord(budgetOperation?.create)
+            ? budgetOperation.create
+            : null;
+        if (budgetCreate) {
+            delete budgetCreate.amountMicros;
+            budgetCreate.totalAmountMicros = String(
+                Math.round(input.budget.amount * 1_000_000),
+            );
+        }
+    }
+
+    const biddingConfig = buildBiddingConfig(
+        biddingStrategy,
+        input.campaign.biddingOptions ?? {},
+        "DEMAND_GEN",
+    );
+    const campaignResourceName = createGoogleAdsTemporaryResourceName(
+        context,
+        "campaigns",
+        getNextTemporaryId(),
+    );
+    const startDate = normalizePmaxCampaignDate(
+        input.campaign.startDate,
+        "Demand Gen campaign start date",
+        false,
+    );
+    const endDate = normalizePmaxCampaignDate(
+        input.campaign.endDate,
+        "Demand Gen campaign end date",
+        true,
+    );
+    if (startDate && endDate && endDate.date <= startDate.date) {
+        throw new GoogleAdsCreationError(
+            "Demand Gen campaign end date must be later than its start date.",
+            400,
+        );
+    }
+    const campaignPayload: Record<string, unknown> = {
+        resourceName: campaignResourceName,
+        name: campaignName,
+        advertisingChannelType: "DEMAND_GEN",
+        status: "PAUSED",
+        campaignBudget: budgetBuilt.resourceName,
+        containsEuPoliticalAdvertising: politicalStatus,
+        ...biddingConfig,
+    };
+    if (startDate) campaignPayload.startDateTime = startDate.dateTime;
+    if (endDate) campaignPayload.endDateTime = endDate.dateTime;
+
+    const adGroupResourceName = createGoogleAdsTemporaryResourceName(
+        context,
+        "adGroups",
+        getNextTemporaryId(),
+    );
+    const channelControls = input.adGroup.channelControls;
+    const adGroupPayload: Record<string, unknown> = {
+        resourceName: adGroupResourceName,
+        name: adGroupName,
+        campaign: campaignResourceName,
+        status: "PAUSED",
+    };
+    if (channelControls) {
+        adGroupPayload.demandGenAdGroupSettings = {
+            channelControls: {
+                youtubeInFeed: channelControls.youtubeInFeed === true,
+                youtubeInStream: channelControls.youtubeInStream === true,
+                youtubeShorts: channelControls.youtubeShorts === true,
+                discover: channelControls.discover === true,
+                gmail: channelControls.gmail === true,
+                display: channelControls.display === true,
+                maps: channelControls.maps === true,
+            },
+        };
+    }
+
+    const operations: GoogleAdsMutateOperation[] = [
+        budgetBuilt.operation,
+        { campaignOperation: { create: campaignPayload } },
+        { adGroupOperation: { create: adGroupPayload } },
+    ];
+
+    for (const location of input.locations ?? []) {
+        const resourceName = location.geoTargetConstantResourceName?.trim();
+        if (!/^geoTargetConstants\/\d+$/.test(resourceName)) {
+            throw new GoogleAdsCreationError("Demand Gen includes an invalid location resource.", 400);
+        }
+        operations.push({
+            campaignCriterionOperation: {
+                create: {
+                    campaign: campaignResourceName,
+                    negative: location.negative === true,
+                    location: { geoTargetConstant: resourceName },
+                },
+            },
+        });
+    }
+
+    for (const language of input.languageResourceNames ?? []) {
+        const resourceName = language.languageConstantResourceName?.trim();
+        if (!/^languageConstants\/\d+$/.test(resourceName)) {
+            throw new GoogleAdsCreationError("Demand Gen includes an invalid language resource.", 400);
+        }
+        operations.push({
+            adGroupCriterionOperation: {
+                create: {
+                    adGroup: adGroupResourceName,
+                    language: { languageConstant: resourceName },
+                },
+            },
+        });
+    }
+
+    for (const audienceResourceName of input.adGroup.audienceResourceNames ?? []) {
+        const resourceName = audienceResourceName.trim();
+        if (!/^customers\/[^/]+\/audiences\/\d+$/.test(resourceName) &&
+            !/^customers\/[^/]+\/userLists\/\d+$/.test(resourceName)) {
+            throw new GoogleAdsCreationError("Demand Gen includes an invalid audience resource.", 400);
+        }
+        operations.push({
+            adGroupCriterionOperation: {
+                create: {
+                    adGroup: adGroupResourceName,
+                    audience: resourceName.includes("/audiences/")
+                        ? { audience: resourceName }
+                        : { userList: { userList: resourceName } },
+                },
+            },
+        });
+    }
+
+    const adConfiguration: Record<string, unknown> = { businessName: input.ad.businessName };
+    if (adFormat === "MULTI_ASSET") {
+        const headlines = validateDemandGenTextList(input.ad.headlines ?? [], "Demand Gen headlines", 1, 5, 30);
+        const descriptions = validateDemandGenTextList(input.ad.descriptions ?? [], "Demand Gen descriptions", 1, 5, 90);
+        const marketingImages = validateGoogleAdsAssetList(context, input.ad.marketingImageAssetResourceNames ?? [], "Demand Gen marketing images", 0, 20);
+        const squareImages = validateGoogleAdsAssetList(context, input.ad.squareMarketingImageAssetResourceNames ?? [], "Demand Gen square images", 0, 20);
+        if (marketingImages.length + squareImages.length === 0) {
+            throw new GoogleAdsCreationError(
+                "Demand Gen multi-asset ads require at least one landscape or square marketing image.",
+                400,
+            );
+        }
+        const logoImages = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen logo images", validateOnly ? 0 : 1, 5);
+        adConfiguration.headlines = headlines.map((text) => ({ text }));
+        adConfiguration.descriptions = descriptions.map((text) => ({ text }));
+        adConfiguration.marketingImages = marketingImages.map((asset) => ({ asset }));
+        adConfiguration.squareMarketingImages = squareImages.map((asset) => ({ asset }));
+        adConfiguration.portraitMarketingImages = validateGoogleAdsAssetList(context, input.ad.portraitMarketingImageAssetResourceNames ?? [], "Demand Gen portrait images", 0, 20).map((asset) => ({ asset }));
+        adConfiguration.tallPortraitMarketingImages = validateGoogleAdsAssetList(context, input.ad.tallPortraitMarketingImageAssetResourceNames ?? [], "Demand Gen tall portrait images", 0, 20).map((asset) => ({ asset }));
+        if (logoImages.length > 0) {
+            adConfiguration.logoImages = logoImages.map((asset) => ({ asset }));
+        }
+    } else if (adFormat === "VIDEO_RESPONSIVE") {
+        const videos = validateGoogleAdsAssetList(context, input.ad.youtubeVideoAssetResourceNames ?? [], "Demand Gen YouTube videos", validateOnly ? 0 : 1, 10);
+        const logos = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen video logos", validateOnly ? 0 : 1, 5);
+        if (videos.length > 0) {
+            adConfiguration.videos = videos.map((asset) => ({ asset }));
+        }
+        if (logos.length > 0) {
+            adConfiguration.logoImages = logos.map((asset) => ({ asset }));
+        }
+        const headlines = validateDemandGenTextList(input.ad.headlines ?? [], "Demand Gen video headlines", 1, 5, 30);
+        const descriptions = validateDemandGenTextList(input.ad.descriptions ?? [], "Demand Gen video descriptions", 1, 5, 90);
+        adConfiguration.headlines = headlines.map((text) => ({ text }));
+        adConfiguration.descriptions = descriptions.map((text) => ({ text }));
+    } else {
+        const headline = input.ad.headline?.trim();
+        const description = input.ad.description?.trim();
+        if (!headline || headline.length > 40 || !description || description.length > 40) {
+            throw new GoogleAdsCreationError(
+                "Demand Gen carousel headline and description are required and must not exceed 40 characters.",
+                400,
+            );
+        }
+        const logos = validateGoogleAdsAssetList(context, input.ad.logoAssetResourceNames ?? [], "Demand Gen carousel logos", validateOnly ? 0 : 1, 5);
+        const cards = validateGoogleAdsAssetList(context, input.ad.carouselCardAssetResourceNames ?? [], "Demand Gen carousel cards", validateOnly ? 0 : 2, 10);
+        if (validateOnly && cards.length === 1) {
+            throw new GoogleAdsCreationError(
+                "Demand Gen carousel preflight may omit cards or include 2–10 cards; a single card is not a valid carousel.",
+                400,
+            );
+        }
+        if (logos.length > 0) {
+            adConfiguration.logoImage = { asset: logos[0] };
+        }
+        adConfiguration.headline = { text: headline };
+        adConfiguration.description = { text: description };
+        if (cards.length > 0) {
+            adConfiguration.carouselCards = cards.map((asset) => ({ asset }));
+        }
+    }
+    if (input.ad.callToActionText?.trim()) {
+        adConfiguration.callToActionText = input.ad.callToActionText.trim().slice(0, 30);
+    }
+
+    const adResourceName = createGoogleAdsTemporaryResourceName(
+        context,
+        "adGroupAds",
+        getNextTemporaryId(),
+    );
+    const adField =
+        adFormat === "MULTI_ASSET"
+            ? "demandGenMultiAssetAd"
+            : adFormat === "VIDEO_RESPONSIVE"
+                ? "demandGenVideoResponsiveAd"
+                : "demandGenCarouselAd";
+    operations.push({
+        adGroupAdOperation: {
+            create: {
+                resourceName: adResourceName,
+                adGroup: adGroupResourceName,
+                status: "PAUSED",
+                ad: {
+                    finalUrls: [finalUrl],
+                    [adField]: adConfiguration,
+                },
+            },
+        },
+    });
+
+    const googleResponse = await googleAdsBulkMutate(context, {
+        operations,
+        validateOnly,
+        confirm: input.confirm,
+    });
+
+    const operationIndexes = {
+        budget: 0,
+        campaign: 1,
+        adGroup: 2,
+    };
+    const createdResources = validateOnly
+        ? null
+        : {
+            budget: getGoogleAdsBulkMutationResourceName(googleResponse, operationIndexes.budget) ?? "",
+            campaign: getGoogleAdsBulkMutationResourceName(googleResponse, operationIndexes.campaign) ?? "",
+            adGroup: getGoogleAdsBulkMutationResourceName(googleResponse, operationIndexes.adGroup) ?? "",
+            ad: getGoogleAdsBulkMutationResourceName(googleResponse, operations.length - 1) ?? "",
+            locationCriteria: [],
+            languageCriteria: [],
+            audienceCriteria: [],
+        };
+
+    return {
+        validateOnly,
+        operationCount: operations.length,
+        temporaryResourceNames: {
+            budget: budgetBuilt.resourceName,
+            campaign: campaignResourceName,
+            adGroup: adGroupResourceName,
+            ad: adResourceName,
+        },
+        createdResources,
+        googleResponse,
+    };
+}
+
+// ==========================================
 // GOOGLE ADS SEARCH CAMPAIGN FLOW
 // ==========================================
 
@@ -4488,6 +5220,10 @@ export async function createGoogleAdsCampaignFlow(
             biddingStrategy: input.campaign.biddingStrategy,
 
             biddingOptions: input.campaign.biddingOptions,
+            containsEuPoliticalAdvertising: input.campaign.containsEuPoliticalAdvertising,
+            startDate: input.campaign.startDate,
+            endDate: input.campaign.endDate,
+            networkSettings: input.campaign.networkSettings,
         },
         getNextTemporaryId(),
     );
@@ -4914,16 +5650,10 @@ export async function createGoogleAdsDisplayCampaignFlow(
         "CONTAINS_EU_POLITICAL_ADVERTISING",
     ];
 
-    const politicalStatus =
-        input.campaign.containsEuPoliticalAdvertising ??
-        "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING";
-
-    if (!allowedPoliticalStatuses.includes(politicalStatus)) {
-        throw new GoogleAdsCreationError(
-            "Invalid EU political advertising declaration.",
-            400,
-        );
-    }
+    const politicalStatus = validateGoogleEuPoliticalAdvertisingStatus(
+        input.campaign.containsEuPoliticalAdvertising,
+        "Display",
+    );
 
     // 6. Validate Ad Group.
 

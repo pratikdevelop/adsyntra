@@ -6,6 +6,7 @@ import {
   type CampaignTemplatePersonalizationSuggestion,
   type CampaignTemplatePersonalizationSuggestionSource,
   type ModelPersonalizationSuggestion,
+  type PersonalizationEvidenceSourceType,
   type TrustedPersonalizationEvidence,
   CampaignTemplatePersonalizationValidationError,
 } from "./campaign-template-personalization.types.js";
@@ -25,6 +26,23 @@ const ALLOWED_REQUEST_KEYS = ["businessName", "websiteUrl", "businessDescription
 const ALLOWED_MODEL_KEYS = ["suggestions"] as const;
 const ALLOWED_SUGGESTION_KEYS = ["field", "suggestedValue", "explanation", "basis", "evidence"] as const;
 const ALLOWED_EVIDENCE_KEYS = ["sourceId", "quote"] as const;
+const SOURCE_TYPE_BY_KIND: Record<
+  TrustedPersonalizationEvidence["kind"],
+  PersonalizationEvidenceSourceType
+> = {
+  PROFILE_BUSINESS_NAME: "BUSINESS_PROFILE",
+  PROFILE_INDUSTRY: "BUSINESS_PROFILE",
+  PROFILE_BUSINESS_MODEL: "BUSINESS_PROFILE",
+  PROFILE_DESCRIPTION: "BUSINESS_PROFILE",
+  PROFILE_ADDRESS: "BUSINESS_PROFILE",
+  PROFILE_SERVICE_AREA: "BUSINESS_PROFILE",
+  USER_BUSINESS_DESCRIPTION: "USER_INPUT",
+  WEBSITE_PAGE: "WEBSITE",
+};
+const NON_FACTUAL_CLAIM_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "by", "for", "from", "in", "is", "of",
+  "on", "or", "the", "this", "to", "we", "with", "you", "your", "our",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -172,8 +190,19 @@ function validateFieldEvidenceRules(
   field: CampaignTemplatePersonalizationField,
   basis: ModelPersonalizationSuggestion["basis"],
   evidence: ModelPersonalizationSuggestion["evidence"],
+  suggestedValue: string | null,
   trustedSources: Map<string, TrustedPersonalizationEvidence>,
 ): void {
+  if (basis === "HYPOTHESIS" && field === "differentiator") {
+    throw new CampaignTemplatePersonalizationValidationError("The differentiator field cannot be supplied as an unsupported AI hypothesis; cite trusted supporting evidence.");
+  }
+  if (basis === "HYPOTHESIS" && field === "offer") {
+    throw new CampaignTemplatePersonalizationValidationError("The offer field cannot be supplied as an unsupported AI hypothesis; cite explicit trusted evidence.");
+  }
+  if (basis === "HYPOTHESIS" && field === "locationOverride") {
+    throw new CampaignTemplatePersonalizationValidationError("The locationOverride field cannot be supplied as an unsupported AI hypothesis; cite trusted location evidence.");
+  }
+
   if (basis === "HYPOTHESIS") {
     if (!["targetCustomer", "workflow"].includes(field) || evidence.length > 0) {
       throw new CampaignTemplatePersonalizationValidationError(
@@ -191,19 +220,15 @@ function validateFieldEvidenceRules(
     throw new CampaignTemplatePersonalizationValidationError("Not-found suggestions cannot cite evidence.");
   }
 
-  if (field === "differentiator" && basis === "HYPOTHESIS") {
-    throw new CampaignTemplatePersonalizationValidationError("A differentiator can only be suggested when supported by evidence.");
-  }
-  if (field === "offer" && basis === "HYPOTHESIS") {
-    throw new CampaignTemplatePersonalizationValidationError("An offer can only be suggested when supported by explicit evidence.");
-  }
-  if (field === "locationOverride" && basis === "HYPOTHESIS") {
-    throw new CampaignTemplatePersonalizationValidationError("A campaign location can only be suggested from explicit location evidence.");
-  }
 
   const citedSources = evidence
     .map(({ sourceId }) => trustedSources.get(sourceId))
     .filter((source): source is TrustedPersonalizationEvidence => Boolean(source));
+  if (citedSources.some((source) => SOURCE_TYPE_BY_KIND[source.kind] !== source.type)) {
+    throw new CampaignTemplatePersonalizationValidationError(
+      "A trusted evidence source has an invalid source type for its server-owned classification.",
+    );
+  }
 
   const allowedKindsByField: Partial<Record<CampaignTemplatePersonalizationField, string[]>> = {
     productOrService: ["PROFILE_DESCRIPTION", "USER_BUSINESS_DESCRIPTION", "WEBSITE_PAGE"],
@@ -218,6 +243,25 @@ function validateFieldEvidenceRules(
     throw new CampaignTemplatePersonalizationValidationError(
       `The ${field} suggestion cites a source that is not suitable for that field.`,
     );
+  }
+
+  if (basis === "EVIDENCE" && suggestedValue !== null) {
+    const citedWords = new Set(
+      evidence.flatMap(({ quote }) =>
+        quote.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [],
+      ),
+    );
+    const claimWords = suggestedValue
+      .normalize("NFKC")
+      .toLocaleLowerCase()
+      .match(/[\p{L}\p{N}]+/gu)
+      ?.filter((word) => !NON_FACTUAL_CLAIM_WORDS.has(word)) ?? [];
+    const unsupportedWords = claimWords.filter((word) => !citedWords.has(word));
+    if (!claimWords.length || unsupportedWords.length) {
+      throw new CampaignTemplatePersonalizationValidationError(
+        "An evidence-based suggestion contains factual terms that are not present in its cited evidence.",
+      );
+    }
   }
 
   if (field === "locationOverride" && basis === "EVIDENCE" && !citedSources.some((source) =>
@@ -286,8 +330,6 @@ export function validateModelPersonalizationSuggestions(
     }
 
     const evidence = normalizeEvidence(rawSuggestion.evidence, trustedSources);
-    validateFieldEvidenceRules(field, basis, evidence, trustedSources);
-
     let suggestedValue: string | null;
     if (rawSuggestion.suggestedValue === null) {
       suggestedValue = null;
@@ -298,6 +340,8 @@ export function validateModelPersonalizationSuggestions(
         `${field}.suggestedValue`,
       );
     }
+
+    validateFieldEvidenceRules(field, basis, evidence, suggestedValue, trustedSources);
 
     if (basis === "NOT_FOUND" && suggestedValue !== null) {
       throw new CampaignTemplatePersonalizationValidationError("Not-found suggestions must have a null value.");

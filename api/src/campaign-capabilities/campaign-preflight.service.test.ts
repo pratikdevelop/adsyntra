@@ -17,6 +17,9 @@ const googleReadyInput = {
   providerReadiness: "ready" as const,
   accountName: "Northstar Ads",
   accountMessage: "Google Ads reports that this customer account is enabled.",
+  googleUndeclaredCampaignsStatus: "ready" as const,
+  googleUndeclaredCampaignsMessage: "No existing campaigns missing the required declaration.",
+  googleUndeclaredCampaignsCount: 0,
 };
 
 test("Google Search preflight passes registered config and an enabled owned account", () => {
@@ -25,6 +28,36 @@ test("Google Search preflight passes registered config and an enabled owned acco
   assert.equal(result.canRunProviderValidation, true);
   assert.equal(result.liveCreationAllowedByRegistry, true);
   assert.ok(result.checks.every((check) => check.status === "passed"));
+});
+
+test("Google preflight warns but allows a new declared campaign when existing campaigns lack declarations", () => {
+  const result = evaluateCampaignCapabilityPreflight({
+    ...googleReadyInput,
+    googleUndeclaredCampaignsStatus: "action_required",
+    googleUndeclaredCampaignsCount: 2,
+    googleUndeclaredCampaignsMessage: "Google Ads found two undeclared campaigns.",
+  });
+
+  assert.equal(result.status, "attention");
+  assert.equal(result.canRunProviderValidation, true);
+  assert.equal(result.liveCreationAllowedByRegistry, true);
+  const declarationCheck = result.checks.find((check) => check.id === "google-eu-political-declarations");
+  assert.equal(declarationCheck?.status, "warning");
+  assert.match(declarationCheck?.message ?? "", /two undeclared campaigns/i);
+  assert.match(declarationCheck?.message ?? "", /new campaign/i);
+});
+
+test("Google preflight warns when legacy campaign declaration inventory cannot be verified", () => {
+  const result = evaluateCampaignCapabilityPreflight({
+    ...googleReadyInput,
+    googleUndeclaredCampaignsStatus: "unable_to_verify",
+    googleUndeclaredCampaignsMessage: "Google Ads campaign inventory could not be checked.",
+  });
+
+  assert.equal(result.status, "attention");
+  assert.equal(result.canRunProviderValidation, true);
+  assert.equal(result.liveCreationAllowedByRegistry, true);
+  assert.equal(result.checks.find((check) => check.id === "google-eu-political-declarations")?.status, "warning");
 });
 
 test("preflight blocks unregistered campaign types before provider validation", () => {

@@ -1,6 +1,10 @@
 import { type BiddingOptions } from "../utils/bidding.js";
 import type { GoogleAdsCampaignType, DemandGenAdField, PerformanceMaxAssetFieldType, GoogleAdsKeywordMatchType, GoogleAdsMutateOperation, GoogleAdsTextAssetType } from "../types/campaign-creation.types.js";
 
+export type GoogleEuPoliticalAdvertisingStatus =
+    | "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+    | "CONTAINS_EU_POLITICAL_ADVERTISING";
+
 export interface BuildGoogleAdsSearchRSAOperationInput {
     adGroupResourceName: string;
 
@@ -47,6 +51,7 @@ export interface CreateGoogleAdsCampaignInput {
     budgetResourceName: string;
 
     biddingStrategy: string;
+    containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     biddingOptions?: BiddingOptions;
 
     validateOnly?: boolean;
@@ -72,7 +77,132 @@ export interface CreateDemandGenAdInput {
     validateOnly: boolean;
 }
 
+export interface CreateGoogleAdsDemandGenCampaignFlowInput {
+    budget: {
+        name: string;
+        amount: number;
+        period?: "DAILY" | "CUSTOM_PERIOD";
+    };
+    campaign: {
+        name: string;
+        biddingStrategy: "MAXIMIZE_CLICKS" | "TARGET_CPA" | "MAXIMIZE_CONVERSIONS" | "TARGET_ROAS";
+        biddingOptions?: BiddingOptions;
+        startDate?: string;
+        endDate?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+    };
+    adGroup: {
+        name: string;
+        audienceResourceNames?: string[];
+        channelControls?: {
+            youtubeInFeed?: boolean;
+            youtubeInStream?: boolean;
+            youtubeShorts?: boolean;
+            discover?: boolean;
+            gmail?: boolean;
+            display?: boolean;
+            maps?: boolean;
+        };
+    };
+    ad: {
+        format: "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL";
+        finalUrl: string;
+        businessName: string;
+        headlines?: string[];
+        descriptions?: string[];
+        marketingImageAssetResourceNames?: string[];
+        squareMarketingImageAssetResourceNames?: string[];
+        portraitMarketingImageAssetResourceNames?: string[];
+        tallPortraitMarketingImageAssetResourceNames?: string[];
+        logoAssetResourceNames?: string[];
+        youtubeVideoAssetResourceNames?: string[];
+        carouselCardAssetResourceNames?: string[];
+        callToActionText?: string;
+        adName?: string;
+        headline?: string;
+        description?: string;
+    };
+    locations?: GoogleAdsLocationTargetInput[];
+    languageResourceNames?: Array<{ languageConstantResourceName: string }>;
+    demographics?: Array<{ resourceName: string }>;
+    validateOnly?: boolean;
+    confirm?: boolean;
+}
 
+export interface GoogleAdsDemandGenCampaignFlowResult {
+    validateOnly: boolean;
+    operationCount: number;
+    temporaryResourceNames: {
+        budget: string;
+        campaign: string;
+        adGroup: string;
+        ad: string | null;
+    };
+    createdResources: {
+        budget: string;
+        campaign: string;
+        adGroup: string;
+        ad: string;
+        locationCriteria: string[];
+        languageCriteria: string[];
+        audienceCriteria: string[];
+    } | null;
+    googleResponse: GoogleAdsBulkMutateResponse;
+}
+
+export interface CreateGoogleAdsAppCampaignFlowInput {
+    budget: { name: string; amount: number; period?: "DAILY" | "CUSTOM_PERIOD" };
+    campaign: {
+        name: string;
+        subtype: "APP_CAMPAIGN" | "APP_CAMPAIGN_FOR_ENGAGEMENT" | "APP_CAMPAIGN_FOR_PRE_REGISTRATION";
+        appId: string;
+        appStore: "GOOGLE_APP_STORE" | "APPLE_APP_STORE";
+        biddingStrategyGoalType:
+            | "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST"
+            | "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST"
+            | "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST"
+            | "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST"
+            | "OPTIMIZE_IN_APP_CONVERSIONS"
+            | "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND"
+            | "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME";
+        biddingStrategy: "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MAXIMIZE_CONVERSION_VALUE" | "TARGET_ROAS";
+        biddingOptions?: BiddingOptions;
+        startDate?: string;
+        endDate?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+        selectiveConversionActionResourceNames?: string[];
+    };
+    adGroup: {
+        name: string;
+        audienceResourceNames?: string[];
+    };
+    assets: {
+        headlineAssets: string[];
+        descriptionAssets: string[];
+        imageAssetResourceNames: string[];
+        youtubeVideoAssetResourceNames: string[];
+    };
+    locations?: GoogleAdsLocationTargetInput[];
+    languages?: Array<{ languageConstantResourceName: string }>;
+    validateOnly?: boolean;
+    confirm?: boolean;
+}
+
+export interface GoogleAdsAppCampaignFlowResult {
+    validateOnly: boolean;
+    operationCount: number;
+    temporaryResourceNames: { budget: string; campaign: string; adGroup: string; ad: string };
+    createdResources: {
+        budget: string;
+        campaign: string;
+        adGroup: string;
+        ad: string;
+        locationCriteria: string[];
+        languageCriteria: string[];
+        audienceCriteria: string[];
+    } | null;
+    googleResponse: GoogleAdsBulkMutateResponse;
+}
 
 export interface PerformanceMaxAssetInput {
     assetResourceName: string;
@@ -112,7 +242,7 @@ export type GoogleAdsPerformanceMaxBrandGuidelineFont =
  */
 export interface GoogleAdsPerformanceMaxBrandingInput {
     businessName: string;
-    logoAssetResourceNames: string[];
+    logoAssetResourceNames?: string[];
     landscapeLogoAssetResourceNames?: string[];
     mainColor?: string;
     accentColor?: string;
@@ -183,7 +313,7 @@ export interface CreateGoogleAdsPerformanceMaxCampaignFlowInput {
         startDate?: string;
         /** Calendar date in YYYY-MM-DD format (customer account timezone). */
         endDate?: string;
-        containsEuPoliticalAdvertising?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
         /** Defaults to true for new standard PMax campaigns. */
         brandGuidelinesEnabled?: boolean;
         branding: GoogleAdsPerformanceMaxBrandingInput;
@@ -392,6 +522,16 @@ export interface CreateGoogleAdsSearchCampaignFlowInput {
         name: string;
         biddingStrategy: string;
         biddingOptions?: BiddingOptions;
+        /** Explicit advertiser declaration. Never infer or silently default this value. */
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+        /** Optional account-time-zone dates; empty values are omitted. */
+        startDate?: string;
+        endDate?: string;
+        /** Search is always targeted; partner and content network expansion are advertiser choices. */
+        networkSettings: {
+            targetSearchNetwork: boolean;
+            targetContentNetwork: boolean;
+        };
     };
 
     adGroup: {
@@ -431,7 +571,7 @@ export interface CreateGoogleAdsDisplayCampaignFlowInput {
         startDate?: string;
         /** Calendar date in YYYY-MM-DD format (customer account timezone). */
         endDate?: string;
-        containsEuPoliticalAdvertising?: string;
+        containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
     };
 
     adGroup: {
@@ -585,7 +725,7 @@ export interface CreateGoogleAdsDemandGenCarouselAdInput {
     finalUrl: string;
 
     businessName: string;
-    logoAssetResourceName: string;
+    logoAssetResourceName?: string;
 
     headline: string;
     description: string;
@@ -626,7 +766,6 @@ export interface CreateGoogleAdsTextAssetInput {
 export interface GoogleAdsCreationContext {
     customerId: string;
     accessToken: string;
-    developerToken?: string;
     apiVersion: string;
 }
 // Standard Shopping campaign configuration
@@ -648,6 +787,13 @@ export interface BuildGoogleAdsSearchCampaignOperationInput {
 
     biddingStrategy: string;
     biddingOptions?: BiddingOptions;
+    containsEuPoliticalAdvertising: GoogleEuPoliticalAdvertisingStatus;
+    startDate?: string;
+    endDate?: string;
+    networkSettings: {
+        targetSearchNetwork: boolean;
+        targetContentNetwork: boolean;
+    };
 }
 
 export interface GoogleAdsMutateResponse {

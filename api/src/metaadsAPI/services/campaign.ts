@@ -1,4 +1,5 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { requestProviderResponse } from "../../services/provider-api-resilience.js";
 
 export interface MetaCampaignRow {
 	id?: string;
@@ -156,14 +157,19 @@ export const getCampaigns = async (
 			url.searchParams.set("after", pageToken);
 		}
 
-		const response = await fetch(url, {
-			method: "GET",
-			headers: {
-				Authorization: `Bearer ${accessToken}`,
-				Accept: "application/json",
+		const response = await requestProviderResponse(
+			"metaAds",
+			url,
+			{
+				method: "GET",
+				headers: {
+					Authorization: `Bearer ${accessToken}`,
+					Accept: "application/json",
+				},
+				signal: AbortSignal.timeout(30_000),
 			},
-			signal: AbortSignal.timeout(30_000),
-		});
+			{ retrySafe: true },
+		);
 
 		const responseBody: unknown = await response.json().catch(() => null);
 
@@ -216,6 +222,78 @@ export const getCampaigns = async (
 			: new Error("Failed to retrieve Meta Ads campaigns.");
 	}
 };
+
+export async function updateMetaAdsCampaignConfiguration(
+    campaignId: string,
+    userId: string,
+    input: { name?: string; dailyBudgetMinor?: number; lifetimeBudgetMinor?: number; startTime?: string; endTime?: string; idempotencyKey?: string },
+): Promise<{ data: unknown }> {
+    if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
+    const accessToken = await getProviderAccessToken(userId, "metaAds");
+    if (!accessToken) throw new Error("Connect your Meta account first.");
+    const params = new URLSearchParams();
+    if (input.name !== undefined) {
+        if (typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 255) {
+            throw new Error("Meta campaign names must contain between 1 and 255 characters.");
+        }
+        params.set("name", input.name.trim());
+    }
+    if (input.dailyBudgetMinor !== undefined) {
+        if (!Number.isSafeInteger(input.dailyBudgetMinor) || input.dailyBudgetMinor <= 0) {
+            throw new Error("Meta daily budget must be a positive integer in minor currency units.");
+        }
+        params.set("daily_budget", String(input.dailyBudgetMinor));
+    }
+    if (input.lifetimeBudgetMinor !== undefined) {
+        if (!Number.isSafeInteger(input.lifetimeBudgetMinor) || input.lifetimeBudgetMinor <= 0) {
+            throw new Error("Meta lifetime budget must be a positive integer in minor currency units.");
+        }
+        params.set("lifetime_budget", String(input.lifetimeBudgetMinor));
+    }
+    if (typeof input.startTime === "string" && input.startTime.trim()) params.set("start_time", input.startTime.trim());
+    if (typeof input.endTime === "string" && input.endTime.trim()) params.set("end_time", input.endTime.trim());
+    if ([...params.keys()].length === 0) throw new Error("No supported Meta configuration fields were supplied.");
+    const response = await requestProviderResponse(
+        "metaAds",
+        `https://graph.facebook.com/${apiVersion}/${campaignId}`,
+        {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: params,
+        },
+        { retrySafe: Boolean(input.idempotencyKey) },
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error("Meta campaign configuration update failed.");
+    return { data };
+}
+
+export async function getMetaAdsCampaignStatus(
+    campaignId: string,
+    userId: string,
+): Promise<string | null> {
+    if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
+    const accessToken = await getProviderAccessToken(userId, "metaAds");
+    if (!accessToken) throw new Error("Connect your Meta account first.");
+    const url = new URL(`https://graph.facebook.com/${apiVersion}/${campaignId}`);
+    url.searchParams.set("fields", "status");
+    const response = await requestProviderResponse(
+        "metaAds",
+        url,
+        {
+            method: "GET",
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw new Error("Meta campaign status could not be verified.");
+    if (!data || typeof data !== "object" || !("status" in data) || typeof data.status !== "string") {
+        throw new Error("Meta returned an invalid campaign status response.");
+    }
+    return data.status;
+}
 
 export const renameCampaign = async (
 	campaignId: any,

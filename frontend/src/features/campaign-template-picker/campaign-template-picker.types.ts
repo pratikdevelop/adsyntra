@@ -441,6 +441,11 @@ export interface CampaignTemplatePersonalizationData {
     workflow?: string;
     offer?: string;
   };
+  /**
+   * Where AI-assisted values came from, keyed by field. Only fields the advertiser
+   * accepted from an AI suggestion appear here; manually typed fields never do.
+   */
+  provenance?: CampaignTemplatePersonalizationProvenance;
 }
 
 interface CampaignTemplateHandoffPayloadBase {
@@ -548,3 +553,16 @@ export interface CampaignTemplatePersonalizationSuggestionsResponse {
   suggestions: CampaignTemplatePersonalizationSuggestion[];
   limitations: string[];
 }
+
+export type CampaignTemplatePersonalizationProvenanceStatus =
+  | CampaignTemplatePersonalizationSuggestionStatus
+  | "USER_INPUT";
+
+export interface CampaignTemplatePersonalizationProvenanceEntry {
+  status: CampaignTemplatePersonalizationProvenanceStatus;
+  sources: Array<{ title: string | null; url?: string }>;
+}
+
+export type CampaignTemplatePersonalizationProvenance = Partial<
+  Record<CampaignTemplatePersonalizationField, CampaignTemplatePersonalizationProvenanceEntry>
+>;

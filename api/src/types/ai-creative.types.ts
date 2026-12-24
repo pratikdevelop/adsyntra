@@ -446,6 +446,10 @@ export interface CreativeGenerationError {
   provider?: string;
 
   code?: string;
+
+  statusCode?: number;
+
+  retryAfterSeconds?: number;
 }
 
 /* -------------------------------------------------------------------------- */

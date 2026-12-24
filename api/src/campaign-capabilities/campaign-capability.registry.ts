@@ -5,8 +5,8 @@ import type {
   CampaignOperation,
   CampaignProvider,
 } from "./campaign-capability.types.js";
-export const CAMPAIGN_CAPABILITY_REGISTRY_VERSION = "1.1.0";
-export const CAMPAIGN_CAPABILITY_SOURCE_SNAPSHOT_DATE = "2026-11-26";
+export const CAMPAIGN_CAPABILITY_REGISTRY_VERSION = "1.2.0";
+export const CAMPAIGN_CAPABILITY_SOURCE_SNAPSHOT_DATE = "2026-12-22";
 
 function resolveGoogleAdsApiVersion(): string {
   const configured = process.env.GOOGLE_ADS_API_VERSION?.trim();
@@ -52,7 +52,7 @@ export function getCampaignCapabilityRegistry(): CampaignCapabilityRegistryRespo
   return {
     registryVersion: CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
     sourceSnapshotDate: CAMPAIGN_CAPABILITY_SOURCE_SNAPSHOT_DATE,
-    verificationNotice: "Statuses describe source-code coverage in the supplied AdSyntra project snapshot. They do not mean live provider validation, account eligibility or production readiness has been verified.",
+    verificationNotice: "Statuses describe source-code coverage in the supplied AdSyntra project snapshot, not live provider validation, account eligibility or production readiness. liveVerified is null until a workflow is explicitly QA-tested against a real provider account.",
     apiVersions,
     providers,
   };

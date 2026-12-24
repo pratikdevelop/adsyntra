@@ -59,6 +59,7 @@ import {
   type CampaignTemplateMarketingPlaybook,
   type CampaignTemplateRecommendation,
   type CampaignTemplatePersonalizationField,
+  type CampaignTemplatePersonalizationProvenance,
   type CampaignTemplatePersonalizationSuggestion,
   type CampaignTemplatePersonalizationSuggestionsResponse,
 } from "@/features/campaign-template-picker/campaign-template-picker.types";
@@ -102,6 +103,12 @@ interface SavedBusinessProfile {
   address?: { locality?: string; administrativeArea?: string; countryCode?: string };
   serviceAreas?: string[];
   description?: string;
+  marketingContext?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+  };
 }
 
 interface BusinessProfileApiResponse {
@@ -164,7 +171,11 @@ function buildBusinessProfileContext(p: SavedBusinessProfile): string {
   const serviceAreas = safeArray(p.serviceAreas).filter(Boolean).slice(0, 8);
   return truncateSafe(
     [
-      p.description?.trim() ? truncateSafe(p.description.trim(), 280) : "",
+      p.description?.trim() ? truncateSafe(p.description.trim(), 220) : "",
+      p.marketingContext?.productOrService?.trim() ? `Products or services: ${p.marketingContext.productOrService.trim()}.` : "",
+      p.marketingContext?.targetCustomer?.trim() ? `Target customers: ${p.marketingContext.targetCustomer.trim()}.` : "",
+      p.marketingContext?.differentiator?.trim() ? `Differentiator: ${p.marketingContext.differentiator.trim()}.` : "",
+      p.marketingContext?.workflow?.trim() ? `Customer workflow: ${p.marketingContext.workflow.trim()}.` : "",
       p.industry?.label ? `Industry: ${p.industry.label.trim()}.` : "",
       model ? `Business model: ${model}.` : "",
       location ? `Business location: ${location}.` : "",
@@ -1208,6 +1219,9 @@ function PreviewDialog({
 // Main page
 // ---------------------------------------------------------------------------
 
+const TEMPLATE_SEARCH_FILTER_DEBOUNCE_MS = 250;
+const TEMPLATE_SEARCH_TEXT_DEBOUNCE_MS = 700;
+
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
   const { isLoaded, isSignedIn } = useAuth();
@@ -1262,6 +1276,7 @@ export default function CampaignTemplatePickerPage() {
   const [editingSuggestionFields, setEditingSuggestionFields] = useState<Set<CampaignTemplatePersonalizationField>>(new Set());
   const [editedSuggestionValues, setEditedSuggestionValues] = useState<Partial<Record<CampaignTemplatePersonalizationField, string>>>({});
   const personalizationAnalysisInFlight = useRef(false);
+  const autoAnalysisAttempted = useRef(false);
   const manuallyEditedPersonalizationFields = useRef<Record<CampaignTemplatePersonalizationField, boolean>>({
     productOrService: false,
     targetCustomer: false,
@@ -1289,6 +1304,34 @@ export default function CampaignTemplatePickerPage() {
   const [navigating, setNavigating] = useState(false);
 
   const lastLoadedQueryKey = useRef("");
+
+  const lastSearchFilterKey = useRef("");
+  // Provenance is recorded only for values that came from an accepted AI suggestion.
+  // A value the advertiser rewrote afterwards is credited to them, and values typed
+  // from scratch carry no AI provenance at all.
+  function buildPersonalizationProvenance(): CampaignTemplatePersonalizationProvenance | undefined {
+    if (!personalizationSuggestions) return undefined;
+    const values: Record<CampaignTemplatePersonalizationField, string> = {
+      productOrService, targetCustomer, differentiator, workflow, offer, locationOverride,
+    };
+    const result: CampaignTemplatePersonalizationProvenance = {};
+    for (const suggestion of personalizationSuggestions.suggestions) {
+      const current = values[suggestion.field]?.trim();
+      if (!current || !appliedSuggestionFields.has(suggestion.field)) continue;
+      const unchanged = suggestion.suggestedValue?.trim() === current;
+      result[suggestion.field] = unchanged
+        ? {
+            status: suggestion.status,
+            sources: suggestion.sources.map((source) => ({
+              title: source.title,
+              ...(source.url ? { url: source.url } : {}),
+            })),
+          }
+        : { status: "USER_INPUT", sources: [] };
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+  }
+
   const savedProfileLocation = getSavedProfileLocation(savedBusinessProfile);
   const currentPersonalization: CampaignTemplatePersonalizationData = {
     profile: savedBusinessProfile
@@ -1314,6 +1357,7 @@ export default function CampaignTemplatePickerPage() {
       workflow: workflow.trim(),
       offer: offer.trim(),
     },
+    provenance: buildPersonalizationProvenance(),
   };
 
   const displayedBusinessProfileStatus: ProfileStatus =
@@ -1333,7 +1377,7 @@ export default function CampaignTemplatePickerPage() {
     }
   };
 
-  const analyzeBusinessForPersonalization = async () => {
+  const analyzeBusinessForPersonalization = async (options: { automatic?: boolean } = {}) => {
     if (personalizationAnalysisInFlight.current || analyzingPersonalization) return;
     personalizationAnalysisInFlight.current = true;
     setAnalyzingPersonalization(true);
@@ -1372,14 +1416,48 @@ export default function CampaignTemplatePickerPage() {
       setEditingSuggestionFields(new Set());
       setEditedSuggestionValues({});
     } catch (error) {
-      setPersonalizationAnalysisError(
-        error instanceof Error ? error.message : "Unable to analyze your business right now.",
-      );
+      // An automatic run must never show an error the advertiser did not ask for.
+      if (!options.automatic) {
+        setPersonalizationAnalysisError(
+          error instanceof Error ? error.message : "Unable to analyze your business right now.",
+        );
+      }
     } finally {
       personalizationAnalysisInFlight.current = false;
       setAnalyzingPersonalization(false);
     }
   };
+
+  // Run the analysis once automatically when a saved profile already gives the
+  // AI something to work with. Suggestions are only shown; nothing is applied
+  // or overwritten until the advertiser chooses Use / Edit.
+  useEffect(() => {
+    if (autoAnalysisAttempted.current) return;
+    if (!isLoaded || !isSignedIn || loadingSavedContext || displayedBusinessProfileStatus !== "LOADED") return;
+    if (!savedBusinessProfile || (!savedBusinessProfile.websiteUrl && !savedBusinessProfile.description?.trim())) return;
+    if (personalizationSuggestions || analyzingPersonalization) return;
+    const allFieldsFilled = [productOrService, targetCustomer, differentiator, workflow, offer, locationOverride]
+      .every((value) => value.trim());
+    if (allFieldsFilled) return;
+
+    autoAnalysisAttempted.current = true;
+    const sessionKey = "adsyntra:template-finder:auto-analysis:v1";
+    const fingerprint = [
+      savedBusinessProfile.businessName,
+      savedBusinessProfile.websiteUrl ?? "",
+      savedBusinessProfile.description?.trim() ?? "",
+    ].join("|");
+    try {
+      // Avoid paying for the same automatic analysis again when the advertiser
+      // navigates back to this page within the same browser session.
+      if (window.sessionStorage.getItem(sessionKey) === fingerprint) return;
+      window.sessionStorage.setItem(sessionKey, fingerprint);
+    } catch {
+      // Storage can be unavailable; fall through and run once for this page view.
+    }
+    void analyzeBusinessForPersonalization({ automatic: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded, isSignedIn, loadingSavedContext, displayedBusinessProfileStatus, savedBusinessProfile]);
 
   const applyPersonalizationSuggestion = (suggestion: CampaignTemplatePersonalizationSuggestion) => {
     if (!suggestion.suggestedValue) return;
@@ -1517,16 +1595,20 @@ export default function CampaignTemplatePickerPage() {
           }
 
           const savedFields = context.personalization;
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService(savedFields?.productOrService ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer(savedFields?.targetCustomer ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator(savedFields?.differentiator ?? "");
-          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow(savedFields?.workflow ?? "");
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.productOrService) setProductOrService((savedFields?.productOrService ?? profile?.marketingContext?.productOrService ?? "").slice(0, 180));
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer((savedFields?.targetCustomer ?? profile?.marketingContext?.targetCustomer ?? "").slice(0, 180));
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator((savedFields?.differentiator ?? profile?.marketingContext?.differentiator ?? "").slice(0, 180));
+          if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.workflow) setWorkflow((savedFields?.workflow ?? profile?.marketingContext?.workflow ?? "").slice(0, 180));
           if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.offer) setOffer(savedFields?.offer ?? "");
           if (shouldHydrateSavedContext && !manuallyEditedPersonalizationFields.current.locationOverride) setLocationOverride(savedFields?.locationOverride ?? "");
         } else if (profile && shouldHydrateSavedContext) {
           if (!manuallyEditedFields.current.businessName) setBusinessName(profile.businessName ?? "");
           if (!manuallyEditedFields.current.websiteUrl) setWebsiteUrl(profile.websiteUrl ?? "");
           if (!manuallyEditedFields.current.businessDescription) setBusinessDescription(buildBusinessProfileContext(profile));
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService((profile.marketingContext?.productOrService ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer((profile.marketingContext?.targetCustomer ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator((profile.marketingContext?.differentiator ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow((profile.marketingContext?.workflow ?? "").slice(0, 180));
         }
       } else {
         setTemplateFinderContextError(
@@ -1543,6 +1625,10 @@ export default function CampaignTemplatePickerPage() {
           if (!manuallyEditedFields.current.businessDescription) {
             setBusinessDescription(buildBusinessProfileContext(profile));
           }
+          if (!manuallyEditedPersonalizationFields.current.productOrService) setProductOrService((profile.marketingContext?.productOrService ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.targetCustomer) setTargetCustomer((profile.marketingContext?.targetCustomer ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.differentiator) setDifferentiator((profile.marketingContext?.differentiator ?? "").slice(0, 180));
+          if (!manuallyEditedPersonalizationFields.current.workflow) setWorkflow((profile.marketingContext?.workflow ?? "").slice(0, 180));
         }
       }
 
@@ -1670,6 +1756,11 @@ export default function CampaignTemplatePickerPage() {
       search: query.trim(),
     });
     if (lastLoadedQueryKey.current === requestKey) return;
+    // Quick filter changes (objective/provider/search) refresh fast. Free-text
+    // fields wait longer because each refresh can trigger an AI re-rank call.
+    const filterKey = JSON.stringify({ industry, objectiveFilter, providerFilter, search: query.trim() });
+    const searchDelayMs = lastSearchFilterKey.current === filterKey ? TEMPLATE_SEARCH_TEXT_DEBOUNCE_MS : TEMPLATE_SEARCH_FILTER_DEBOUNCE_MS;
+    lastSearchFilterKey.current = filterKey;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoadingTemplates(true);
@@ -1708,7 +1799,7 @@ export default function CampaignTemplatePickerPage() {
       } finally {
         if (!controller.signal.aborted) setLoadingTemplates(false);
       }
-    }, 250);
+    }, searchDelayMs);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -1843,7 +1934,7 @@ export default function CampaignTemplatePickerPage() {
                 Tell us about your business
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
-                We&apos;ll save these details and suggest campaign templates you can customize.
+                We&apos;ll use your saved Business Profile to generate campaign ideas. You can do this before connecting an ad account; connect later when you are ready for live provider setup or publishing.
               </Typography>
             </Box>
 
@@ -1963,7 +2054,7 @@ export default function CampaignTemplatePickerPage() {
                               variant="outlined"
                               size="medium"
                               startIcon={analyzingPersonalization ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
-                              onClick={analyzeBusinessForPersonalization}
+                              onClick={() => { void analyzeBusinessForPersonalization(); }}
                               disabled={analyzingPersonalization || savingBusinessDetails || loadingTemplates || loadingSavedContext || displayedBusinessProfileStatus === "LOADING" || !hasBusinessAnalysisContext}
                               sx={{ textTransform: "none", fontWeight: 800, flexShrink: 0 }}
                             >
@@ -2011,6 +2102,13 @@ export default function CampaignTemplatePickerPage() {
                                   .map((suggestion) => {
                                     const hasCurrentValue = Boolean(currentPersonalizationValue(suggestion.field).trim());
                                     const applied = appliedSuggestionFields.has(suggestion.field);
+                                    const statusColor: Record<CampaignTemplatePersonalizationSuggestion["status"], "default" | "success" | "warning"> = {
+                                      PROFILE_INFORMATION: "default",
+                                      WEBSITE_EVIDENCE: "success",
+                                      AI_HYPOTHESIS: "warning",
+                                      CONFIRMATION_REQUIRED: "warning",
+                                      NOT_FOUND: "default",
+                                    };
                                     const statusLabel: Record<CampaignTemplatePersonalizationSuggestion["status"], string> = {
                                       PROFILE_INFORMATION: "Profile",
                                       WEBSITE_EVIDENCE: "Website",
@@ -2032,7 +2130,7 @@ export default function CampaignTemplatePickerPage() {
                                           <Box sx={{ minWidth: 0, flex: 1 }}>
                                             <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={0.75}>
                                               <Typography variant="body2" fontWeight={850}>{fieldLabel[suggestion.field]}</Typography>
-                                              <Chip size="small" variant="outlined" label={statusLabel[suggestion.status]} />
+                                              <Chip size="small" variant="outlined" color={statusColor[suggestion.status]} label={statusLabel[suggestion.status]} />
                                               {applied && <Chip size="small" color="success" icon={<CheckCircleRoundedIcon />} label="Applied" />}
                                             </Stack>
                                             <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 750, overflowWrap: "anywhere" }}>

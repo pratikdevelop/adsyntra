@@ -17,6 +17,8 @@ function getAuthenticatedUserId(req: Request): string | undefined {
   return clerkRequest.auth?.()?.userId;
 }
 
+
+// Development-only demo connection controls. These records never contain OAuth tokens.
 // GET /api/connections/me
 router.get("/me", async (req: Request, res: Response) => {
   try {
@@ -29,8 +31,12 @@ router.get("/me", async (req: Request, res: Response) => {
     }
 
     const connection = await getUserConnection(userId);
+    const providers = {
+      googleAds: connection?.providers.googleAds,
+      metaAds: connection?.providers.metaAds,
+    };
 
-    if (!connection) {
+    if (!connection && !providers.googleAds?.connected && !providers.metaAds?.connected) {
       return res.status(200).json({
         userId,
         providers: {
@@ -52,16 +58,14 @@ router.get("/me", async (req: Request, res: Response) => {
       userId,
       providers: {
         googleAds: {
-          connected: connection.providers.googleAds.connected,
-          accounts: connection.providers.googleAds.accounts,
-          selectedAccountId:
-            connection.providers.googleAds.selectedAccountId,
+          connected: providers.googleAds?.connected ?? false,
+          accounts: providers.googleAds?.accounts ?? [],
+          selectedAccountId: providers.googleAds?.selectedAccountId ?? null,
         },
         metaAds: {
-          connected: connection.providers.metaAds.connected,
-          accounts: connection.providers.metaAds.accounts,
-          selectedAccountId:
-            connection.providers.metaAds.selectedAccountId,
+          connected: providers.metaAds?.connected ?? false,
+          accounts: providers.metaAds?.accounts ?? [],
+          selectedAccountId: providers.metaAds?.selectedAccountId ?? null,
         },
       },
     });

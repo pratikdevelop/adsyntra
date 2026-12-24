@@ -587,6 +587,61 @@ html[data-theme="dark"] .overview-metric-icon.bg-amber-50 {background:#40321d;co
   .marketing-feature-card:hover,.marketing-primary-button:hover,.marketing-cta-button:hover {transform:none;}
 }
 
+/* Campaign start: keep hierarchy readable in both appearance modes. */
+.campaign-start-page .campaign-start-title,
+.campaign-start-page .campaign-start-card-title,
+.campaign-start-page .MuiTypography-colorTextPrimary {
+  color: #172033;
+}
+.campaign-start-page .campaign-start-muted,
+.campaign-start-page .MuiTypography-colorTextSecondary {
+  color: #64748b;
+}
+.campaign-start-page .campaign-start-hero {
+  background: linear-gradient(120deg, rgba(79,70,229,.08), #ffffff 68%) !important;
+  border-color: #e5eaf3 !important;
+}
+.campaign-start-page .campaign-start-draft {
+  background: linear-gradient(120deg, rgba(79,70,229,.065), #ffffff 72%) !important;
+}
+.campaign-start-page .campaign-start-option {
+  background: #ffffff !important;
+  border-color: #e5eaf3 !important;
+}
+html[data-theme="dark"] .campaign-start-page {
+  background: radial-gradient(circle at 88% 0%, rgba(99,102,241,.10), transparent 25%), #0b1220 !important;
+}
+html[data-theme="dark"] .campaign-start-page .campaign-start-title,
+html[data-theme="dark"] .campaign-start-page .campaign-start-card-title,
+html[data-theme="dark"] .campaign-start-page .MuiTypography-colorTextPrimary {
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] .campaign-start-page .campaign-start-muted,
+html[data-theme="dark"] .campaign-start-page .MuiTypography-colorTextSecondary {
+  color: #a6b2c5 !important;
+}
+html[data-theme="dark"] .campaign-start-page .campaign-start-hero {
+  background: linear-gradient(120deg, rgba(99,102,241,.16), #111c2e 68%) !important;
+  border-color: #29384d !important;
+  box-shadow: 0 18px 44px rgba(0,0,0,.22) !important;
+}
+html[data-theme="dark"] .campaign-start-page .campaign-start-draft {
+  background: linear-gradient(120deg, rgba(99,102,241,.14), #111c2e 72%) !important;
+  border-color: #40516a !important;
+}
+html[data-theme="dark"] .campaign-start-page .campaign-start-option {
+  background: #111c2e !important;
+  border-color: #29384d !important;
+  box-shadow: 0 12px 34px rgba(0,0,0,.18) !important;
+}
+html[data-theme="dark"] .campaign-start-page .campaign-start-option:hover {
+  border-color: #40516a !important;
+  box-shadow: 0 18px 38px rgba(0,0,0,.28) !important;
+}
+html[data-theme="dark"] .campaign-start-page .MuiChip-outlined {
+  color: #cbd5e1;
+  border-color: #40516a;
+}
 
 /* Campaign Template Finder: readable cards, grouped provider metadata and polished previews. */
 .template-picker-page {

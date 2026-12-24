@@ -1,3 +1,10 @@
+import {
+  classifyProviderHttpError,
+  parseRetryAfterSeconds,
+  withProviderRetry,
+  type ProviderErrorClass,
+} from "./provider-api-resilience.js";
+
 export const GOOGLE_ADS_API_VERSION = "v26";
 
 export class GoogleAdsApiRequestError extends Error {
@@ -5,6 +12,8 @@ export class GoogleAdsApiRequestError extends Error {
   readonly apiCode: number | string | undefined;
   readonly apiStatus: string | undefined;
   readonly requestId: string | null;
+  readonly errorClass: ProviderErrorClass;
+  readonly retryAfterSeconds: number | null;
 
   constructor(input: {
     message: string;
@@ -12,6 +21,7 @@ export class GoogleAdsApiRequestError extends Error {
     apiCode?: number | string;
     apiStatus?: string;
     requestId?: string | null;
+    retryAfterSeconds?: number | null;
   }) {
     super(input.message);
     this.name = "GoogleAdsApiRequestError";
@@ -19,6 +29,8 @@ export class GoogleAdsApiRequestError extends Error {
     this.apiCode = input.apiCode;
     this.apiStatus = input.apiStatus;
     this.requestId = input.requestId ?? null;
+    this.errorClass = classifyProviderHttpError(input.httpStatus);
+    this.retryAfterSeconds = input.retryAfterSeconds ?? null;
   }
 }
 
@@ -55,68 +67,72 @@ export async function requestGoogleAdsJson<T>(
   input: {
     url: string;
     accessToken: string;
-    developerToken?: string;
     /** Manager account context for operations performed under an MCC. */
     loginCustomerId?: string;
     method?: "GET" | "POST";
+    /** Set only when the POST is a read query or Google validateOnly request. */
+    validateOnly?: boolean;
     body?: unknown;
     timeoutMs?: number;
   },
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
   const accessToken = normalizeGoogleOAuthAccessToken(input.accessToken);
-  const developerToken = input.developerToken?.trim() ?? "";
 
   if (!accessToken) {
     throw new Error("Google Ads OAuth access token is empty. Reconnect Google Ads.");
   }
-  const response = await fetcher(input.url, {
-    method: input.method ?? "GET",
-    headers: {
-      Authorization: "Bearer " + accessToken,
-      ...(developerToken ? { "developer-token": developerToken } : {}),
-      ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    ...(input.body !== undefined ? { body: JSON.stringify(input.body) } : {}),
-    signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
-  });
-
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = asRecord(asRecord(payload).error);
-    const message = typeof error.message === "string" && error.message.trim()
-      ? error.message.trim()
-      : "Google Ads API request failed with HTTP " + response.status + ".";
-    const apiCode = typeof error.code === "number" || typeof error.code === "string"
-      ? error.code
-      : undefined;
-    const apiStatus = typeof error.status === "string" ? error.status : undefined;
-    const requestId = response.headers.get("request-id") ??
-      response.headers.get("google-ads-request-id");
-
-    throw new GoogleAdsApiRequestError({
-      message,
-      httpStatus: response.status,
-      apiCode,
-      apiStatus,
-      requestId,
+  const retrySafe = (input.method ?? "GET") === "GET" || input.validateOnly === true;
+  return withProviderRetry(async () => {
+    const response = await fetcher(input.url, {
+      method: input.method ?? "GET",
+      headers: {
+        Authorization: "Bearer " + accessToken,
+        ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      ...(input.body !== undefined ? { body: JSON.stringify(input.body) } : {}),
+      signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
     });
-  }
 
-  return payload as T;
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = asRecord(asRecord(payload).error);
+      const message = typeof error.message === "string" && error.message.trim()
+        ? error.message.trim()
+        : "Google Ads API request failed with HTTP " + response.status + ".";
+      const apiCode = typeof error.code === "number" || typeof error.code === "string"
+        ? error.code
+        : undefined;
+      const apiStatus = typeof error.status === "string" ? error.status : undefined;
+      const requestId = response.headers.get("request-id") ??
+        response.headers.get("google-ads-request-id");
+
+      throw new GoogleAdsApiRequestError({
+        message,
+        httpStatus: response.status,
+        apiCode,
+        apiStatus,
+        requestId,
+        retryAfterSeconds: parseRetryAfterSeconds(response),
+      });
+    }
+    return payload as T;
+  }, {
+    attempts: retrySafe ? 3 : 1,
+    getStatus: (error) => error instanceof GoogleAdsApiRequestError ? error.httpStatus : null,
+    getRetryAfterSeconds: (error) => error instanceof GoogleAdsApiRequestError ? error.retryAfterSeconds : null,
+  });
 }
 
 export async function listAccessibleGoogleAdsCustomers(
   accessToken: string,
-  developerToken?: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ resourceNames: string[] }> {
   const payload = await requestGoogleAdsJson<{ resourceNames?: unknown }>({
     url: `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
     accessToken,
-    developerToken,
     method: "GET",
     timeoutMs: 20_000,
   }, fetcher);

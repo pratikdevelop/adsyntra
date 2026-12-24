@@ -2,7 +2,7 @@ import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 import { getMetaGraphApiVersion } from "../../config/meta.js";
 import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
 import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
-import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
+import { META_RESTRICTED_AUDIENCE_CATEGORIES, META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 export interface MetaAdsCreationContext {
   adAccountId: string;
@@ -645,7 +645,6 @@ const META_PLACEMENT_OPTIONS = {
     "stream",
     "story",
     "explore",
-    "explore_home",
     "reels",
     "profile_feed",
     "ig_search",
@@ -2524,16 +2523,8 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  const restrictedCategories = [
-    "HOUSING",
-    "EMPLOYMENT",
-    "CREDIT",
-  ];
-
-  const hasRestrictedCategory = (
-    input.specialAdCategories ?? []
-  ).some((category) =>
-    restrictedCategories.includes(category.toUpperCase()),
+  const hasRestrictedCategory = (input.specialAdCategories ?? []).some((category) =>
+    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category.toUpperCase()),
   );
 
   const hasRelaxableTargeting = Boolean(
@@ -3864,10 +3855,8 @@ export async function createMetaAdsCampaignForUser(
   const creativeFormat = String(input.creative.format ?? "").trim().toUpperCase();
   const isCatalogDynamicProductAd = creativeFormat === "CATALOG_TEMPLATE";
 
-  // The service layer is a second safety boundary. General live creation is
-  // restricted to the explicitly supported Single Image Website/Instant Form
-  // combinations. Video, Carousel and other Meta objective/destination paths
-  // remain validation-only until their end-to-end pipelines are completed.
+  // The service layer is a second safety boundary. The live matrix and its
+  // default-off format flags remain authoritative at the provider boundary.
   if (!validateOnly) {
     if (isCatalogDynamicProductAd) {
       if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {

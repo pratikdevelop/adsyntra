@@ -45,7 +45,6 @@ async function searchGoogleAdsRows(
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${context.accessToken}`,
-                    ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
                     "Content-Type": "application/json",
                     Accept: "application/json",
                 },
@@ -370,7 +369,10 @@ async function requestMerchantApi<T = MerchantApiPayload>(
     options: {
         method?: "GET" | "POST";
         body?: Record<string, unknown>;
-        purpose: "dataSources.list" | "reports.search";
+        purpose:
+            | "dataSources.list"
+            | "reports.search"
+            | "accounts.homepage.get";
     },
 ): Promise<T> {
     const endpoint =
@@ -666,6 +668,115 @@ const dataSources = result.dataSources.map((source) => {
         truncated: Boolean(result.nextPageToken),
         nextPageToken: result.nextPageToken,
     };
+}
+
+export async function getGoogleShoppingPrerequisiteReadiness(
+    context: GoogleAdsCreationContext,
+    merchantCenterIdValue?: unknown,
+) {
+    const linkedResult = await getGoogleAdsMerchantCenterLinks(context);
+    const linkedAccounts = linkedResult.merchantCenterLinks;
+    const requestedMerchantCenterId = normalizeMerchantCenterId(
+        merchantCenterIdValue,
+    );
+
+    if (linkedAccounts.length === 0) {
+        return {
+            status: "NOT_READY" as const,
+            merchantCenterId: null,
+            message: "No Merchant Center account is linked to the selected Google Ads customer.",
+            nextSteps: [
+                "In Google Ads, open Tools and Settings > Linked accounts > Google Merchant Center and link an active Merchant Center account.",
+            ],
+        };
+    }
+
+    const merchantCenterId = requestedMerchantCenterId
+        ? await assertMerchantCenterLinked(context, requestedMerchantCenterId)
+        : linkedAccounts[0].merchantCenterId;
+
+    try {
+        const [homepageResult, sourceResult] = await Promise.allSettled([
+            requestMerchantApi<Record<string, any>>(
+                `accounts/v1/accounts/${merchantCenterId}/homepage`,
+                context,
+                { purpose: "accounts.homepage.get" },
+            ),
+            listMerchantDataSources(context, merchantCenterId),
+        ]);
+        if (sourceResult.status === "rejected") throw sourceResult.reason;
+        let homepageClaimed = false;
+        if (homepageResult.status === "fulfilled") {
+            homepageClaimed = homepageResult.value.claimed === true;
+        } else if (
+            !(
+                homepageResult.reason instanceof GoogleMerchantCenterLookupError &&
+                homepageResult.reason.statusCode === 404
+            )
+        ) {
+            throw homepageResult.reason;
+        }
+        const shoppingDataSources = sourceResult.value.dataSources
+            .filter((source) => {
+                const primary = source.primaryProductDataSource;
+                if (!primary) return false;
+
+                return Array.isArray(primary.destinations) &&
+                    primary.destinations.some((destination: any) =>
+                        String(destination?.destination ?? "").toUpperCase() === "SHOPPING_ADS" &&
+                        String(destination?.state ?? "").toUpperCase() === "ENABLED",
+                    );
+            })
+            .map((source) => ({
+                id: String(
+                    source.dataSourceId ??
+                    String(source.name ?? "").split("/").pop() ??
+                    "",
+                ),
+                displayName: source.displayName ?? "Unnamed data source",
+            }));
+
+        const nextSteps: string[] = [];
+        if (!homepageClaimed) {
+            nextSteps.push(
+                "In Merchant Center, open Business info > Online store and verify and claim the store homepage.",
+            );
+        }
+        if (shoppingDataSources.length === 0) {
+            nextSteps.push(
+                "In Merchant Center, configure a primary product data source and enable the Shopping ads marketing method for that source.",
+            );
+        }
+
+        return {
+            status: nextSteps.length === 0 ? "READY" as const : "NOT_READY" as const,
+            merchantCenterId,
+            homepageClaimed,
+            shoppingDataSources,
+            message: nextSteps.length === 0
+                ? "The Merchant Center account is linked, its homepage is claimed, and an enabled primary Shopping ads data source is configured."
+                : "Shopping prerequisites are not ready. Complete the following Merchant Center steps.",
+            nextSteps,
+            limitations: [
+                "This read-only check does not confirm product approval, account policy eligibility, campaign creation support, or provider-side campaign validation.",
+            ],
+        };
+    } catch (error) {
+        if (
+            error instanceof GoogleMerchantCenterLookupError &&
+            error.statusCode === 403
+        ) {
+            return {
+                status: "UNABLE_TO_VERIFY" as const,
+                merchantCenterId,
+                message: "Merchant Center homepage and product-source readiness could not be verified with the current connection.",
+                nextSteps: [
+                    "Grant the connected Google user access to this Merchant Center account and authorize Merchant API access, then run this check again.",
+                ],
+            };
+        }
+        throw error;
+    }
 }
 
 /**

@@ -16,8 +16,8 @@ export interface AiCampaignSetupIntake {
   businessName: string;
   websiteUrl: string | null;
   industry: string;
-  primaryGoal: AiCampaignSetupGoal;
-  /** When omitted, AdSyntra may recommend either currently connected provider. */
+  primaryGoal?: AiCampaignSetupGoal;
+  /** When omitted, the blueprint may recommend a channel from business evidence; no connection is implied. */
   selectedProviders?: AiCampaignSetupProvider[];
 }
 
@@ -172,6 +172,34 @@ export interface AiCampaignBlueprintValidationContext {
   intake: AiCampaignSetupIntake;
   /** Evidence created by AdSyntra's research pipeline; never trust model-invented source records. */
   trustedEvidenceSources: AiCampaignSetupEvidenceSource[];
+  /** Current user-selected locations and server-verified geographic lookup results. */
+  targetingContext?: {
+    selectedLocations: string[];
+    expansionRequested: boolean;
+    locationLookupResults: Array<{
+      query: string;
+      name: string;
+      region: string | null;
+      countryCode: string | null;
+      provider: "googleAds" | "metaAds";
+      resourceId: string;
+      evidenceSourceId: string;
+    }>;
+    serverCreatedEvidenceSourceIds?: string[];
+  };
+  /** Authoritative Business Profile context for initial generation only. */
+  trustedBusinessProfile?: {
+    businessModel: string;
+    serviceAreas: string[];
+    onlineWorkflow: boolean;
+  };
+  /** During refinement, evidence cited by the requested section must be current for its context. */
+  refinementEvidence?: {
+    section: "targeting" | "messaging";
+    activeEvidenceSourceIds: string[];
+  };
+  /** True when the user supplied product/service or other substantive business context. */
+  hasSubstantiveBusinessContext?: boolean;
   trustedCurrencyCode?: string | null;
   userProvidedBudgetMinor?: number | null;
   userProvidedStartDate?: string | null;

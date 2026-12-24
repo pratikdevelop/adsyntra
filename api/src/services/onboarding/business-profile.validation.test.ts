@@ -34,6 +34,75 @@ test("normalizes a complete storefront business profile", () => {
   assert.equal(result.businessEmail, "hello@example.com");
 });
 
+test("normalizes optional campaign planning details", () => {
+  const result = parseBusinessProfile({
+    ...validProfile,
+    brandName: "  Example Home  ",
+    productPriceRange: "  ₹5,000–₹25,000  ",
+    monthlyAdBudget: 12500.5,
+    targetLocations: ["Indore", "Ujjain", " indore "],
+    preferredLanguages: ["English", "Hindi", " english "],
+    landingPageUrl: "https://example.com/summer",
+    competitorWebsites: ["https://competitor.example", "https://other.example/"],
+  });
+
+  assert.equal(result.brandName, "Example Home");
+  assert.equal(result.productPriceRange, "₹5,000–₹25,000");
+  assert.equal(result.monthlyAdBudget, 12500.5);
+  assert.deepEqual(result.targetLocations, ["Indore", "Ujjain"]);
+  assert.deepEqual(result.preferredLanguages, ["English", "Hindi"]);
+  assert.equal(result.landingPageUrl, "https://example.com/summer");
+  assert.deepEqual(result.competitorWebsites, [
+    "https://competitor.example/",
+    "https://other.example/",
+  ]);
+});
+
+test("validates campaign planning budget and URLs", () => {
+  assert.throws(
+    () => parseBusinessProfile({ ...validProfile, monthlyAdBudget: -1 }),
+    /monthlyAdBudget must be a number between 0 and 1000000000/,
+  );
+  assert.throws(
+    () => parseBusinessProfile({ ...validProfile, landingPageUrl: "javascript:alert(1)" }),
+    /landingPageUrl must be a valid HTTP or HTTPS URL/,
+  );
+  assert.throws(
+    () => parseBusinessProfile({ ...validProfile, competitorWebsites: ["ftp://example.com"] }),
+    /competitorWebsites\[0\] must be a valid HTTP or HTTPS URL/,
+  );
+});
+
+test("preserves campaign planning details across partial profile updates", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    brandName: "Example Home",
+    productPriceRange: "₹5,000–₹25,000",
+    monthlyAdBudget: 12500,
+    targetLocations: ["Indore", "Ujjain"],
+    preferredLanguages: ["English", "Hindi"],
+    landingPageUrl: "https://example.com/summer",
+    competitorWebsites: ["https://competitor.example"],
+  });
+
+  const updated = parseBusinessProfile({ businessName: "Updated Retail" }, existing);
+  assert.equal(updated.brandName, "Example Home");
+  assert.equal(updated.monthlyAdBudget, 12500);
+  assert.deepEqual(updated.targetLocations, ["Indore", "Ujjain"]);
+  assert.deepEqual(updated.preferredLanguages, ["English", "Hindi"]);
+  assert.deepEqual(updated.competitorWebsites, ["https://competitor.example/"]);
+});
+
+test("validates the preferred ad-language list length", () => {
+  assert.throws(
+    () => parseBusinessProfile({
+      ...validProfile,
+      preferredLanguages: Array.from({ length: 13 }, (_, index) => `Language ${index + 1}`),
+    }),
+    /preferredLanguages must contain 12 items or fewer/,
+  );
+});
+
 test("requires a valid business email", () => {
   assert.throws(
     () => parseBusinessProfile({ ...validProfile, businessEmail: "" }),
@@ -102,6 +171,97 @@ test("supports partial top-level updates by merging the saved profile", () => {
   assert.equal(updated.businessEmail, "hello@example.com");
   assert.equal(updated.currency, "INR");
   assert.equal(updated.address?.locality, "Indore");
+});
+
+test("accepts optional marketing context and trims each value", () => {
+  const result = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: {
+      productOrService: "  Custom furniture  ",
+      targetCustomer: "  Homeowners  ",
+      differentiator: "  Made to order  ",
+      workflow: "  Browse, consult, purchase  ",
+    },
+  });
+
+  assert.deepEqual(result.marketingContext, {
+    productOrService: "Custom furniture",
+    targetCustomer: "Homeowners",
+    differentiator: "Made to order",
+    workflow: "Browse, consult, purchase",
+  });
+});
+
+test("supports partial marketing-context updates without dropping saved fields", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: {
+      productOrService: "Custom furniture",
+      targetCustomer: "Homeowners",
+      differentiator: "Made to order",
+    },
+  });
+
+  const updated = parseBusinessProfile({
+    marketingContext: { targetCustomer: "Interior designers" },
+  }, existing);
+
+  assert.deepEqual(updated.marketingContext, {
+    productOrService: "Custom furniture",
+    targetCustomer: "Interior designers",
+    differentiator: "Made to order",
+  });
+});
+
+test("allows an individual marketing-context field to be cleared", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: {
+      productOrService: "Custom furniture",
+      targetCustomer: "Homeowners",
+    },
+  });
+
+  const updated = parseBusinessProfile({
+    marketingContext: { targetCustomer: null },
+  }, existing);
+
+  assert.deepEqual(updated.marketingContext, {
+    productOrService: "Custom furniture",
+  });
+});
+
+test("accepts an empty marketing context for older profiles and rejects unknown context keys", () => {
+  const legacy = parseBusinessProfile(validProfile);
+  assert.equal(legacy.marketingContext, undefined);
+
+  assert.throws(
+    () => parseBusinessProfile({
+      ...validProfile,
+      marketingContext: { guessedOffer: "50% off" },
+    }),
+    /Unsupported marketingContext field/,
+  );
+});
+
+test("allows all marketing context to be cleared", () => {
+  const existing = parseBusinessProfile({
+    ...validProfile,
+    marketingContext: { productOrService: "Custom furniture" },
+  });
+
+  const updated = parseBusinessProfile({ marketingContext: null }, existing);
+  assert.equal(updated.marketingContext, undefined);
+});
+
+test("enforces marketing-context field length limits", () => {
+  assert.throws(
+    () => parseBusinessProfile({
+      ...validProfile,
+      marketingContext: { productOrService: "x".repeat(501) },
+    }),
+    /marketingContext.productOrService must be 500 characters or fewer/,
+  );
 });
 
 test("allows an online-only update to clear a previously saved physical address", () => {

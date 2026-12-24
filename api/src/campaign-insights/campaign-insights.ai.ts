@@ -92,7 +92,7 @@ export async function generateCampaignInsightNarrative(
 ): Promise<CampaignInsightNarrative> {
   if (!options.userId.trim()) throw new Error("Authenticated user ID is required for campaign insight analysis.");
 
-  const hasHierarchyData = Boolean(analysis.hierarchy && (analysis.hierarchy.adSets.length > 0 || analysis.hierarchy.ads.length > 0));
+  const hasHierarchyData = Boolean(analysis.hierarchy && (analysis.hierarchy.adSets.length > 0 || analysis.hierarchy.ads.length > 0 || analysis.hierarchy.assetGroups.length > 0));
   if (analysis.findings.length === 0 && !hasHierarchyData) {
     return {
       executiveSummary: analysis.coverage.complete

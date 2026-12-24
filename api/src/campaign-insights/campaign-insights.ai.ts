@@ -11,7 +11,7 @@ type EnrichedCampaignInsightAnalysis = CampaignInsightAnalysis & {
 function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAnalysis): string {
   const parts: string[] = [];
   if (!analysis.coverage.complete) {
-    parts.push("Preliminary analytics: one or more provider reports or breakdowns are incomplete, unsupported or unavailable.");
+    parts.push("Preliminary analytics: one or more reports or breakdowns are incomplete, unsupported or unavailable.");
   }
 
   // Put segment leaders first so the 700-character summary keeps the requested

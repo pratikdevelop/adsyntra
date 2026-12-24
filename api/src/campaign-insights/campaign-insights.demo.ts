@@ -84,14 +84,15 @@ function makeDemoSnapshot(
 
 function metricWeights(count: number, metric: DemoMetricName, profile: number, previous: boolean): number[] {
   const metricIndex = DEMO_METRICS.indexOf(metric);
-  const conversionBias = metric === "conversions" || metric === "conversionValue" ? 0.42 : 0;
+  const conversionBias = metric === "conversions" ? 0.9 : 0;
+  const conversionValueBias = metric === "conversionValue" ? 3.5 : 0;
   const impressionBias = metric === "impressions" ? 0.18 : 0;
   const spendBias = metric === "spend" ? 0.12 : 0;
   const shift = previous ? 2 : 0;
   const raw = Array.from({ length: count }, (_, index) => {
     const position = count - index;
     const varied = ((index * 5 + metricIndex * 3 + profile * 2 + shift) % 7) * 0.075;
-    const firstRowPreference = index === 0 ? conversionBias + spendBias : 0;
+    const firstRowPreference = index === 0 ? conversionBias + conversionValueBias + spendBias : 0;
     const laterRowPreference = index === count - 1 && metric === "impressions" ? impressionBias : 0;
     return Math.max(0.2, position + varied + firstRowPreference + laterRowPreference);
   });

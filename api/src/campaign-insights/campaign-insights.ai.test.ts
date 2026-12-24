@@ -106,9 +106,14 @@ test("deterministic executive summary identifies measured segment leaders", () =
       placement: [source("placement", "youtube", "YouTube", {
         metrics: { impressions: 4_000, clicks: 200, costMicros: 100_000_000, conversions: 10, conversionsValue: 800 },
       })],
-      audience: [source("age", "25_34", "25–34", {
-        metrics: { impressions: 3_000, clicks: 150, costMicros: 50_000_000, conversions: 8, conversionsValue: 600 },
-      })],
+      audience: [
+        source("age", "25_34", "25–34", {
+          metrics: { impressions: 3_000, clicks: 150, costMicros: 50_000_000, conversions: 8, conversionsValue: 600 },
+        }),
+        source("gender", "FEMALE", "Female", {
+          metrics: { impressions: 2_500, clicks: 140, costMicros: 30_000_000, conversions: 7, conversionsValue: 450 },
+        }),
+      ],
       device: [source("device", "MOBILE", "Mobile", {
         metrics: { impressions: 5_000, clicks: 250, costMicros: 80_000_000, conversions: 9, conversionsValue: 700 },
       })],
@@ -135,7 +140,8 @@ test("deterministic executive summary identifies measured segment leaders", () =
 
   assert.ok(result);
   assert.ok(result.executiveSummary.includes("Highest measured placement segment: YouTube"));
-  assert.ok(result.executiveSummary.includes("Highest measured audience segment: 25–34"));
+  assert.ok(result.executiveSummary.includes("Highest measured age audience segment: 25–34"));
+  assert.ok(result.executiveSummary.includes("Highest measured gender audience segment: Female"));
   assert.ok(result.executiveSummary.includes("Highest measured device segment: Mobile"));
   assert.ok(result.executiveSummary.includes("Highest measured keyword segment: minimal decor"));
   assert.ok(result.executiveSummary.includes("not proof of its cause"));

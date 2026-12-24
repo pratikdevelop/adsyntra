@@ -63,6 +63,7 @@ test("demo analysis runs campaign, hierarchy and segment analyzers over syntheti
   assert.ok(analysis.hierarchy.bestAd);
   assert.ok(analysis.hierarchy.adSets.every((row) => row.metrics.roas !== null && row.metrics.cpa !== null));
   assert.ok(new Set(analysis.hierarchy.adSets.map((row) => row.metrics.ctr)).size > 1);
+  assert.ok(analysis.hierarchy.recommendations.length > 0);
   assert.ok(analysis.hierarchy.recommendations.every((item) => item.advisoryOnly));
   assert.ok(analysis.hierarchy.recommendations.every((item) => item.sourceEndpoint.includes("Local demo fixture")));
 

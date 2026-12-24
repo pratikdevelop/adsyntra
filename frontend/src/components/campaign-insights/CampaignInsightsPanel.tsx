@@ -840,10 +840,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             ? "This breakdown is not exposed by the selected provider or campaign type."
             : breakdown.status === "error"
               ? "The provider could not return this breakdown for the selected period."
-              : googleHasNoDelivery
-                ? "Campaign totals confirm 0 spend, 0 impressions and 0 clicks. Google Ads omits all-zero rows from segmented reports, so no delivery is recorded for this segment in the selected period."
-                : isDemoMode
-                  ? "The selected demo scenario intentionally has no sample rows for this dimension."
+              : isDemoMode
+                ? "The selected zero-delivery demo scenario intentionally has no illustrative rows for this dimension."
+                : googleHasNoDelivery
+                  ? "Campaign totals confirm 0 spend, 0 impressions and 0 clicks. Google Ads omits all-zero rows from segmented reports, so no delivery is recorded for this segment in the selected period."
                   : "No segment rows were returned for this reporting period. This is not treated as zero performance."}
         </Typography>
       ) : breakdown.category === "audience" ? (
@@ -877,7 +877,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     <Box sx={{ mt: 1.5 }}>
       <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
       {rows.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>No {entityLabel.toLowerCase()} performance rows were returned by the provider for this period.</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{isDemoMode ? "This demo scenario has no illustrative " + entityLabel.toLowerCase() + " rows for the selected period." : "No " + entityLabel.toLowerCase() + " performance rows were returned by the provider for this period."}</Typography>
       ) : (
         <Stack spacing={1} sx={{ mt: 1 }}>
           {rows.slice(0, 8).map((row) => (
@@ -1063,7 +1063,9 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 <Divider sx={{ my: 2 }} />
                 <Typography variant="subtitle1" fontWeight={800}>Placement, audience, device & keyword breakdowns</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  Segment shares show where measured spend, delivery and conversions were recorded. They indicate association, not proof that a segment caused the result. Rows are ranked by {report.segments.placement.rankingLabel.toLowerCase()} where available.
+                  {isDemoMode
+                    ? "Illustrative segment allocations exercise the same ranking and evidence calculations used by live reports; age and gender are ranked separately."
+                    : "Segment shares show where measured spend, delivery and conversions were recorded. They indicate association, not proof that a segment caused the result. Rows are ranked by " + report.segments.placement.rankingLabel.toLowerCase() + " where available."}
                 </Typography>
                 {renderSegmentBreakdown("Placement / network breakdown", report.segments.placement)}
                 {renderSegmentBreakdown("Audience breakdown (age and gender)", report.segments.audience)}

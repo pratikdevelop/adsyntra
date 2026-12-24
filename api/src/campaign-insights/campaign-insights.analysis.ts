@@ -269,6 +269,19 @@ export function analyzeCampaignPerformance(
     evidenceByMetric.set(metric, makeEvidence(current, previous, metric, currentValue, previousValue));
   }
 
+  const missingCoreMetrics = [
+    ["spend", finiteOrNull(current.metrics.spend), finiteOrNull(previous.metrics.spend)],
+    ["impressions", finiteOrNull(current.metrics.impressions), finiteOrNull(previous.metrics.impressions)],
+    ["clicks", finiteOrNull(current.metrics.clicks), finiteOrNull(previous.metrics.clicks)],
+  ].filter(([, currentValue, previousValue]) => currentValue === null || previousValue === null);
+  if (missingCoreMetrics.length > 0) {
+    reasons.push(
+      "Core campaign metrics are unavailable for one or both periods: "
+      + missingCoreMetrics.map(([metric]) => metric).join(", ")
+      + ". Missing values were not interpreted as zero.",
+    );
+  }
+
   const currentImpressions = finiteOrNull(current.metrics.impressions);
   const previousImpressions = finiteOrNull(previous.metrics.impressions);
   const currentClicks = finiteOrNull(current.metrics.clicks);

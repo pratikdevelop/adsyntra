@@ -68,6 +68,8 @@ test("missing metrics are not interpreted as zero and produce an inconclusive qu
   const result = analyzeCampaignPerformance(current, snapshot());
   assert.equal(result.findings.some((item) => item.confidence === "inconclusive"), true);
   assert.equal(result.findings.some((item) => item.title.includes("Click-through rate")), false);
+  assert.equal(result.coverage.complete, false);
+  assert.match(result.coverage.reasons.join(" "), /Core campaign metrics are unavailable/);
 });
 
 test("does not emit material efficiency recommendations for low-volume samples", () => {

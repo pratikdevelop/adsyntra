@@ -91,6 +91,37 @@ test("normalizes directional reach and frequency only with trusted budget and ex
   assert.equal(validated.planningForecast.providerEstimates.metaAds.confidence, 0.45);
 });
 
+test("allows directional Google Display estimates with trusted planning inputs", () => {
+  const blueprint = blueprintFixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "DISPLAY",
+  };
+  const estimate = blueprint.planningForecast.providerEstimates.googleAds;
+  estimate.status = "DIRECTIONAL";
+  estimate.budgetSharePercent = 40;
+  estimate.impressions = { minimum: 25_000, maximum: 50_000 };
+  estimate.reach = { minimum: 10_000, maximum: 25_000 };
+  estimate.frequency = { minimum: 1.5, maximum: 2.5 };
+  estimate.confidence = 0.45;
+  estimate.assumptions = ["Illustrative Display auction and frequency assumptions."];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    hasSubstantiveBusinessContext: true,
+    trustedPlanningBudgetAmount: 30_000,
+    trustedPlanningCurrencyCode: "INR",
+    trustedPlanningTargetMarkets: ["Indore", "Ujjain"],
+  });
+
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.status, "DIRECTIONAL");
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.budgetSharePercent, 100);
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.reach.maximum, 25_000);
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.currencyCode, undefined);
+});
+
 test("leaves reach and frequency unavailable if budget or explicit target markets are missing", () => {
   const blueprint = blueprintFixture();
   blueprint.providerRecommendations.metaAds = {

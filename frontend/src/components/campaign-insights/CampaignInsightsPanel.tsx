@@ -112,9 +112,12 @@ function rangeDates(range: RangeKey, customSince: string, customUntil: string): 
     yesterday.setDate(yesterday.getDate() - 1);
     return { since: dateKey(yesterday), until: dateKey(yesterday) };
   }
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
   if (range === "thisMonth") {
     const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    return { since: dateKey(monthStart), until: dateKey(today) };
+    const end = yesterday >= monthStart ? yesterday : today;
+    return { since: dateKey(monthStart), until: dateKey(end) };
   }
   if (range === "lastMonth") {
     const monthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
@@ -122,9 +125,9 @@ function rangeDates(range: RangeKey, customSince: string, customUntil: string): 
     return { since: dateKey(monthStart), until: dateKey(monthEnd) };
   }
   const days = Number.parseInt(range, 10);
-  const start = new Date(today);
+  const start = new Date(yesterday);
   start.setDate(start.getDate() - (days - 1));
-  return { since: dateKey(start), until: dateKey(today) };
+  return { since: dateKey(start), until: dateKey(yesterday) };
 }
 function formatNumber(value: number | null): string {
   return value === null ? "—" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);

@@ -168,9 +168,6 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     const changes: Partial<Record<SegmentMetric, number | null>> = {};
     for (const name of METRICS) changes[name] = percentChange(readMetric(name, current), readMetric(name, previous));
 
-    const impressions = current.impressions;
-    const clicks = provider === "metaAds" && current.linkClicks !== null ? current.linkClicks : current.clicks;
-
     rows.push({
       id,
       dimension: currentGroup?.dimension ?? previousGroup?.dimension ?? "unknown",

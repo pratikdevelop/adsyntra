@@ -1279,9 +1279,9 @@
     "strategy",
     "targeting",
     "messaging",
+    "planningForecast",
     "campaignDefaults",
     "providerRecommendations",
-    "review",
-    "planningForecast"
+    "review"
   ]
 }

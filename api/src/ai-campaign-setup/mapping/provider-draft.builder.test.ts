@@ -63,6 +63,7 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.equal(fieldByPath(search, "campaign.status").source, "PROVIDER_REGISTRY");
   assert.equal(fieldByPath(search, "adGroup.name").source, "AI_BLUEPRINT");
   assert.equal(fieldByPath(search, "ad.finalUrl").source, "BUSINESS_PROFILE");
+  assert.equal(fieldByPath(search, "adCreativeDraft.finalUrl").source, "BUSINESS_PROFILE");
   assert.equal(fieldByPath(search, "campaign.networkSettings.targetSearchNetwork").source, "SYSTEM_DEFAULT");
   assert.equal(fieldByPath(search, "campaign.status").editable, false);
   const politicalDeclaration = fieldByPath(search, "campaign.containsEuPoliticalAdvertising");

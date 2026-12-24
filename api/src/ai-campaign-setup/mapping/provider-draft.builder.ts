@@ -661,8 +661,8 @@ function googleFields(
         requiresConfirmation: true,
         note: "Choose one explicit Demand Gen format. Multi-asset, video-responsive and carousel ads must not be mixed.",
       }),
-      field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
-      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true, source: "BUSINESS_PROFILE" }),
+      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 }, source: "BUSINESS_PROFILE" }),
       field("adCreativeDraft.headlines", "Demand Gen headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: false,
         constraints: { maxItems: 5, maxLength: 30 },

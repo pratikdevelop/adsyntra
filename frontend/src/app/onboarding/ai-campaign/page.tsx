@@ -936,7 +936,10 @@ export default function OnboardingAiCampaignPage() {
                   )}
                 </div>
                 <div className="rounded-xl border border-slate-200 p-4">
-                  <h3 className="text-sm font-bold text-slate-900">Business understanding</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">Business understanding</h3>
+                    <span className="text-[10px] font-semibold text-blue-700">AI interpretation of Business Profile and website evidence</span>
+                  </div>
                   <p className="mt-2 text-sm leading-6 text-slate-700">{blueprint.businessProfile.valueProposition || "Value proposition needs more business evidence."}</p>
                   {blueprint.businessProfile.offerings?.length ? (
                     <ul className="mt-3 space-y-2">
@@ -1198,8 +1201,8 @@ export default function OnboardingAiCampaignPage() {
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">AI headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
                   {(blueprint.messaging.longHeadlines ?? []).slice(0, 3).map((headline, index) => <div key={`long-${index}`} className="rounded-lg bg-blue-50/60 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI long headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
-                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
+                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
                 </div>
               </div>
 

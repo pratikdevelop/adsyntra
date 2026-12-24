@@ -60,7 +60,7 @@ test("Groq strict schema requires every blueprint property and disallows additio
   };
   assert.deepEqual(strictSchema.required, [
     "schemaVersion", "status", "businessProfile", "research", "strategy",
-    "targeting", "messaging", "campaignDefaults", "providerRecommendations", "review",
+    "targeting", "messaging", "planningForecast", "campaignDefaults", "providerRecommendations", "review",
   ]);
   assert.equal(strictSchema.additionalProperties, false);
   const businessProfile = strictSchema.properties?.businessProfile;

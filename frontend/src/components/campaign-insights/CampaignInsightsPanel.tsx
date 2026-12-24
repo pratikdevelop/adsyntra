@@ -77,7 +77,7 @@ interface EntityPerformanceRow {
 }
 interface EntityRecommendation {
   id: string;
-  level: "adSet" | "ad";
+  level: "adSet" | "ad" | "assetGroup";
   entityId: string;
   entityName: string;
   category: string;

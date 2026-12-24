@@ -2,7 +2,7 @@ import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
 import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign-insights.analysis.js";
 
 type JsonRecord = Record<string, unknown>;
-type EntityLevel = "adSet" | "ad";
+type EntityLevel = "adSet" | "ad" | "assetGroup";
 type MetricKey = keyof CampaignInsightMetrics;
 
 export interface CampaignEntityPerformanceRow {
@@ -39,8 +39,10 @@ export interface CampaignHierarchyAnalysis {
   rankingLabel: string;
   adSets: CampaignEntityPerformanceRow[];
   ads: CampaignEntityPerformanceRow[];
+  assetGroups: CampaignEntityPerformanceRow[];
   bestAdSet: CampaignEntityPerformanceRow | null;
   bestAd: CampaignEntityPerformanceRow | null;
+  bestAssetGroup: CampaignEntityPerformanceRow | null;
   recommendations: CampaignEntityRecommendation[];
   limitations: string[];
 }
@@ -53,6 +55,8 @@ interface BuildInput {
   previousAdSetRows: JsonRecord[];
   currentAdRows: JsonRecord[];
   previousAdRows: JsonRecord[];
+  currentAssetGroupRows: JsonRecord[];
+  previousAssetGroupRows: JsonRecord[];
   currentPartial: boolean;
   previousPartial: boolean;
   limitations?: string[];
@@ -83,6 +87,12 @@ function textValue(value: unknown): string | null {
 
 function identity(row: JsonRecord, provider: CampaignInsightProvider, level: EntityLevel): { id: string | null; name: string | null } {
   if (provider === "googleAds") {
+    if (level === "assetGroup") {
+      return {
+        id: textValue(readPath(row, ["assetGroup", "id"])),
+        name: textValue(readPath(row, ["assetGroup", "name"])),
+      };
+    }
     if (level === "adSet") {
       return {
         id: textValue(readPath(row, ["adGroup", "id"])),
@@ -114,7 +124,7 @@ function groupedRows(
     const key = identity(row, provider, level);
     if (!key.id) continue;
     const group = groups.get(key.id) ?? {
-      name: key.name ?? (level === "adSet" ? "Unnamed ad group / ad set" : "Unnamed ad"),
+      name: key.name ?? (level === "adSet" ? "Unnamed ad group / ad set" : level === "assetGroup" ? "Unnamed asset group" : "Unnamed ad"),
       rows: [],
     };
     if (key.name) group.name = key.name;
@@ -185,7 +195,7 @@ function buildLevelRows(
     for (const metric of METRIC_KEYS) changes[metric] = percentChange(currentMetrics[metric], previousMetrics[metric]);
     rows.push({
       id,
-      name: currentGroup?.name ?? previousGroup?.name ?? (level === "adSet" ? "Unnamed ad group / ad set" : "Unnamed ad"),
+      name: currentGroup?.name ?? previousGroup?.name ?? (level === "adSet" ? "Unnamed ad group / ad set" : level === "assetGroup" ? "Unnamed asset group" : "Unnamed ad"),
       level,
       metrics: currentMetrics,
       previousMetrics,
@@ -351,6 +361,7 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   const rankingMetric = selectRankingMetric(input.provider, input.objective, input.campaignMetrics);
   const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric);
   const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric);
+  const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows, input.previousAssetGroupRows, rankingMetric);
   const limitations = [...(input.limitations ?? [])];
 
   if (input.currentPartial || input.previousPartial) {
@@ -358,6 +369,7 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   }
   if (adSets.length === 0) limitations.push("No ad group / ad set performance rows were returned for this campaign and reporting period.");
   if (ads.length === 0) limitations.push("No individual ad performance rows were returned for this campaign and reporting period.");
+  if (assetGroups.length === 0 && input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) limitations.push("No Google Performance Max asset-group performance rows were returned for this campaign and reporting period.");
   if (input.provider === "googleAds" && /PERFORMANCE_MAX|DEMAND_GEN|APP|VIDEO/.test((input.objective ?? "").toUpperCase())) {
     limitations.push("This Google campaign type may use asset-group or asset reporting rather than the standard ad-group/ad hierarchy; this report does not rank asset groups.");
   }
@@ -366,6 +378,7 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   const recommendations = [
     ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial }),
     ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial }),
+    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: input.campaignMetrics, partial }),
   ].sort((a, b) => {
     const weight = { high: 3, medium: 2, low: 1 };
     return weight[b.priority] - weight[a.priority];
@@ -376,8 +389,10 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
     rankingLabel: metricLabel(rankingMetric),
     adSets,
     ads,
+    assetGroups,
     bestAdSet: adSets.find((row) => row.isBest) ?? null,
     bestAd: ads.find((row) => row.isBest) ?? null,
+    bestAssetGroup: assetGroups.find((row) => row.isBest) ?? null,
     recommendations,
     limitations: [...new Set(limitations)],
   };

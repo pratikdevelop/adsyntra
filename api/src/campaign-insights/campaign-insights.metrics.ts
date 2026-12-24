@@ -37,21 +37,26 @@ function ratio(numerator: number | null, denominator: number | null, multiplier 
 
 function sumMetaActions(rows: JsonRecord[], key: string): number | null {
   if (!rows.length) return null;
+  let fieldPresent = false;
+  let recognizedAction = false;
+  let unknownValue = false;
   let total = 0;
-  let found = false;
   for (const row of rows) {
-    const actions = Array.isArray(row[key]) ? row[key] as unknown[] : [];
-    for (const item of actions) {
+    if (!Array.isArray(row[key])) continue;
+    fieldPresent = true;
+    for (const item of row[key] as unknown[]) {
       const action = asRecord(item);
       const type = typeof action.action_type === "string" ? action.action_type : "";
       if (!META_CONVERSION_ACTION.test(type)) continue;
+      recognizedAction = true;
       const value = numberOrNull(action.value);
-      if (value === null) continue;
-      total += value;
-      found = true;
+      if (value === null) unknownValue = true;
+      else total += value;
     }
   }
-  return found ? total : null;
+  if (!fieldPresent) return null;
+  if (!recognizedAction) return 0;
+  return unknownValue ? null : total;
 }
 
 /** Normalize provider campaign rows without treating unavailable values as zero. */

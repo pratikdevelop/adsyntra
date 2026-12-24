@@ -29,6 +29,7 @@ import {
 } from "../metaadsAPI/services/meta-instant-form-lookups.service.js";
 import {
   listMetaPagePostsForPage,
+  getMetaPagePostForPage,
   MetaPagePostLookupError,
 } from "../metaadsAPI/services/meta-page-post-lookups.service.js";
 // import ProviderConnectionModel from "../models/provider-connection.model.js";
@@ -8171,14 +8172,197 @@ router.post(
             campaign.markModified("providers.metaAds");
             await campaign.save();
 
-            const result = await createMetaAdsAd(context, {
-                name: adName,
-                adSetId: existingAdSetId,
-                creativeId: existingCreativeId,
-                ...(trackingSpecs ? { trackingSpecs } : {}),
-                validateOnly: false,
-                confirm: true,
-            });
+            let result: Awaited<ReturnType<typeof createMetaAdsAd>>;
+            let adCreativeIdForAd = existingCreativeId;
+            let rebuiltWebsiteCreative = false;
+
+            try {
+                result = await createMetaAdsAd(context, {
+                    name: adName,
+                    adSetId: existingAdSetId,
+                    creativeId: existingCreativeId,
+                    ...(trackingSpecs ? { trackingSpecs } : {}),
+                    validateOnly: false,
+                    confirm: true,
+                });
+            } catch (adError) {
+                const metaErrorDetails = adError instanceof MetaAdsCampaignCreationError &&
+                    isRecord(adError.details) && isRecord(adError.details.error)
+                    ? adError.details.error
+                    : {};
+                const requiresWebsiteCta =
+                    Number(metaErrorDetails.code) === 100 &&
+                    Number(metaErrorDetails.error_subcode) === 3858720;
+
+                const existingConfiguration = isRecord(metaProvider.configuration)
+                    ? metaProvider.configuration
+                    : {};
+                const existingAdConfiguration = isRecord(existingConfiguration.ad)
+                    ? existingConfiguration.ad
+                    : {};
+                const savedCreativeConfiguration = isRecord(existingConfiguration.creative)
+                    ? existingConfiguration.creative
+                    : isRecord(existingAdConfiguration.creativeDraft)
+                        ? existingAdConfiguration.creativeDraft
+                        : {};
+                const priorCreativeRecovery = isRecord(existingConfiguration.creativeRecovery)
+                    ? existingConfiguration.creativeRecovery
+                    : null;
+
+                if (!requiresWebsiteCta || priorCreativeRecovery?.strategy === "WEBSITE_CTA_FALLBACK") {
+                    throw adError;
+                }
+
+                const existingPostId = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["existingPostId", "existing_post_id"],
+                    "Meta existing Page post ID",
+                );
+                const pageId = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["pageId", "page_id"],
+                    "Meta Facebook Page ID",
+                );
+                const destinationUrl = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["destinationUrl", "destination_url"],
+                    "Meta website destination URL",
+                ) ?? (typeof campaign.websiteUrl === "string" ? campaign.websiteUrl.trim() : "");
+                const primaryText = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["primaryText", "message"],
+                    "Meta Creative primary text",
+                );
+                const headline = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["headline", "name"],
+                    "Meta Creative headline",
+                ) ?? campaign.name;
+                const description = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["description"],
+                    "Meta Creative description",
+                );
+                const callToAction = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["callToAction", "call_to_action"],
+                    "Meta Creative call to action",
+                ) ?? "SHOP_NOW";
+
+                if (!existingPostId || !pageId || !destinationUrl) {
+                    throw new MetaAdsCampaignCreationError(
+                        "Meta requires a website URL and call to action for this campaign objective. The saved existing-post Creative does not contain them, and AdSyntra could not find the required saved Page, post or destination details.",
+                        422,
+                    );
+                }
+
+                const post = await getMetaPagePostForPage(userId, pageId, existingPostId);
+                if (!post.pictureUrl) {
+                    throw new MetaAdsCampaignCreationError(
+                        "The selected Facebook Page post does not expose an image URL. Select a post with an image or add an Asset Library image before creating a website-conversion Ad.",
+                        422,
+                    );
+                }
+                const effectivePrimaryText = primaryText || post.message;
+                if (!effectivePrimaryText) {
+                    throw new MetaAdsCampaignCreationError(
+                        "The selected Page post has no usable text. Add primary text before creating a website-conversion Ad.",
+                        422,
+                    );
+                }
+
+                const allowedWebsiteCtas = new Set([
+                    "LEARN_MORE",
+                    "SHOP_NOW",
+                    "SIGN_UP",
+                    "CONTACT_US",
+                    "GET_QUOTE",
+                    "DOWNLOAD",
+                ]);
+                if (!allowedWebsiteCtas.has(callToAction.toUpperCase())) {
+                    throw new MetaAdsCampaignCreationError(
+                        "The saved call to action is not supported for this website Creative. Choose Learn More, Shop Now, Sign Up, Contact Us, Get Quote or Download.",
+                        422,
+                    );
+                }
+
+                const fallbackCreativeName = optionalConfigString(
+                    savedCreativeConfiguration,
+                    ["name"],
+                    "Meta Creative name",
+                ) ?? adName + " Website Creative";
+                const fallbackCreative = await createMetaAdsAdCreative(context, {
+                    name: fallbackCreativeName,
+                    pageId,
+                    format: "SINGLE_IMAGE",
+                    destinationType: "WEBSITE",
+                    primaryText: effectivePrimaryText,
+                    headline,
+                    ...(description && { description }),
+                    imageUrl: post.pictureUrl,
+                    destinationUrl,
+                    callToAction: callToAction.toUpperCase() as CreateMetaAdsAdCreativeInput["callToAction"],
+                    validateOnly: false,
+                    confirm: true,
+                });
+
+                if (!fallbackCreative.creativeId) {
+                    throw new MetaAdsCampaignCreationError(
+                        "Meta did not return a Creative ID for the website-ready fallback.",
+                        502,
+                        fallbackCreative.metaResponse,
+                    );
+                }
+
+                // Replace the app's canonical Creative ID with the new one.
+                // The original published-post Creative remains in Meta, but is
+                // no longer used by this Ad. Persist before attempting the Ad.
+                const previousCreativeIndex = resources.findIndex((item: unknown) => {
+                    if (!isRecord(item)) return false;
+                    const type = String(item.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase();
+                    const id = item.resourceId ?? item.id;
+                    return type === "creative" && String(id ?? "") === existingCreativeId;
+                });
+                const replacementResource = {
+                    resourceType: "creative",
+                    resourceId: fallbackCreative.creativeId,
+                    status: "created",
+                    replacesResourceId: existingCreativeId,
+                };
+                if (previousCreativeIndex >= 0) {
+                    resources[previousCreativeIndex] = replacementResource;
+                } else {
+                    resources.push(replacementResource);
+                }
+
+                metaProvider.configuration = {
+                    ...existingConfiguration,
+                    creativeRecovery: {
+                        strategy: "WEBSITE_CTA_FALLBACK",
+                        sourcePostId: existingPostId,
+                        originalCreativeId: existingCreativeId,
+                        replacementCreativeId: fallbackCreative.creativeId,
+                        destinationUrl,
+                        callToAction: callToAction.toUpperCase(),
+                        recoveredAt: new Date(),
+                    },
+                };
+                metaProvider.lastSyncedAt = new Date();
+                campaign.markModified("providers.metaAds");
+                await campaign.save();
+
+                adCreativeIdForAd = fallbackCreative.creativeId;
+                rebuiltWebsiteCreative = true;
+                result = await createMetaAdsAd(context, {
+                    name: adName,
+                    adSetId: existingAdSetId,
+                    creativeId: adCreativeIdForAd,
+                    ...(trackingSpecs ? { trackingSpecs } : {}),
+                    validateOnly: false,
+                    confirm: true,
+                });
+            }
+
             if (!result.adId) {
                 throw new MetaAdsCampaignCreationError(
                     "Meta Ads returned no Ad ID.",
@@ -8209,7 +8393,9 @@ router.post(
 
             return res.status(200).json({
                 success: true,
-                message: "Meta Ad created successfully using the existing Campaign, Ad Set and Creative. The Ad remains PAUSED.",
+                message: rebuiltWebsiteCreative
+                    ? "Meta rejected the selected Page-post Creative because it had no website call to action. AdSyntra created a website-ready Creative from the same post image and saved copy, website URL and call to action, then created the Ad. The Ad remains PAUSED."
+                    : "Meta Ad created successfully using the existing Campaign, Ad Set and Creative. The Ad remains PAUSED.",
                 campaign: {
                     id: campaign._id.toString(),
                     name: campaign.name,
@@ -8221,7 +8407,7 @@ router.post(
                     creationStatus: metaProvider.creationStatus,
                     campaignId: existingCampaignId,
                     adSetId: existingAdSetId,
-                    creativeId: existingCreativeId,
+                    creativeId: adCreativeIdForAd,
                     adId: result.adId,
                     deliveryStatus: "PAUSED",
                 },

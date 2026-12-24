@@ -1251,6 +1251,14 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
     }
 
+    // Completing onboarding hands the saved draft off to Campaign Builder.
+    // The builder reads the run through GET /runs/:runId and provider-level
+    // consumption guards prevent replay. The onboarding preview endpoint must
+    // not return/recover the same saved draft after that handoff.
+    if (run.status === "completed") {
+      return sendError(res, 409, "This onboarding session has already been handed off. Continue from Campaign Builder or start a new campaign from your workspace.");
+    }
+
     if (run.aiCampaignDraft) {
       const savedDraft = run.aiCampaignDraft as {
         blueprint?: AiCampaignBlueprint;
@@ -1316,10 +1324,6 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       }
 
       return res.status(200).json({ success: true, draft: recoveredDraft, reused: true });
-    }
-
-    if (run.status === "completed") {
-      return sendError(res, 409, "This onboarding session is already complete. Start a new campaign from your workspace.");
     }
 
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();

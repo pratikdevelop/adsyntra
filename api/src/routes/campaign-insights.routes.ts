@@ -52,8 +52,9 @@ function validDate(value: unknown): value is string {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 function getRequestedRange(req: Request): DateRange {
-  const since = req.query.since;
-  const until = req.query.until;
+  const body = asRecord(req.body);
+  const since = req.query.since ?? body.since;
+  const until = req.query.until ?? body.until;
   if (!validDate(since) || !validDate(until) || since > until) {
     throw new CampaignInsightsRouteError("Provide valid since and until dates in YYYY-MM-DD format; since must not be after until.");
   }

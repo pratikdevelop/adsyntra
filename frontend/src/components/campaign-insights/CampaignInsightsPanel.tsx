@@ -134,6 +134,12 @@ interface SegmentAnalysis {
   device: SegmentBreakdown;
   keyword: SegmentBreakdown;
 }
+interface BudgetGuidance {
+  status: "withheld";
+  range: null;
+  advisoryOnly: true;
+  reason: string;
+}
 interface Report {
   current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
   previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
@@ -142,6 +148,7 @@ interface Report {
   coverage: { complete: boolean; reasons: string[] };
   hierarchy?: HierarchyAnalysis;
   segments?: SegmentAnalysis;
+  budgetGuidance?: BudgetGuidance;
 }
 interface Narrative {
   executiveSummary: string;
@@ -544,6 +551,14 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                   </Typography>
                 </Alert>
               </>
+            )}
+
+            {report.budgetGuidance && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" fontWeight={800}>Budget guidance withheld</Typography>
+                <Typography variant="body2">{report.budgetGuidance.reason}</Typography>
+                <Typography variant="caption" color="text.secondary">No live budget is changed or prefilled by this report.</Typography>
+              </Alert>
             )}
 
             {report.coverage.reasons.length > 0 && (

@@ -59,6 +59,22 @@ test("AI-supplied executive summary is replaced with deterministic evidence text
   assert.ok(!result.executiveSummary.includes("500%"));
 });
 
+test("AI explanations with invented numbers or causal claims fall back to deterministic findings", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The measured click-through rate changed in the selected period.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "CTR fell by 500% because competitors changed their bids.",
+      uncertainty: "This explanation is certain.",
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.explanations[0]?.explanation, finding.summary);
+  assert.equal(result.explanations[0]?.uncertainty, finding.limitation);
+});
+
 test("AI narrative validator rejects invented, missing, duplicate or unbounded finding references", () => {
   const finding = analysis.findings[0]!;
   const base = {

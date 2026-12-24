@@ -6323,7 +6323,7 @@ router.get(
                     status: meta.creationStatus,
                     message: humanMessage,
                     retryCount,
-                    retryLimit: 10,
+                    retryLimit: null,
                     retryAllowed: (
                         (failedStep === "Ad Set" && retryableMissingAdSet) ||
                         (failedStep === "Ad Creative" && meta.creationStatus === "partial" && !hasCreative && ( /during\s+creative/i.test(lastError) || !lastError))
@@ -6740,9 +6740,9 @@ router.post(
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
-                    message: "Another recovery attempt is already running or the ten-attempt limit has been reached. Refresh campaign recovery before continuing.",
+                    message: "Another recovery attempt is already running. Refresh campaign recovery before continuing.",
                     retryCount,
-                    retryLimit: 10,
+                    retryLimit: null,
                 });
             }
             metaProvider.recoveryRetryCount = retryCount + 1;
@@ -7716,9 +7716,9 @@ router.post(
                 return res.status(429).json({
                     success: false,
                     errorCode: "META_RECOVERY_RETRY_LIMIT_REACHED",
-                    message: "Another recovery attempt is already running or the ten-attempt limit has been reached. Refresh campaign recovery before continuing.",
+                    message: "Another recovery attempt is already running. Refresh campaign recovery before continuing.",
                     retryCount: recoveryRetryCount,
-                    retryLimit: 10,
+                    retryLimit: null,
                 });
             }
             metaProvider.configuration = updatedConfiguration;

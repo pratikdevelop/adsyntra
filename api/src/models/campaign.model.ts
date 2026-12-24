@@ -140,11 +140,11 @@ const providerCampaignSchema = new Schema<ProviderCampaignData>(
       type: [Schema.Types.Mixed],
       default: [],
     },
+    // Retry count is telemetry only. Recovery retries are not capped.
     recoveryRetryCount: {
       type: Number,
       default: 0,
       min: 0,
-      max: 3,
     },
     lastError: {
       type: String,

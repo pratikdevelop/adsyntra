@@ -6,6 +6,22 @@ import type {
 
 type JsonRecord = Record<string, unknown>;
 
+/**
+ * Explains missing daily rows without contradicting a confirmed zero aggregate.
+ * Google Ads suppresses segmented rows when all selected metrics are zero.
+ */
+export function getCampaignInsightDailyCoverageNote(
+  provider: CampaignInsightProvider,
+  dailyRowCount: number,
+  googleTotalsExplicitlyZero: boolean,
+): string | null {
+  if (dailyRowCount > 0) return null;
+  if (provider === "googleAds" && googleTotalsExplicitlyZero) {
+    return "Google Ads omitted daily rows because all selected metrics were zero. Daily trend points are zero-filled only because the separate period aggregate confirms zero spend, impressions, clicks, conversions and conversion value.";
+  }
+  return "The provider returned no daily insight rows for this campaign and period; daily trend values are unavailable rather than assumed to be zero.";
+}
+
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as JsonRecord

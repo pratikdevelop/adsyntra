@@ -1120,23 +1120,37 @@ export default function CampaignDetailPage() {
   const settingFields = useMemo(() => {
     if (!campaign) return [];
     const source = campaign.source;
+    const nestedCampaign = asRecord(source.campaign ?? asRecord(source.raw).campaign);
     const bidding = asRecord(source.bidding);
     const budgetSource = asRecord(source.budget ?? source.campaignBudget);
+    const isGoogleAds = campaign.provider === "googleAds";
+    const startTime = campaign.startDateTime
+      ?? source.startDateTime
+      ?? source.startTime
+      ?? source.start_time
+      ?? nestedCampaign.startDateTime
+      ?? nestedCampaign.start_date_time;
+    const endTime = campaign.endDateTime
+      ?? source.endDateTime
+      ?? source.endTime
+      ?? source.end_time
+      ?? nestedCampaign.endDateTime
+      ?? nestedCampaign.end_date_time;
     return [
       ["Campaign ID", campaign.id],
       ["Ad account", campaign.accountId],
-      ["Objective", campaign.objective],
+      ["Objective", campaign.objective ?? (isGoogleAds ? "Not exposed by Google Ads; campaign type is shown separately" : null)],
       ["Campaign type", campaign.campaignType ?? source.buying_type],
       ["Bidding strategy", campaign.bidStrategy ?? source.bid_strategy ?? bidding.strategy],
       ["Bidding status", campaign.biddingSystemStatus ?? bidding.systemStatus],
       ["Budget", budget.amount === null ? null : formatCurrency(budget.amount, currency)],
       ["Budget period", budget.period ?? budgetSource.period ?? budgetSource.type],
       ["Budget delivery", budgetSource.deliveryMethod ?? budgetSource.delivery_method],
-      ["Buying type", source.buying_type ?? source.buyingType],
-      ["Start time", source.startTime ?? source.start_time],
-      ["End time", source.endTime ?? source.end_time],
-      ["Created", campaign.createdAt ?? source.created_time],
-      ["Last updated", campaign.updatedAt ?? source.updated_time],
+      ["Buying type", isGoogleAds ? "Not applicable to Google Ads" : source.buying_type ?? source.buyingType],
+      ["Start time", startTime ?? (isGoogleAds ? "Not returned for this campaign" : null)],
+      ["End time", endTime ?? (isGoogleAds ? "Not returned for this campaign" : null)],
+      ["Created", campaign.createdAt ?? source.created_time ?? (isGoogleAds ? "Not provided by the Google Ads campaign resource" : null)],
+      ["Last updated", campaign.updatedAt ?? source.updated_time ?? (isGoogleAds ? "Not provided by the Google Ads campaign resource" : null)],
       ["Effective status", campaign.effectiveStatus],
     ] as Array<[string, unknown]>;
   }, [campaign, budget.amount, budget.period, currency]);
@@ -1490,8 +1504,14 @@ export default function CampaignDetailPage() {
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                         <DetailField label="Group ID" value={groupId} />
                         <DetailField label="Status" value={groupStatus} />
-                        <DetailField label="Start time" value={group.start_time ?? group.startDate} />
-                        <DetailField label="End time" value={group.end_time ?? group.endDate} />
+                        <DetailField
+                          label="Start time"
+                          value={provider === "googleAds" ? "Not exposed on the Google Ads ad-group resource" : group.start_time ?? group.startDate}
+                        />
+                        <DetailField
+                          label="End time"
+                          value={provider === "googleAds" ? "Not exposed on the Google Ads ad-group resource" : group.end_time ?? group.endDate}
+                        />
                         {provider === "googleAds" ? (
                           <>
                             <DetailField label="Type" value={group.type} />
@@ -1706,6 +1726,11 @@ export default function CampaignDetailPage() {
                                         imageUrls={creative.images.map((image) => image.url)}
                                         callToAction={creative.callToAction || ""}
                                       />
+                                    )}
+                                    {campaign.provider === "googleAds" && adType === "RESPONSIVE_SEARCH_AD" && !hasMedia && (
+                                      <Alert severity="info" sx={{ mt: 1 }}>
+                                        Responsive Search Ads are text-first. Google does not return a standalone image or video asset for this ad format; the ad is assembled from its headlines, descriptions and final URL.
+                                      </Alert>
                                     )}
                                     {false ? (
                                       <Stack spacing={1.25}>

@@ -630,13 +630,13 @@ async function loadSegmentSources(
       "ORDER BY metrics.impressions DESC",
     ].join(" ");
     const ageQuery = [
-      "SELECT segments.adjusted_age_range, " + metricFields,
+      "SELECT segments.age_range, " + metricFields,
       "FROM campaign",
       "WHERE " + dateFilter,
       "ORDER BY metrics.impressions DESC",
     ].join(" ");
     const genderQuery = [
-      "SELECT segments.adjusted_gender, " + metricFields,
+      "SELECT segments.gender, " + metricFields,
       "FROM campaign",
       "WHERE " + dateFilter,
       "ORDER BY metrics.impressions DESC",
@@ -667,16 +667,16 @@ async function loadSegmentSources(
         return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
       }),
       googleSegmentSource(context, "audience", "age", ageQuery, (row) => {
-        const value = readSegmentPath(row, ["segments", "adjustedAgeRange"]);
+        const value = readSegmentPath(row, ["segments", "ageRange"]);
         return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
       }),
       googleSegmentSource(context, "audience", "gender", genderQuery, (row) => {
-        const value = readSegmentPath(row, ["segments", "adjustedGender"]);
+        const value = readSegmentPath(row, ["segments", "gender"]);
         return value ? { key: value, label: value.replace(/_/g, " ").toLowerCase() } : null;
       }),
     ];
 
-    if (/SEARCH/.test(channel) || /DISPLAY/.test(channel)) {
+    if (/SEARCH/.test(channel)) {
       tasks.push(googleSegmentSource(context, "keyword", "keyword", keywordQuery, (row) => {
         const value = readSegmentPath(row, ["adGroupCriterion", "keyword", "text"]);
         const matchType = readSegmentPath(row, ["adGroupCriterion", "keyword", "matchType"]);
@@ -688,7 +688,7 @@ async function loadSegmentSources(
         endpoint: "Google Ads keyword_view",
         status: "unsupported",
         rows: [],
-        limitation: "Targeted keyword performance is only requested for Search/Display keyword-capable campaigns. Search-term mining is a separate PRA-58 scope.",
+        limitation: "Google targeted-keyword performance is only requested for Search campaigns in this report. Display and Performance Max keyword-like signals are not inferred; search-term mining is a separate PRA-58 scope.",
       });
     }
 
@@ -900,11 +900,10 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
   const segments = buildCampaignInsightSegmentAnalysis({
     provider,
     campaignMetrics: current.metrics,
-    previousCampaignMetrics: previous.metrics,
     currentSources: currentSegmentResult,
     previousSources: previousSegmentResult,
   });
-  const segmentPartial = Object.values(segments).some((item) => item.partial || item.status === "error");
+  const segmentPartial = Object.values(segments).some((item) => item.partial || item.status !== "available");
   const segmentReasons = Object.values(segments).flatMap((item) => item.limitations);
   return {
     ...analysis,

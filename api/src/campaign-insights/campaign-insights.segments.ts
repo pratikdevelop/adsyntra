@@ -60,7 +60,6 @@ interface BuildBreakdownInput {
   provider: CampaignInsightProvider;
   category: CampaignInsightSegmentCategory;
   campaignMetrics: CampaignInsightMetrics;
-  previousCampaignMetrics: CampaignInsightMetrics;
   currentSources: CampaignInsightSegmentSource[];
   previousSources: CampaignInsightSegmentSource[];
   limitations?: string[];
@@ -146,7 +145,7 @@ function aggregateSourceRows(
 
 function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreakdown {
   const {
-    provider, category, campaignMetrics, previousCampaignMetrics,
+    provider, category, campaignMetrics,
     currentSources, previousSources,
   } = input;
   const metric = rankingMetric(provider, campaignMetrics);
@@ -252,7 +251,6 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 export function buildCampaignInsightSegmentAnalysis(input: {
   provider: CampaignInsightProvider;
   campaignMetrics: CampaignInsightMetrics;
-  previousCampaignMetrics: CampaignInsightMetrics;
   currentSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   previousSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   limitations?: string[];
@@ -261,7 +259,6 @@ export function buildCampaignInsightSegmentAnalysis(input: {
     provider: input.provider,
     category,
     campaignMetrics: input.campaignMetrics,
-    previousCampaignMetrics: input.previousCampaignMetrics,
     currentSources: input.currentSources[category],
     previousSources: input.previousSources[category],
     limitations: input.limitations,

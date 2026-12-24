@@ -1,5 +1,6 @@
 import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
 import type {
+  CampaignInsightActionType,
   CampaignInsightMetrics,
   CampaignInsightProvider,
 } from "./campaign-insights.analysis.js";
@@ -36,6 +37,29 @@ export interface CampaignInsightSegmentRow {
   sampleStatus: "sufficient" | "low" | "unknown";
 }
 
+export interface CampaignInsightSegmentOutlier {
+  id: string;
+  dimension: string;
+  segmentId: string;
+  segmentLabel: string;
+  metric: SegmentMetric;
+  direction: "below_campaign" | "above_campaign";
+  currentValue: number;
+  campaignValue: number;
+  deviationPercent: number;
+  sampleSufficiency: "sufficient";
+  confidence: "moderate";
+  priority: "medium" | "high";
+  title: string;
+  rationale: string;
+  proposedAction: {
+    type: CampaignInsightActionType;
+    description: string;
+  };
+  limitations: string[];
+  advisoryOnly: true;
+}
+
 export interface CampaignInsightSegmentBreakdown {
   category: CampaignInsightSegmentCategory;
   status: CampaignInsightSegmentStatus;
@@ -43,6 +67,7 @@ export interface CampaignInsightSegmentBreakdown {
   rankingLabel: string;
   rows: CampaignInsightSegmentRow[];
   bestSegment: CampaignInsightSegmentRow | null;
+  outliers: CampaignInsightSegmentOutlier[];
   dimensionRankings?: Array<{
     dimension: string;
     rankingMetric: SegmentMetric;
@@ -131,6 +156,102 @@ function percentShare(value: number | null, total: number | null): number | null
 function percentChange(current: number | null, previous: number | null): number | null {
   if (current === null || previous === null || previous === 0) return null;
   return Math.round(((current - previous) / Math.abs(previous)) * 10_000) / 100;
+}
+
+function buildSegmentOutliers(
+  rows: CampaignInsightSegmentRow[],
+  campaign: CampaignInsightMetrics,
+  complete: boolean,
+): CampaignInsightSegmentOutlier[] {
+  if (!complete) return [];
+  const result: CampaignInsightSegmentOutlier[] = [];
+  const add = (
+    row: CampaignInsightSegmentRow,
+    metric: SegmentMetric,
+    direction: CampaignInsightSegmentOutlier["direction"],
+    title: string,
+    currentValue: number,
+    campaignValue: number,
+    proposedAction: CampaignInsightSegmentOutlier["proposedAction"],
+  ) => {
+    const deviationPercent = Math.round(((currentValue - campaignValue) / Math.abs(campaignValue)) * 10_000) / 100;
+    result.push({
+      id: "segment-outlier-" + row.id + "-" + metric,
+      dimension: row.dimension,
+      segmentId: row.id,
+      segmentLabel: row.label,
+      metric,
+      direction,
+      currentValue,
+      campaignValue,
+      deviationPercent,
+      sampleSufficiency: "sufficient",
+      confidence: "moderate",
+      priority: Math.abs(deviationPercent) >= 50 ? "high" : "medium",
+      title,
+      rationale: row.label + " is " + Math.abs(deviationPercent).toFixed(1) + "% "
+        + (direction === "below_campaign" ? "below" : "above")
+        + " this campaign's " + metricLabel(metric) + " average. This is a within-campaign outlier signal, not a market benchmark or proof of cause.",
+      proposedAction,
+      limitations: [
+        "Compared only with this campaign's aggregate for the same reporting window.",
+        "The signal identifies an outlier, not its cause. Review provider detail and measurement before changing delivery.",
+      ],
+      advisoryOnly: true,
+    });
+  };
+
+  for (const row of rows) {
+    const metrics = row.metrics;
+    if (
+      metrics.ctr !== null && campaign.ctr !== null && campaign.ctr > 0
+      && metrics.impressions !== null && metrics.impressions >= 1_000
+      && (campaign.impressions ?? 0) >= 1_000
+      && metrics.ctr <= campaign.ctr * 0.7
+    ) {
+      add(row, "ctr", "below_campaign", "CTR materially below campaign average", metrics.ctr, campaign.ctr, {
+        type: "review_creative",
+        description: "Review this segment's delivered ads and message relevance before testing a creative change.",
+      });
+    }
+
+    if (
+      metrics.cpc !== null && campaign.cpc !== null && campaign.cpc > 0
+      && metrics.clicks !== null && metrics.clicks >= 30
+      && (campaign.clicks ?? 0) >= 30
+      && metrics.cpc >= campaign.cpc * 1.5
+    ) {
+      add(row, "cpc", "above_campaign", "CPC materially above campaign average", metrics.cpc, campaign.cpc, {
+        type: "review_campaign",
+        description: "Review this segment's placement or traffic mix and conversion quality before changing bids.",
+      });
+    }
+
+    if (
+      metrics.cpa !== null && campaign.cpa !== null && campaign.cpa > 0
+      && metrics.conversions !== null && metrics.conversions >= 5
+      && (campaign.conversions ?? 0) >= 5
+      && metrics.cpa >= campaign.cpa * 1.5
+    ) {
+      add(row, "cpa", "above_campaign", "CPA materially above campaign average", metrics.cpa, campaign.cpa, {
+        type: "verify_measurement",
+        description: "Verify conversion-event and attribution consistency, then review this segment's landing experience.",
+      });
+    }
+
+    if (
+      metrics.roas !== null && campaign.roas !== null && campaign.roas > 0
+      && metrics.conversions !== null && metrics.conversions >= 5
+      && (campaign.conversions ?? 0) >= 5
+      && metrics.roas <= campaign.roas * 0.7
+    ) {
+      add(row, "roas", "below_campaign", "ROAS materially below campaign average", metrics.roas, campaign.roas, {
+        type: "verify_measurement",
+        description: "Verify conversion-value quality and attribution, then review the segment's traffic and landing-page relevance.",
+      });
+    }
+  }
+  return result.sort((a, b) => (a.priority === b.priority ? 0 : a.priority === "high" ? -1 : 1));
 }
 
 function aggregateSourceRows(
@@ -267,6 +388,11 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
   else if (partial) status = "partial";
   else if (!currentAvailable) status = "empty";
   else status = rankedRows.length > 0 ? "available" : "empty";
+  const outliers = buildSegmentOutliers(
+    rankedRows,
+    campaignMetrics,
+    status === "available" && !partial,
+  );
 
   return {
     category,
@@ -275,6 +401,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     rankingLabel: metricLabel(metric),
     rows: rankedRows,
     bestSegment,
+    outliers,
     ...(dimensionRankings ? { dimensionRankings } : {}),
     sourceEndpoints: [...new Set(currentSources.map((source) => source.endpoint).filter(Boolean))],
     limitations: uniqueLimitations,

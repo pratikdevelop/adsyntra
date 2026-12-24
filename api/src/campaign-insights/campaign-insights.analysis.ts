@@ -251,6 +251,11 @@ export function analyzeCampaignPerformance(
   const currentConversions = finiteOrNull(current.metrics.conversions);
   const previousConversions = finiteOrNull(previous.metrics.conversions);
 
+  const comparableDateContext = Boolean(current.period.timezone && previous.period.timezone);
+  const comparableConversionContext = comparableDateContext
+    && Boolean(current.period.currency && previous.period.currency)
+    && Boolean(current.period.attributionSetting && previous.period.attributionSetting);
+
   const ctrEvidence = evidenceByMetric.get("ctr");
   if (
     ctrEvidence
@@ -259,6 +264,7 @@ export function analyzeCampaignPerformance(
     && previousImpressions !== null
     && currentImpressions >= MIN_IMPRESSIONS_FOR_RATE_INSIGHT
     && previousImpressions >= MIN_IMPRESSIONS_FOR_RATE_INSIGHT
+    && comparableDateContext
     && !current.partial
     && !previous.partial
   ) {
@@ -289,6 +295,7 @@ export function analyzeCampaignPerformance(
     && previousConversions !== null
     && currentConversions >= MIN_CONVERSIONS_FOR_CONVERSION_INSIGHT
     && previousConversions >= MIN_CONVERSIONS_FOR_CONVERSION_INSIGHT
+    && comparableConversionContext
     && !current.partial
     && !previous.partial
   ) {
@@ -316,6 +323,7 @@ export function analyzeCampaignPerformance(
     && previousConversions !== null
     && currentConversions >= MIN_CONVERSIONS_FOR_CONVERSION_INSIGHT
     && previousConversions >= MIN_CONVERSIONS_FOR_CONVERSION_INSIGHT
+    && comparableConversionContext
     && !current.partial
     && !previous.partial
   ) {

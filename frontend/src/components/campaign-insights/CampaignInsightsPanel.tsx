@@ -301,6 +301,8 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
                 <Typography variant="caption" color="text.secondary">Spend: {formatMoney(row.metrics.spend, currency)}</Typography>
                 <Typography variant="caption" color="text.secondary">Impressions: {formatNumber(row.metrics.impressions)}</Typography>
+                <Typography variant="caption" color="text.secondary">Reach: {formatNumber(row.metrics.reach)}</Typography>
+                <Typography variant="caption" color="text.secondary">Frequency: {formatNumber(row.metrics.frequency)}</Typography>
                 <Typography variant="caption" color="text.secondary">Clicks: {formatNumber(row.metrics.clicks)}</Typography>
                 <Typography variant="caption" color="text.secondary">CTR: {row.metrics.ctr === null ? "—" : formatNumber(row.metrics.ctr) + "%"}</Typography>
                 <Typography variant="caption" color="text.secondary">Conversions: {formatNumber(row.metrics.conversions)}</Typography>

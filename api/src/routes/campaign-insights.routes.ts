@@ -426,6 +426,7 @@ async function loadHierarchyRows(
   campaignId: string,
   account: Awaited<ReturnType<typeof getSelectedAccount>>,
   range: DateRange,
+  objective: string | null,
 ): Promise<{
   adSets: JsonRecord[];
   ads: JsonRecord[];
@@ -442,10 +443,13 @@ async function loadHierarchyRows(
   let partial = false;
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    const includeAssetGroups = /PERFORMANCE_MAX/.test((objective ?? "").toUpperCase());
     const [adSetResult, adResult, assetGroupResult] = await Promise.allSettled([
       fetchGoogleEntityRows(context, campaignId, range, "adSet"),
       fetchGoogleEntityRows(context, campaignId, range, "ad"),
-      fetchGoogleEntityRows(context, campaignId, range, "assetGroup"),
+      includeAssetGroups
+        ? fetchGoogleEntityRows(context, campaignId, range, "assetGroup")
+        : Promise.resolve({ rows: [] as JsonRecord[], partial: false }),
     ]);
     if (adSetResult.status === "fulfilled") {
       adSets = adSetResult.value.rows;
@@ -498,8 +502,8 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
   const [current, previous, currentHierarchy, previousHierarchy] = await Promise.all([
     loadSnapshot(userId, provider, campaignId, account, range),
     loadSnapshot(userId, provider, campaignId, account, prior),
-    loadHierarchyRows(userId, provider, campaignId, account, range),
-    loadHierarchyRows(userId, provider, campaignId, account, prior),
+    loadHierarchyRows(userId, provider, campaignId, account, range, current.objective),
+    loadHierarchyRows(userId, provider, campaignId, account, prior, current.objective),
   ]);
   const analysis = analyzeCampaignPerformance(current, previous);
   const hierarchy = buildCampaignHierarchyAnalysis({

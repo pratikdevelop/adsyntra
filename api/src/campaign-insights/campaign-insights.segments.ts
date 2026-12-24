@@ -251,7 +251,6 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 export function buildCampaignInsightSegmentAnalysis(input: {
   provider: CampaignInsightProvider;
   campaignMetrics: CampaignInsightMetrics;
-  previousCampaignMetrics: CampaignInsightMetrics;
   currentSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   previousSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   limitations?: string[];

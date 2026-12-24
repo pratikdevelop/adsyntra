@@ -336,15 +336,19 @@ async function fetchGoogleEntityRows(
   context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
   campaignId: string,
   range: DateRange,
-  level: "adSet" | "ad",
+  level: "adSet" | "ad" | "assetGroup",
 ): Promise<{ rows: JsonRecord[]; partial: boolean }> {
-  const resource = level === "adSet" ? "ad_group" : "ad_group_ad";
-  const entityFields = level === "adSet"
-    ? "ad_group.id, ad_group.name, ad_group.status"
-    : "ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.name, ad_group_ad.status";
-  const statusFilter = level === "adSet"
-    ? "ad_group.status != 'REMOVED'"
-    : "ad_group.status != 'REMOVED' AND ad_group_ad.status != 'REMOVED'";
+  const resource = level === "assetGroup" ? "asset_group" : level === "adSet" ? "ad_group" : "ad_group_ad";
+  const entityFields = level === "assetGroup"
+    ? "asset_group.id, asset_group.name, asset_group.status"
+    : level === "adSet"
+      ? "ad_group.id, ad_group.name, ad_group.status"
+      : "ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.name, ad_group_ad.status";
+  const statusFilter = level === "assetGroup"
+    ? "asset_group.status != 'REMOVED'"
+    : level === "adSet"
+      ? "ad_group.status != 'REMOVED'"
+      : "ad_group.status != 'REMOVED' AND ad_group_ad.status != 'REMOVED'";
   const query = [
     "SELECT campaign.id, " + entityFields + ", segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value",
     "FROM " + resource,
@@ -425,18 +429,21 @@ async function loadHierarchyRows(
 ): Promise<{
   adSets: JsonRecord[];
   ads: JsonRecord[];
+  assetGroups: JsonRecord[];
   partial: boolean;
   limitations: string[];
 }> {
   const limitations: string[] = [];
   let adSets: JsonRecord[] = [];
   let ads: JsonRecord[] = [];
+  let assetGroups: JsonRecord[] = [];
   let partial = false;
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const [adSetResult, adResult] = await Promise.allSettled([
+    const [adSetResult, adResult, assetGroupResult] = await Promise.allSettled([
       fetchGoogleEntityRows(context, campaignId, range, "adSet"),
       fetchGoogleEntityRows(context, campaignId, range, "ad"),
+      fetchGoogleEntityRows(context, campaignId, range, "assetGroup"),
     ]);
     if (adSetResult.status === "fulfilled") {
       adSets = adSetResult.value.rows;
@@ -451,6 +458,13 @@ async function loadHierarchyRows(
     } else {
       partial = true;
       limitations.push("Google Ads individual-ad data is unavailable: " + (adResult.reason instanceof Error ? adResult.reason.message : "provider request failed."));
+    }
+    if (assetGroupResult.status === "fulfilled") {
+      assetGroups = assetGroupResult.value.rows;
+      partial ||= assetGroupResult.value.partial;
+    } else {
+      partial = true;
+      limitations.push("Google Ads asset-group data is unavailable: " + (assetGroupResult.reason instanceof Error ? assetGroupResult.reason.message : "provider request failed."));
     }
   } else {
     const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
@@ -473,7 +487,7 @@ async function loadHierarchyRows(
       limitations.push("Meta individual-ad data is unavailable: " + (adResult.reason instanceof Error ? adResult.reason.message : "provider request failed."));
     }
   }
-  return { adSets, ads, partial, limitations };
+  return { adSets, ads, assetGroups, partial, limitations };
 }
 
 async function buildReport(userId: string, provider: CampaignInsightProvider, campaignId: string, range: DateRange) {

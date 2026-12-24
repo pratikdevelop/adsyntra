@@ -18,6 +18,7 @@ import {
   buildGoogleCampaignBudgetLookupQuery,
   buildGoogleCampaignBudgetRecommendationQuery,
   buildWithheldCampaignBudgetGuidance,
+  type CampaignBudgetGuidanceScope,
   type GoogleCampaignBudgetContext,
   type GoogleCampaignBudgetRecommendation,
 } from "../campaign-insights/campaign-insights.budget.js";
@@ -913,6 +914,7 @@ async function loadCampaignBudgetGuidance(
   campaignId: string,
   account: Awaited<ReturnType<typeof getSelectedAccount>>,
   currency: string | null,
+  scope: CampaignBudgetGuidanceScope,
 ) {
   const fetchedAt = new Date().toISOString();
   if (provider === "metaAds") {
@@ -921,6 +923,7 @@ async function loadCampaignBudgetGuidance(
       currency,
       fetchedAt,
       "This report does not have a verified Meta-native campaign budget recommendation. AdSyntra does not infer a budget amount from campaign performance alone.",
+      scope,
     );
   }
 
@@ -953,6 +956,7 @@ async function loadCampaignBudgetGuidance(
         currency: resolvedCurrency,
         recommendations: [],
         fetchedAt,
+        scope,
       });
     }
 
@@ -983,6 +987,7 @@ async function loadCampaignBudgetGuidance(
       currency: resolvedCurrency,
       recommendations,
       fetchedAt,
+      scope,
     });
   } catch (error) {
     return buildWithheldCampaignBudgetGuidance(
@@ -992,6 +997,7 @@ async function loadCampaignBudgetGuidance(
       "Google Ads provider-native budget guidance could not be verified: "
         + (error instanceof Error ? error.message : "the provider request failed.")
         + " No campaign budget was changed.",
+      scope,
     );
   }
 }
@@ -1042,7 +1048,23 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
   });
   const segmentPartial = Object.values(segments).some((item) => item.partial || item.status !== "available");
   const segmentReasons = Object.values(segments).flatMap((item) => item.limitations);
-  const budgetGuidance = await loadCampaignBudgetGuidance(userId, provider, campaignId, account, current.period.currency);
+  const budgetGuidance = await loadCampaignBudgetGuidance(
+    userId,
+    provider,
+    campaignId,
+    account,
+    current.period.currency,
+    {
+      accountId: current.accountId,
+      campaignId: current.campaignId,
+      reportingPeriod: {
+        since: current.period.since,
+        until: current.period.until,
+        timezone: current.period.timezone,
+        currency: current.period.currency,
+      },
+    },
+  );
   return {
     ...analysis,
     coverage: {

@@ -7,6 +7,7 @@ import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-
 import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insights.metrics.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
+import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
@@ -28,11 +29,7 @@ function stringValue(value: unknown): string | null {
   const result = String(value).trim();
   return result || null;
 }
-function validDate(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
+
 function dateInTimezone(timezone: string): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
@@ -45,51 +42,18 @@ function dateInTimezone(timezone: string): string {
 }
 function getRequestedRange(req: Request, accountTimezone: string | null): DateRange {
   const body = asRecord(req.body);
-  const rangeKey = stringValue(req.query.range ?? body.range);
-  let since = req.query.since ?? body.since;
-  let until = req.query.until ?? body.until;
-  if (rangeKey && rangeKey !== "custom") {
-    const timezone = accountTimezone || "UTC";
-    let today: string;
-    try {
-      today = dateInTimezone(timezone);
-    } catch {
-      today = new Date().toISOString().slice(0, 10);
-    }
-    const todayDate = new Date(today + "T00:00:00.000Z");
-    const yesterdayDate = new Date(todayDate);
-    yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
-    const asDate = (date: Date) => date.toISOString().slice(0, 10);
-    if (rangeKey === "today") {
-      since = today;
-      until = today;
-    } else if (rangeKey === "yesterday") {
-      since = asDate(yesterdayDate);
-      until = asDate(yesterdayDate);
-    } else if (rangeKey === "7d" || rangeKey === "14d" || rangeKey === "30d" || rangeKey === "90d") {
-      const days = Number(rangeKey.slice(0, -1));
-      const start = new Date(yesterdayDate);
-      start.setUTCDate(start.getUTCDate() - (days - 1));
-      since = asDate(start);
-      until = asDate(yesterdayDate);
-    } else if (rangeKey === "thisMonth") {
-      since = today.slice(0, 8) + "01";
-      until = asDate(yesterdayDate) < since ? today : asDate(yesterdayDate);
-    } else if (rangeKey === "lastMonth") {
-      const monthStart = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() - 1, 1));
-      const monthEnd = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth(), 0));
-      since = asDate(monthStart);
-      until = asDate(monthEnd);
-    } else {
-      throw new CampaignInsightsRouteError("Unsupported reporting period.");
-    }
+  try {
+    return resolveCampaignInsightDateRange({
+      rangeKey: stringValue(req.query.range ?? body.range),
+      since: req.query.since ?? body.since,
+      until: req.query.until ?? body.until,
+      timezone: accountTimezone,
+    });
+  } catch (error) {
+    throw new CampaignInsightsRouteError(
+      error instanceof Error ? error.message : "The requested reporting period is invalid.",
+    );
   }
-  if (!validDate(since) || !validDate(until) || since > until) {
-    throw new CampaignInsightsRouteError("Provide valid since and until dates in YYYY-MM-DD format; since must not be after until.");
-  }
-  const days = Math.round((Date.parse(String(until) + "T00:00:00Z") - Date.parse(String(since) + "T00:00:00Z")) / 86_400_000) + 1;
-  if (days > 92) throw new CampaignInsightsRouteError("Campaign insight reporting supports a maximum date range of 92 days.");
-  return { since: String(since), until: String(until) };
 }
 function previousRange(range: DateRange): DateRange {
   const start = new Date(`${range.since}T00:00:00.000Z`);

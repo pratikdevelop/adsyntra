@@ -8,6 +8,7 @@ import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insig
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
+import { buildCampaignInsightTrend } from "../campaign-insights/campaign-insights.trends.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 
 const router = Router();
@@ -316,6 +317,7 @@ async function loadSnapshot(
     campaignName,
     objective: stringValue(campaign.objective ?? campaign.advertisingChannelType),
     metrics: buildCampaignInsightMetrics(rows, provider, aggregate),
+    trend: buildCampaignInsightTrend(rows, provider, range.since, range.until),
     period: {
       ...range,
       timezone,
@@ -788,6 +790,7 @@ async function loadHierarchyRows(
   let assetGroups: JsonRecord[] = [];
   let assetGroupPartial = false;
   let partial = false;
+  try {
   if (provider === "googleAds") {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
     const includeAssetGroups = /PERFORMANCE_MAX/.test((objective ?? "").toUpperCase());
@@ -839,6 +842,17 @@ async function loadHierarchyRows(
       partial = true;
       limitations.push("Meta individual-ad data is unavailable: " + (adResult.reason instanceof Error ? adResult.reason.message : "provider request failed."));
     }
+  }
+  } catch (error) {
+    partial = true;
+    if (provider === "googleAds" && /PERFORMANCE_MAX/.test((objective ?? "").toUpperCase())) {
+      assetGroupPartial = true;
+    }
+    limitations.push(
+      (provider === "googleAds" ? "Google Ads" : "Meta Ads")
+      + " entity-level reporting is unavailable: "
+      + (error instanceof Error ? error.message : "provider request failed."),
+    );
   }
   return { adSets, ads, assetGroups, assetGroupPartial, partial, limitations };
 }

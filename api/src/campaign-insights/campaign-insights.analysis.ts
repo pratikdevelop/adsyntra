@@ -32,6 +32,11 @@ export interface CampaignInsightMetrics {
   roas: number | null;
 }
 
+export interface CampaignInsightTrendPoint {
+  date: string;
+  metrics: CampaignInsightMetrics;
+}
+
 export interface CampaignInsightPeriod {
   since: string;
   until: string;
@@ -55,6 +60,8 @@ export interface CampaignInsightSnapshot {
   campaignName: string;
   objective: string | null;
   metrics: CampaignInsightMetrics;
+  /** Daily provider values; missing provider days stay null rather than becoming zero. */
+  trend?: CampaignInsightTrendPoint[];
   period: CampaignInsightPeriod;
   /** True when the provider response was truncated, delayed, or incomplete. */
   partial: boolean;
@@ -273,7 +280,8 @@ export function analyzeCampaignPerformance(
   const comparableConversionContext = comparableDateContext
     && Boolean(current.period.currency && previous.period.currency)
     && Boolean(current.period.attributionSetting && previous.period.attributionSetting)
-    && current.period.attributionSetting === previous.period.attributionSetting;
+    && current.period.attributionSetting === previous.period.attributionSetting
+    && current.period.source.attributionReportTime === previous.period.source.attributionReportTime;
 
   const ctrEvidence = evidenceByMetric.get("ctr");
   if (
@@ -390,6 +398,9 @@ export function analyzeCampaignPerformance(
   }
   if (current.period.attributionSetting === null || previous.period.attributionSetting === null) {
     reasons.push("Attribution configuration is not fully resolved; conversion-efficiency comparisons are withheld.");
+  }
+  if (current.period.source.attributionReportTime !== previous.period.source.attributionReportTime) {
+    reasons.push("Attribution report-time modes differ; conversion-efficiency comparisons are withheld.");
   }
 
   const coverageReasons = [...new Set([

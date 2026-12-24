@@ -37,6 +37,10 @@ interface Metrics {
   cpa: number | null;
   roas: number | null;
 }
+interface TrendPoint {
+  date: string;
+  metrics: Metrics;
+}
 interface Period {
   since: string;
   until: string;
@@ -151,8 +155,8 @@ interface BudgetGuidance {
   reason: string;
 }
 interface Report {
-  current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
-  previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[] };
+  current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[]; trend?: TrendPoint[] };
+  previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[]; trend?: TrendPoint[] };
   findings: Finding[];
   recommendations: Recommendation[];
   coverage: { complete: boolean; reasons: string[] };
@@ -254,6 +258,97 @@ function delta(current: number | null, previous: number | null): string {
   if (current === null || previous === null || previous === 0) return "No comparable data";
   const change = ((current - previous) / Math.abs(previous)) * 100;
   return `${change > 0 ? "+" : ""}${change.toFixed(1)}% vs previous period`;
+}
+
+
+type TrendMetric = "spend" | "impressions" | "clicks" | "conversions";
+
+function trendCoordinates(
+  points: TrendPoint[] | undefined,
+  metric: TrendMetric,
+  maximum: number,
+  count: number,
+): Array<{ x: number; y: number } | null> {
+  return Array.from({ length: count }, (_, index) => {
+    const value = points?.[index]?.metrics[metric] ?? null;
+    if (value === null || !Number.isFinite(value)) return null;
+    const x = count <= 1 ? 250 : 12 + (index / (count - 1)) * 476;
+    const y = 78 - (Math.max(0, value) / maximum) * 64;
+    return { x, y };
+  });
+}
+
+function trendPath(coordinates: Array<{ x: number; y: number } | null>): string {
+  let path = "";
+  let drawing = false;
+  for (const point of coordinates) {
+    if (!point) {
+      drawing = false;
+      continue;
+    }
+    path += (drawing ? " L" : " M") + point.x.toFixed(1) + " " + point.y.toFixed(1);
+    drawing = true;
+  }
+  return path.trim();
+}
+
+function DailyTrendChart({
+  title,
+  metric,
+  current,
+  previous,
+  currency,
+}: {
+  title: string;
+  metric: TrendMetric;
+  current: TrendPoint[] | undefined;
+  previous: TrendPoint[] | undefined;
+  currency: string | null;
+}) {
+  const count = Math.max(current?.length ?? 0, previous?.length ?? 0);
+  const values = [
+    ...(current ?? []).map((point) => point.metrics[metric]),
+    ...(previous ?? []).map((point) => point.metrics[metric]),
+  ].filter((value): value is number => value !== null && Number.isFinite(value));
+  const maximum = Math.max(1, ...values);
+  const currentCoordinates = trendCoordinates(current, metric, maximum, count);
+  const previousCoordinates = trendCoordinates(previous, metric, maximum, count);
+  const latest = (points: TrendPoint[] | undefined) => [...(points ?? [])]
+    .reverse()
+    .find((point) => point.metrics[metric] !== null)?.metrics[metric] ?? null;
+
+  return (
+    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>
+      <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
+      {values.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+          Daily values are unavailable for this period.
+        </Typography>
+      ) : (
+        <>
+          <svg viewBox="0 0 500 92" role="img" aria-label={title + " daily trend, current period compared with previous period"} width="100%" height="92" style={{ color: "var(--mui-palette-primary-main)" }}>
+            <line x1="8" y1="82" x2="492" y2="82" stroke="currentColor" opacity="0.18" />
+            <path d={trendPath(previousCoordinates)} fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="6 5" opacity="0.35" />
+            <path d={trendPath(currentCoordinates)} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            {currentCoordinates.map((point, index) => point ? <circle key={"current-" + index} cx={point.x} cy={point.y} r="2.8" fill="currentColor" /> : null)}
+          </svg>
+          <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
+            <Stack direction="row" spacing={0.6} sx={{ alignItems: "center" }}>
+              <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "primary.main" }} />
+              <Typography variant="caption" color="text.secondary">Current: {formatMetricAmount(metric, latest(current), currency)}</Typography>
+            </Stack>
+            <Stack direction="row" spacing={0.6} sx={{ alignItems: "center" }}>
+              <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "text.disabled" }} />
+              <Typography variant="caption" color="text.secondary">Previous: {formatMetricAmount(metric, latest(previous), currency)}</Typography>
+            </Stack>
+          </Stack>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+            {current?.[0]?.date ?? "—"} to {current?.[current.length - 1]?.date ?? "—"}
+          </Typography>
+        </>
+      )}
+    </Box>
+  );
 }
 
 export default function CampaignInsightsPanel({ provider, campaignId, campaignName, backendUrl }: Props) {
@@ -510,6 +605,18 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                   <Typography variant="caption" color="text.secondary">{delta(current[metric.key], previous[metric.key])}</Typography>
                 </Box>
               ))}
+            </Box>
+
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle1" fontWeight={800}>Daily performance trends</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.25 }}>
+              Daily provider values are aligned by day index against the equal-length previous period. Missing provider days are shown as gaps, not zeroes.
+            </Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))", gap: 1.25 }}>
+              <DailyTrendChart title="Spend" metric="spend" current={report.current.trend} previous={report.previous.trend} currency={currency} />
+              <DailyTrendChart title="Impressions" metric="impressions" current={report.current.trend} previous={report.previous.trend} currency={currency} />
+              <DailyTrendChart title="Clicks" metric="clicks" current={report.current.trend} previous={report.previous.trend} currency={currency} />
+              <DailyTrendChart title="Conversions" metric="conversions" current={report.current.trend} previous={report.previous.trend} currency={currency} />
             </Box>
 
             {hierarchy && (

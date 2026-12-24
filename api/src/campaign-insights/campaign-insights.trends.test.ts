@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildCampaignInsightTrend } from "./campaign-insights.trends.js";
+
+test("builds Google daily trends and preserves gaps as unavailable rather than zero", () => {
+  const points = buildCampaignInsightTrend([
+    {
+      segments: { date: "2026-12-01" },
+      metrics: {
+        costMicros: "2500000",
+        impressions: "100",
+        clicks: "10",
+        conversions: "2",
+        conversionsValue: "25",
+      },
+    },
+    {
+      segments: { date: "2026-12-03" },
+      metrics: {
+        costMicros: "0",
+        impressions: "0",
+        clicks: "0",
+        conversions: "0",
+        conversionsValue: "0",
+      },
+    },
+  ], "googleAds", "2026-12-01", "2026-12-03");
+
+  assert.deepEqual(points.map((point) => point.date), [
+    "2026-12-01", "2026-12-02", "2026-12-03",
+  ]);
+  assert.equal(points[0]?.metrics.spend, 2.5);
+  assert.equal(points[0]?.metrics.clicks, 10);
+  assert.equal(points[1]?.metrics.spend, null);
+  assert.equal(points[1]?.metrics.impressions, null);
+  assert.equal(points[2]?.metrics.spend, 0);
+  assert.equal(points[2]?.metrics.clicks, 0);
+});
+
+test("keeps Meta daily reach/frequency and recognized conversion actions", () => {
+  const points = buildCampaignInsightTrend([
+    {
+      date_start: "2026-12-04",
+      date_stop: "2026-12-04",
+      spend: "80.25",
+      impressions: "2000",
+      reach: "1500",
+      frequency: "1.33",
+      clicks: "70",
+      inline_link_clicks: "55",
+      actions: [{ action_type: "purchase", value: "4" }],
+      action_values: [{ action_type: "purchase", value: "320" }],
+    },
+  ], "metaAds", "2026-12-04", "2026-12-04");
+
+  assert.equal(points[0]?.metrics.spend, 80.25);
+  assert.equal(points[0]?.metrics.reach, 1500);
+  assert.equal(points[0]?.metrics.frequency, 1.33);
+  assert.equal(points[0]?.metrics.conversions, 4);
+  assert.equal(points[0]?.metrics.conversionValue, 320);
+  assert.equal(points[0]?.metrics.linkClicks, 55);
+});
+
+test("ignores invalid and non-daily Meta date rows", () => {
+  const points = buildCampaignInsightTrend([
+    { date_start: "2026-12-01", date_stop: "2026-12-07", spend: "700" },
+    { date_start: "not-a-date", date_stop: "not-a-date", spend: "10" },
+  ], "metaAds", "2026-12-01", "2026-12-02");
+
+  assert.equal(points.length, 2);
+  assert.equal(points[0]?.metrics.spend, null);
+  assert.equal(points[1]?.metrics.spend, null);
+});

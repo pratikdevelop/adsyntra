@@ -937,6 +937,7 @@ async function loadCampaignBudgetGuidance(
         currency,
         fetchedAt,
         "Google Ads did not return the campaign's current budget resource for verification.",
+        scope,
       );
     }
 

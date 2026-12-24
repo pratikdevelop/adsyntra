@@ -7,6 +7,11 @@ import {
   analyzeCampaignPerformance,
   type CampaignInsightSnapshot,
 } from "./campaign-insights.analysis.js";
+import {
+  buildCampaignInsightSegmentAnalysis,
+  type CampaignInsightSegmentSource,
+} from "./campaign-insights.segments.js";
+
 
 const period = (since: string, until: string) => ({
   since, until, timezone: "Asia/Kolkata", currency: "INR",
@@ -73,6 +78,56 @@ test("AI explanations with invented numbers or causal claims fall back to determ
   assert.ok(result);
   assert.equal(result.explanations[0]?.explanation, finding.summary);
   assert.equal(result.explanations[0]?.uncertainty, finding.limitation);
+});
+
+test("deterministic executive summary identifies measured segment leaders", () => {
+  const source = (dimension: string, key: string, label: string, row: Record<string, unknown>): CampaignInsightSegmentSource => ({
+    dimension,
+    endpoint: "Google Ads API test fixture",
+    status: "available",
+    rows: [{ key, label, row }],
+  });
+  const empty = (): CampaignInsightSegmentSource[] => [];
+  const segments = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: snapshot().metrics,
+    currentSources: {
+      placement: [source("placement", "youtube", "YouTube", {
+        metrics: { impressions: 4_000, clicks: 200, costMicros: 100_000_000, conversions: 10, conversionsValue: 800 },
+      })],
+      audience: [source("age", "25_34", "25–34", {
+        metrics: { impressions: 3_000, clicks: 150, costMicros: 50_000_000, conversions: 8, conversionsValue: 600 },
+      })],
+      device: [source("device", "MOBILE", "Mobile", {
+        metrics: { impressions: 5_000, clicks: 250, costMicros: 80_000_000, conversions: 9, conversionsValue: 700 },
+      })],
+      keyword: [source("keyword", "minimal-decor", "minimal decor (exact)", {
+        metrics: { impressions: 2_000, clicks: 100, costMicros: 40_000_000, conversions: 6, conversionsValue: 500 },
+      })],
+    },
+    previousSources: {
+      placement: empty(),
+      audience: empty(),
+      device: empty(),
+      keyword: empty(),
+    },
+  });
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report includes provider-backed segment performance.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The metrics do not establish the cause of the result.",
+    }],
+  }, { ...analysis, segments });
+
+  assert.ok(result);
+  assert.ok(result.executiveSummary.includes("Highest measured placement segment: YouTube"));
+  assert.ok(result.executiveSummary.includes("Highest measured audience segment: 25–34"));
+  assert.ok(result.executiveSummary.includes("Highest measured device segment: Mobile"));
+  assert.ok(result.executiveSummary.includes("Highest measured keyword segment: minimal decor"));
+  assert.ok(result.executiveSummary.includes("not what caused it"));
 });
 
 test("AI narrative validator rejects invented, missing, duplicate or unbounded finding references", () => {

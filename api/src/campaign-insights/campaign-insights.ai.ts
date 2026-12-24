@@ -1,8 +1,12 @@
 import { generateJson, getAiTextModel } from "../ai/ai-model.adapter.js";
 import type { CampaignInsightAnalysis } from "./campaign-insights.analysis.js";
 import type { CampaignHierarchyAnalysis } from "./campaign-insights.hierarchy.js";
+import type { CampaignInsightSegmentAnalysis } from "./campaign-insights.segments.js";
 
-type EnrichedCampaignInsightAnalysis = CampaignInsightAnalysis & { hierarchy?: CampaignHierarchyAnalysis };
+type EnrichedCampaignInsightAnalysis = CampaignInsightAnalysis & {
+  hierarchy?: CampaignHierarchyAnalysis;
+  segments?: CampaignInsightSegmentAnalysis;
+};
 
 function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAnalysis): string {
   const parts: string[] = [];
@@ -13,6 +17,33 @@ function buildDeterministicExecutiveSummary(analysis: EnrichedCampaignInsightAna
     parts.push(...analysis.findings.slice(0, 3).map((finding) => finding.title + ". " + finding.summary));
   } else {
     parts.push("No material performance changes met the current evidence and sample thresholds for this reporting period.");
+  }
+
+  const segments = analysis.segments;
+  if (segments) {
+    const segmentSections = [
+      ["placement", "placement"],
+      ["audience", "audience"],
+      ["device", "device"],
+      ["keyword", "keyword"],
+    ] as const;
+    for (const [key, label] of segmentSections) {
+      const breakdown = segments[key];
+      const best = breakdown.bestSegment;
+      if (!best) continue;
+      const value = best.metrics[breakdown.rankingMetric];
+      if (value === null) continue;
+      const sampleNote = best.sampleStatus === "sufficient"
+        ? ""
+        : best.sampleStatus === "low"
+          ? " (low sample; directional only)"
+          : " (sample sufficiency unknown)";
+      parts.push(
+        "Highest measured " + label + " segment: " + best.label + " by "
+        + breakdown.rankingLabel + " (" + value + ")" + sampleNote
+        + ". This shows where performance was recorded, not what caused it.",
+      );
+    }
   }
 
   const hierarchy = analysis.hierarchy;

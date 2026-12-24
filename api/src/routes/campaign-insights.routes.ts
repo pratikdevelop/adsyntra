@@ -12,6 +12,7 @@ import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "
 import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
+import { consumeDailyAiQuota } from "../utils/ai-usage-limits.js";
 
 const router = Router();
 type JsonRecord = Record<string, unknown>;
@@ -68,6 +69,20 @@ function previousRange(range: DateRange): DateRange {
   previousStart.setUTCDate(previousStart.getUTCDate() - (days - 1));
   return { since: previousStart.toISOString().slice(0, 10), until: previousEnd.toISOString().slice(0, 10) };
 }
+async function enforceCampaignInsightAiQuota(userId: string): Promise<void> {
+  const quota = await consumeDailyAiQuota(userId, {
+    scope: "campaign-insights-narrative",
+    envVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
+    defaultLimit: 30,
+  });
+  if (!quota.allowed) {
+    throw new CampaignInsightsRouteError(
+      "You have reached today's AI campaign-insights limit. Your report is unchanged; try again tomorrow.",
+      429,
+    );
+  }
+}
+
 function requireUser(req: Request, res: Response): string | null {
   const auth = getAuth(req);
   if (!auth.isAuthenticated || !auth.userId) {
@@ -981,9 +996,11 @@ router.post("/demo/analyze", async (req: Request, res: Response) => {
       currentMetrics,
       previousMetrics,
     });
+    if (analysis.findings.length > 0) await enforceCampaignInsightAiQuota(userId);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,
+      analysisMode: "customer_simulation",
     });
     return res.status(200).json({
       success: true,
@@ -1031,9 +1048,11 @@ router.post("/:provider/:campaignId/analyze", async (req: Request, res: Response
     const account = await getSelectedAccount(userId, provider);
     const range = getRequestedRange(req, stringValue(account.timezone));
     const analysis = await buildReport(userId, provider, campaignId, range, account);
+    if (analysis.findings.length > 0) await enforceCampaignInsightAiQuota(userId);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,
+      analysisMode: "live",
     });
     return res.status(200).json({ success: true, analysis, narrative });
   } catch (error) {

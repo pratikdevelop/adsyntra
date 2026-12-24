@@ -64,7 +64,7 @@ test("AI-supplied executive summary is replaced with deterministic evidence text
   assert.ok(!result.executiveSummary.includes("500%"));
 });
 
-test("AI explanations with invented numbers or causal claims fall back to deterministic findings", () => {
+test("AI explanations with invented numbers, causal claims or mismatched currency fall back to deterministic findings", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({
     executiveSummary: "The measured click-through rate changed in the selected period.",
@@ -78,6 +78,17 @@ test("AI explanations with invented numbers or causal claims fall back to determ
   assert.ok(result);
   assert.equal(result.explanations[0]?.explanation, finding.summary);
   assert.equal(result.explanations[0]?.uncertainty, finding.limitation);
+
+  const wrongCurrency = validateCampaignInsightNarrative({
+    executiveSummary: "The measured cost per conversion changed in the selected period.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "The campaign CPA is $50 and the measured rate changed.",
+      uncertainty: "The metrics do not identify the cause of the change.",
+    }],
+  }, analysis);
+  assert.ok(wrongCurrency);
+  assert.equal(wrongCurrency.explanations[0]?.explanation, finding.summary);
 });
 
 test("deterministic executive summary identifies measured segment leaders", () => {
@@ -127,7 +138,7 @@ test("deterministic executive summary identifies measured segment leaders", () =
   assert.ok(result.executiveSummary.includes("Highest measured audience segment: 25–34"));
   assert.ok(result.executiveSummary.includes("Highest measured device segment: Mobile"));
   assert.ok(result.executiveSummary.includes("Highest measured keyword segment: minimal decor"));
-  assert.ok(result.executiveSummary.includes("not what caused it"));
+  assert.ok(result.executiveSummary.includes("not proof of its cause"));
 });
 
 test("AI narrative validator rejects invented, missing, duplicate or unbounded finding references", () => {

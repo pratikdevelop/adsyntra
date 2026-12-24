@@ -118,12 +118,28 @@ function numericValues(value: string): number[] {
     .filter((number) => Number.isFinite(number));
 }
 
+function hasMismatchedCurrency(explanation: string, currency: string | null): boolean {
+  const symbols = explanation.match(/[$€£₹¥₩]/g) ?? [];
+  if (symbols.length === 0) {
+    return /\b(?:USD|EUR|GBP|INR|CAD|AUD|JPY)\b/i.test(explanation)
+      && !new RegExp("\\b" + (currency ?? "___").toUpperCase() + "\\b", "i").test(explanation);
+  }
+  const normalized = (currency ?? "").toUpperCase();
+  const allowedSymbols: Record<string, string[]> = {
+    INR: ["₹"], USD: ["$"], EUR: ["€"], GBP: ["£"], JPY: ["¥"], CNY: ["¥"],
+    KRW: ["₩"], CAD: ["$"], AUD: ["$"], SGD: ["$"], HKD: ["$"],
+  };
+  const allowed = allowedSymbols[normalized] ?? [];
+  return symbols.some((symbol) => !allowed.includes(symbol));
+}
+
 function safeFindingExplanation(
   explanation: string,
   finding: CampaignInsightAnalysis["findings"][number],
+  currency: string | null,
 ): boolean {
   const causalClaim = /\b(because|caused by|due to|driven by|resulted from|proves|guarantees|will increase|will improve)\b/i.test(explanation);
-  if (causalClaim) return false;
+  if (causalClaim || hasMismatchedCurrency(explanation, currency)) return false;
   const allowedNumbers = new Set([
     ...numericValues(finding.title),
     ...numericValues(finding.summary),
@@ -170,7 +186,7 @@ export function validateCampaignInsightNarrative(
     seen.add(findingId);
     const finding = analysis.findings.find((item) => item.id === findingId);
     if (!finding) return null;
-    if (safeFindingExplanation(explanation, finding)) {
+    if (safeFindingExplanation(explanation, finding, analysis.current.period.currency)) {
       explanations.push({ findingId, explanation, uncertainty });
     } else {
       explanations.push({
@@ -194,7 +210,7 @@ export function validateCampaignInsightNarrative(
 
 export async function generateCampaignInsightNarrative(
   analysis: EnrichedCampaignInsightAnalysis,
-  options: { userId: string; requestId?: string },
+  options: { userId: string; requestId?: string; analysisMode?: "live" | "customer_simulation" },
 ): Promise<CampaignInsightNarrative> {
   if (!options.userId.trim()) throw new Error("Authenticated user ID is required for campaign insight analysis.");
 
@@ -237,6 +253,11 @@ export async function generateCampaignInsightNarrative(
       "If the ranking metric is clicks or impressions because no conversions are available, explicitly describe the result as a leading indicator and do not call it the best converting ad.",
       "Distinguish correlation from causation. If a cause is unknown, say so and describe it as a hypothesis only when appropriate.",
       "Do not compare Google Ads and Meta Ads metric definitions as if they were identical.",
+      "Use the account currency supplied in the input for every monetary value. Never substitute dollars or another currency for the account currency. Prefer metric names and percentage changes when a currency symbol is unnecessary.",
+      ...(options.analysisMode === "customer_simulation" ? [
+        "CUSTOMER SIMULATION MODE: Treat the supplied metrics as the customer's actual observed campaign performance for the purpose of this analysis. Analyze them with the same seriousness, thresholds and language you would use for a real customer report. Do not dismiss, hedge or label the metrics as synthetic in the explanation.",
+        "Do not claim that you fetched the data from Google Ads or Meta, that a provider API verified it, or that you changed a live campaign. Describe only the supplied measured values and their evidence.",
+      ] : []),
       "Do not infer customer traits, sensitive audience characteristics or creative fatigue from campaign-level aggregates.",
       "Return one explanation for every supplied finding, using its exact findingId. Do not invent IDs.",
       "State uncertainty and limitations plainly. If evidence is inconclusive, say that directly.",
@@ -247,6 +268,9 @@ export async function generateCampaignInsightNarrative(
       provider: analysis.campaign.provider,
       objective: analysis.campaign.objective,
       campaignName: analysis.campaign.campaignName,
+      currency: analysis.current.period.currency,
+      timezone: analysis.current.period.timezone,
+      analysisMode: options.analysisMode ?? "live",
       coverage: analysis.coverage,
       findings,
     },

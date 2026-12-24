@@ -224,8 +224,6 @@ export function analyzeCampaignPerformance(
   const reasons = [
     ...(current.partial ? ["Current-period provider data is partial or truncated."] : []),
     ...(previous.partial ? ["Comparison-period provider data is partial or truncated."] : []),
-    ...current.limitations,
-    ...previous.limitations,
   ];
   const metricPairs: Array<[CampaignInsightMetricName, number | null, number | null]> = [
     ["spend", finiteOrNull(current.metrics.spend), finiteOrNull(previous.metrics.spend)],
@@ -369,9 +367,16 @@ export function analyzeCampaignPerformance(
   if (current.period.attributionSetting !== previous.period.attributionSetting) {
     reasons.push("Attribution settings differ; conversion efficiency comparisons are not valid.");
   }
+  if (current.period.attributionSetting === null || previous.period.attributionSetting === null) {
+    reasons.push("Attribution configuration is not fully resolved; conversion-efficiency comparisons are withheld.");
+  }
 
-  const coverageReasons = [...new Set(reasons)];
-  const complete = coverageReasons.length === 0 && !current.partial && !previous.partial;
+  const coverageReasons = [...new Set([
+    ...reasons,
+    ...current.limitations,
+    ...previous.limitations,
+  ])];
+  const complete = reasons.length === 0 && !current.partial && !previous.partial;
   return {
     campaign: {
       provider: current.provider,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adsyntra.app/schemas/ai-campaign-blueprint.v1.schema.json",
-  "title": "AdSyntra AI Campaign Blueprint v1",
+  "title": "AdSyntra AI Campaign Blueprint v1.1",
   "description": "Business-level campaign recommendations. This is not a provider API request and must be resolved and validated by AdSyntra before it can populate a campaign draft.",
   "type": "object",
   "additionalProperties": false,
@@ -9,7 +9,7 @@
     "schemaVersion": {
       "type": "string",
       "enum": [
-        "1.0.0"
+        "1.1.0"
       ]
     },
     "status": {
@@ -665,6 +665,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "longHeadlines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -675,7 +681,8 @@
         "primaryTexts",
         "descriptions",
         "callToActionSuggestions",
-        "evidenceIds"
+        "evidenceIds",
+        "longHeadlines"
       ]
     },
     "campaignDefaults": {
@@ -982,6 +989,286 @@
         "warnings",
         "requiredConfirmations"
       ]
+    },
+    "planningForecast": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "periodDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90
+        },
+        "monthlyBudgetAmount": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "currencyCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "providerEstimates": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "googleAds": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "DIRECTIONAL",
+                    "INSUFFICIENT_INPUT",
+                    "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE",
+                    "NOT_SELECTED",
+                    "NOT_RECOMMENDED"
+                  ]
+                },
+                "budgetSharePercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "impressions": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minimum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "maximum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum",
+                    "maximum"
+                  ]
+                },
+                "reach": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minimum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "maximum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum",
+                    "maximum"
+                  ]
+                },
+                "frequency": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minimum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "maximum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum",
+                    "maximum"
+                  ]
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "assumptions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "limitations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "status",
+                "budgetSharePercent",
+                "impressions",
+                "reach",
+                "frequency",
+                "confidence",
+                "assumptions",
+                "limitations"
+              ]
+            },
+            "metaAds": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "DIRECTIONAL",
+                    "INSUFFICIENT_INPUT",
+                    "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE",
+                    "NOT_SELECTED",
+                    "NOT_RECOMMENDED"
+                  ]
+                },
+                "budgetSharePercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "impressions": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minimum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "maximum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum",
+                    "maximum"
+                  ]
+                },
+                "reach": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minimum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "maximum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum",
+                    "maximum"
+                  ]
+                },
+                "frequency": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "minimum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "maximum": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minimum",
+                    "maximum"
+                  ]
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "assumptions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "limitations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "status",
+                "budgetSharePercent",
+                "impressions",
+                "reach",
+                "frequency",
+                "confidence",
+                "assumptions",
+                "limitations"
+              ]
+            }
+          },
+          "required": [
+            "googleAds",
+            "metaAds"
+          ]
+        }
+      },
+      "required": [
+        "periodDays",
+        "monthlyBudgetAmount",
+        "currencyCode",
+        "providerEstimates"
+      ]
     }
   },
   "required": [
@@ -994,6 +1281,7 @@
     "messaging",
     "campaignDefaults",
     "providerRecommendations",
-    "review"
+    "review",
+    "planningForecast"
   ]
 }

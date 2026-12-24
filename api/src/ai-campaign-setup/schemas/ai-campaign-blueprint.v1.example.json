@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "status": "NEEDS_USER_INPUT",
   "businessProfile": {
     "businessName": "Acme Demo Store",
@@ -79,7 +79,8 @@
     "callToActionSuggestions": [],
     "evidenceIds": [
       "user-1"
-    ]
+    ],
+    "longHeadlines": []
   },
   "campaignDefaults": {
     "campaignName": "Acme Demo Store - Sales",
@@ -149,5 +150,54 @@
       "CREATIVE_ASSETS",
       "FINAL_SPEND_APPROVAL"
     ]
+  },
+  "planningForecast": {
+    "periodDays": 30,
+    "monthlyBudgetAmount": null,
+    "currencyCode": null,
+    "providerEstimates": {
+      "googleAds": {
+        "status": "NOT_RECOMMENDED",
+        "budgetSharePercent": 0,
+        "impressions": {
+          "minimum": null,
+          "maximum": null
+        },
+        "reach": {
+          "minimum": null,
+          "maximum": null
+        },
+        "frequency": {
+          "minimum": null,
+          "maximum": null
+        },
+        "confidence": 0,
+        "assumptions": [],
+        "limitations": [
+          "Google Ads is not recommended by this example blueprint."
+        ]
+      },
+      "metaAds": {
+        "status": "NOT_RECOMMENDED",
+        "budgetSharePercent": 0,
+        "impressions": {
+          "minimum": null,
+          "maximum": null
+        },
+        "reach": {
+          "minimum": null,
+          "maximum": null
+        },
+        "frequency": {
+          "minimum": null,
+          "maximum": null
+        },
+        "confidence": 0,
+        "assumptions": [],
+        "limitations": [
+          "Meta Ads is not recommended by this example blueprint."
+        ]
+      }
+    }
   }
 }

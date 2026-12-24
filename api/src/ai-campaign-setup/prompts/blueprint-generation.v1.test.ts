@@ -11,7 +11,7 @@ import {
 } from "../ai-campaign-setup.schema.js";
 
 test("blueprint prompt explicitly requires every schema section and both provider recommendations", () => {
-  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "1.8.0");
+  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "2.0.0");
   for (const key of [
     "schemaVersion",
     "status",
@@ -20,6 +20,7 @@ test("blueprint prompt explicitly requires every schema section and both provide
     "strategy",
     "targeting",
     "messaging",
+    "planningForecast",
     "campaignDefaults",
     "providerRecommendations",
     "review",
@@ -29,6 +30,9 @@ test("blueprint prompt explicitly requires every schema section and both provide
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /UNKNOWN, null, false and empty arrays/);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /single image, single video, carousel and catalog/);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /up to 3 concrete, high-intent search query phrases/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Google Search must use NOT_AVAILABLE_FOR_CAMPAIGN_TYPE/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /separate AI-generated planning scenario/i);
+  assert.equal((AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA.properties?.schemaVersion as { enum?: string[] }).enum?.[0], "1.1.0");
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /operational serviceAreas may be used only as candidate includedLocations/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /ISO 639-1 codes only when the language is explicitly stated/i);
 });

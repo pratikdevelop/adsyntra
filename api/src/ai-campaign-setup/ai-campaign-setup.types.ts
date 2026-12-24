@@ -57,8 +57,38 @@ export interface AiCampaignProviderRecommendation {
   audienceThemes?: string[];
 }
 
+export type AiCampaignForecastStatus =
+  | "DIRECTIONAL"
+  | "INSUFFICIENT_INPUT"
+  | "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE"
+  | "NOT_SELECTED"
+  | "NOT_RECOMMENDED";
+
+export interface AiCampaignForecastRange {
+  minimum: number | null;
+  maximum: number | null;
+}
+
+export interface AiCampaignProviderPlanningEstimate {
+  status: AiCampaignForecastStatus;
+  budgetSharePercent: number;
+  impressions: AiCampaignForecastRange;
+  reach: AiCampaignForecastRange;
+  frequency: AiCampaignForecastRange;
+  confidence: number;
+  assumptions: string[];
+  limitations: string[];
+}
+
+export interface AiCampaignPlanningForecast {
+  periodDays: number;
+  monthlyBudgetAmount: number | null;
+  currencyCode: string | null;
+  providerEstimates: Record<AiCampaignSetupProvider, AiCampaignProviderPlanningEstimate>;
+}
+
 export interface AiCampaignBlueprint {
-  schemaVersion: "1.0.0";
+  schemaVersion: "1.1.0";
   status: "READY_FOR_REVIEW" | "NEEDS_USER_INPUT" | "INSUFFICIENT_EVIDENCE";
   businessProfile: {
     businessName: string;
@@ -128,11 +158,13 @@ export interface AiCampaignBlueprint {
     angles: string[];
     valuePropositions: string[];
     headlines: string[];
+    longHeadlines: string[];
     primaryTexts: string[];
     descriptions: string[];
     callToActionSuggestions: string[];
     evidenceIds: string[];
   };
+  planningForecast: AiCampaignPlanningForecast;
   campaignDefaults: {
     campaignName: string;
     dailyBudgetMinor: number | null;
@@ -201,6 +233,9 @@ export interface AiCampaignBlueprintValidationContext {
   /** True when the user supplied product/service or other substantive business context. */
   hasSubstantiveBusinessContext?: boolean;
   trustedCurrencyCode?: string | null;
+  trustedPlanningBudgetAmount?: number | null;
+  trustedPlanningCurrencyCode?: string | null;
+  trustedPlanningTargetMarkets?: string[];
   userProvidedBudgetMinor?: number | null;
   userProvidedStartDate?: string | null;
   userProvidedEndDate?: string | null;

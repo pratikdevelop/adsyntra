@@ -131,6 +131,25 @@ interface SegmentPerformanceRow {
   isBest: boolean;
   sampleStatus: "sufficient" | "low" | "unknown";
 }
+interface SegmentOutlier {
+  id: string;
+  dimension: string;
+  segmentId: string;
+  segmentLabel: string;
+  metric: keyof Metrics;
+  direction: "below_campaign" | "above_campaign";
+  currentValue: number;
+  campaignValue: number;
+  deviationPercent: number;
+  sampleSufficiency: "sufficient";
+  confidence: "moderate";
+  priority: "medium" | "high";
+  title: string;
+  rationale: string;
+  proposedAction: { type: string; description: string };
+  limitations: string[];
+  advisoryOnly: true;
+}
 interface SegmentBreakdown {
   category: "placement" | "audience" | "device" | "keyword";
   status: "available" | "empty" | "unsupported" | "partial" | "error";
@@ -138,6 +157,7 @@ interface SegmentBreakdown {
   rankingLabel: string;
   rows: SegmentPerformanceRow[];
   bestSegment: SegmentPerformanceRow | null;
+  outliers?: SegmentOutlier[];
   sourceEndpoints: string[];
   limitations: string[];
   partial: boolean;
@@ -1079,6 +1099,39 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 {renderSegmentBreakdown("Audience breakdown (age and gender)", report.segments.audience)}
                 {renderSegmentBreakdown("Device breakdown", report.segments.device)}
                 {renderSegmentBreakdown("Keyword breakdown", report.segments.keyword)}
+                <Divider sx={{ my: 1.5 }} />
+                <Typography variant="subtitle2" fontWeight={800}>Deterministic segment outliers</Typography>
+                {Object.values(report.segments).flatMap((segment) => segment.outliers ?? []).length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                    No segment-level outlier met the complete-data and metric-specific sample thresholds for this reporting window.
+                  </Typography>
+                ) : (
+                  <Stack spacing={1} sx={{ mt: 1 }}>
+                    {Object.values(report.segments).flatMap((segment) => segment.outliers ?? []).map((outlier) => (
+                      <Box key={outlier.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25 }}>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                          <Chip size="small" variant="outlined" label={outlier.dimension} />
+                          <Typography variant="subtitle2" fontWeight={800}>{outlier.title}</Typography>
+                          <Chip size="small" label={outlier.priority} color={outlier.priority === "high" ? "warning" : "default"} />
+                          <Chip size="small" variant="outlined" label="Sample sufficient" />
+                        </Stack>
+                        <Typography variant="body2" fontWeight={700} sx={{ mt: 0.75 }}>{outlier.segmentLabel}</Typography>
+                        <Typography variant="body2" sx={{ mt: 0.5 }}>{outlier.rationale}</Typography>
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                          Evidence: {outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)}
+                          {" · "}Campaign average {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}
+                          {" · "}{formatChange(outlier.deviationPercent)}
+                        </Typography>
+                        <Typography variant="body2" sx={{ mt: 0.75 }}>
+                          <strong>Suggested review:</strong> {outlier.proposedAction.description}
+                        </Typography>
+                        {outlier.limitations.map((limitation) => (
+                          <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>
+                        ))}
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
                 <Alert severity="info" sx={{ mt: 1.5 }}>
                   <Typography variant="body2">
                     Low-sample, unsupported or missing segments remain inconclusive. Google keyword rows refer to targeted keywords, not the actual search terms people typed; Meta Insights does not provide a standard keyword-performance breakdown. Google Search placement coverage is reported as network performance. Search-term mining remains in PRA-58.

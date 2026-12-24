@@ -139,3 +139,87 @@ export async function listMetaPagePostsForPage(
     },
   };
 }
+
+
+/**
+ * Retrieves one Page-owned post by its canonical PageID_PostID identifier.
+ * This is used only when a promoted organic post cannot satisfy a website
+ * conversion objective and AdSyntra must build a website-ready fallback
+ * creative from the same post's copy and image.
+ */
+export async function getMetaPagePostForPage(
+  userId: string,
+  rawPageId: string,
+  rawPostId: string,
+): Promise<MetaPagePost> {
+  const pageId = rawPageId.trim();
+  const postId = rawPostId.trim();
+  const match = /^(\d+)_(\d+)$/.exec(postId);
+
+  if (!/^\d+$/.test(pageId) || !match || match[1] !== pageId) {
+    throw new MetaPagePostLookupError(
+      "The selected published post does not belong to the configured Facebook Page.",
+      400,
+    );
+  }
+
+  let pageAccessToken: string;
+  try {
+    pageAccessToken = await getAccessiblePageAccessToken(userId, pageId);
+  } catch (error) {
+    if (error instanceof MetaInstantFormLookupError) {
+      throw new MetaPagePostLookupError(error.message, error.statusCode, error.details);
+    }
+    throw error;
+  }
+
+  const apiVersion = getMetaGraphApiVersion();
+  const url = new URL(\`https://graph.facebook.com/\${apiVersion}/\${postId}\`);
+  url.searchParams.set("fields", "id,message,permalink_url,created_time,full_picture");
+
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Authorization: \`Bearer \${pageAccessToken}\`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new MetaPagePostLookupError(
+      "Unable to connect to the Meta Graph API while retrieving the selected Page post.",
+      502,
+    );
+  }
+
+  const payload = await response.json().catch(() => null) as (
+    NonNullable<MetaPagePostsResponse["data"]>[number] & { error?: MetaPagePostsResponse["error"] }
+  ) | null;
+
+  if (!response.ok || payload?.error) {
+    const graphError = payload?.error;
+    const statusCode = graphError?.code === 190 ? 401
+      : [10, 200].includes(graphError?.code ?? -1) ? 403
+      : graphError?.code === 100 ? 404
+      : response.status >= 400 && response.status < 500 ? response.status : 502;
+    throw new MetaPagePostLookupError(
+      graphError?.message ?? "Unable to retrieve the selected published Facebook Page post.",
+      statusCode,
+      graphError ? {
+        type: graphError.type ?? null,
+        code: graphError.code ?? null,
+        subcode: graphError.error_subcode ?? null,
+        fbtraceId: graphError.fbtrace_id ?? null,
+      } : undefined,
+    );
+  }
+
+  const normalized = payload ? normalizeMetaPagePost(payload, pageId) : null;
+  if (!normalized) {
+    throw new MetaPagePostLookupError(
+      "Meta did not return the selected post for the configured Facebook Page.",
+      404,
+    );
+  }
+  return normalized;
+}

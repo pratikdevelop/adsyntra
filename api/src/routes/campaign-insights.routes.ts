@@ -90,13 +90,24 @@ async function getSelectedAccount(userId: string, provider: CampaignInsightProvi
   return account;
 }
 function emptyMetrics(): CampaignInsightMetrics {
-  return { spend: null, impressions: null, clicks: null, conversions: null, conversionValue: null, ctr: null, cpa: null, roas: null };
+  return {
+    spend: null, impressions: null, reach: null, frequency: null,
+    clicks: null, linkClicks: null, ctr: null, cpm: null, cpc: null,
+    conversions: null, conversionValue: null, cpa: null, roas: null,
+  };
 }
-function buildMetrics(rows: JsonRecord[], provider: CampaignInsightProvider): CampaignInsightMetrics {
+function buildMetrics(
+  rows: JsonRecord[],
+  provider: CampaignInsightProvider,
+  aggregate: JsonRecord | null = null,
+): CampaignInsightMetrics {
   if (!rows.length) return emptyMetrics();
   let spend: number | null;
   let impressions: number | null;
+  let reach: number | null = null;
+  let frequency: number | null = null;
   let clicks: number | null;
+  let linkClicks: number | null = null;
   let conversions: number | null;
   let conversionValue: number | null;
   if (provider === "googleAds") {
@@ -109,17 +120,25 @@ function buildMetrics(rows: JsonRecord[], provider: CampaignInsightProvider): Ca
   } else {
     spend = sumField(rows, "spend");
     impressions = sumField(rows, "impressions");
+    reach = numberOrNull(aggregate?.reach);
+    frequency = numberOrNull(aggregate?.frequency);
     clicks = sumField(rows, "clicks");
+    linkClicks = sumField(rows, "inline_link_clicks");
     conversions = sumMetaActions(rows, "actions");
     conversionValue = sumMetaActions(rows, "action_values");
   }
   return {
     spend,
     impressions,
+    reach,
+    frequency,
     clicks,
+    linkClicks,
+    ctr: ratio(clicks, impressions, 100),
+    cpm: ratio(spend, impressions, 1_000),
+    cpc: ratio(spend, clicks),
     conversions,
     conversionValue,
-    ctr: ratio(clicks, impressions, 100),
     cpa: ratio(spend, conversions),
     roas: ratio(conversionValue, spend),
   };
@@ -227,7 +246,7 @@ async function fetchMetaRows(
   context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
   campaignId: string,
   range: DateRange,
-): Promise<{ rows: JsonRecord[]; campaign: JsonRecord; partial: boolean }> {
+): Promise<{ rows: JsonRecord[]; campaign: JsonRecord; aggregate: JsonRecord | null; aggregateError: string | null; partial: boolean }> {
   const campaignUrl = new URL(`https://graph.facebook.com/${context.apiVersion}/${campaignId}`);
   campaignUrl.searchParams.set("fields", "id,name,objective,account_id");
   const campaignResponse = await fetch(campaignUrl, {
@@ -248,7 +267,7 @@ async function fetchMetaRows(
   let pages = 0;
   do {
     const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${campaignId}/insights`);
-    url.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,clicks,ctr,actions,action_values,date_start,date_stop");
+    url.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,date_start,date_stop");
     url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
     url.searchParams.set("time_increment", "1");
     url.searchParams.set("use_account_attribution_setting", "true");
@@ -268,9 +287,31 @@ async function fetchMetaRows(
     const cursors = asRecord(paging.cursors);
     after = stringValue(paging.next) ? stringValue(cursors.after) ?? undefined : undefined;
     pages += 1;
-    if (stringValue(paging.next) && !after) return { rows, campaign: campaignPayload, partial: true };
+    if (stringValue(paging.next) && !after) return { rows, campaign: campaignPayload, aggregate: null, aggregateError: "Meta Insights pagination did not return a continuation cursor.", partial: true };
   } while (after && pages < 5);
-  return { rows, campaign: campaignPayload, partial: Boolean(after) };
+
+  let aggregate: JsonRecord | null = null;
+  let aggregateError: string | null = null;
+  try {
+    const aggregateUrl = new URL(`https://graph.facebook.com/${context.apiVersion}/${campaignId}/insights`);
+    aggregateUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values");
+    aggregateUrl.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
+    aggregateUrl.searchParams.set("use_account_attribution_setting", "true");
+    aggregateUrl.searchParams.set("action_report_time", "conversion");
+    aggregateUrl.searchParams.set("limit", "1");
+    const aggregateResponse = await fetch(aggregateUrl, {
+      headers: { Authorization: `Bearer ${context.accessToken}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(30_000),
+    });
+    const aggregatePayload = asRecord(await aggregateResponse.json().catch(() => ({})));
+    if (!aggregateResponse.ok || aggregatePayload.error) {
+      throw new Error(stringValue(asRecord(aggregatePayload.error).message) ?? "Meta period aggregate could not be loaded.");
+    }
+    aggregate = Array.isArray(aggregatePayload.data) ? asRecord(aggregatePayload.data[0]) : null;
+  } catch (error) {
+    aggregateError = error instanceof Error ? error.message : "Meta period aggregate could not be loaded.";
+  }
+  return { rows, campaign: campaignPayload, aggregate, aggregateError, partial: Boolean(after) || Boolean(aggregateError) };
 }
 async function loadSnapshot(
   userId: string,
@@ -285,6 +326,8 @@ async function loadSnapshot(
   let currency = stringValue(account.currency);
   let timezone = stringValue(account.timezone);
   let partial = false;
+  let aggregate: JsonRecord | null = null;
+  let aggregateError: string | null = null;
   let attributionSetting: string | null = null;
   const limitations: string[] = [];
 
@@ -302,9 +345,12 @@ async function loadSnapshot(
     const result = await fetchMetaRows(context, campaignId, range);
     rows = result.rows;
     campaign = result.campaign;
+    aggregate = result.aggregate;
+    aggregateError = result.aggregateError;
     partial = result.partial;
     attributionSetting = "account_attribution_setting";
     limitations.push("Meta Insights uses the account attribution setting and conversion report time; the exact configured attribution window is not returned in this report.");
+    if (aggregateError) limitations.push(`Meta period-level reach/frequency aggregate was unavailable: ${aggregateError}`);
   }
 
   if (!Object.keys(campaign).length) {
@@ -317,7 +363,7 @@ async function loadSnapshot(
     campaignId,
     campaignName,
     objective: stringValue(campaign.objective ?? campaign.advertisingChannelType),
-    metrics: buildMetrics(rows, provider),
+    metrics: buildMetrics(rows, provider, aggregate),
     period: { ...range, timezone, currency, attributionSetting, fetchedAt },
     partial,
     limitations: [

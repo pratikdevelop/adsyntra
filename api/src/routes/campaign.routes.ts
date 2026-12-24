@@ -8416,17 +8416,16 @@ router.post(
             });
         } catch (error) {
             const message = getErrorMessage(error);
+            const errorStatusCode = error instanceof MetaAdsCampaignCreationError || error instanceof MetaPagePostLookupError
+                ? error.statusCode
+                : 502;
             if (retryClaimed && campaign?.providers?.metaAds) {
                 const metaProvider = campaign.providers.metaAds;
                 const definitiveProviderFailure =
-                    error instanceof MetaAdsCampaignCreationError &&
-                    error.statusCode >= 400 &&
-                    error.statusCode < 500;
+                    errorStatusCode >= 400 && errorStatusCode < 500;
                 metaProvider.creationStatus = definitiveProviderFailure ? "partial" : "needs_attention";
                 metaProvider.lastError = "Meta Ad retry failed during Ad: " + message;
-                metaProvider.lastErrorStatusCode = error instanceof MetaAdsCampaignCreationError
-                    ? error.statusCode
-                    : 502;
+                metaProvider.lastErrorStatusCode = errorStatusCode;
                 metaProvider.lastSyncedAt = new Date();
                 campaign.markModified("providers.metaAds");
                 try {
@@ -8459,11 +8458,13 @@ router.post(
                 message,
                 providerErrorDetails: error instanceof MetaAdsCampaignCreationError ? error.details ?? null : null,
             });
-            return res.status(error instanceof MetaAdsCampaignCreationError ? error.statusCode : 502).json({
+            return res.status(errorStatusCode).json({
                 success: false,
                 message,
                 creationStatus: campaign?.providers?.metaAds?.creationStatus ?? null,
-                providerErrorDetails: error instanceof MetaAdsCampaignCreationError ? error.details ?? null : null,
+                providerErrorDetails: error instanceof MetaAdsCampaignCreationError || error instanceof MetaPagePostLookupError
+                    ? error.details ?? null
+                    : null,
             });
         }
     },

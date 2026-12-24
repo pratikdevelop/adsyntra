@@ -168,6 +168,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
   const requestReport = useCallback(async () => {
     const requestId = ++requestSequence.current;
+    setAnalyzing(false);
     if (!validDates) {
       setReport(null);
       setNarrative(null);

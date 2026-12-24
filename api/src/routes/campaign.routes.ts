@@ -7061,7 +7061,7 @@ router.post(
                 isKnownPreProviderReferenceError
             ) {
                 const lastSyncMillis = metaProvider.lastSyncedAt
-                    ? new Date(metaProvider.lastSyncedAt).getTime()
+                    ? new Date(String(metaProvider.lastSyncedAt)).getTime()
                     : Number.NaN;
                 const staleRetry = Number.isFinite(lastSyncMillis) &&
                     Date.now() - lastSyncMillis >= 2 * 60 * 1000;

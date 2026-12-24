@@ -704,7 +704,22 @@ async function loadSegmentSources(
         rows: [],
         limitation: "Google Search campaigns report Search and Search Partners network performance, not website/app placement rows.",
       });
-    } else if (/DISPLAY|VIDEO|PERFORMANCE_MAX/.test(channel)) {
+    } else if (/PERFORMANCE_MAX/.test(channel)) {
+      const performanceMaxPlacementQuery = [
+        "SELECT performance_max_placement_view.placement, performance_max_placement_view.display_name, performance_max_placement_view.target_url, performance_max_placement_view.placement_type, metrics.impressions",
+        "FROM performance_max_placement_view",
+        "WHERE campaign.id = " + campaignId + " AND segments.date BETWEEN '" + range.since + "' AND '" + range.until + "'",
+        "ORDER BY metrics.impressions DESC",
+      ].join(" ");
+      sources.placement.push(await googleSegmentSource(context, "placement", "performanceMaxPlacement", performanceMaxPlacementQuery, (row) => {
+        const name = readSegmentPath(row, ["performanceMaxPlacementView", "displayName"]);
+        const placement = readSegmentPath(row, ["performanceMaxPlacementView", "placement"]);
+        const url = readSegmentPath(row, ["performanceMaxPlacementView", "targetUrl"]);
+        const type = readSegmentPath(row, ["performanceMaxPlacementView", "placementType"]);
+        const key = placement ?? url ?? name;
+        return key ? { key, label: (name ?? url ?? placement ?? "Performance Max placement") + (type ? " · " + type.replace(/_/g, " ").toLowerCase() : "") } : null;
+      }));
+    } else if (/DISPLAY|VIDEO/.test(channel)) {
       sources.placement.push(await googleSegmentSource(context, "placement", "placement", placementQuery, (row) => {
         const name = readSegmentPath(row, ["groupPlacementView", "displayName"]);
         const url = readSegmentPath(row, ["groupPlacementView", "targetUrl"]);

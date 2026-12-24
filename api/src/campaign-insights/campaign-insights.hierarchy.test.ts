@@ -118,6 +118,29 @@ test("does not claim zero conversions when the provider omits the conversion met
   });
   assert.equal(result.recommendations.some((item) => item.title === "Spend and clicks without recorded conversions"), false);
 });
+test("ranks Google Performance Max asset groups separately", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "PERFORMANCE_MAX",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [],
+    previousAdSetRows: [],
+    currentAdRows: [],
+    previousAdRows: [],
+    currentAssetGroupRows: [
+      { assetGroup: { id: "asset-group-1", name: "Best product assets" }, metrics: { costMicros: "50000000", impressions: "5000", clicks: "250", conversions: "12", conversionsValue: "600" } },
+      { assetGroup: { id: "asset-group-2", name: "Secondary assets" }, metrics: { costMicros: "50000000", impressions: "5000", clicks: "250", conversions: "8", conversionsValue: "200" } },
+    ],
+    previousAssetGroupRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+  assert.equal(result.bestAssetGroup?.id, "asset-group-1");
+  assert.equal(result.assetGroups.length, 2);
+  assert.ok(result.limitations.some((item) => item.includes("individual asset-level performance")));
+});
 test("keeps rankings visible but withholds recommendations for partial provider data", () => {
   const result = buildCampaignHierarchyAnalysis({
     provider: "metaAds",

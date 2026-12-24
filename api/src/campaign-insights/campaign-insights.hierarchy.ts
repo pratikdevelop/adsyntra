@@ -277,7 +277,7 @@ function buildRecommendations(input: {
       ));
     }
 
-    if (campaignSpend > 0 && metrics.spend !== null && metrics.spend >= campaignSpend * 0.1 && (metrics.clicks ?? 0) >= 30 && (metrics.conversions ?? 0) === 0) {
+    if (campaignSpend > 0 && metrics.spend !== null && metrics.spend >= campaignSpend * 0.1 && (metrics.clicks ?? 0) >= 30 && metrics.conversions === 0) {
       result.push(recommendation(
         input.level, row, "measurement", "high", "Spend and clicks without recorded conversions",
         row.name + " accounts for at least 10% of campaign spend and has at least 30 clicks, but no conversions are reported for this period.",

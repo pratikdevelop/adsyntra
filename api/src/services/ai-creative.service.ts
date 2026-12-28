@@ -56,14 +56,13 @@ import {
     type ResolvedAiCreativeInstructionBundle,
 } from "./ai-creative-instruction.service.js";
 import {
-    executeGroqRequestWithRetry,
     GroqRateLimitError,
 } from "./groq-rate-limit.js";
 import {
     AiModelError,
-    generateChatCompletion,
     getAiTextModel,
 } from "../ai/ai-model.adapter.js";
+import { executeAiTask } from "../ai/ai-gateway.js";
 
 import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
@@ -1467,7 +1466,7 @@ async function generateCopyVariation(
     index: number,
     target?: CreativeGenerationTarget,
     dynamicInstructions?: string,
-    modelContext?: { userId: string; requestId: string },
+    modelContext: { userId: string; requestId: string },
 ): Promise<GeneratedCopy> {
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
@@ -1589,9 +1588,12 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
     }
 
     try {
-        const completion = await executeGroqRequestWithRetry(async () => {
-            try {
-                return await generateChatCompletion({
+        let completion;
+        try {
+            const taskResult = await executeAiTask({
+                taskId: "ai-creative.copy",
+                userId: modelContext.userId,
+                request: {
                     system: systemPrompt,
                     user: userPrompt,
                     maxTokens: target ? 1600 : 1400,
@@ -1600,26 +1602,28 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     responseFormat: { type: "json_object" },
                     reasoning: { effort: "low", include: false },
                     feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
-                    userId: modelContext?.userId,
-                    requestId: modelContext?.requestId,
+                    userId: modelContext.userId,
+                    requestId: modelContext.requestId,
+                },
+                validate: (content) => {
+                    try {
+                        return { valid: true, value: parseGroqJson(content) as Record<string, unknown> };
+                    } catch {
+                        return { valid: false, reason: "The creative response was not valid JSON." };
+                    }
+                },
+            });
+            completion = taskResult.completion;
+        } catch (error) {
+            if (error instanceof AiModelBusyError) {
+                throw new AiModelError("BUSY", error.message, {
+                    cause: error,
+                    statusCode: 503,
+                    retryAfterSeconds: error.retryAfterSeconds,
                 });
-            } catch (error) {
-                if (error instanceof AiModelBusyError) {
-                    throw new AiModelError("BUSY", error.message, {
-                        cause: error,
-                        statusCode: 503,
-                        retryAfterSeconds: error.retryAfterSeconds,
-                    });
-                }
-                if (error instanceof AiModelError && error.code === "RATE_LIMITED") {
-                    throw new GroqRateLimitError(
-                        error.message,
-                        error.retryAfterSeconds,
-                    );
-                }
-                throw error;
             }
-        });
+            throw error;
+        }
 
         const raw = completion.content;
 

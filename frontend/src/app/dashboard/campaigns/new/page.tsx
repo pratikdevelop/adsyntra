@@ -13344,6 +13344,17 @@ function CampaignBuilder({
     "& .MuiInputBase-input": { fontSize: "0.875rem" },
     "& .MuiInputLabel-root": { fontSize: "0.875rem" },
   };
+  const formatBuilderPatchValue = (value: unknown): string => {
+    if (value === null || value === undefined) return "—";
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch {
+      return "Value cannot be displayed safely.";
+    }
+  };
+
   const selectedObjective = objectives.find((item) => item.value === objective);
 
   const filteredCampaignRecords = useMemo(() => {
@@ -19678,11 +19689,11 @@ function CampaignBuilder({
                         <Typography variant="caption" color="text.secondary">{change.fieldPath}</Typography>
                         <Typography variant="subtitle2" sx={{ mt: 0.5 }}>Current value</Typography>
                         <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
-                          {change.currentValue ?? "—"}
+                          {formatBuilderPatchValue(change.currentValue)}
                         </Box>
                         <Typography variant="subtitle2" sx={{ mt: 1 }}>Proposed value</Typography>
                         <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
-                          {change.proposedValue ?? "—"}
+                          {formatBuilderPatchValue(change.proposedValue)}
                         </Box>
                         {change.reason && <Typography variant="caption" color="warning.main">{change.reason}</Typography>}
                       </Box>

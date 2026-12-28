@@ -1250,6 +1250,22 @@ export default function CampaignTemplatePickerPage() {
         throw new Error(payload?.message || `Personalization analysis failed (${response.status}).`);
       }
       setPersonalizationSuggestions(payload.data);
+      for (const suggestion of payload.data.suggestions) {
+        const fieldPath = suggestion.field === "targetCustomer"
+          ? "campaign.targetAudience"
+          : suggestion.field === "locationOverride"
+            ? "campaign.locations"
+            : "campaign.description";
+        recordTemplateEvent({
+          eventType: "SUGGESTION_SHOWN",
+          source: "AI",
+          taskId: "campaign-template.personalization",
+          promptId: "campaign-template.personalization",
+          promptVersion: "v1",
+          suggestionId: "template-personalization:" + suggestion.field,
+          fieldPath,
+        });
+      }
       setDismissedSuggestionFields(new Set());
       setAppliedSuggestionFields(new Set());
       setEditingSuggestionFields(new Set());
@@ -1309,6 +1325,16 @@ export default function CampaignTemplatePickerPage() {
       case "locationOverride": setLocationOverride(suggestion.suggestedValue); break;
     }
     manuallyEditedPersonalizationFields.current[suggestion.field] = true;
+    recordTemplateEvent({
+      eventType: "SUGGESTION_ACCEPTED",
+      source: "AI",
+      taskId: "campaign-template.personalization",
+      promptId: "campaign-template.personalization",
+      promptVersion: "v1",
+      suggestionId: "template-personalization:" + suggestion.field,
+      fieldPath: suggestion.field === "targetCustomer" ? "campaign.targetAudience" : suggestion.field === "locationOverride" ? "campaign.locations" : "campaign.description",
+      decision: "ACCEPTED",
+    });
     setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
     setDismissedSuggestionFields((current) => {
       const next = new Set(current);
@@ -1346,11 +1372,31 @@ export default function CampaignTemplatePickerPage() {
       case "locationOverride": setLocationOverride(value); break;
     }
     manuallyEditedPersonalizationFields.current[suggestion.field] = true;
+    recordTemplateEvent({
+      eventType: "SUGGESTION_EDITED",
+      source: "AI",
+      taskId: "campaign-template.personalization",
+      promptId: "campaign-template.personalization",
+      promptVersion: "v1",
+      suggestionId: "template-personalization:" + suggestion.field,
+      fieldPath: suggestion.field === "targetCustomer" ? "campaign.targetAudience" : suggestion.field === "locationOverride" ? "campaign.locations" : "campaign.description",
+      decision: "EDITED",
+    });
     setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
     cancelEditingPersonalizationSuggestion(suggestion.field);
   };
 
   const dismissPersonalizationSuggestion = (field: CampaignTemplatePersonalizationField) => {
+    recordTemplateEvent({
+      eventType: "SUGGESTION_DISMISSED",
+      source: "AI",
+      taskId: "campaign-template.personalization",
+      promptId: "campaign-template.personalization",
+      promptVersion: "v1",
+      suggestionId: "template-personalization:" + field,
+      fieldPath: field === "targetCustomer" ? "campaign.targetAudience" : field === "locationOverride" ? "campaign.locations" : "campaign.description",
+      decision: "DISMISSED",
+    });
     setDismissedSuggestionFields((current) => new Set(current).add(field));
     cancelEditingPersonalizationSuggestion(field);
   };

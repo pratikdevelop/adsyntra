@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import {
   Alert,
   Box,
@@ -2168,6 +2169,7 @@ export default function CampaignTemplatePickerPage() {
             </Stack>
           </Box>
 
+          <AiProcessingDisclosure compact />
 
           <Box
             sx={{

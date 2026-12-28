@@ -20,6 +20,7 @@ function actionRow(input: {
   viewDays?: number | null;
   type?: string;
   primary?: boolean;
+  status?: string;
 } = {}) {
   const id = input.id ?? "123";
   const type = input.type ?? "WEBPAGE";
@@ -28,7 +29,7 @@ function actionRow(input: {
       id,
       resourceName: "customers/" + (input.customerId ?? CONVERSION_CUSTOMER_ID) + "/conversionActions/" + id,
       name: "Primary purchase",
-      status: "ENABLED",
+      status: input.status ?? "ENABLED",
       type,
       category: "PURCHASE",
       origin: "WEBSITE",
@@ -250,4 +251,16 @@ test("rejects click and view lookback windows outside the Google Ads action-type
   assert.equal(invalidView.status, "unresolved");
   assert.equal(validMaximums.status, "current_configuration_resolved");
   assert.equal(validCallMaximum.status, "current_configuration_resolved");
+});
+
+test("includes conversion-action status in the current settings fingerprint", () => {
+  const enabled = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", status: "ENABLED" })],
+  });
+  const paused = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", status: "PAUSED" })],
+  });
+  assert.equal(enabled.status, "current_configuration_resolved");
+  assert.equal(paused.status, "current_configuration_resolved");
+  assert.notEqual(enabled.currentSettingsFingerprint, paused.currentSettingsFingerprint);
 });

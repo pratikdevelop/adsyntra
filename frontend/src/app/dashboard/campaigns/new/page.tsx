@@ -2,6 +2,7 @@
 
 import {
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,6 +12,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import { recordAiDecisionEvent, type AiDecisionEventPayload, type AiDecisionDraftType, type AiDecisionEventSource } from "@/lib/ai-decision-events";
 import { useAuth } from "@clerk/nextjs";
 import {
   CAMPAIGNS_STORAGE_KEY,
@@ -2606,6 +2608,62 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const decisionDraftType: AiDecisionDraftType = isOnboardingAiDraft
+    ? "ONBOARDING_AI"
+    : start.kind === "restored" ? "TEMPLATE_CAMPAIGN" : "MANUAL_CAMPAIGN";
+  const decisionSource: AiDecisionEventSource = isOnboardingAiDraft
+    ? "AI"
+    : start.kind === "restored" ? "TEMPLATE" : "MANUAL";
+  const [decisionDraftId, setDecisionDraftId] = useState("");
+  const builderFunnelCompleteRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const storageKey = `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`;
+      const existing = window.sessionStorage.getItem(storageKey);
+      const id = existing || `campaign-builder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+      if (!existing) window.sessionStorage.setItem(storageKey, id);
+      setDecisionDraftId(id);
+    } catch {
+      setDecisionDraftId(`campaign-builder:${Date.now().toString(36)}`);
+    }
+  }, [decisionDraftType]);
+
+  const recordBuilderEvent = useCallback((
+    event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+    options: { keepalive?: boolean } = {},
+  ) => {
+    if (!decisionDraftId || !isSignedIn) return;
+    void getToken().then((token) => {
+      if (!token) return;
+      const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+      void recordAiDecisionEvent(token, {
+        ...event,
+        draftId: decisionDraftId,
+        draftType: decisionDraftType,
+        idempotencyKey: `campaign-builder:${decisionDraftId}:${event.eventType}:${unique}`,
+      }, options);
+    }).catch(() => undefined);
+  }, [decisionDraftId, decisionDraftType, getToken, isSignedIn]);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !decisionDraftId) return;
+    recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: "campaign_builder",
+      stepIndex: 2,
+      outcome: "SUCCEEDED",
+    });
+    if (isOnboardingAiDraft || start.kind === "restored") {
+      recordBuilderEvent({
+        eventType: "DRAFT_HANDED_OFF",
+        source: decisionSource,
+        correlationId: start.kind === "legacy" ? start.onboardingRunId ?? null : null,
+        outcome: "SUCCEEDED",
+      });
+    }
+  }, [decisionDraftId, decisionSource, isLoaded, isOnboardingAiDraft, isSignedIn, recordBuilderEvent, start]);
   const [start, setStart] = useState<CampaignStart | null>(null);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
@@ -10033,6 +10091,14 @@ function CampaignBuilder({
       if (!confirmed) return;
     }
 
+    recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: "campaign_submit",
+      stepIndex: 3,
+      outcome: "SUCCEEDED",
+    });
+
     try {
       setCampaignSubmitting(true);
       setCampaignApiError("");
@@ -10078,7 +10144,27 @@ function CampaignBuilder({
           `Campaign API request failed with status ${response.status}.`,
         );
       }
+      builderFunnelCompleteRef.current = true;
+      recordBuilderEvent({
+        eventType: "FUNNEL_STEP_COMPLETED",
+        source: decisionSource,
+        stepId: "campaign_submit",
+        stepIndex: 3,
+        outcome: "SUCCEEDED",
+      });
+      recordBuilderEvent({
+        eventType: "FUNNEL_COMPLETED",
+        source: decisionSource,
+        outcome: "SUCCEEDED",
+      });
     } catch (err) {
+      recordBuilderEvent({
+        eventType: "FUNNEL_STEP_ABANDONED",
+        source: decisionSource,
+        stepId: "campaign_submit",
+        stepIndex: 3,
+        outcome: "FAILED",
+      });
       setCampaignApiError(
         err instanceof Error
           ? err.message

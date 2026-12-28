@@ -223,6 +223,12 @@ aiDecisionEventSchema.index(
 const denyMutation = function () {
   throw new Error("AI decision events are append-only; update and delete operations are not allowed.");
 };
+aiDecisionEventSchema.pre("save", function () {
+  if (!this.isNew) {
+    throw new Error("AI decision events are append-only; existing events cannot be saved again.");
+  }
+});
+aiDecisionEventSchema.pre("deleteOne", { document: true, query: false }, denyMutation);
 aiDecisionEventSchema.pre("updateOne", denyMutation);
 aiDecisionEventSchema.pre("updateMany", denyMutation);
 aiDecisionEventSchema.pre("findOneAndUpdate", denyMutation);

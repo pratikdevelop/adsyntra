@@ -20,7 +20,7 @@ Every registered text task declares its permitted input categories and exclusion
 
 The following categories are prohibited for every task: OAuth access/refresh tokens, provider credentials, API keys, client secrets, passwords, authorization headers/bearer tokens, private keys, and raw customer/user/audience-member/recipient/contact lists.
 
-The gateway rejects known prohibited object keys, common secret/token formats, and structured raw contact-list shapes in both the system and user prompt parts before it looks up a cache entry, consumes quota or calls the model provider. It also rejects text inputs containing multiple email addresses as a basic raw-contact-list safeguard. This is a fail-closed guard for known shapes, not a general DLP system: arbitrary secrets embedded in prose cannot be reliably detected. Task callers must continue to minimize inputs and must never put credentials or raw contact lists into free text.
+The gateway rejects known prohibited object keys, common secret/token formats, and structured raw contact-list shapes in both the system and user prompt parts before it looks up a cache entry, consumes quota or calls the model provider. It also rejects text inputs containing multiple email addresses as a basic raw-contact-list safeguard. Model responses are checked before they can be returned, cached or reused in a repair prompt; a response containing prohibited credentials or raw contact-list data is discarded. This is a fail-closed guard for known shapes, not a general DLP system: arbitrary secrets embedded in prose cannot be reliably detected. Task callers must continue to minimize inputs and must never put credentials or raw contact lists into free text.
 
 ## 2. Provenance and trust classes
 
@@ -57,6 +57,16 @@ Model providers independently process input to return a result. Provider-side re
 
 The current app does not yet provide automated self-service account deletion. Users may request access, correction or deletion by contacting `adsyntra971@gmail.com`; provider token revocation stops future authorized access but does not automatically delete previously stored workspace records. Data deletion must be reviewed across business profiles, drafts, saved resources, uploaded assets, evidence caches and provider-connected records. In-memory caches expire or clear on process restart. The API now exposes `purgeTemporaryAiDataForUser(userId)`, which owner-scopes deletion of the in-memory gateway cache, gateway burst windows, gateway usage ledger, daily quota counters and extracted website evidence cache. It is a deletion primitive for a future account-deletion workflow and is not yet wired to a self-service account-deletion endpoint. It intentionally does not delete business profiles, onboarding/campaign drafts, reports, creative assets or uploaded files; the owning feature stores must be deleted/reconciled separately.
 
+## 5. Future workspace and approval-audit readiness
+
+Current AI data ownership is scoped to the authenticated Clerk user ID. No multi-workspace membership, roles UI or workspace-sharing behavior is introduced by this policy.
+
+Before moving temporary AI storage or decision records to a shared database, records must carry explicit owner and workspace scope. Use a tenant/workspace identifier plus a one-way owner identifier for lookup keys, and verify authorization against the authenticated session on every read, write, purge and export. Do not use browser-supplied workspace IDs as authorization.
+
+Future approval/decision metadata should be modelled separately from raw prompt/output content and include: workspace/owner scope, actor identifier, request and decision IDs, task/prompt/schema/model versions, campaign/provider resource scope, evidence references, proposed action type, decision status, revision/undo linkage, timestamp and retention class. Any accepted/applied decision must identify the human approver and the validated resource version. Do not retain raw customer data or full prompts just to make an audit record.
+
+This is data-model preparation only. Append-only AI decision events and draft revisions belong to PRA-53; typed Builder Patch preview, conflict review and undo belong to PRA-54. No roles UI, shared workspace UI or live apply flow is part of PRA-52.
+
 ## 5. Access control and isolation
 
 All AI execution must receive the authenticated user ID from the route/service boundary; the browser must never choose another user's quota, cache or usage scope. Provider reporting must continue to use the authenticated user's currently selected active account. The template ranking cache is user/task/prompt/schema/model scoped. Website evidence cache keys include the owner and normalized website URL. The usage ledger exposes snapshots only for the matching user hash.
@@ -72,7 +82,7 @@ The Privacy Policy describes model-provider processing and application retention
 ## 7. Known implementation limitations
 
 - The shared gateway's daily quota, burst limiter, ranking cache, circuit breaker and usage ledger are currently in-process memory. They are suitable only for a single API instance and are not globally consistent across multiple instances. A callable owner-scoped purge now exists for the temporary AI runtime state; it must be integrated into the future account-deletion workflow and a shared store must implement an atomic owner delete/purge operation before multi-instance deployment.
-- The input guard catches known secret field names and common credential/token formats, but cannot identify every secret pasted into arbitrary prose. Feature-specific input minimization remains mandatory.
+- The input/output guard catches known secret field names and common credential/token formats, but cannot identify every secret pasted into arbitrary prose. Feature-specific input minimization remains mandatory.
 - Operational log retention is governed by deployment infrastructure, not by the in-memory 30-day usage-ledger expiry.
 - Provider-side prompt retention and deletion must be verified against the exact configured provider and model before stronger public claims are made.
 

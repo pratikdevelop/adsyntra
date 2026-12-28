@@ -2645,34 +2645,39 @@ function CampaignEntry({ search }: { search: string }) {
     }
   }, [decisionDraftType, start]);
 
-  const recordBuilderEvent = useCallback(async (
+  const builderEventQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const recordBuilderEvent = useCallback((
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
     options: { keepalive?: boolean } = {},
   ): Promise<boolean> => {
-    if (!decisionDraftId || !isSignedIn) return false;
-    try {
-      const token = await getToken();
-      if (!token) return false;
-      const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-      const semanticKey = event.eventType === "DRAFT_CREATED"
-        ? "initial"
-        : event.eventType.startsWith("FUNNEL_STEP_")
-          ? `${event.eventType}:${event.stepId ?? "step"}`
-          : event.eventType.startsWith("SUGGESTION_")
-            ? `${event.eventType}:${event.suggestionId ?? "suggestion"}`
-            : event.correlationId
-              ? `${event.eventType}:${event.correlationId}`
-              : unique;
-      const recorded = await recordAiDecisionEvent(token, {
-        ...event,
-        draftId: decisionDraftId,
-        draftType: decisionDraftType,
-        idempotencyKey: `campaign-builder:${decisionDraftId}:${semanticKey}`,
-      }, options);
-      return Boolean(recorded);
-    } catch {
-      return false;
-    }
+    const operation = builderEventQueueRef.current.then(async () => {
+      if (!decisionDraftId || !isSignedIn) return false;
+      try {
+        const token = await getToken();
+        if (!token) return false;
+        const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+        const semanticKey = event.eventType === "DRAFT_CREATED"
+          ? "initial"
+          : event.eventType.startsWith("FUNNEL_STEP_")
+            ? `${event.eventType}:${event.stepId ?? "step"}:${event.correlationId ?? "initial"}`
+            : event.eventType.startsWith("SUGGESTION_")
+              ? `${event.eventType}:${event.suggestionId ?? "suggestion"}`
+              : event.correlationId
+                ? `${event.eventType}:${event.correlationId}`
+                : unique;
+        const recorded = await recordAiDecisionEvent(token, {
+          ...event,
+          draftId: decisionDraftId,
+          draftType: decisionDraftType,
+          idempotencyKey: `campaign-builder:${decisionDraftId}:${semanticKey}`,
+        }, options);
+        return Boolean(recorded);
+      } catch {
+        return false;
+      }
+    });
+    builderEventQueueRef.current = operation.then(() => undefined, () => undefined);
+    return operation;
   }, [decisionDraftId, decisionDraftType, getToken, isSignedIn]);
 
   useEffect(() => {
@@ -2702,6 +2707,7 @@ function CampaignEntry({ search }: { search: string }) {
         source: decisionSource,
         stepId: "campaign_builder",
         stepIndex: 2,
+        correlationId: decisionDraftId,
       });
       if (isOnboardingAiDraft || start.kind === "restored") {
         await recordBuilderEvent({
@@ -8916,18 +8922,21 @@ function CampaignBuilder({
     if (fromStep === toStep) return;
     const completed = builderFunnelStep(fromStep);
     const started = builderFunnelStep(toStep);
+    const transitionId = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
     void recordBuilderEvent({
       eventType: "FUNNEL_STEP_COMPLETED",
       source: decisionSource,
       stepId: completed.stepId,
       stepIndex: completed.stepIndex,
       outcome: "SUCCEEDED",
+      correlationId: transitionId,
     });
     void recordBuilderEvent({
       eventType: "FUNNEL_STEP_STARTED",
       source: decisionSource,
       stepId: started.stepId,
       stepIndex: started.stepIndex,
+      correlationId: transitionId,
     });
   };
 
@@ -8964,6 +8973,7 @@ function CampaignBuilder({
         source: decisionSource,
         stepId: started.stepId,
         stepIndex: started.stepIndex,
+        correlationId: window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
       });
     }
     setStep(targetStep);
@@ -8992,6 +9002,7 @@ function CampaignBuilder({
       source: decisionSource,
       stepId: started.stepId,
       stepIndex: started.stepIndex,
+      correlationId: window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
     });
     setStep(previousStep);
   };
@@ -11813,6 +11824,7 @@ function CampaignBuilder({
       stepId: currentFunnelStep.stepId,
       stepIndex: currentFunnelStep.stepIndex,
       outcome: "ABANDONED",
+      correlationId: recordId,
     });
     setSavedDraft({
       name: draftName,

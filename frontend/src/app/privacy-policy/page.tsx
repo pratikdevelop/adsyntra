@@ -208,9 +208,11 @@ export default function PrivacyPolicyPage() {
             aggregated campaign-performance context needed to generate the
             requested result. AdSyntra does not intentionally send provider
             access/refresh tokens, API keys, passwords or raw customer/contact
-            lists to text-AI tasks. A gateway input guard rejects common
+            lists to text-AI tasks. Gateway checks reject common
             credential fields, token formats and structured contact-list
-            inputs, but cannot identify every secret pasted into ordinary text.
+            inputs before model calls, and discard responses that contain
+            prohibited credentials or raw contact-list data. These checks
+            cannot identify every secret pasted into ordinary text.
             Do not submit passwords, credentials, customer contact lists or
             information you are not authorized to share. The configured model
             provider processes submitted inputs under its own applicable

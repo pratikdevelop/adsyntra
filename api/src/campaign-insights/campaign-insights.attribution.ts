@@ -44,3 +44,19 @@ export function resolveMetaAttributionSetting(
   }
   return { setting, status: "resolved" };
 }
+
+/**
+ * Detail-level reports may only share the campaign attribution context when
+ * each returned row exposes the same concrete setting. Empty detail reports
+ * add no contradictory evidence, but missing or conflicting fields fail closed.
+ */
+export function metaAttributionRowsMatchSetting(
+  rows: readonly Record<string, unknown>[],
+  expectedSetting: string | null,
+): boolean {
+  if (rows.length === 0) return true;
+  if (!expectedSetting) return false;
+  const resolution = resolveMetaAttributionSetting(rows);
+  return resolution.status === "resolved"
+    && resolution.setting === expectedSetting.trim().toLowerCase();
+}

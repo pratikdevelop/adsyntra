@@ -227,7 +227,10 @@ function patchValuesEqual(left: CampaignPatchValue, right: CampaignPatchValue): 
     return Array.isArray(left)
       && Array.isArray(right)
       && left.length === right.length
-      && left.every((item, index) => patchValuesEqual(item, right[index]));
+      && left.every((item, index) => {
+        const rightItem = right[index];
+        return rightItem !== undefined && patchValuesEqual(item, rightItem);
+      });
   }
   if (isPlainRecord(left) || isPlainRecord(right)) {
     if (!isPlainRecord(left) || !isPlainRecord(right)) return false;

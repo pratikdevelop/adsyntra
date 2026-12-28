@@ -13168,6 +13168,27 @@ function CampaignBuilder({
       changes: result.receipt.changes,
       correlationId: proposal.patchId,
     });
+    await recordBuilderEvent({
+      eventType: "SUGGESTION_ACCEPTED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: copyKey,
+      fieldPath,
+      decision: "ACCEPTED",
+    });
+  };
+
+  const dismissPendingCapabilityCopyPatch = () => {
+    if (!pendingBuilderPatch) return;
+    void recordBuilderEvent({
+      eventType: "SUGGESTION_DISMISSED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: pendingBuilderPatch.copyKey,
+      fieldPath: pendingBuilderPatch.fieldPath,
+      decision: "DISMISSED",
+    });
+    setPendingBuilderPatch(null);
   };
 
   const undoCapabilityCopyPatch = async () => {
@@ -14119,6 +14140,26 @@ function CampaignBuilder({
       setSelectedCreativeId(validVariations[0]?.id ?? null);
       setCampaignGeneratedAssets(validAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
+      for (const capabilityCopy of validCapabilityCopies) {
+        for (const textItem of capabilityCopy.texts) {
+          const fieldPath = capabilityCopy.platform === "metaAds"
+            ? textItem.field === "PRIMARY_TEXT" ? "campaign.messaging.primaryText"
+              : textItem.field === "HEADLINE" ? "campaign.messaging.headline"
+                : textItem.field === "DESCRIPTION" ? "campaign.messaging.description"
+                  : textItem.field === "CALL_TO_ACTION" ? "campaign.callToAction"
+                    : undefined
+            : textItem.field === "HEADLINE" ? "campaign.messaging.headline"
+              : textItem.field === "DESCRIPTION" ? "campaign.messaging.description"
+                : undefined;
+          void recordBuilderEvent({
+            eventType: "SUGGESTION_SHOWN",
+            source: "AI",
+            taskId: "ai-creative.copy",
+            suggestionId: `${capabilityCopy.targetId ?? capabilityCopy.capabilityId}:${textItem.requirementId}:${textItem.textIndex}`,
+            ...(fieldPath ? { fieldPath } : {}),
+          });
+        }
+      }
       setCreativeBrandIdentity(data.brandIdentity ?? null);
 
       const assetErrors = Array.isArray(data.assetErrors)
@@ -19508,7 +19549,7 @@ function CampaignBuilder({
                         return (
                           <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
                             <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                            <textarea rows={2} value={item.text} onChange={(event) => { setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
+                            <textarea rows={2} value={item.text} onChange={(event) => { setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} onBlur={() => { void recordBuilderEvent({ eventType: "SUGGESTION_EDITED", source: "AI", taskId: "ai-creative.copy", suggestionId: copyKey, decision: "EDITED" }); }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
                               {actionLabel && (
@@ -19548,7 +19589,7 @@ function CampaignBuilder({
 
             <Dialog
               open={Boolean(pendingBuilderPatch)}
-              onClose={() => setPendingBuilderPatch(null)}
+              onClose={dismissPendingCapabilityCopyPatch}
               fullWidth
               maxWidth="sm"
             >
@@ -19597,7 +19638,7 @@ function CampaignBuilder({
                 )}
               </DialogContent>
               <DialogActions>
-                <Button onClick={() => setPendingBuilderPatch(null)}>Cancel</Button>
+                <Button onClick={dismissPendingCapabilityCopyPatch}>Cancel</Button>
                 <Button
                   variant="contained"
                   onClick={() => void commitCapabilityCopyPatch()}

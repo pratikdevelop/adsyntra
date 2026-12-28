@@ -279,7 +279,10 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     provider, category, campaignMetrics,
     currentSources, previousSources,
   } = input;
-  const preferredMetric = rankingMetric(provider, campaignMetrics);
+  const safeCampaignMetrics = input.conversionMetricsComparable === false
+    ? withholdConversionEfficiency(campaignMetrics)
+    : campaignMetrics;
+  const preferredMetric = rankingMetric(provider, safeCampaignMetrics);
   const currentGroups = aggregateSourceRows(currentSources);
   const previousGroups = aggregateSourceRows(previousSources);
   const ids = new Set([...currentGroups.keys(), ...previousGroups.keys()]);
@@ -313,10 +316,10 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
       previousMetrics: previous,
       changes,
       contribution: {
-        spend: percentShare(current.spend, campaignMetrics.spend),
-        impressions: percentShare(current.impressions, campaignMetrics.impressions),
-        clicks: percentShare(current.clicks, campaignMetrics.clicks),
-        conversions: percentShare(current.conversions, campaignMetrics.conversions),
+        spend: percentShare(current.spend, safeCampaignMetrics.spend),
+        impressions: percentShare(current.impressions, safeCampaignMetrics.impressions),
+        clicks: percentShare(current.clicks, safeCampaignMetrics.clicks),
+        conversions: percentShare(current.conversions, safeCampaignMetrics.conversions),
       },
       rank: null,
       isBest: false,
@@ -400,7 +403,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
   else status = rankedRows.length > 0 ? "available" : "empty";
   const outliers = buildSegmentOutliers(
     rankedRows,
-    campaignMetrics,
+    safeCampaignMetrics,
     status === "available" && !partial,
     input.conversionMetricsComparable !== false,
   );

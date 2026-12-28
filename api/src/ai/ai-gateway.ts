@@ -405,7 +405,11 @@ export async function checkAiTaskQuota(
   taskId: AiTaskId,
   userId: string,
   options: { usageStore?: AiUsageStore; now?: () => Date } = {},
-): Promise<{ allowed: boolean; global: { used: number; limit: number }; task: { used: number; limit: number } }> {
+): Promise<{
+  allowed: boolean;
+  global: { allowed: boolean; used: number; limit: number };
+  task: { allowed: boolean; used: number; limit: number };
+}> {
   const definition = getAiTaskDefinition(taskId);
   const sharedOptions = {
     ...(options.usageStore ? { store: options.usageStore } : {}),
@@ -427,8 +431,8 @@ export async function checkAiTaskQuota(
   ]);
   return {
     allowed: global.allowed && task.allowed,
-    global: { used: global.used, limit: global.limit },
-    task: { used: task.used, limit: task.limit },
+    global: { allowed: global.allowed, used: global.used, limit: global.limit },
+    task: { allowed: task.allowed, used: task.used, limit: task.limit },
   };
 }
 
@@ -442,7 +446,7 @@ async function enforceTaskQuotas(
     ...(usageStore ? { usageStore } : {}),
     ...(now ? { now } : {}),
   });
-  if (preflight.global.used >= preflight.global.limit) {
+  if (!preflight.global.allowed) {
     throw new AiModelError(
       "RATE_LIMITED",
       "You have reached today's shared AI usage limit. Try again tomorrow or continue manually.",

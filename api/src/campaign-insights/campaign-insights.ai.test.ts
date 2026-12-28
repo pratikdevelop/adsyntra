@@ -5,8 +5,10 @@ import {
   buildCampaignInsightEvidenceCatalog,
   buildCampaignInsightResearchPlan,
   buildDeterministicCampaignInsightFallback,
+  generateCampaignInsightNarrative,
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
+import { setAiModelTransportForTests } from "../ai/ai-model.adapter.js";
 import {
   analyzeCampaignPerformance,
   type CampaignInsightSnapshot,
@@ -230,6 +232,20 @@ test("research plan is built deterministically for the selected ad provider", ()
   assert.equal(metaPlan.some((item) => item.sourceKey.startsWith("google_")), false);
 });
 
+test("generate analysis falls back to deterministic results when the model provider fails", async () => {
+  setAiModelTransportForTests(async () => {
+    throw new Error("Simulated provider truncation or unavailable model");
+  });
+  try {
+    const result = await generateCampaignInsightNarrative(analysis, { userId: "test-user" });
+    assert.equal(result.model, "deterministic-fallback");
+    assert.equal(result.explanations.length, analysis.findings.length);
+    assert.equal(result.deepAnalysis.researchPlan.length, 4);
+  } finally {
+    setAiModelTransportForTests(null);
+  }
+});
+
 test("deterministic fallback keeps the report usable when AI output is unavailable", () => {
   const fallback = buildDeterministicCampaignInsightFallback(analysis);
   assert.equal(fallback.model, "deterministic-fallback");
@@ -428,7 +444,8 @@ test("research plans cannot cite provider-specific sources for a different provi
   }, metaAnalysis);
 
   assert.ok(result);
-  assert.equal(result.deepAnalysis.researchPlan.length, 0);
+  assert.equal(result.deepAnalysis.researchPlan.length, 4);
+  assert.equal(result.deepAnalysis.researchPlan.some((item) => item.sourceKey.startsWith("google_")), false);
 });
 
 

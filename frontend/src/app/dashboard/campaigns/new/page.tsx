@@ -13095,7 +13095,7 @@ function CampaignBuilder({
 
   const commitCapabilityCopyPatch = async () => {
     if (!pendingBuilderPatch) return;
-    const { proposal, preview, fieldPath, copyKey, label } = pendingBuilderPatch;
+    const { proposal, fieldPath, copyKey, label } = pendingBuilderPatch;
     const context = buildCapabilityCopyPatchContext(
       proposal.provider,
       proposal.campaignType,
@@ -13257,9 +13257,7 @@ function CampaignBuilder({
   const applyCapabilitySpecificCopy = (
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
     item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
-  ) => {
-    prepareCapabilityCopyPatch(copy, item);
-  };
+  ) => prepareCapabilityCopyPatch(copy, item);
 
   const GOOGLE_PMAX_CAPABILITY_ID = "google-performance-max-asset-group";
   const GOOGLE_PMAX_REQUIREMENTS = {

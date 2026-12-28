@@ -73,7 +73,7 @@ router.post("/", async (req: Request, res: Response) => {
       draftType: draftType as AiDecisionDraftType,
       eventType: eventType as AiDecisionEventType,
       source: source as AiDecisionEventSource,
-      actorType: "USER",
+      actorType: eventType === "SUGGESTION_SHOWN" ? "AI" : "USER",
       idempotencyKey,
       requestId: typeof body.requestId === "string" ? body.requestId : null,
       correlationId: typeof body.correlationId === "string" ? body.correlationId : null,

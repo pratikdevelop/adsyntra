@@ -1054,13 +1054,14 @@ export default function CampaignTemplatePickerPage() {
     setDecisionHistory(history);
   }, [eventDraftId, getToken, isSignedIn]);
 
-  const recordTemplateEvent = useCallback((
+  const recordTemplateEvent = useCallback(async (
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
     options: { keepalive?: boolean } = {},
-  ) => {
-    if (!eventDraftId || !isSignedIn) return;
-    void getToken().then(async (token) => {
-      if (!token) return;
+  ): Promise<boolean> => {
+    if (!eventDraftId || !isSignedIn) return false;
+    try {
+      const token = await getToken();
+      if (!token) return false;
       const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
       const recorded = await recordAiDecisionEvent(token, {
         ...event,
@@ -1069,7 +1070,10 @@ export default function CampaignTemplatePickerPage() {
         idempotencyKey: `template-finder:${eventDraftId}:${event.eventType}:${unique}`,
       }, options);
       if (recorded && !options.keepalive) await refreshDecisionHistory(token);
-    }).catch(() => undefined);
+      return recorded;
+    } catch {
+      return false;
+    }
   }, [eventDraftId, getToken, isSignedIn, refreshDecisionHistory]);
 
   useEffect(() => {
@@ -1095,7 +1099,6 @@ export default function CampaignTemplatePickerPage() {
       source: "TEMPLATE",
       stepId: "template_finder",
       stepIndex: 1,
-      outcome: "SUCCEEDED",
     });
   }, [eventDraftId, isLoaded, isSignedIn, recordTemplateEvent]);
   const theme = useTheme();
@@ -1726,7 +1729,7 @@ export default function CampaignTemplatePickerPage() {
     };
   }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, providerFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
 
-  const openTemplate = (item: CampaignStarterTemplate) => {
+  const openTemplate = async (item: CampaignStarterTemplate) => {
     if (navigating) return;
 
     const missing: string[] = [];
@@ -1761,20 +1764,63 @@ export default function CampaignTemplatePickerPage() {
       return;
     }
 
-    recordTemplateEvent({
+    const priorRevisionEvents = decisionHistory
+      .filter((event) =>
+        (event.eventType === "DRAFT_CREATED" || event.eventType === "DRAFT_REVISED")
+        && typeof event.revisionId === "string"
+        && typeof event.revisionNumber === "number")
+      .sort((a, b) => Number(a.revisionNumber) - Number(b.revisionNumber));
+    const latestRevision = priorRevisionEvents[priorRevisionEvents.length - 1] ?? null;
+    const previousValueFor = (fieldPath: string): string | number | boolean | null => {
+      if (!latestRevision || !Array.isArray(latestRevision.changes)) return null;
+      const change = latestRevision.changes.find((item) =>
+        Boolean(item) && typeof item === "object"
+        && (item as Record<string, unknown>).fieldPath === fieldPath) as Record<string, unknown> | undefined;
+      if (!change || typeof change.afterValueJson !== "string") return null;
+      try {
+        const parsed: unknown = JSON.parse(change.afterValueJson);
+        return parsed === null || typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean"
+          ? parsed
+          : null;
+      } catch {
+        return null;
+      }
+    };
+
+    await recordTemplateEvent({
+      eventType: latestRevision ? "DRAFT_REVISED" : "DRAFT_CREATED",
+      source: "TEMPLATE",
+      correlationId: item.id,
+      expectedParentRevisionId: typeof latestRevision?.revisionId === "string" ? latestRevision.revisionId : null,
+      changes: [
+        { fieldPath: "campaign.name", beforeValue: previousValueFor("campaign.name"), afterValue: item.name },
+        { fieldPath: "campaign.objective", beforeValue: previousValueFor("campaign.objective"), afterValue: item.objective },
+        { fieldPath: "campaign.platforms", beforeValue: previousValueFor("campaign.platforms"), afterValue: item.providers.join(",") },
+      ],
+    });
+
+    await recordTemplateEvent({
       eventType: "FUNNEL_STEP_COMPLETED",
       source: "TEMPLATE",
       stepId: "template_selection",
       stepIndex: 2,
       correlationId: item.id,
       outcome: "SUCCEEDED",
-    }, { keepalive: true });
-    recordTemplateEvent({
+    });
+    await recordTemplateEvent({
+      eventType: "FUNNEL_STEP_COMPLETED",
+      source: "TEMPLATE",
+      stepId: "template_finder",
+      stepIndex: 1,
+      correlationId: item.id,
+      outcome: "SUCCEEDED",
+    });
+    await recordTemplateEvent({
       eventType: "DRAFT_HANDED_OFF",
       source: "TEMPLATE",
       correlationId: item.id,
       outcome: "SUCCEEDED",
-    }, { keepalive: true });
+    });
 
     try {
       // Keep bulky prefill fields in session storage and navigate with a short URL.
@@ -1788,9 +1834,9 @@ export default function CampaignTemplatePickerPage() {
     }
   };
 
-  const handleUseTemplate = (item: CampaignStarterTemplate) => {
+  const handleUseTemplate = async (item: CampaignStarterTemplate) => {
     try {
-      openTemplate(item);
+      await openTemplate(item);
     } catch (error) {
       setNavigating(false);
       setToast({
@@ -1799,6 +1845,17 @@ export default function CampaignTemplatePickerPage() {
       });
       trackEvent("template_use_failed", { templateId: item.id, reason: "template_handoff_preparation_failed" });
     }
+  };
+
+  const handleReturnToCampaigns = async () => {
+    await recordTemplateEvent({
+      eventType: "FUNNEL_STEP_ABANDONED",
+      source: "TEMPLATE",
+      stepId: industry ? "template_selection" : "template_finder",
+      stepIndex: industry ? 2 : 1,
+      outcome: "ABANDONED",
+    }, { keepalive: true });
+    router.push("/dashboard/campaigns");
   };
 
   const retryCatalog = () => {
@@ -1824,7 +1881,7 @@ export default function CampaignTemplatePickerPage() {
       >
         <Container maxWidth="lg" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
-            onClick={() => router.push("/dashboard/campaigns")}
+            onClick={() => { void handleReturnToCampaigns(); }}
             color="inherit"
             startIcon={<ArrowBackRoundedIcon />}
             sx={{ mb: 2, textTransform: "none" }}
@@ -2345,6 +2402,8 @@ export default function CampaignTemplatePickerPage() {
                     SUGGESTION_EDITED: "Suggestion edited",
                     SUGGESTION_REJECTED: "Suggestion rejected",
                     SUGGESTION_DISMISSED: "Suggestion dismissed",
+                    DRAFT_CREATED: "Template draft created",
+                    DRAFT_REVISED: "Template draft revised",
                     DRAFT_HANDED_OFF: "Template handed to Campaign Builder",
                   };
                   return (

@@ -282,7 +282,7 @@ const RESPONSE_SCHEMA: Record<string, unknown> = {
           prerequisites: { type: "array", maxItems: 4, items: { type: "string", minLength: 5, maxLength: 250 } },
           risk: { type: "string", enum: ["high", "medium", "low"] },
           confidence: { type: "string", enum: ["moderate", "low"] },
-          evidenceRefs: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 180 } },
+          evidenceRefs: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", minLength: 1, maxLength: 300 } },
         },
       },
     },

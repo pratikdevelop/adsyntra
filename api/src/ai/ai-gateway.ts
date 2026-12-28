@@ -5,6 +5,7 @@ import {
   getAiTextModel,
   type AiModelCompletion,
   type AiModelRequest,
+  type AiModelTransport,
 } from "./ai-model.adapter.js";
 import { getAiTaskDefinition, type AiTaskId } from "./ai-task-registry.js";
 import {
@@ -28,6 +29,7 @@ export interface AiTaskExecutionInput<T> {
   now?: () => Date;
   cacheStore?: InMemoryAiTaskCache;
   circuitBreaker?: AiProviderCircuitBreaker;
+  transport?: AiModelTransport;
 }
 
 export interface AiTaskExecutionResult<T> {
@@ -470,7 +472,7 @@ export async function executeAiTask<T = unknown>(
         promptId: definition.promptId,
         promptVersion,
       };
-      lastCompletion = await generateChatCompletion(request);
+      lastCompletion = await generateChatCompletion(request, input.transport);
       breaker.recordSuccess();
       const validation = validator(lastCompletion.content);
       if (validation.valid) {

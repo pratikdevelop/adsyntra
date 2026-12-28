@@ -17106,6 +17106,7 @@ function CampaignBuilder({
                               onInputChange={(_, value) => setGoogleLanguageSearch(value)}
                               onChange={(_, selectedOptions) => {
                                 setGoogleLanguageResources(selectedOptions);
+                                markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.languages");
                                 clearPreview();
                               }}
                               getOptionLabel={(option) => getGoogleLookupLabel(option)}
@@ -17884,6 +17885,7 @@ function CampaignBuilder({
                           value={metaLocaleResourceIds}
                           onChange={(e) => {
                             setMetaLocaleResourceIds(e.target.value);
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.languages");
                             clearPreview();
                           }}
                           placeholder="Numeric Meta adlocale IDs, one per line or comma-separated"

@@ -279,7 +279,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     provider, category, campaignMetrics,
     currentSources, previousSources,
   } = input;
-  const safeCampaignMetrics = input.conversionMetricsComparable === false
+  const safeCampaignMetrics = input.conversionMetricsComparable !== true
     ? withholdConversionEfficiency(campaignMetrics)
     : campaignMetrics;
   const preferredMetric = rankingMetric(provider, safeCampaignMetrics);
@@ -405,7 +405,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     rankedRows,
     safeCampaignMetrics,
     status === "available" && !partial,
-    input.conversionMetricsComparable !== false,
+    input.conversionMetricsComparable === true,
   );
 
   return {

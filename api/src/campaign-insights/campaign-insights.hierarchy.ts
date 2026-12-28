@@ -1,4 +1,4 @@
-import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
+import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "./campaign-insights.metrics.js";
 import type { CampaignInsightActionType, CampaignInsightMetrics, CampaignInsightPeriod, CampaignInsightProvider } from "./campaign-insights.analysis.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -217,6 +217,7 @@ function buildLevelRows(
   currentRows: JsonRecord[],
   previousRows: JsonRecord[],
   rankingMetric: MetricKey,
+  conversionMetricsComparable: boolean,
 ): CampaignEntityPerformanceRow[] {
   const currentGroups = groupedRows(currentRows, provider, level);
   const previousGroups = groupedRows(previousRows, provider, level);
@@ -226,12 +227,18 @@ function buildLevelRows(
   for (const id of ids) {
     const currentGroup = currentGroups.get(id);
     const previousGroup = previousGroups.get(id);
-    const currentMetrics = currentGroup
+    const currentMetricsRaw = currentGroup
       ? buildCampaignInsightMetrics(currentGroup.rows, provider, provider === "metaAds" ? currentGroup.rows[0] ?? null : null)
       : emptyMetrics(provider);
-    const previousMetrics = previousGroup
+    const previousMetricsRaw = previousGroup
       ? buildCampaignInsightMetrics(previousGroup.rows, provider, provider === "metaAds" ? previousGroup.rows[0] ?? null : null)
       : emptyMetrics(provider);
+    const currentMetrics = conversionMetricsComparable
+      ? currentMetricsRaw
+      : withholdConversionEfficiency(currentMetricsRaw);
+    const previousMetrics = conversionMetricsComparable
+      ? previousMetricsRaw
+      : withholdConversionEfficiency(previousMetricsRaw);
     const changes: Partial<Record<MetricKey, number | null>> = {};
     for (const metric of METRIC_KEYS) changes[metric] = percentChange(currentMetrics[metric], previousMetrics[metric]);
     rows.push({
@@ -437,10 +444,11 @@ function rowChangeForRecommendation(
 
 /** Builds campaign-local ad group/ad set and individual-ad performance rankings and recommendations. */
 export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHierarchyAnalysis {
+  const conversionMetricsComparable = input.conversionMetricsComparable !== false;
   const rankingMetric = selectRankingMetric(input.provider, input.objective, input.campaignMetrics);
-  const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric);
-  const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric);
-  const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows ?? [], input.previousAssetGroupRows ?? [], rankingMetric);
+  const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric, conversionMetricsComparable);
+  const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric, conversionMetricsComparable);
+  const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows ?? [], input.previousAssetGroupRows ?? [], rankingMetric, conversionMetricsComparable);
   const limitations = [...(input.limitations ?? [])];
 
   if (input.currentPartial || input.previousPartial) {

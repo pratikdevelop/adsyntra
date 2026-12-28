@@ -176,3 +176,10 @@ export function buildCampaignInsightMetrics(
     roas: ratio(conversionValue, spend),
   };
 }
+
+/** Remove derived conversion-efficiency ratios when attribution is not verified. */
+export function withholdConversionEfficiency(
+  metrics: CampaignInsightMetrics,
+): CampaignInsightMetrics {
+  return { ...metrics, cpa: null, roas: null };
+}

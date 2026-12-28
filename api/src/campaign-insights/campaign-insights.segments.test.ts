@@ -59,6 +59,7 @@ test("ranks segment rows by conversions and calculates contribution shares", () 
     campaignMetrics: currentCampaign,
     currentSources: current,
     previousSources: previous,
+    conversionMetricsComparable: true,
   });
 
   assert.equal(result.audience.rankingMetric, "roas");
@@ -88,6 +89,7 @@ test("ranks age and gender segments independently instead of comparing unlike di
     campaignMetrics: googleMetrics({ impressions: 10_000, clicks: 500, costMicros: 100_000_000, conversions: 10, conversionsValue: 250 }),
     currentSources: current,
     previousSources: previous,
+    conversionMetricsComparable: true,
   });
 
   assert.equal(result.audience.bestSegment, null);
@@ -209,6 +211,7 @@ test("flags deterministic segment outliers only after metric-specific sample thr
     }),
     currentSources: current,
     previousSources: emptySources(),
+    conversionMetricsComparable: true,
   });
 
   const outliers = result.placement.outliers;

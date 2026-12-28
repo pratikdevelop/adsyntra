@@ -66,12 +66,14 @@ export interface AiDecisionEventPayload {
 export async function recordAiDecisionEvent(
   token: string,
   event: AiDecisionEventPayload,
+  options: { keepalive?: boolean } = {},
 ): Promise<boolean> {
   if (!token.trim() || !event.draftId.trim() || !event.idempotencyKey.trim()) return false;
   try {
     await authenticatedApiRequest("/api/ai-decision-events", token, {
       method: "POST",
       body: JSON.stringify(event),
+      ...(options.keepalive ? { keepalive: true } : {}),
     });
     return true;
   } catch {

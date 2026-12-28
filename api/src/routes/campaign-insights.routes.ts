@@ -364,7 +364,7 @@ async function loadSnapshot(
     objective: stringValue(campaign.objective ?? campaign.advertisingChannelType),
     metrics: provider === "googleAds" && googleAggregateMetrics
       ? buildCampaignInsightMetrics([googleAggregateMetrics], provider)
-      : buildCampaignInsightMetrics(rows, provider, aggregate),
+      : buildCampaignInsightMetrics(rows, provider, aggregate, stringValue(campaign.objective)),
     trend: buildCampaignInsightTrend(
       rows,
       provider,

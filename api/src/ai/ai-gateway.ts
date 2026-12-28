@@ -9,6 +9,7 @@ import {
 } from "./ai-model.adapter.js";
 import { getAiTaskDefinition, type AiTaskId } from "./ai-task-registry.js";
 import {
+  checkDailyAiQuota,
   consumeDailyAiQuota,
   type AiUsageStore,
 } from "../utils/ai-usage-limits.js";
@@ -317,6 +318,37 @@ function logTaskOutcome(input: {
     outcome: input.outcome,
     errorCode: input.errorCode ?? null,
   }));
+}
+
+export async function checkAiTaskQuota(
+  taskId: AiTaskId,
+  userId: string,
+  options: { usageStore?: AiUsageStore; now?: () => Date } = {},
+): Promise<{ allowed: boolean; global: { used: number; limit: number }; task: { used: number; limit: number } }> {
+  const definition = getAiTaskDefinition(taskId);
+  const sharedOptions = {
+    ...(options.usageStore ? { store: options.usageStore } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  };
+  const [global, task] = await Promise.all([
+    checkDailyAiQuota(userId, {
+      scope: "ai-global",
+      envVar: "AI_GLOBAL_DAILY_LIMIT",
+      defaultLimit: 100,
+      ...sharedOptions,
+    }),
+    checkDailyAiQuota(userId, {
+      scope: "ai-task:" + definition.id,
+      envVar: definition.dailyLimitEnvVar,
+      defaultLimit: definition.dailyLimit,
+      ...sharedOptions,
+    }),
+  ]);
+  return {
+    allowed: global.allowed && task.allowed,
+    global: { used: global.used, limit: global.limit },
+    task: { used: task.used, limit: task.limit },
+  };
 }
 
 async function enforceTaskQuotas(

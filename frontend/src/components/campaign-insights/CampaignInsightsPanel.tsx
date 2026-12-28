@@ -47,14 +47,17 @@ interface TrendPoint {
 interface GoogleConversionActionAttribution {
   id: string;
   name: string | null;
+  status: string | null;
   type: string | null;
   category: string | null;
+  origin: string | null;
   attributionModel: string | null;
   dataDrivenModelStatus: string | null;
   clickThroughLookbackDays: number | null;
   viewThroughLookbackDays: number | null;
   countingType: string | null;
   primaryForGoal: boolean | null;
+  includeInConversionsMetric: boolean | null;
   conversions: number;
   conversionValue: number;
 }
@@ -1131,10 +1134,16 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                             {action.name || `Conversion action ${action.id}`}
                           </Typography>
                           <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap", mt: 0.35 }}>
+                            <Chip size="small" variant="outlined" label={(action.status ?? "Action status unknown").replace(/_/g, " ")} />
+                            <Chip size="small" variant="outlined" label={(action.type ?? "Action type unavailable").replace(/_/g, " ")} />
+                            {action.category && <Chip size="small" variant="outlined" label={action.category.replace(/_/g, " ")} />}
+                            {action.origin && <Chip size="small" variant="outlined" label={action.origin.replace(/_/g, " ")} />}
                             <Chip size="small" variant="outlined" label={(action.attributionModel ?? "Model unavailable").replace(/_/g, " ")} />
                             <Chip size="small" variant="outlined" label={action.clickThroughLookbackDays === null ? "Click window unavailable" : `Click window · ${action.clickThroughLookbackDays}d`} />
-                            <Chip size="small" variant="outlined" label={action.viewThroughLookbackDays === null ? "No view window" : `View window · ${action.viewThroughLookbackDays}d`} />
+                            <Chip size="small" variant="outlined" label={action.viewThroughLookbackDays === null ? (action.type === "AD_CALL" || action.type === "WEBSITE_CALL" ? "View window · not applicable" : "View window unavailable") : `View window · ${action.viewThroughLookbackDays}d`} />
+                            <Chip size="small" variant="outlined" label={action.countingType ? `Counting · ${action.countingType.replace(/_/g, " ")}` : "Counting type unavailable"} />
                             <Chip size="small" variant="outlined" label={action.primaryForGoal === true ? "Primary for standard goals" : action.primaryForGoal === false ? "Not primary for standard goals" : "Standard-goal status unknown"} />
+                            <Chip size="small" variant="outlined" label={action.includeInConversionsMetric === true ? "Included in Conversions" : action.includeInConversionsMetric === false ? "Not included in Conversions" : "Conversions inclusion unknown"} />
                           </Stack>
                         </Box>
                       ))}

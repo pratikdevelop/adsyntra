@@ -10,6 +10,9 @@ export interface AiTaskDefinition {
   id: AiTaskId;
   promptId: string;
   promptVersion: string;
+  modelEnvVar: "AI_TEXT_MODEL";
+  inputSchemaId: string;
+  outputSchemaId: string;
   maxTokens: number;
   timeoutMs: number;
   dailyLimitEnvVar: string;
@@ -24,6 +27,9 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     id: "campaign-insights.deep-analysis",
     promptId: "campaign-insights.deep-analysis",
     promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-insight-analysis-context.v1",
+    outputSchemaId: "campaign-insight-narrative.v1",
     maxTokens: 2_200,
     timeoutMs: 30_000,
     dailyLimitEnvVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
@@ -36,6 +42,9 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     id: "campaign-setup.blueprint-generation",
     promptId: "ai-campaign-setup.blueprint",
     promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "ai-campaign-intake-and-evidence.v1",
+    outputSchemaId: "ai-campaign-blueprint.v1",
     maxTokens: 5_500,
     timeoutMs: 30_000,
     dailyLimitEnvVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",
@@ -48,6 +57,9 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     id: "campaign-setup.section-refinement",
     promptId: "ai-campaign-setup.section-refinement",
     promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "ai-campaign-refinement-context.v1",
+    outputSchemaId: "ai-campaign-refinement-section.v1",
     maxTokens: 1_800,
     timeoutMs: 30_000,
     dailyLimitEnvVar: "AI_CAMPAIGN_REFINEMENT_DAILY_LIMIT",
@@ -60,8 +72,11 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     id: "ai-creative.copy",
     promptId: "ai-creative.copy-generation",
     promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "ai-creative-brief-and-target.v1",
+    outputSchemaId: "ai-creative-copy-pack.v1",
     maxTokens: 1_600,
-    timeoutMs: 30_000,
+    timeoutMs: 45_000,
     dailyLimitEnvVar: "AI_CREATIVE_COPY_DAILY_LIMIT",
     dailyLimit: 30,
     allowedOutputFields: [
@@ -75,6 +90,9 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     id: "campaign-template.ranking",
     promptId: "campaign-template.ranking",
     promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-template-candidates-and-advertiser-facts.v1",
+    outputSchemaId: "campaign-template-ranking.v1",
     maxTokens: 700,
     timeoutMs: 4_500,
     dailyLimitEnvVar: "AI_TEMPLATE_RANKING_DAILY_LIMIT",
@@ -87,6 +105,9 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     id: "campaign-template.personalization",
     promptId: "campaign-template.personalization",
     promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "trusted-business-profile-evidence.v1",
+    outputSchemaId: "campaign-template-personalization.v1",
     maxTokens: 1_800,
     timeoutMs: 18_000,
     dailyLimitEnvVar: "AI_PERSONALIZATION_DAILY_LIMIT",

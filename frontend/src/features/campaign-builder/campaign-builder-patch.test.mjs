@@ -406,3 +406,26 @@ test("structured patch apply and undo preserve nested values and unrelated field
   assert.deepEqual(undone.values["campaign.locations"], draft.currentValues["campaign.locations"]);
   assert.equal(undone.values["campaign.dailyBudget"], 40);
 });
+
+test("blocks an end date earlier than the current start date even when only the end date is proposed", () => {
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.endDate", beforeValue: "2026-12-31", afterValue: "2026-11-30" },
+  ]), context());
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.blockers.join(" "), /end date cannot be earlier/);
+});
+
+test("validates website URLs and rejects zero or negative budgets", () => {
+  const draft = context();
+  const invalidUrl = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.websiteUrl", beforeValue: null, afterValue: "javascript:alert(1)" },
+  ]), draft);
+  assert.equal(invalidUrl.status, "BLOCKED");
+
+  for (const amount of [0, -1]) {
+    const invalidBudget = previewCampaignBuilderPatch(proposal([
+      { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: amount },
+    ]), draft);
+    assert.equal(invalidBudget.status, "BLOCKED");
+  }
+});

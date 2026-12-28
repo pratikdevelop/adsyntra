@@ -37,12 +37,22 @@ export function resolveMetaAttributionSetting(
 
   const setting = unique[0]!;
   if (setting === "mixed") return { setting: null, status: "mixed" };
-  if (setting === "skan") return { setting: null, status: "skan" };
   if (setting === "na") return { setting: null, status: "not_applicable" };
+  if (setting === "skan" || setting.split(",").some((part) => part.trim().startsWith("skan_"))) {
+    return { setting: null, status: "skan" };
+  }
   if (setting === "unknown" || setting === "unspecified") {
     return { setting: null, status: "unknown" };
   }
-  return { setting, status: "resolved" };
+
+  // Accept only documented Meta attribution-window tokens. A non-empty but
+  // unexpected provider value must not be promoted to a verified setting.
+  const validWindow = /^(?:(?:1|7|28)d_(?:click|view|sequenced)|1d_ev|dda|default)$/;
+  const tokens = setting.split(",").map((part) => part.trim());
+  if (tokens.some((token) => !validWindow.test(token))) {
+    return { setting: null, status: "unknown" };
+  }
+  return { setting: tokens.join(","), status: "resolved" };
 }
 
 /**

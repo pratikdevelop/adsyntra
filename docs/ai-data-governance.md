@@ -20,7 +20,7 @@ Every registered text task declares its permitted input categories and exclusion
 
 The following categories are prohibited for every task: OAuth access/refresh tokens, provider credentials, API keys, client secrets, passwords, authorization headers/bearer tokens, private keys, and raw customer/user/audience-member/recipient/contact lists.
 
-The gateway rejects known prohibited object keys, common secret/token formats, and structured raw contact-list shapes before it looks up a cache entry, consumes quota or calls the model provider. It also rejects text inputs containing multiple email addresses as a basic raw-contact-list safeguard. This is a fail-closed guard for known shapes, not a general DLP system: arbitrary secrets embedded in prose cannot be reliably detected. Task callers must continue to minimize inputs and must never put credentials or raw contact lists into free text.
+The gateway rejects known prohibited object keys, common secret/token formats, and structured raw contact-list shapes in both the system and user prompt parts before it looks up a cache entry, consumes quota or calls the model provider. It also rejects text inputs containing multiple email addresses as a basic raw-contact-list safeguard. This is a fail-closed guard for known shapes, not a general DLP system: arbitrary secrets embedded in prose cannot be reliably detected. Task callers must continue to minimize inputs and must never put credentials or raw contact lists into free text.
 
 ## 2. Provenance and trust classes
 
@@ -47,7 +47,7 @@ The per-user website-evidence cache stores only extracted evidence (never raw HT
 |---|---|
 | AI request prompt/input | Passed to the configured model provider for the requested generation; not persisted in the shared gateway's usage ledger or structured outcome logs. |
 | AI response | Returned to the calling feature; the gateway itself does not save the generated content. The calling feature owns any draft, report, creative asset or other persistence. |
-| Gateway usage metadata | Task/prompt/schema/model identifiers, hashed user identifier, request ID, outcome, latency, attempt/retry count, cache state, token counts and optional cost estimate; raw prompt and response text are excluded. The in-memory ledger has a 30-day expiry cap and is cleared earlier if the API process restarts. |
+| Gateway usage metadata | Task/prompt/schema/model identifiers, hashed user identifier, request ID, outcome, latency, attempt/retry count, cache state, token counts and optional cost estimate; raw prompt and response text are excluded. The in-memory ledger has a 30-day expiry cap and is cleared earlier if the API process restarts. Daily quota keys, the gateway ledger, burst windows and cache owner keys use one-way hashed owner identifiers rather than raw Clerk user IDs. |
 | Operational logs | Structured gateway outcome logs contain metadata only. Runtime/hosting log retention is controlled by the deployed logging platform and must be configured separately. |
 | Template ranking cache | Only validated ranking output for unchanged, user-scoped inputs; maximum one-minute TTL in process memory. |
 | Website evidence cache | Extracted evidence excerpts and source metadata only; default one-hour owner-scoped TTL in process memory. |
@@ -55,7 +55,7 @@ The per-user website-evidence cache stores only extracted evidence (never raw HT
 
 Model providers independently process input to return a result. Provider-side retention, training and deletion controls depend on the provider/model configuration and applicable provider terms; AdSyntra must not claim a provider-side deletion or no-training guarantee unless the configured provider contract/settings establish it. Google API data is not used to train general-purpose AI models, as stated in AdSyntra's Privacy Policy.
 
-The current app does not yet provide automated self-service account deletion. Users may request access, correction or deletion by contacting `adsyntra971@gmail.com`; provider token revocation stops future authorized access but does not automatically delete previously stored workspace records. Data deletion must be reviewed across business profiles, drafts, saved resources, uploaded assets, evidence caches and provider-connected records. In-memory caches expire or clear on process restart; the future shared-store implementation must provide explicit owner-scoped purge operations.
+The current app does not yet provide automated self-service account deletion. Users may request access, correction or deletion by contacting `adsyntra971@gmail.com`; provider token revocation stops future authorized access but does not automatically delete previously stored workspace records. Data deletion must be reviewed across business profiles, drafts, saved resources, uploaded assets, evidence caches and provider-connected records. In-memory caches expire or clear on process restart. The API now exposes `purgeTemporaryAiDataForUser(userId)`, which owner-scopes deletion of the in-memory gateway cache, gateway burst windows, gateway usage ledger, daily quota counters and extracted website evidence cache. It is a deletion primitive for a future account-deletion workflow and is not yet wired to a self-service account-deletion endpoint. It intentionally does not delete business profiles, onboarding/campaign drafts, reports, creative assets or uploaded files; the owning feature stores must be deleted/reconciled separately.
 
 ## 5. Access control and isolation
 
@@ -71,7 +71,7 @@ The Privacy Policy describes model-provider processing and application retention
 
 ## 7. Known implementation limitations
 
-- The shared gateway's daily quota, burst limiter, ranking cache, circuit breaker and usage ledger are currently in-process memory. They are suitable only for a single API instance and are not globally consistent across multiple instances. A shared atomic store and owner-scoped deletion are still required.
+- The shared gateway's daily quota, burst limiter, ranking cache, circuit breaker and usage ledger are currently in-process memory. They are suitable only for a single API instance and are not globally consistent across multiple instances. A callable owner-scoped purge now exists for the temporary AI runtime state; it must be integrated into the future account-deletion workflow and a shared store must implement an atomic owner delete/purge operation before multi-instance deployment.
 - The input guard catches known secret field names and common credential/token formats, but cannot identify every secret pasted into arbitrary prose. Feature-specific input minimization remains mandatory.
 - Operational log retention is governed by deployment infrastructure, not by the in-memory 30-day usage-ledger expiry.
 - Provider-side prompt retention and deletion must be verified against the exact configured provider and model before stronger public claims are made.

@@ -445,7 +445,10 @@ function rowChangeForRecommendation(
 /** Builds campaign-local ad group/ad set and individual-ad performance rankings and recommendations. */
 export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHierarchyAnalysis {
   const conversionMetricsComparable = input.conversionMetricsComparable !== false;
-  const rankingMetric = selectRankingMetric(input.provider, input.objective, input.campaignMetrics);
+  const campaignMetrics = conversionMetricsComparable
+    ? input.campaignMetrics
+    : withholdConversionEfficiency(input.campaignMetrics);
+  const rankingMetric = selectRankingMetric(input.provider, input.objective, campaignMetrics);
   const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric, conversionMetricsComparable);
   const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric, conversionMetricsComparable);
   const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows ?? [], input.previousAssetGroupRows ?? [], rankingMetric, conversionMetricsComparable);
@@ -466,9 +469,9 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
 
   const partial = input.currentPartial || input.previousPartial;
   const recommendations = [
-    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
-    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
-    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: input.campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
   ].sort((a, b) => {
     const weight = { high: 3, medium: 2, low: 1 };
     return weight[b.priority] - weight[a.priority];

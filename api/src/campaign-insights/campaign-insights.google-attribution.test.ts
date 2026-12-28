@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildGoogleCampaignConversionActionQuery,
+  buildGoogleCampaignConversionGoalsQuery,
+  buildGoogleCampaignGoalConfigurationQuery,
   buildGoogleConversionActionMetadataQuery,
   buildGoogleConversionTrackingSettingQuery,
   createGoogleAttributionContextUnavailable,
@@ -65,12 +67,53 @@ function conversionRow(
   };
 }
 
+function goalConfigurationRow(input: {
+  customerId?: string;
+  campaignId?: string;
+  goalConfigLevel?: string;
+  customGoal?: boolean;
+} = {}) {
+  const customerId = input.customerId ?? CONVERSION_CUSTOMER_ID;
+  const campaignId = input.campaignId ?? "987";
+  return {
+    conversionGoalCampaignConfig: {
+      campaign: "customers/" + customerId + "/campaigns/" + campaignId,
+      goalConfigLevel: input.goalConfigLevel ?? "CAMPAIGN",
+      ...(input.customGoal ? {
+        customConversionGoal: "customers/" + customerId + "/customConversionGoals/456",
+      } : {}),
+    },
+    ...(input.customGoal ? {
+      customConversionGoal: {
+        name: "Qualified leads",
+        status: "ENABLED",
+        conversionActions: ["customers/" + customerId + "/conversionActions/123"],
+      },
+    } : {}),
+  };
+}
+
+function campaignGoalRow(input: { customerId?: string; campaignId?: string; biddable?: boolean } = {}) {
+  return {
+    campaignConversionGoal: {
+      campaign: "customers/" + (input.customerId ?? CONVERSION_CUSTOMER_ID) + "/campaigns/" + (input.campaignId ?? "987"),
+      category: "PURCHASE",
+      origin: "WEBSITE",
+      biddable: input.biddable ?? true,
+    },
+  };
+}
+
 function resolveAttribution(
   overrides: Partial<Parameters<typeof resolveGoogleCampaignAttributionContext>[0]> = {},
 ) {
   return resolveGoogleCampaignAttributionContext({
     actionRows: [conversionRow("123", 4, 400)],
     metadataRows: [actionRow({ id: "123" })],
+    goalConfigurationRows: [goalConfigurationRow()],
+    campaignGoalRows: [campaignGoalRow()],
+    campaignId: "987",
+    campaignCustomerId: CONVERSION_CUSTOMER_ID,
     expectedConversions: 4,
     expectedConversionValue: 400,
     conversionCustomerId: CONVERSION_CUSTOMER_ID,
@@ -102,6 +145,18 @@ test("queries the configured Google Ads conversion customer and tracking ownersh
   assert.match(query, /FROM customer/);
 });
 
+test("builds read-only campaign goal and custom-goal configuration queries", () => {
+  const configQuery = buildGoogleCampaignGoalConfigurationQuery("987");
+  assert.match(configQuery, /conversion_goal_campaign_config\.goal_config_level/);
+  assert.match(configQuery, /custom_conversion_goal\.conversion_actions/);
+  assert.match(configQuery, /WHERE campaign\.id = 987/);
+  const goalsQuery = buildGoogleCampaignConversionGoalsQuery("987");
+  assert.match(goalsQuery, /campaign_conversion_goal\.biddable/);
+  assert.match(goalsQuery, /FROM campaign_conversion_goal/);
+  assert.throws(() => buildGoogleCampaignGoalConfigurationQuery("987 OR 1=1"));
+  assert.throws(() => buildGoogleCampaignConversionGoalsQuery("987 OR 1=1"));
+});
+
 test("builds conversion-action metadata query only from validated action IDs", () => {
   const query = buildGoogleConversionActionMetadataQuery(["123", "456", "123"]);
   assert.match(query, /conversion_action\.attribution_model_settings\.attribution_model/);
@@ -130,6 +185,41 @@ test("resolves current settings only after action rows reconcile with campaign c
   assert.equal(result.historicalSettingsVerified, false);
   assert.ok(result.currentSettingsFingerprint);
   assert.ok(result.limitations.some((item) => /does not expose historical/i.test(item)));
+});
+
+test("resolves campaign-level and custom conversion goal settings separately from action primary flags", () => {
+  const result = resolveAttribution({
+    goalConfigurationRows: [goalConfigurationRow({ customGoal: true })],
+    campaignGoalRows: [campaignGoalRow({ biddable: false })],
+    metadataRows: [actionRow({ id: "123", primary: false })],
+  });
+  assert.equal(result.goalConfiguration.status, "resolved");
+  assert.equal(result.goalConfiguration.goalConfigLevel, "CAMPAIGN");
+  assert.equal(result.goalConfiguration.customGoalName, "Qualified leads");
+  assert.deepEqual(result.goalConfiguration.customGoalActionResourceNames, [
+    "customers/" + CONVERSION_CUSTOMER_ID + "/conversionActions/123",
+  ]);
+  assert.equal(result.goalConfiguration.campaignGoals[0]?.biddable, false);
+  assert.equal(result.actions[0]?.primaryForGoal, false);
+  assert.ok(result.currentSettingsFingerprint);
+});
+
+test("keeps goal configuration unavailable when its campaign identity or goal rows are incomplete", () => {
+  const wrongCampaign = resolveAttribution({
+    goalConfigurationRows: [goalConfigurationRow({ campaignId: "999" })],
+  });
+  const missingGoals = resolveAttribution({ campaignGoalRows: [] });
+  const truncatedGoals = resolveAttribution({ goalRowsPartial: true });
+  assert.equal(wrongCampaign.goalConfiguration.status, "unavailable");
+  assert.equal(missingGoals.goalConfiguration.status, "unavailable");
+  assert.equal(truncatedGoals.goalConfiguration.status, "unavailable");
+});
+
+test("rejects custom goals owned by a different conversion customer", () => {
+  const result = resolveAttribution({
+    goalConfigurationRows: [goalConfigurationRow({ customerId: "9998887777", customGoal: true })],
+  });
+  assert.equal(result.goalConfiguration.status, "unavailable");
 });
 
 test("does not resolve when action totals do not reconcile with the campaign totals", () => {

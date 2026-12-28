@@ -170,6 +170,30 @@ test("ranks Google Performance Max asset groups separately", () => {
   assert.equal(result.assetGroups.length, 2);
   assert.ok(result.limitations.some((item) => item.includes("individual asset-level performance")));
 });
+test("withholds conversion-based hierarchy recommendations when attribution comparability is unresolved", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [
+      { adGroup: { id: "group-1", name: "Weak group" }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adGroup: { id: "group-1", name: "Weak group" }, adGroupAd: { ad: { id: "ad-1", name: "Weak ad" } }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+    conversionMetricsComparable: false,
+  });
+
+  assert.equal(result.recommendations.some((item) => ["cpa", "roas", "conversions"].includes(item.metric)), false);
+  assert.ok(result.limitations.some((item) => /attribution settings are not verified as comparable/i.test(item)));
+});
+
 test("keeps rankings visible but withholds recommendations for partial provider data", () => {
   const result = buildCampaignHierarchyAnalysis({
     provider: "metaAds",

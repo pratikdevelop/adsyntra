@@ -3,6 +3,7 @@ import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign
 type JsonRecord = Record<string, unknown>;
 
 const META_CONVERSION_ACTION = /(^|[._])(purchase|lead(?:_grouped)?|complete_registration|contact|submit_application|subscribe|schedule|start_trial)([._]|$)/i;
+const META_POTENTIAL_CONVERSION_ACTION = /(^|[._])(conversion|purchase|lead|complete_registration|contact|submit_application|subscribe|schedule|start_trial|trial|add_to_cart|initiate_checkout|donate|custom)([._]|$)/i;
 
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -40,6 +41,7 @@ function sumMetaActions(rows: JsonRecord[], key: string): number | null {
   let fieldPresent = false;
   let recognizedAction = false;
   let unknownValue = false;
+  let unknownConversionAction = false;
   let total = 0;
   for (const row of rows) {
     if (!Array.isArray(row[key])) continue;
@@ -47,7 +49,10 @@ function sumMetaActions(rows: JsonRecord[], key: string): number | null {
     for (const item of row[key] as unknown[]) {
       const action = asRecord(item);
       const type = typeof action.action_type === "string" ? action.action_type : "";
-      if (!META_CONVERSION_ACTION.test(type)) continue;
+      if (!META_CONVERSION_ACTION.test(type)) {
+        if (META_POTENTIAL_CONVERSION_ACTION.test(type)) unknownConversionAction = true;
+        continue;
+      }
       recognizedAction = true;
       const value = numberOrNull(action.value);
       if (value === null) unknownValue = true;
@@ -55,6 +60,7 @@ function sumMetaActions(rows: JsonRecord[], key: string): number | null {
     }
   }
   if (!fieldPresent) return null;
+  if (unknownConversionAction) return null;
   if (!recognizedAction) return 0;
   return unknownValue ? null : total;
 }

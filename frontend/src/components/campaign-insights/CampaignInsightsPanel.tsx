@@ -736,6 +736,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     }
     setLoading(true);
     setError(null);
+    setReport(null);
     setNarrative(null);
     try {
       const tokenResponse = await axios.get("/api/token");
@@ -846,11 +847,17 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
   const hierarchy = report?.hierarchy;
   const segmentOutliers = report?.segments ? Object.values(report.segments).flatMap((segment) => segment.outliers ?? []) : [];
-  const recommendationCount = (narrative?.recommendations?.length ?? 0)
-    + (report?.recommendations.length ?? 0)
-    + (hierarchy?.recommendations.length ?? 0)
-    + segmentOutliers.length
-    + (report?.budgetGuidance ? 1 : 0);
+  const recommendationCount = new Set([
+    ...(narrative?.recommendations ?? []).map((item) => item.title.trim().toLowerCase()),
+    ...(report?.recommendations ?? []).map((item) => item.title.trim().toLowerCase()),
+    ...(hierarchy?.recommendations ?? []).map((item) => item.entityName.trim().toLowerCase() + ":" + item.title.trim().toLowerCase()),
+    ...segmentOutliers.map((item) => item.segmentLabel.trim().toLowerCase() + ":" + item.title.trim().toLowerCase()),
+    ...(report?.budgetGuidance?.status === "recommended"
+      && report.budgetGuidance.source === "google_ads_recommendation"
+      && report.budgetGuidance.range
+      ? ["provider-native-budget-guidance"]
+      : []),
+  ]).size;
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
   const googleHasNoDelivery = provider === "googleAds"
     && report?.current.metrics.spend === 0
@@ -1332,21 +1339,21 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         ))}
                       </>
                     )}
-                    {report.budgetGuidance && (
-                      <>
-                        <Typography variant="subtitle2" fontWeight={800}>Provider budget guidance</Typography>
-                        <Alert severity="info">
-                          <Typography variant="subtitle2" fontWeight={800}>{report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? "Provider-native daily budget range" : "Budget guidance withheld"}</Typography>
-                          {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
-                            <Typography variant="body2">
-                              Google Ads returned {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)} – {formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)} per day.
-                            </Typography>
-                          ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
-                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Advisory only. No live budget is changed or prefilled.</Typography>
-                          {(report.budgetGuidance.limitations ?? []).map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block">{limitation}</Typography>)}
-                        </Alert>
-                      </>
-                    )}
+                  </>
+                )}
+                {report.budgetGuidance && (
+                  <>
+                    <Typography variant="subtitle2" fontWeight={800}>Provider budget guidance</Typography>
+                    <Alert severity="info">
+                      <Typography variant="subtitle2" fontWeight={800}>{report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? "Provider-native daily budget range" : "Budget guidance withheld"}</Typography>
+                      {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
+                        <Typography variant="body2">
+                          Google Ads returned {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)} – {formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)} per day.
+                        </Typography>
+                      ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Advisory only. No live budget is changed or prefilled.</Typography>
+                      {(report.budgetGuidance.limitations ?? []).map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block">{limitation}</Typography>)}
+                    </Alert>
                   </>
                 )}
               </Stack>

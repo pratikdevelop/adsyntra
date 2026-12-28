@@ -323,8 +323,11 @@ async function loadSnapshot(
     aggregate = result.aggregate;
     aggregateError = result.aggregateError;
     partial = result.partial;
-    attributionSetting = null;
-    limitations.push("Meta Insights uses the account attribution setting and conversion report time; the exact configured attribution window is not returned in this report.");
+    // Both comparison periods use use_account_attribution_setting=true and
+    // action_report_time=conversion, so their reporting mode is consistent.
+    // The exact configured attribution window remains undisclosed.
+    attributionSetting = "meta_account_default";
+    limitations.push("Meta Insights uses the same account-default attribution mode and conversion report time for both periods; the exact configured attribution window is not returned in this report.");
     if (aggregateError) limitations.push(`Meta period-level reach/frequency aggregate was unavailable: ${aggregateError}`);
   }
 
@@ -1018,6 +1021,16 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
       failedSegmentSources(provider, "Comparison-period segment breakdowns could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."))),
   ]);
   const analysis = analyzeCampaignPerformance(current, previous);
+  const conversionMetricsComparable = Boolean(
+    current.period.attributionSetting
+    && previous.period.attributionSetting
+    && current.period.attributionSetting === previous.period.attributionSetting
+    && current.period.currency
+    && current.period.currency === previous.period.currency
+    && current.period.timezone
+    && current.period.timezone === previous.period.timezone
+    && current.period.source.attributionReportTime === previous.period.source.attributionReportTime
+  );
   const hierarchy = buildCampaignHierarchyAnalysis({
     provider,
     objective: current.objective,
@@ -1028,6 +1041,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     previousAdRows: previousHierarchy.ads,
     currentAssetGroupRows: currentHierarchy.assetGroups,
     previousAssetGroupRows: previousHierarchy.assetGroups,
+    conversionMetricsComparable,
     currentPartial: current.partial || currentHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((current.objective ?? "").toUpperCase()) && currentHierarchy.assetGroupPartial),
     previousPartial: previous.partial || previousHierarchy.partial || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial),
     limitations: [...currentHierarchy.limitations, ...previousHierarchy.limitations],
@@ -1046,8 +1060,13 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     campaignMetrics: current.metrics,
     currentSources: currentSegmentResult,
     previousSources: previousSegmentResult,
+    conversionMetricsComparable,
   });
-  const segmentPartial = Object.values(segments).some((item) => item.partial || item.status !== "available");
+  // Unsupported dimensions and successful empty reports are not collection failures.
+  // Only provider errors, truncated pages and explicitly partial results reduce coverage.
+  const segmentPartial = Object.values(segments).some((item) =>
+    item.partial || item.status === "partial" || item.status === "error",
+  );
   const segmentReasons = Object.values(segments).flatMap((item) => item.limitations);
   const budgetGuidance = await loadCampaignBudgetGuidance(
     userId,

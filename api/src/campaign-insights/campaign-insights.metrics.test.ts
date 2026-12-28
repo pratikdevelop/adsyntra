@@ -58,6 +58,12 @@ test("distinguishes explicit zero Meta conversions from missing action fields", 
   ], "metaAds");
   assert.equal(unavailable.conversions, null);
   assert.equal(unavailable.conversionValue, null);
+
+  const customConversion = buildCampaignInsightMetrics([
+    { spend: "10", impressions: "500", clicks: "10", inline_link_clicks: "5", actions: [{ action_type: "offsite_conversion.custom.123", value: "4" }], action_values: [{ action_type: "offsite_conversion.custom.123", value: "200" }] },
+  ], "metaAds");
+  assert.equal(customConversion.conversions, null);
+  assert.equal(customConversion.conversionValue, null);
 });
 test("missing metrics stay null and zero denominators do not produce misleading ratios", () => {
   const missing = buildCampaignInsightMetrics([], "googleAds");

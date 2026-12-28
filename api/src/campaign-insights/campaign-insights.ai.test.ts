@@ -196,6 +196,19 @@ test("deep analysis evidence catalog exposes campaign, entity and finding eviden
   assert.ok(catalog.every((item) => item.id && item.source));
 });
 
+test("AI evidence catalog withholds conversion-derived metrics when attribution is unresolved", () => {
+  const unresolved = analyzeCampaignPerformance(
+    snapshot({
+      metrics: { ...snapshot().metrics, ctr: 4.5 },
+      period: { ...period("2026-12-08", "2026-12-14"), attributionSetting: null },
+    }),
+    snapshot({ period: { ...period("2026-12-01", "2026-12-07"), attributionSetting: null } }),
+  );
+  const catalog = buildCampaignInsightEvidenceCatalog(unresolved);
+  assert.equal(catalog.some((item) => /:(conversions|conversionValue|cpa|roas)$/.test(item.id)), false);
+  assert.ok(catalog.some((item) => item.id === "campaign:ctr"));
+});
+
 test("AI recommendations with invented evidence references are discarded", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({

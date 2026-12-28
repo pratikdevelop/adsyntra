@@ -91,6 +91,8 @@ interface BuildInput {
   previousAssetGroupRows?: JsonRecord[];
   currentPartial: boolean;
   previousPartial: boolean;
+  /** False when provider attribution settings cannot be verified as comparable. */
+  conversionMetricsComparable?: boolean;
   limitations?: string[];
   scope?: {
     accountId: string;
@@ -298,6 +300,7 @@ function buildRecommendations(input: {
   level: EntityLevel;
   campaign: CampaignInsightMetrics;
   partial: boolean;
+  conversionMetricsComparable: boolean;
   scope?: BuildInput["scope"];
   sourceEndpoint?: string;
 }): CampaignEntityRecommendation[] {
@@ -320,7 +323,7 @@ function buildRecommendations(input: {
       ));
     }
 
-    if (metrics.conversions !== null && metrics.conversions >= 3 && metrics.cpa !== null && campaignCpa !== null && campaignCpa > 0 && metrics.cpa >= campaignCpa * 1.5) {
+    if (input.conversionMetricsComparable && metrics.conversions !== null && metrics.conversions >= 3 && metrics.cpa !== null && campaignCpa !== null && campaignCpa > 0 && metrics.cpa >= campaignCpa * 1.5) {
       result.push(recommendation(
         input.level, row, "efficiency", "high", "Cost per conversion is well above the campaign average",
         row.name + " reports a cost per conversion of " + metrics.cpa.toFixed(2) + ", compared with " + campaignCpa.toFixed(2) + " for the campaign, across at least three conversions.",
@@ -329,7 +332,7 @@ function buildRecommendations(input: {
       ));
     }
 
-    if (campaignSpend > 0 && metrics.spend !== null && metrics.spend >= campaignSpend * 0.1 && (metrics.clicks ?? 0) >= 30 && metrics.conversions === 0) {
+    if (input.conversionMetricsComparable && campaignSpend > 0 && metrics.spend !== null && metrics.spend >= campaignSpend * 0.1 && (metrics.clicks ?? 0) >= 30 && metrics.conversions === 0) {
       result.push(recommendation(
         input.level, row, "measurement", "high", "Spend and clicks without recorded conversions",
         row.name + " accounts for at least 10% of campaign spend and has at least 30 clicks, but no conversions are reported for this period.",
@@ -356,7 +359,7 @@ function buildRecommendations(input: {
       ));
     }
 
-    if (metrics.roas !== null && input.campaign.roas !== null && input.campaign.roas > 0 && metrics.roas <= input.campaign.roas * 0.7 && (metrics.conversions ?? 0) >= 3) {
+    if (input.conversionMetricsComparable && metrics.roas !== null && input.campaign.roas !== null && input.campaign.roas > 0 && metrics.roas <= input.campaign.roas * 0.7 && (metrics.conversions ?? 0) >= 3) {
       result.push(recommendation(
         input.level, row, "efficiency", "high", "Return on ad spend is below the campaign average",
         row.name + " reports " + metrics.roas.toFixed(2) + "x ROAS versus " + input.campaign.roas.toFixed(2) + "x for the campaign, across at least three conversions.",
@@ -365,7 +368,7 @@ function buildRecommendations(input: {
       ));
     }
 
-    if (metrics.roas !== null && input.campaign.roas !== null && input.campaign.roas > 0 && metrics.roas >= input.campaign.roas * 1.25 && (metrics.conversions ?? 0) >= 5) {
+    if (input.conversionMetricsComparable && metrics.roas !== null && input.campaign.roas !== null && input.campaign.roas > 0 && metrics.roas >= input.campaign.roas * 1.25 && (metrics.conversions ?? 0) >= 5) {
       result.push(recommendation(
         input.level, row, "efficiency", "medium", "Potential scaling candidate",
         row.name + " reports " + metrics.roas.toFixed(2) + "x ROAS versus " + input.campaign.roas.toFixed(2) + "x for the campaign, with at least five conversions. This is a candidate for review, not an automatic budget recommendation.",
@@ -374,8 +377,8 @@ function buildRecommendations(input: {
       ));
     }
 
-    const currentConversionRate = metrics.clicks !== null && metrics.clicks > 0 && metrics.conversions !== null ? metrics.conversions / metrics.clicks * 100 : null;
-    const campaignConversionRate = input.campaign.clicks !== null && input.campaign.clicks > 0 && input.campaign.conversions !== null ? input.campaign.conversions / input.campaign.clicks * 100 : null;
+    const currentConversionRate = input.conversionMetricsComparable && metrics.clicks !== null && metrics.clicks > 0 && metrics.conversions !== null ? metrics.conversions / metrics.clicks * 100 : null;
+    const campaignConversionRate = input.conversionMetricsComparable && input.campaign.clicks !== null && input.campaign.clicks > 0 && input.campaign.conversions !== null ? input.campaign.conversions / input.campaign.clicks * 100 : null;
     if (currentConversionRate !== null && campaignConversionRate !== null && campaignConversionRate > 0 && currentConversionRate < campaignConversionRate * 0.7 && (metrics.clicks ?? 0) >= 30 && (metrics.conversions ?? 0) >= 2) {
       result.push(recommendation(
         input.level, row, "delivery", "medium", "Click-to-conversion rate is below the campaign average",
@@ -446,6 +449,7 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   if (adSets.length === 0) limitations.push("No ad group / ad set performance rows were returned for this campaign and reporting period.");
   if (ads.length === 0) limitations.push("No individual ad performance rows were returned for this campaign and reporting period.");
   if (assetGroups.length === 0 && input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) limitations.push("No Google Performance Max asset-group performance rows were returned for this campaign and reporting period.");
+  if (input.conversionMetricsComparable === false) limitations.push("Conversion-based ad, ad-group and asset-group recommendations are withheld because attribution settings are not verified as comparable.");
   if (input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) {
     limitations.push("Performance Max asset groups are ranked separately above; individual asset-level performance and creative asset ratings are not included in this report.");
   } else if (input.provider === "googleAds" && /DEMAND_GEN|APP|VIDEO/.test((input.objective ?? "").toUpperCase())) {
@@ -454,9 +458,9 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
 
   const partial = input.currentPartial || input.previousPartial;
   const recommendations = [
-    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
-    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
-    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: input.campaignMetrics, partial, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: input.campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: input.campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: input.campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
   ].sort((a, b) => {
     const weight = { high: 3, medium: 2, low: 1 };
     return weight[b.priority] - weight[a.priority];

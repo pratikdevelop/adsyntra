@@ -93,6 +93,7 @@ interface BuildBreakdownInput {
   campaignMetrics: CampaignInsightMetrics;
   currentSources: CampaignInsightSegmentSource[];
   previousSources: CampaignInsightSegmentSource[];
+  conversionMetricsComparable?: boolean;
   limitations?: string[];
 }
 
@@ -162,6 +163,7 @@ function buildSegmentOutliers(
   rows: CampaignInsightSegmentRow[],
   campaign: CampaignInsightMetrics,
   complete: boolean,
+  conversionMetricsComparable: boolean,
 ): CampaignInsightSegmentOutlier[] {
   if (!complete) return [];
   const result: CampaignInsightSegmentOutlier[] = [];
@@ -228,7 +230,8 @@ function buildSegmentOutliers(
     }
 
     if (
-      metrics.cpa !== null && campaign.cpa !== null && campaign.cpa > 0
+      conversionMetricsComparable
+      && metrics.cpa !== null && campaign.cpa !== null && campaign.cpa > 0
       && metrics.conversions !== null && metrics.conversions >= 5
       && (campaign.conversions ?? 0) >= 5
       && metrics.cpa >= campaign.cpa * 1.5
@@ -240,7 +243,8 @@ function buildSegmentOutliers(
     }
 
     if (
-      metrics.roas !== null && campaign.roas !== null && campaign.roas > 0
+      conversionMetricsComparable
+      && metrics.roas !== null && campaign.roas !== null && campaign.roas > 0
       && metrics.conversions !== null && metrics.conversions >= 5
       && (campaign.conversions ?? 0) >= 5
       && metrics.roas <= campaign.roas * 0.7
@@ -392,6 +396,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     rankedRows,
     campaignMetrics,
     status === "available" && !partial,
+    input.conversionMetricsComparable !== false,
   );
 
   return {
@@ -415,6 +420,7 @@ export function buildCampaignInsightSegmentAnalysis(input: {
   campaignMetrics: CampaignInsightMetrics;
   currentSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   previousSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
+  conversionMetricsComparable?: boolean;
   limitations?: string[];
 }): CampaignInsightSegmentAnalysis {
   const build = (category: CampaignInsightSegmentCategory) => buildBreakdown({
@@ -423,7 +429,13 @@ export function buildCampaignInsightSegmentAnalysis(input: {
     campaignMetrics: input.campaignMetrics,
     currentSources: input.currentSources[category],
     previousSources: input.previousSources[category],
-    limitations: input.limitations,
+    conversionMetricsComparable: input.conversionMetricsComparable,
+    limitations: [
+      ...(input.limitations ?? []),
+      ...(input.conversionMetricsComparable === false
+        ? ["Conversion-based segment outliers are withheld because attribution settings are not verified as comparable."]
+        : []),
+    ],
   });
   return {
     placement: build("placement"),

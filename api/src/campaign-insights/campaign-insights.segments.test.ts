@@ -220,6 +220,30 @@ test("flags deterministic segment outliers only after metric-specific sample thr
   assert.equal(outliers.every((item) => item.limitations.length > 0 && item.proposedAction.description.length > 0), true);
 });
 
+test("withholds segment CPA and ROAS outliers when attribution is not comparable", () => {
+  const current = emptySources();
+  current.placement = [source("placement", [{
+    key: "weak",
+    label: "Weak placement",
+    row: { metrics: { impressions: 5_000, clicks: 100, costMicros: 80_000_000, conversions: 5, conversionsValue: 200 } },
+  }])];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({
+      impressions: 10_000, clicks: 500, costMicros: 100_000_000,
+      conversions: 10, conversionsValue: 800,
+    }),
+    currentSources: current,
+    previousSources: emptySources(),
+    conversionMetricsComparable: false,
+  });
+
+  assert.ok(result.placement.outliers.some((item) => item.metric === "ctr"));
+  assert.ok(result.placement.outliers.some((item) => item.metric === "cpc"));
+  assert.equal(result.placement.outliers.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
+});
+
 test("withholds segment outliers for partial or low-volume breakdowns", () => {
   const partial = emptySources();
   partial.device = [{

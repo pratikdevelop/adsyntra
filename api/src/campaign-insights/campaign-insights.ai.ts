@@ -371,6 +371,10 @@ export function buildCampaignInsightEvidenceCatalog(
       const currentValue = current[metric];
       const previousValue = previous?.[metric] ?? null;
       if (currentValue === null && previousValue === null) continue;
+      if (
+        !analysis.current.period.attributionSetting
+        && ["conversions", "conversionValue", "cpa", "roas"].includes(metric)
+      ) continue;
       add({
         id: prefix + ":" + metric,
         label: label + " · " + METRIC_LABELS[metric],
@@ -637,6 +641,35 @@ function safeEvidenceBackedCopy(
   );
 }
 
+function evidenceMetric(reference: CampaignInsightEvidenceReference): CampaignInsightMetricName | null {
+  const tail = reference.id.split(":").at(-1);
+  if (tail && EVIDENCE_METRICS.includes(tail as CampaignInsightMetricName)) return tail as CampaignInsightMetricName;
+  for (const metric of EVIDENCE_METRICS) {
+    if (new RegExp("-" + metric + "-\\d{4}-\\d{2}-\\d{2}").test(reference.id)) return metric;
+  }
+  return null;
+}
+
+function recommendationEvidenceMatchesCategory(
+  category: CampaignInsightAiRecommendation["category"],
+  evidence: CampaignInsightEvidenceReference[],
+): boolean {
+  const metrics = evidence.map(evidenceMetric).filter((metric): metric is CampaignInsightMetricName => metric !== null);
+  const hasMetric = (...candidates: CampaignInsightMetricName[]) => metrics.some((metric) => candidates.includes(metric));
+  switch (category) {
+    case "audience": return evidence.some((item) => item.id.startsWith("segment:audience:"));
+    case "placement": return evidence.some((item) => item.id.startsWith("segment:placement:"));
+    case "device": return evidence.some((item) => item.id.startsWith("segment:device:"));
+    case "keyword": return evidence.some((item) => item.id.startsWith("segment:keyword:"));
+    case "budget": return evidence.some((item) => item.id === "budget:provider_native");
+    case "creative": return hasMetric("ctr") || evidence.some((item) => item.id.startsWith("entity:ad:") || item.id.startsWith("outlier:"));
+    case "measurement": return hasMetric("conversions", "conversionValue", "cpa", "roas") || evidence.some((item) => item.id.startsWith("finding:") && /measurement|conversion|attribution/i.test(item.label));
+    case "landing_page": return hasMetric("clicks", "linkClicks", "conversions", "conversionValue", "cpa", "roas");
+    case "delivery": return hasMetric("spend", "impressions", "clicks", "linkClicks", "frequency", "ctr", "cpc");
+    case "research": return evidence.length > 0;
+  }
+}
+
 function safeFindingExplanation(
   explanation: string,
   finding: CampaignInsightAnalysis["findings"][number],
@@ -816,6 +849,7 @@ export function validateCampaignInsightNarrative(
         || typeof category !== "string" || !allowedCategories.includes(category)
         || !title || !rationale || !actionSteps || !expectedOutcome || !validationPlan || !prerequisites || !evidence
         || !safeEvidenceBackedCopy(recommendationCopy, evidence, analysis.current.period.currency)
+        || !recommendationEvidenceMatchesCategory(category as CampaignInsightAiRecommendation["category"], evidence)
         || !["high", "medium", "low"].includes(String(priority))
         || !["high", "medium", "low"].includes(String(risk))
         || !["moderate", "low"].includes(String(confidence))
@@ -975,6 +1009,7 @@ export async function generateCampaignInsightNarrative(
       "Do not infer sensitive traits or recommend targeting based on sensitive personal characteristics. Audience data may be used only as aggregate performance context.",
       "For search campaigns, distinguish targeted keywords from actual user search terms. For Meta, do not imply standard keyword-level reporting exists.",
       "Treat missing, partial, low-sample, unsupported or delayed data as a reason to lower confidence or ask for more evidence. AI confidence may only be moderate or low.",
+      "When attribution settings are unresolved or not comparable, do not use conversion counts, conversion value, CPA or ROAS to infer causes or recommend changes. Such metrics must not be cited unless the evidence catalog explicitly provides them.",
       "Return a concise overall assessment, up to eight key drivers, up to six testable hypotheses, up to six research tasks, and up to eight high-value recommendations. Prefer a few strong recommendations over a long checklist.",
       "Keep the executive summary short; the server reconstructs it from deterministic facts.",
       "Return only the requested JSON object.",

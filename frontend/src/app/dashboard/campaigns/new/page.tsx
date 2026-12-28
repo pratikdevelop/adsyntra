@@ -13466,27 +13466,9 @@ function CampaignBuilder({
       return;
     }
     const restored = result.values[fieldPath];
-    if (typeof restored !== "string") {
-      setAiCreativeError("The original field value could not be restored safely.");
+    if (restored === undefined || !applyBuilderPatchFieldValue(fieldPath, provider, restored)) {
+      setAiCreativeError("The original field value could not be restored safely to the current provider form.");
       return;
-    }
-    if (provider === "metaAds") {
-      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(restored);
-      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(restored);
-      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(restored);
-      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(restored);
-    } else {
-      if (fieldPath === "campaign.messaging.headline") {
-        if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(restored);
-        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(restored);
-        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(restored);
-        else if (googleCampaignType === "APP") setGoogleAppHeadlines(restored);
-      } else if (fieldPath === "campaign.messaging.description") {
-        if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(restored);
-        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(restored);
-        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(restored);
-        else if (googleCampaignType === "APP") setGoogleAppDescriptions(restored);
-      }
     }
     builderPatchRevisionsRef.current.set(
       builderPatchScopeKey(provider, campaignType, accountId),
@@ -13502,7 +13484,7 @@ function CampaignBuilder({
     await recordBuilderEvent({
       eventType: "PATCH_UNDONE",
       source: "AI",
-      taskId: "ai-creative.copy",
+      taskId: receipt.taskId,
       suggestionId: copyKey,
       fieldPath,
       changes: receipt.changes.map((change) => ({

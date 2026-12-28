@@ -11,7 +11,8 @@ import {
   websiteEvidenceCacheKey,
   type WebsiteEvidenceCache,
 } from "../ai-campaign-setup/evidence/website-evidence-cache.js";
-import { generateJson, type AiJsonRequest } from "../ai/ai-model.adapter.js";
+import type { AiJsonRequest } from "../ai/ai-model.adapter.js";
+import { executeAiTask } from "../ai/ai-gateway.js";
 import type {
   CampaignTemplatePersonalizationSuggestionsRequest,
   CampaignTemplatePersonalizationSuggestionsResponse,
@@ -151,16 +152,49 @@ export async function suggestCampaignTemplatePersonalization(
     };
   }
 
-  const callModel = options.generateJson ?? generateJson;
-  const parsed = await callModel({
+  const request: AiJsonRequest = {
     system: buildSystemPrompt(),
     user: buildUserPayload(trustedEvidence, request.businessName),
     temperature: 0,
     maxTokens: 1_800,
     timeoutMs: AI_SUGGESTION_TIMEOUT_MS,
-  });
+  };
 
-  const suggestions = validateModelPersonalizationSuggestions(parsed, trustedEvidence);
+  let suggestions: CampaignTemplatePersonalizationSuggestionsResponse["suggestions"];
+  if (options.generateJson) {
+    const parsed = await options.generateJson(request);
+    suggestions = validateModelPersonalizationSuggestions(parsed, trustedEvidence);
+  } else {
+    const taskResult = await executeAiTask({
+      taskId: "campaign-template.personalization",
+      userId: options.ownerUserId ?? "",
+      request: {
+        ...request,
+        userId: options.ownerUserId,
+        feature: "campaign_template_personalization",
+      },
+      validate: (content) => {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(content);
+        } catch {
+          return { valid: false, reason: "The personalization response was not valid JSON." };
+        }
+        try {
+          return {
+            valid: true,
+            value: validateModelPersonalizationSuggestions(parsed, trustedEvidence),
+          };
+        } catch (error) {
+          return {
+            valid: false,
+            reason: error instanceof Error ? error.message : "The personalization response did not match the evidence contract.",
+          };
+        }
+      },
+    });
+    suggestions = taskResult.value;
+  }
   return {
     status: responseStatus(suggestions),
     suggestions,

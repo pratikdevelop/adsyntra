@@ -114,6 +114,9 @@ export interface AiModelRequest {
   requestId?: string;
 }
 
+/** Request shape accepted by generateJson(); kept as a named export for callers that inject it. */
+export type AiJsonRequest = AiModelRequest;
+
 export interface AiModelCompletion {
   content: string;
   finishReason: string | null;
@@ -506,7 +509,7 @@ export async function generateJsonText(request: AiModelRequest): Promise<string>
 }
 
 /** Returns parsed JSON. Parsing success does not mean the content is valid. */
-export async function generateJson(request: AiModelRequest): Promise<unknown> {
+export async function generateJson(request: AiJsonRequest): Promise<unknown> {
   const raw = await generateJsonText(request);
   try {
     return JSON.parse(raw);

@@ -2,6 +2,7 @@ import { campaignAutoFix } from "../utils/campaign-autofix.js";
 import { hasUnsupportedAdvertisingClaims } from "../utils/advertising-claims.js";
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
+import { Types } from "mongoose";
 import { ProviderHttpError } from "../services/provider-api-resilience.js";
 import {
     GoogleAdsLookupError,

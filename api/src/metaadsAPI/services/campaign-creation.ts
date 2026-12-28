@@ -245,12 +245,13 @@ export function isRetryableMetaAdSetFailure(
     // resource. Never infer this when the resource inventory is unavailable.
     return Boolean(existingCampaignId?.trim()) && hasAdSet === false;
   }
-  const knownInitialReferenceError =
-    /\bobjective is not defined\b/i.test(message);
-  return creationStatus === "needs_attention" && (
-    /during ad set:\s*objective is not defined\b/i.test(message) ||
-    knownInitialReferenceError
-  );
+  if (creationStatus !== "needs_attention") return false;
+  if (!/\bobjective is not defined\b/i.test(message)) return false;
+  // The known pre-request ReferenceError is retryable only when it happened
+  // in the Ad Set stage, or when the stored message names no stage at all
+  // (for example a bare "ReferenceError: objective is not defined").
+  const failedStage = /\bduring\s+([a-z][a-z -]*?)\s*:/i.exec(message)?.[1]?.trim().toLowerCase();
+  return failedStage === undefined || failedStage === "ad set";
 }
 
 function toMetaMinorCurrencyUnits(amount: number, currency: string): string {

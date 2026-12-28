@@ -166,4 +166,8 @@ test("does not compare conversion efficiency when currencies or attribution sett
   const result = analyzeCampaignPerformance(current, previous);
   assert.equal(result.recommendations.length, 0);
   assert.equal(result.coverage.complete, false);
+  assert.equal(result.current.metrics.cpa, null);
+  assert.equal(result.current.metrics.roas, null);
+  assert.equal(result.previous.metrics.cpa, null);
+  assert.equal(result.previous.metrics.roas, null);
 });

@@ -2615,7 +2615,7 @@ function CampaignEntry({ search }: { search: string }) {
     ? "AI"
     : start.kind === "restored" ? "TEMPLATE" : "MANUAL";
   const [decisionDraftId, setDecisionDraftId] = useState("");
-  const builderFunnelCompleteRef = useRef(false);
+  const builderFunnelStartedRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -2647,7 +2647,8 @@ function CampaignEntry({ search }: { search: string }) {
   }, [decisionDraftId, decisionDraftType, getToken, isSignedIn]);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || !decisionDraftId) return;
+    if (!isLoaded || !isSignedIn || !decisionDraftId || builderFunnelStartedRef.current) return;
+    builderFunnelStartedRef.current = true;
     recordBuilderEvent({
       eventType: "FUNNEL_STEP_STARTED",
       source: decisionSource,
@@ -10144,7 +10145,6 @@ function CampaignBuilder({
           `Campaign API request failed with status ${response.status}.`,
         );
       }
-      builderFunnelCompleteRef.current = true;
       recordBuilderEvent({
         eventType: "FUNNEL_STEP_COMPLETED",
         source: decisionSource,

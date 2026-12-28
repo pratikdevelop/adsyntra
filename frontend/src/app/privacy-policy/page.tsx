@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const lastUpdated = "2 December 2026";
+const lastUpdated = "28 December 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -201,11 +201,21 @@ export default function PrivacyPolicyPage() {
             operation of AdSyntra, limited to the service they provide.
           </li>
           <li>
-            <strong>AI features:</strong> when you submit text or files to an
-            AI-powered feature, the submitted inputs may be processed by the
-            model provider configured for that feature to generate the result.
-            Do not submit information that you are not authorized to share.
-            Google API data is not used to train general-purpose AI models.
+            <strong>AI features:</strong> depending on the feature, the
+            configured model provider may process the business-profile fields,
+            advertiser-provided campaign brief or instructions, limited public
+            website evidence excerpts, creative brief, template facts or
+            aggregated campaign-performance context needed to generate the
+            requested result. AdSyntra does not intentionally send provider
+            access/refresh tokens, API keys, passwords or raw customer/contact
+            lists to text-AI tasks. A gateway input guard rejects common
+            credential fields, token formats and structured contact-list
+            inputs, but cannot identify every secret pasted into ordinary text.
+            Do not submit passwords, credentials, customer contact lists or
+            information you are not authorized to share. The configured model
+            provider processes submitted inputs under its own applicable
+            privacy, retention and service terms. Google API data is not used
+            to train general-purpose AI models.
           </li>
           <li>
             <strong>Legal and safety reasons:</strong> where disclosure is
@@ -254,6 +264,34 @@ export default function PrivacyPolicyPage() {
           Retention periods can differ by data type and provider. We do not
           promise that revoking a provider token automatically removes every
           previously stored account record or uploaded file.
+        </p>
+        <p>
+          For registered text-AI features, AdSyntra's shared gateway does not
+          store raw prompts or generated response text in its usage ledger or
+          structured outcome logs. The ledger records task and prompt/schema
+          identifiers, a hashed user identifier, request ID, model, request
+          outcome, retry count, latency, token usage and an optional cost
+          estimate. Its in-memory entries have a 30-day expiry cap and may be
+          cleared earlier when the API process restarts. Operational log
+          retention is controlled separately by the hosting/logging platform.
+        </p>
+        <p>
+          Some temporary, owner-scoped caches may hold only extracted public
+          website evidence (not raw HTML) for up to one hour by default, or a
+          validated template-ranking result for up to one minute. These caches
+          are held in process memory and may clear earlier on restart. The
+          gateway itself does not save generated drafts, reports or creative
+          outputs; the product feature that receives an output manages any
+          saved workspace draft, report or asset under the applicable
+          application-record retention rules.
+        </p>
+        <p>
+          Model-provider processing and retention are separate from AdSyntra's
+          application-side caches and telemetry. Provider-side retention,
+          deletion and model-training controls depend on the exact configured
+          provider/model and its applicable terms and settings; AdSyntra does
+          not represent that every provider immediately deletes submitted
+          inputs.
         </p>
       </LegalSection>
 

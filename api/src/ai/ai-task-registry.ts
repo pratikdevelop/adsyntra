@@ -1,0 +1,108 @@
+export type AiTaskId =
+  | "campaign-insights.deep-analysis"
+  | "campaign-setup.blueprint-generation"
+  | "campaign-setup.section-refinement"
+  | "ai-creative.copy"
+  | "campaign-template.ranking"
+  | "campaign-template.personalization";
+
+export interface AiTaskDefinition {
+  id: AiTaskId;
+  promptId: string;
+  promptVersion: string;
+  maxTokens: number;
+  timeoutMs: number;
+  dailyLimitEnvVar: string;
+  dailyLimit: number;
+  allowedOutputFields: readonly string[];
+  repairPolicy: "none" | "one-validation-repair";
+  cacheTtlMs: number;
+}
+
+const TASKS: Record<AiTaskId, AiTaskDefinition> = {
+  "campaign-insights.deep-analysis": {
+    id: "campaign-insights.deep-analysis",
+    promptId: "campaign-insights.deep-analysis",
+    promptVersion: "v1",
+    maxTokens: 2_200,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
+    dailyLimit: 30,
+    allowedOutputFields: ["deepAnalysis", "recommendations"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-setup.blueprint-generation": {
+    id: "campaign-setup.blueprint-generation",
+    promptId: "ai-campaign-setup.blueprint",
+    promptVersion: "v1",
+    maxTokens: 5_500,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",
+    dailyLimit: 10,
+    allowedOutputFields: ["businessProfile", "strategy", "targeting", "messaging", "measurement"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-setup.section-refinement": {
+    id: "campaign-setup.section-refinement",
+    promptId: "ai-campaign-setup.section-refinement",
+    promptVersion: "v1",
+    maxTokens: 1_800,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "AI_CAMPAIGN_REFINEMENT_DAILY_LIMIT",
+    dailyLimit: 40,
+    allowedOutputFields: ["targeting", "messaging"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "ai-creative.copy": {
+    id: "ai-creative.copy",
+    promptId: "ai-creative.copy-generation",
+    promptVersion: "v1",
+    maxTokens: 1_600,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "AI_CREATIVE_COPY_DAILY_LIMIT",
+    dailyLimit: 30,
+    allowedOutputFields: [
+      "headline", "primaryText", "longHeadline", "headlines",
+      "longHeadlines", "descriptions", "primaryTexts", "callToAction",
+    ],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-template.ranking": {
+    id: "campaign-template.ranking",
+    promptId: "campaign-template.ranking",
+    promptVersion: "v1",
+    maxTokens: 700,
+    timeoutMs: 4_500,
+    dailyLimitEnvVar: "AI_TEMPLATE_RANKING_DAILY_LIMIT",
+    dailyLimit: 30,
+    allowedOutputFields: ["ranked"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 60_000,
+  },
+  "campaign-template.personalization": {
+    id: "campaign-template.personalization",
+    promptId: "campaign-template.personalization",
+    promptVersion: "v1",
+    maxTokens: 1_800,
+    timeoutMs: 18_000,
+    dailyLimitEnvVar: "AI_PERSONALIZATION_DAILY_LIMIT",
+    dailyLimit: 30,
+    allowedOutputFields: ["suggestions"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+};
+
+export function getAiTaskDefinition(taskId: AiTaskId): AiTaskDefinition {
+  const definition = TASKS[taskId];
+  if (!definition) throw new Error("Unknown AI task: " + String(taskId));
+  return definition;
+}
+
+export function listAiTaskDefinitions(): AiTaskDefinition[] {
+  return Object.values(TASKS).map((task) => ({ ...task, allowedOutputFields: [...task.allowedOutputFields] }));
+}

@@ -81,3 +81,46 @@ test("missing metrics stay null and zero denominators do not produce misleading 
   assert.equal(zero.cpa, null);
   assert.equal(zero.roas, null);
 });
+
+
+test("Meta conversion normalization recognizes namespaced events but keeps unknown events unavailable", () => {
+  const namespaced = buildCampaignInsightMetrics([
+    {
+      spend: "20", impressions: "1000", clicks: "30",
+      actions: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "2" }],
+      action_values: [{ action_type: "omni_purchase", value: "180" }],
+    },
+  ], "metaAds", null, "OUTCOME_SALES");
+  assert.equal(namespaced.conversions, 2);
+  assert.equal(namespaced.conversionValue, 180);
+
+  const unknown = buildCampaignInsightMetrics([
+    {
+      spend: "20", impressions: "1000", clicks: "30",
+      actions: [{ action_type: "offsite_conversion.fb_pixel_add_payment_info", value: "3" }],
+      action_values: [{ action_type: "offsite_conversion.fb_pixel_add_payment_info", value: "90" }],
+    },
+  ], "metaAds", null, "OUTCOME_SALES");
+  assert.equal(unknown.conversions, null);
+  assert.equal(unknown.conversionValue, null);
+});
+
+test("Meta conversion actions are checked against supported campaign objectives", () => {
+  const salesWithLead = buildCampaignInsightMetrics([
+    { spend: "30", impressions: "1000", clicks: "40", actions: [{ action_type: "lead", value: "4" }], action_values: [{ action_type: "lead", value: "100" }] },
+  ], "metaAds", null, "OUTCOME_SALES");
+  assert.equal(salesWithLead.conversions, null);
+  assert.equal(salesWithLead.conversionValue, null);
+
+  const leadsWithLead = buildCampaignInsightMetrics([
+    { spend: "30", impressions: "1000", clicks: "40", actions: [{ action_type: "offsite_conversion.fb_pixel_lead", value: "4" }], action_values: [{ action_type: "lead", value: "100" }] },
+  ], "metaAds", null, "OUTCOME_LEADS");
+  assert.equal(leadsWithLead.conversions, 4);
+  assert.equal(leadsWithLead.conversionValue, 100);
+
+  const trafficObjective = buildCampaignInsightMetrics([
+    { spend: "30", impressions: "1000", clicks: "40", actions: [{ action_type: "link_click", value: "40" }], action_values: [] },
+  ], "metaAds", null, "OUTCOME_TRAFFIC");
+  assert.equal(trafficObjective.conversions, null);
+  assert.equal(trafficObjective.conversionValue, null);
+});

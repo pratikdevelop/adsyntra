@@ -548,8 +548,16 @@ export async function executeAiTask<T = unknown>(
   }
 }
 
-export function clearAiGatewayStateForTests(): void {
+export function clearAiTaskCacheForTests(): void {
   sharedCache.clear();
+}
+
+export function resetAiProviderCircuitBreakerForTests(): void {
   sharedCircuitBreaker.reset();
+}
+
+export function clearAiGatewayStateForTests(): void {
+  clearAiTaskCacheForTests();
+  resetAiProviderCircuitBreakerForTests();
   aiTaskUsageLedger.clear();
 }

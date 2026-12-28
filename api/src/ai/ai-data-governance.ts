@@ -52,6 +52,13 @@ export class AiInputPolicyViolation extends Error {
   }
 }
 
+export class AiOutputPolicyViolation extends Error {
+  constructor(readonly taskId: AiTaskId, readonly reason: "prohibited_field" | "secret_like_value") {
+    super("The AI response included prohibited credential or personal contact data and was discarded. Please retry or continue manually.");
+    this.name = "AiOutputPolicyViolation";
+  }
+}
+
 function normalizeKey(value: string): string {
   return value.replace(/[^a-z0-9]/gi, "").toLowerCase();
 }
@@ -111,4 +118,15 @@ function inspectValue(value: unknown, taskId: AiTaskId, depth = 0): void {
  */
 export function assertAiTaskInputCompliant(taskId: AiTaskId, userContent: unknown): void {
   inspectValue(userContent, taskId);
+}
+/** Checks model output before it is returned or reused in a repair prompt. */
+export function assertAiTaskOutputCompliant(taskId: AiTaskId, modelOutput: string): void {
+  try {
+    inspectString(modelOutput, taskId);
+  } catch (error) {
+    if (error instanceof AiInputPolicyViolation) {
+      throw new AiOutputPolicyViolation(taskId, error.reason);
+    }
+    throw error;
+  }
 }

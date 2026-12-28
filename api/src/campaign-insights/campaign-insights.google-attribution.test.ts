@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildGoogleCampaignConversionActionQuery,
   buildGoogleConversionActionMetadataQuery,
+  buildGoogleConversionTrackingSettingQuery,
   createGoogleAttributionContextUnavailable,
   resolveGoogleCampaignAttributionContext,
 } from "./campaign-insights.google-attribution.js";
@@ -65,6 +66,14 @@ test("builds a campaign-scoped conversion-action query for the selected period",
   assert.match(query, /segments\.date BETWEEN '2026-12-01' AND '2026-12-07'/);
 });
 
+test("queries the configured Google Ads conversion customer and tracking ownership", () => {
+  const query = buildGoogleConversionTrackingSettingQuery();
+  assert.match(query, /google_ads_conversion_customer/);
+  assert.match(query, /conversion_tracking_status/);
+  assert.match(query, /cross_account_conversion_tracking_id/);
+  assert.match(query, /FROM customer/);
+});
+
 test("builds conversion-action metadata query only from validated action IDs", () => {
   const query = buildGoogleConversionActionMetadataQuery(["123", "456", "123"]);
   assert.match(query, /conversion_action\.attribution_model_settings\.attribution_model/);
@@ -84,6 +93,8 @@ test("resolves current settings only after action rows reconcile with campaign c
     ],
     expectedConversions: 6,
     expectedConversionValue: 650,
+  conversionCustomerId: "1112223333",
+  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(result.status, "current_configuration_resolved");
   assert.equal(result.actionCount, 2);
@@ -98,6 +109,8 @@ test("does not resolve when action totals do not reconcile with the campaign tot
     metadataRows: [actionRow({ id: "123" })],
     expectedConversions: 5,
     expectedConversionValue: 400,
+  conversionCustomerId: "1112223333",
+  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(result.status, "unresolved");
   assert.equal(result.currentSettingsFingerprint, null);
@@ -115,6 +128,8 @@ test("does not resolve when a contributing action has missing or unknown attribu
       metadataRows,
       expectedConversions: 4,
       expectedConversionValue: 400,
+    conversionCustomerId: "1112223333",
+    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
     });
     assert.equal(result.status, "unresolved");
   }
@@ -129,6 +144,8 @@ test("requires a healthy data-driven model and valid call-specific lookback sema
       metadataRows,
       expectedConversions: 4,
       expectedConversionValue: 400,
+    conversionCustomerId: "1112223333",
+    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
     });
     assert.equal(result.status, "unresolved");
   }
@@ -140,6 +157,8 @@ test("accepts a call action when its view-through lookback is unset", () => {
     metadataRows: [actionRow({ id: "123", type: "AD_CALL", viewDays: null })],
     expectedConversions: 4,
     expectedConversionValue: 400,
+  conversionCustomerId: "1112223333",
+  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(result.status, "current_configuration_resolved");
 });
@@ -150,10 +169,40 @@ test("distinguishes confirmed no-conversion activity from missing attribution da
     metadataRows: [],
     expectedConversions: 0,
     expectedConversionValue: 0,
+  conversionCustomerId: "1112223333",
+  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(noActivity.status, "no_conversion_activity");
 
   const unavailable = createGoogleAttributionContextUnavailable("permission denied");
   assert.equal(unavailable.status, "unavailable");
   assert.equal(unavailable.historicalSettingsVerified, false);
+});
+
+
+test("requires action resources to belong to the configured cross-account conversion customer", () => {
+  const result = resolveGoogleCampaignAttributionContext({
+    actionRows: [{
+      segments: { conversionAction: "customers/9998887777/conversionActions/123" },
+      metrics: { conversions: "4", conversionsValue: "400" },
+    }],
+    metadataRows: [actionRow({ id: "123" })],
+    expectedConversions: 4,
+    expectedConversionValue: 400,
+    conversionCustomerId: "1112223333",
+    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_ANOTHER_MANAGER",
+  });
+  assert.equal(result.status, "unresolved");
+});
+
+test("does not resolve attribution when conversion tracking is not enabled", () => {
+  const result = resolveGoogleCampaignAttributionContext({
+    actionRows: [conversionRow("123", 4, 400)],
+    metadataRows: [actionRow({ id: "123" })],
+    expectedConversions: 4,
+    expectedConversionValue: 400,
+    conversionCustomerId: "1112223333",
+    conversionTrackingStatus: "NOT_CONVERSION_TRACKED",
+  });
+  assert.equal(result.status, "unresolved");
 });

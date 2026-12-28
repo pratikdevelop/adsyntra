@@ -438,6 +438,24 @@ async function enforceTaskQuotas(
   usageStore?: AiUsageStore,
   now?: () => Date,
 ): Promise<void> {
+  const preflight = await checkAiTaskQuota(taskId, userId, {
+    ...(usageStore ? { usageStore } : {}),
+    ...(now ? { now } : {}),
+  });
+  if (preflight.global.used >= preflight.global.limit) {
+    throw new AiModelError(
+      "RATE_LIMITED",
+      "You have reached today's shared AI usage limit. Try again tomorrow or continue manually.",
+      { statusCode: 429 },
+    );
+  }
+  if (!preflight.task.allowed) {
+    throw new AiModelError(
+      "RATE_LIMITED",
+      "You have reached today's limit for this AI feature. You can continue manually and try again tomorrow.",
+      { statusCode: 429 },
+    );
+  }
   const global = await consumeDailyAiQuota(userId, {
     scope: "ai-global",
     envVar: "AI_GLOBAL_DAILY_LIMIT",
@@ -609,7 +627,26 @@ export async function executeAiTask<T = unknown>(
     throw error;
   }
 
-  await enforceTaskQuotas(userId, input.taskId, input.usageStore, input.now);
+  try {
+    await enforceTaskQuotas(userId, input.taskId, input.usageStore, input.now);
+  } catch (error) {
+    logTaskOutcome({
+      taskId: input.taskId,
+      promptId: definition.promptId,
+      promptVersion,
+      inputSchemaId: definition.inputSchemaId,
+      outputSchemaId: definition.outputSchemaId,
+      userIdHash,
+      requestId,
+      model,
+      startedAt,
+      attempts: 0,
+      cacheHit: false,
+      outcome: "daily_quota_limited",
+      errorCode: error instanceof AiModelError ? error.code : "QUOTA_CHECK_FAILED",
+    });
+    throw error;
+  }
 
   let attempts = 0;
   let latestError = "The response did not pass the task output validation.";

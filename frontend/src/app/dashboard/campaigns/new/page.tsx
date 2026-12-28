@@ -17042,7 +17042,7 @@ function CampaignBuilder({
                               Languages
                             </Typography>
                             {savedBusinessProfile?.preferredLanguages?.length ? (() => {
-                              const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+                              const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
                               const matched = savedBusinessProfile.preferredLanguages.flatMap((preferred) => {
                                 const matches = googleLanguageOptions.filter((option) =>
                                   normalize(getGoogleLookupLabel(option)) === normalize(preferred),
@@ -17850,14 +17850,14 @@ function CampaignBuilder({
                       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                         <label className={labelClass}>Confirmed Meta locale IDs</label>
                         {savedBusinessProfile?.preferredLanguages?.length ? (() => {
-                          const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+                          const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
                           const matched = savedBusinessProfile.preferredLanguages.flatMap((preferred) => {
                             const matches = metaLocaleOptions.filter((option) =>
                               normalize(getMetaLookupLabel(option)) === normalize(preferred),
                             );
                             return matches.length === 1 ? matches : [];
                           });
-                          const ids = [...new Set(matched.map(getMetaLookupId).filter((id) => /^\\d+$/.test(id)))];
+                          const ids = [...new Set(matched.map(getMetaLookupId).filter((id) => /^\d+$/.test(id)))];
                           return (
                             <Box sx={{ mb: 1 }}>
                               <Typography variant="caption" color="text.secondary" display="block">

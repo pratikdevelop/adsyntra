@@ -1039,6 +1039,7 @@ export default function CampaignTemplatePickerPage() {
 
   const recordTemplateEvent = useCallback((
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+    options: { keepalive?: boolean } = {},
   ) => {
     if (!eventDraftId || !isSignedIn) return;
     void getToken().then((token) => {
@@ -1049,7 +1050,7 @@ export default function CampaignTemplatePickerPage() {
         draftId: eventDraftId,
         draftType: "TEMPLATE_CAMPAIGN",
         idempotencyKey: `template-finder:${eventDraftId}:${event.eventType}:${unique}`,
-      });
+      }, options);
     }).catch(() => undefined);
   }, [eventDraftId, getToken, isSignedIn]);
 
@@ -1726,6 +1727,21 @@ export default function CampaignTemplatePickerPage() {
       trackEvent("template_use_failed", { templateId: item.id, reason: "handoff_storage_unavailable" });
       return;
     }
+
+    recordTemplateEvent({
+      eventType: "FUNNEL_STEP_COMPLETED",
+      source: "TEMPLATE",
+      stepId: "template_selection",
+      stepIndex: 2,
+      correlationId: item.id,
+      outcome: "SUCCEEDED",
+    }, { keepalive: true });
+    recordTemplateEvent({
+      eventType: "DRAFT_HANDED_OFF",
+      source: "TEMPLATE",
+      correlationId: item.id,
+      outcome: "SUCCEEDED",
+    }, { keepalive: true });
 
     try {
       // Keep bulky prefill fields in session storage and navigate with a short URL.

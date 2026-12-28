@@ -54,6 +54,9 @@ test("cache keys are scoped per user and normalise host case, hash and trailing 
     websiteEvidenceCacheKey("u1", "https://Example.com/#top"),
     websiteEvidenceCacheKey("u1", "https://example.com"),
   );
-  assert.notEqual(websiteEvidenceCacheKey("u1", "https://example.com"), websiteEvidenceCacheKey("u2", "https://example.com"));
+  const ownerScopedKey = websiteEvidenceCacheKey("u1", "https://example.com");
+  assert.notEqual(ownerScopedKey, websiteEvidenceCacheKey("u2", "https://example.com"));
   assert.notEqual(websiteEvidenceCacheKey("u1", "https://example.com/a"), websiteEvidenceCacheKey("u1", "https://example.com/b"));
+  assert.match(ownerScopedKey, /^[a-f0-9]{64}$/);
+  assert.equal(ownerScopedKey.includes("u1"), false);
 });

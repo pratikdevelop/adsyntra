@@ -312,6 +312,15 @@ function validPrimitiveForField(
     const parsed = new Date(value + "T00:00:00.000Z");
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   }
+  if (fieldPath === "campaign.websiteUrl") {
+    if (typeof value !== "string" || value.trim().length > 2_000) return false;
+    try {
+      const parsed = new URL(value);
+      return ["http:", "https:"].includes(parsed.protocol);
+    } catch {
+      return false;
+    }
+  }
   if (typeof value !== "string") return false;
   if (fieldPath === "campaign.name") return value.trim().length > 0 && value.length <= 120;
   if (fieldPath === "campaign.messaging.primaryText") return value.length <= 5_000;
@@ -458,8 +467,14 @@ export function previewCampaignBuilderPatch(
     });
   }
 
-  const startDate = proposal.changes.find((change) => change.fieldPath === "campaign.startDate")?.afterValue;
-  const endDate = proposal.changes.find((change) => change.fieldPath === "campaign.endDate")?.afterValue;
+  const proposedStartDate = proposal.changes.find((change) => change.fieldPath === "campaign.startDate")?.afterValue;
+  const proposedEndDate = proposal.changes.find((change) => change.fieldPath === "campaign.endDate")?.afterValue;
+  const startDate = typeof proposedStartDate === "string"
+    ? proposedStartDate
+    : context.currentValues["campaign.startDate"];
+  const endDate = typeof proposedEndDate === "string"
+    ? proposedEndDate
+    : context.currentValues["campaign.endDate"];
   if (typeof startDate === "string" && typeof endDate === "string" && startDate > endDate) {
     blockers.push("The proposed campaign end date cannot be earlier than its start date.");
   }

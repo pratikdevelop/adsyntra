@@ -6,6 +6,7 @@ import {
 } from "./ai-model.adapter.js";
 import {
   AiProviderCircuitBreaker,
+  AiTaskBurstLimiter,
   InMemoryAiTaskCache,
   aiTaskUsageLedger,
   checkAiTaskQuota,
@@ -249,6 +250,54 @@ test("cache entries are bounded, model/task/schema/user scoped and cache hits do
   assert.equal(otherUser.cacheHit, false);
   assert.equal(calls, 2);
   assert.ok(cacheStore.size <= 2);
+});
+
+test("central burst limits are per user and per task, with a clear retry window", () => {
+  let nowMs = 1_000;
+  const limiter = new AiTaskBurstLimiter(10, () => nowMs);
+  const first = limiter.consume("burst-user-a", "campaign-template.ranking", 2, 60_000);
+  const second = limiter.consume("burst-user-a", "campaign-template.ranking", 2, 60_000);
+  const blocked = limiter.consume("burst-user-a", "campaign-template.ranking", 2, 60_000);
+  const otherUser = limiter.consume("burst-user-b", "campaign-template.ranking", 2, 60_000);
+  const otherTask = limiter.consume("burst-user-a", "campaign-insights.deep-analysis", 2, 60_000);
+
+  assert.equal(first.allowed, true);
+  assert.equal(second.allowed, true);
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.retryAfterSeconds, 60);
+  assert.equal(otherUser.allowed, true);
+  assert.equal(otherTask.allowed, true);
+
+  nowMs += 60_000;
+  assert.equal(limiter.consume("burst-user-a", "campaign-template.ranking", 2, 60_000).allowed, true);
+});
+
+test("gateway burst rejection does not consume another daily quota unit", async () => {
+  const usageStore = new InMemoryAiUsageStore();
+  const burstLimiter = new AiTaskBurstLimiter();
+  const now = () => new Date("2026-12-28T10:00:00.000Z");
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return completion(JSON.stringify({ ranked: [] }));
+  };
+  const run = (suffix: string) => executeAiTask({
+    ...rankingRequest("burst-gateway-user", suffix),
+    usageStore,
+    now,
+    burstLimiter,
+    transport,
+  });
+
+  await run("first");
+  await assert.rejects(
+    run("second"),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 429,
+  );
+  const usage = await checkAiTaskQuota("campaign-template.ranking", "burst-gateway-user", { usageStore, now });
+  assert.equal(calls, 1);
+  assert.equal(usage.global.used, 1);
+  assert.equal(usage.task.used, 1);
 });
 
 test("an open provider circuit breaker rejects before charging another quota unit", async () => {

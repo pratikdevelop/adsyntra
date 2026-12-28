@@ -543,7 +543,10 @@ export async function executeAiTask<T = unknown>(
   const cacheTtlMs = Math.max(1, Math.min(input.cache?.ttlMs ?? definition.cacheTtlMs, definition.cacheTtlMs || 1));
 
   try {
-    assertAiTaskInputCompliant(input.taskId, input.request.user);
+    assertAiTaskInputCompliant(input.taskId, {
+      system: input.request.system,
+      user: input.request.user,
+    });
   } catch (error) {
     if (error instanceof AiInputPolicyViolation) {
       logTaskOutcome({

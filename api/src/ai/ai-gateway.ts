@@ -257,12 +257,13 @@ function validateJson<T = unknown>(content: string): AiTaskValidation<T> {
 function makeCacheKey(
   input: { userId: string; taskId: AiTaskId; cache?: { key: string } },
   promptVersion: string,
+  outputSchemaId: string,
   model: string,
 ): string | null {
   if (!input.cache?.key?.trim()) return null;
   const userHash = hashUserId(input.userId);
   return createHash("sha256")
-    .update([userHash, input.taskId, promptVersion, model, input.cache.key].join("|"))
+    .update([userHash, input.taskId, promptVersion, outputSchemaId, model, input.cache.key].join("|"))
     .digest("hex");
 }
 
@@ -417,14 +418,36 @@ export async function executeAiTask<T = unknown>(
     throw new AiModelError("TIMEOUT", "The requested timeout exceeds the registered AI task contract.", { statusCode: 400 });
   }
 
-  const validator = input.validate ?? validateJson<T>;
+  const customValidator = input.validate ?? validateJson<T>;
+  const validator = (content: string): AiTaskValidation<T> => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return { valid: false, reason: "The response was not valid JSON." };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { valid: false, reason: "The response must be a JSON object." };
+    }
+    const allowed = new Set(definition.allowedOutputFields);
+    const unexpected = Object.keys(parsed as Record<string, unknown>).filter((key) => !allowed.has(key));
+    if (unexpected.length) {
+      return {
+        valid: false,
+        reason: "The response included fields outside the registered task contract: " + unexpected.slice(0, 5).join(", "),
+      };
+    }
+    return customValidator(content);
+  };
   const cacheStore = input.cacheStore ?? sharedCache;
   const startedAt = Date.now();
   const userIdHash = hashUserId(userId);
   const requestId = input.request.requestId?.trim() || randomUUID();
   const model = getAiTextModel();
   const promptVersion = input.request.promptVersion ?? definition.promptVersion;
-  const cacheKey = definition.cacheTtlMs > 0 ? makeCacheKey(input, promptVersion, model) : null;
+  const cacheKey = definition.cacheTtlMs > 0
+    ? makeCacheKey(input, promptVersion, definition.outputSchemaId, model)
+    : null;
   const cacheTtlMs = Math.max(1, Math.min(input.cache?.ttlMs ?? definition.cacheTtlMs, definition.cacheTtlMs || 1));
 
   if (cacheKey) {

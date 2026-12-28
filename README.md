@@ -350,7 +350,7 @@ Optional cost estimation uses `AI_INPUT_COST_PER_MILLION_TOKENS_USD` and `AI_OUT
 
 > **Deployment limitation:** gateway quotas, burst windows, ranking cache, circuit breaker and the usage ledger currently use in-process memory. They are bounded and suitable only for a single API instance; a multi-instance deployment needs a shared atomic quota/cache/telemetry store. Restarting the API clears these in-memory records. This shared-store adapter remains open work; do not treat current limits as globally consistent across multiple instances.
 
-AI calls have bounded timeouts and deterministic/manual fallbacks. A failed or timed-out AI call must never block the manual or template workflow. Image and video generation remain provider-specific media-generation paths outside the shared text-AI task registry.
+AI calls have bounded timeouts and deterministic/manual fallbacks. A failed or timed-out AI call must never block the manual or template workflow. Image and video generation remain provider-specific media-generation paths outside the shared text-AI task registry. See [AI data governance and retention](docs/ai-data-governance.md) for task input categories, prohibited data, evidence provenance, cache/telemetry retention and deployment limitations.
 
 ### Optional and diagnostic
 

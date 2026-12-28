@@ -207,6 +207,7 @@ function settingsFingerprint(actions: GoogleConversionActionAttribution[]): stri
   return JSON.stringify(actions
     .map((action) => ({
       id: action.id,
+      status: action.status,
       type: action.type,
       category: action.category,
       origin: action.origin,

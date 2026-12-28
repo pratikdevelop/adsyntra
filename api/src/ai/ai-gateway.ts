@@ -9,6 +9,7 @@ import {
   type AiModelTransport,
 } from "./ai-model.adapter.js";
 import { getAiTaskDefinition, type AiTaskId } from "./ai-task-registry.js";
+import { assertAiTaskInputCompliant, AiInputPolicyViolation } from "./ai-data-governance.js";
 import {
   checkDailyAiQuota,
   consumeDailyAiQuota,
@@ -540,6 +541,34 @@ export async function executeAiTask<T = unknown>(
     ? makeCacheKey(input, promptVersion, definition.outputSchemaId, model)
     : null;
   const cacheTtlMs = Math.max(1, Math.min(input.cache?.ttlMs ?? definition.cacheTtlMs, definition.cacheTtlMs || 1));
+
+  try {
+    assertAiTaskInputCompliant(input.taskId, input.request.user);
+  } catch (error) {
+    if (error instanceof AiInputPolicyViolation) {
+      logTaskOutcome({
+        taskId: input.taskId,
+        promptId: definition.promptId,
+        promptVersion,
+        inputSchemaId: definition.inputSchemaId,
+        outputSchemaId: definition.outputSchemaId,
+        userIdHash,
+        requestId,
+        model,
+        startedAt,
+        attempts: 0,
+        cacheHit: false,
+        outcome: "input_policy_blocked",
+        errorCode: "INPUT_POLICY_BLOCKED",
+      });
+      throw new AiModelError(
+        "PROVIDER_ERROR",
+        error.message,
+        { statusCode: 400, cause: error },
+      );
+    }
+    throw error;
+  }
 
   if (cacheKey) {
     const cached = cacheStore.get(cacheKey);

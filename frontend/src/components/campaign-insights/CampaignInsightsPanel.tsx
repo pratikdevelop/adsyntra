@@ -485,8 +485,7 @@ function createCampaignInsightsDemoReport(
     keyword: [],
   };
 
-  // The demo report starts without prewritten conclusions. PRA-17 creates
-  // findings and recommendations from these metrics when analysis is requested.
+  // The demo report starts without prewritten conclusions; analysis builds findings from the sample metrics.
   const findings: Finding[] = [];
   const recommendations: Recommendation[] = [];
 
@@ -535,7 +534,7 @@ function createCampaignInsightsDemoReport(
       status: "withheld",
       range: null,
       advisoryOnly: true,
-      reason: "Demo reports never generate a live budget amount. Real budget guidance requires verified account history and provider-native budget evidence.",
+      reason: "A live budget recommendation requires verified advertising-account history and provider-native evidence.",
     },
   };
 }

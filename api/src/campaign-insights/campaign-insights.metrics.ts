@@ -2,8 +2,20 @@ import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign
 
 type JsonRecord = Record<string, unknown>;
 
-const META_CONVERSION_ACTION = /(^|[._])(purchase|lead(?:_grouped)?|complete_registration|contact|submit_application|subscribe|schedule|start_trial)([._]|$)/i;
-const META_POTENTIAL_CONVERSION_ACTION = /(^|[._])(conversion|purchase|lead|complete_registration|contact|submit_application|subscribe|schedule|start_trial|trial|add_to_cart|initiate_checkout|donate|custom)([._]|$)/i;
+const META_CONVERSION_ACTIONS = new Set([
+  "purchase", "omni_purchase", "lead", "lead_grouped", "complete_registration",
+  "contact", "submit_application", "subscribe", "schedule", "start_trial",
+]);
+const META_NON_CONVERSION_ACTIONS = new Set([
+  "link_click", "outbound_click", "landing_page_view", "page_view",
+  "view_content", "post_engagement", "post_reaction", "comment", "like",
+  "video_view", "thruplay", "onsite_conversion.messaging_conversation_started_7d",
+]);
+const META_OBJECTIVE_ACTIONS: Record<string, Set<string>> = {
+  OUTCOME_SALES: new Set(["purchase", "omni_purchase"]),
+  OUTCOME_LEADS: new Set(["lead", "lead_grouped", "complete_registration", "contact", "submit_application", "schedule"]),
+  OUTCOME_APP_PROMOTION: new Set(["purchase", "omni_purchase", "complete_registration", "start_trial"]),
+};
 
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -36,21 +48,53 @@ function ratio(numerator: number | null, denominator: number | null, multiplier 
   return Math.round((numerator / denominator * multiplier) * 100) / 100;
 }
 
-function sumMetaActions(rows: JsonRecord[], key: string): number | null {
+function normalizeMetaActionType(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim().toLowerCase();
+  if (META_CONVERSION_ACTIONS.has(raw) || META_NON_CONVERSION_ACTIONS.has(raw)) return raw;
+  // Meta prefixes pixel/app/website events with source namespaces. Only accept
+  // a terminal event token when it is in our explicit supported action set.
+  const tokens = raw.split(/[._]/).filter(Boolean);
+  const terminal = tokens[tokens.length - 1];
+  if (terminal && META_CONVERSION_ACTIONS.has(terminal)) return terminal;
+  if (terminal && META_NON_CONVERSION_ACTIONS.has(terminal)) return terminal;
+  return null;
+}
+
+function sumMetaActions(rows: JsonRecord[], key: string, objective?: string | null): number | null {
   if (!rows.length) return null;
   let fieldPresent = false;
   let recognizedAction = false;
   let unknownValue = false;
-  let unknownConversionAction = false;
+  let unknownAction = false;
   let total = 0;
+  const normalizedObjective = objective?.trim().toUpperCase() ?? "";
+  const objectiveActions = normalizedObjective ? META_OBJECTIVE_ACTIONS[normalizedObjective] : undefined;
+
+  // Objectives whose optimization outcome is not a conversion do not provide
+  // a defensible generic CPA/ROAS conversion denominator.
+  if (normalizedObjective && !objectiveActions && /^(OUTCOME_AWARENESS|OUTCOME_ENGAGEMENT|OUTCOME_TRAFFIC|BRAND_AWARENESS|LINK_CLICKS|POST_ENGAGEMENT)$/.test(normalizedObjective)) {
+    return null;
+  }
+
   for (const row of rows) {
     if (!Array.isArray(row[key])) continue;
     fieldPresent = true;
     for (const item of row[key] as unknown[]) {
       const action = asRecord(item);
-      const type = typeof action.action_type === "string" ? action.action_type : "";
-      if (!META_CONVERSION_ACTION.test(type)) {
-        if (META_POTENTIAL_CONVERSION_ACTION.test(type)) unknownConversionAction = true;
+      const normalized = normalizeMetaActionType(action.action_type);
+      if (!normalized) {
+        unknownAction = true;
+        continue;
+      }
+      if (META_NON_CONVERSION_ACTIONS.has(normalized)) continue;
+      if (!META_CONVERSION_ACTIONS.has(normalized)) {
+        unknownAction = true;
+        continue;
+      }
+      if (objectiveActions && !objectiveActions.has(normalized)) {
+        // A recognized but objective-mismatched event is not evidence of zero.
+        unknownAction = true;
         continue;
       }
       recognizedAction = true;
@@ -59,10 +103,8 @@ function sumMetaActions(rows: JsonRecord[], key: string): number | null {
       else total += value;
     }
   }
-  if (!fieldPresent) return null;
-  if (unknownConversionAction) return null;
-  if (!recognizedAction) return 0;
-  return unknownValue ? null : total;
+  if (!fieldPresent || unknownAction || unknownValue) return null;
+  return recognizedAction ? total : 0;
 }
 
 /** Normalize provider campaign rows without treating unavailable values as zero. */
@@ -70,6 +112,7 @@ export function buildCampaignInsightMetrics(
   rows: JsonRecord[],
   provider: CampaignInsightProvider,
   aggregate: JsonRecord | null = null,
+  objective: string | null = null,
 ): CampaignInsightMetrics {
   if (!rows.length) {
     return {
@@ -113,8 +156,8 @@ export function buildCampaignInsightMetrics(
     frequency = numberOrNull(aggregate?.frequency);
     clicks = sumField(rows, "clicks");
     linkClicks = sumField(rows, "inline_link_clicks");
-    conversions = sumMetaActions(rows, "actions");
-    conversionValue = sumMetaActions(rows, "action_values");
+    conversions = sumMetaActions(rows, "actions", objective);
+    conversionValue = sumMetaActions(rows, "action_values", objective);
   }
 
   return {

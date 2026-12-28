@@ -155,7 +155,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseGroqApiKeys(value: string | undefined): string[] {
   if (!value) return [];
-  return [...new Set(value.split(/[,;\\r\\n]+/).map((key) => key.trim()).filter(Boolean))];
+  return [...new Set(value.split(/[,;\r\n]+/).map((key) => key.trim()).filter(Boolean))];
 }
 
 export function getGroqApiKeys(): string[] {
@@ -180,7 +180,7 @@ export function isGroqApiKeyFallbackEligible(error: unknown): boolean {
   if (["insufficient_quota", "billing_hard_limit_reached", "credits_exhausted"].includes(code)) return true;
   if ([401, 402, 403, 429].includes(status ?? 0)) return true;
   if ([400, 413].includes(status ?? 0)
-    && /(?:tokens? per minute|\\btpm\\b|rate.?limit|quota|credit balance|insufficient credits|billing limit)/i.test(message)) return true;
+    && /(?:tokens? per minute|\btpm\b|rate.?limit|quota|credit balance|insufficient credits|billing limit)/i.test(message)) return true;
   return /insufficient_quota|billing hard limit|credits? (?:are )?(?:exhausted|depleted)|payment required/i.test(message);
 }
 

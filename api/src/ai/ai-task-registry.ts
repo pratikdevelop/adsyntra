@@ -49,7 +49,11 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 30_000,
     dailyLimitEnvVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",
     dailyLimit: 10,
-    allowedOutputFields: ["businessProfile", "strategy", "targeting", "messaging", "measurement"],
+    allowedOutputFields: [
+      "schemaVersion", "status", "businessProfile", "research", "strategy",
+      "targeting", "messaging", "campaignDefaults", "providerRecommendations",
+      "review", "planningForecast",
+    ],
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 0,
   },

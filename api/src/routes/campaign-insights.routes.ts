@@ -131,7 +131,7 @@ async function fetchGoogleRows(
     let pages = 0;
     do {
       const response = await fetch(
-        "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + customerId + "/googleAds:search",
+        "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
         {
           method: "POST",
           headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
@@ -559,7 +559,7 @@ async function fetchGoogleInsightQuery(
   let pages = 0;
   do {
     const response = await fetch(
-      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + customerId + "/googleAds:search",
       {
         method: "POST",
         headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },

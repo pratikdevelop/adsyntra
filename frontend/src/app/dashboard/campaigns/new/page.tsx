@@ -17126,16 +17126,10 @@ function CampaignBuilder({
                                   </Typography>
                                   {unique.length > 0 && (
                                     <Button size="small" variant="outlined" sx={{ mt: 0.75 }}
-                                      onClick={() => {
-                                        setGoogleLanguageResources((current) => [...new Map(
-                                          [...current, ...unique].map((option) => [
-                                            getGoogleLookupResourceName(option, "languageConstants") || getGoogleLookupLabel(option),
-                                            option,
-                                          ]),
-                                        ).values()]);
-                                        markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.languages");
-                                        clearPreview();
-                                      }}>
+                                      onClick={() => prepareProfileLanguagePatch(
+                                        "googleAds",
+                                        unique.map((option) => getGoogleLookupResourceName(option, "languageConstants")).filter(Boolean),
+                                      )}>
                                       Add {unique.length} matched profile language{unique.length === 1 ? "" : "s"}
                                     </Button>
                                   )}
@@ -17931,11 +17925,7 @@ function CampaignBuilder({
                               </Typography>
                               {ids.length > 0 && (
                                 <Button size="small" variant="outlined" sx={{ mt: 0.75 }}
-                                  onClick={() => {
-                                    setMetaLocaleResourceIds((current) => appendUniqueValues(current, ids));
-                                    markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.languages");
-                                    clearPreview();
-                                  }}>
+                                  onClick={() => prepareProfileLanguagePatch("metaAds", ids)}>
                                   Add {ids.length} matched profile language{ids.length === 1 ? "" : "s"}
                                 </Button>
                               )}

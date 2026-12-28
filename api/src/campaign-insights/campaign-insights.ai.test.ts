@@ -167,6 +167,29 @@ test("AI narrative validator rejects invented, missing, duplicate or unbounded f
 
 
 
+
+test("compact AI narrative keeps every required response section valid", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "CTR declined in the selected reporting period.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "The measured CTR is lower than the comparison period.",
+      uncertainty: "The available metrics do not prove its cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected period shows a measured CTR decline.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.keyDrivers.length, 0);
+  assert.equal(result.recommendations.length, 0);
+});
+
 test("AI request context downsamples daily trends and stays within a conservative payload budget", () => {
   const trend = Array.from({ length: 31 }, (_, index) => ({
     date: new Date(Date.UTC(2026, 11, index + 1)).toISOString().slice(0, 10),

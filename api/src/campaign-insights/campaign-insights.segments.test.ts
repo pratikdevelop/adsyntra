@@ -242,6 +242,11 @@ test("withholds segment CPA and ROAS outliers when attribution is not comparable
   assert.ok(result.placement.outliers.some((item) => item.metric === "ctr"));
   assert.ok(result.placement.outliers.some((item) => item.metric === "cpc"));
   assert.equal(result.placement.outliers.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
+  assert.equal(result.placement.rows[0]?.metrics.cpa, null);
+  assert.equal(result.placement.rows[0]?.metrics.roas, null);
+  assert.equal(result.placement.rows[0]?.previousMetrics.cpa, null);
+  assert.equal(result.placement.rows[0]?.previousMetrics.roas, null);
+  assert.notEqual(result.placement.rankingMetric, "roas");
 });
 
 test("withholds segment outliers for partial or low-volume breakdowns", () => {

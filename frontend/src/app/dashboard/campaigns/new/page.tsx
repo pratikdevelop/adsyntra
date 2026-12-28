@@ -3830,11 +3830,19 @@ function CampaignBuilder({
         campaignPersonalization?.offer ? "Offer: " + campaignPersonalization.offer : "",
         campaignPersonalization?.locationOverride ? "Campaign location: " + campaignPersonalization.locationOverride : "",
         savedBusinessProfile?.brandName ? "Brand name: " + savedBusinessProfile.brandName : "",
+        savedBusinessProfile?.industry?.label ? "Saved business industry: " + savedBusinessProfile.industry.label : "",
+        savedBusinessProfile?.businessModel ? "Saved business model: " + savedBusinessProfile.businessModel : "",
+        savedBusinessProfile?.description ? "Saved business description: " + savedBusinessProfile.description : "",
+        savedBusinessProfile?.websiteUrl ? "Business website: " + savedBusinessProfile.websiteUrl : "",
+        savedBusinessProfile?.landingPageUrl ? "Saved landing page: " + savedBusinessProfile.landingPageUrl : "",
         savedBusinessProfile?.marketingContext?.productOrService ? "Saved product or service: " + savedBusinessProfile.marketingContext.productOrService : "",
         savedBusinessProfile?.marketingContext?.targetCustomer ? "Saved target customer: " + savedBusinessProfile.marketingContext.targetCustomer : "",
         savedBusinessProfile?.marketingContext?.differentiator ? "Saved differentiator: " + savedBusinessProfile.marketingContext.differentiator : "",
         savedBusinessProfile?.marketingContext?.workflow ? "Business workflow: " + savedBusinessProfile.marketingContext.workflow : "",
-        savedBusinessProfile?.productPriceRange ? "Product price range: " + savedBusinessProfile.productPriceRange : "",
+        savedBusinessProfile?.productPriceRange ? "Product price range (reference only; do not invent or change pricing claims): " + savedBusinessProfile.productPriceRange : "",
+        savedBusinessProfile?.preferredLanguages?.length ? "Advertiser-preferred languages (context only): " + savedBusinessProfile.preferredLanguages.join(", ") : "",
+        savedBusinessProfile?.targetLocations?.length ? "Advertiser-provided target-location preferences (context only; not applied as targeting): " + savedBusinessProfile.targetLocations.join(", ") : "",
+        savedBusinessProfile?.competitorWebsites?.length ? "Competitor websites for research context only: " + savedBusinessProfile.competitorWebsites.join(", ") : "",
 
       ].filter(Boolean).join("\n").slice(0, 2_000);
       const campaignContext = [
@@ -15286,7 +15294,11 @@ function CampaignBuilder({
                 {savedBusinessProfile.brandName && <span>· Brand: {savedBusinessProfile.brandName}</span>}
                 {savedBusinessProfile.marketingContext?.differentiator && <span>· Differentiator: {savedBusinessProfile.marketingContext.differentiator}</span>}
                 {savedBusinessProfile.marketingContext?.workflow && <span>· Workflow: {savedBusinessProfile.marketingContext.workflow}</span>}
-                {savedBusinessProfile.serviceAreas?.length ? <span>· Service areas: {savedBusinessProfile.serviceAreas.join(", ")}</span> : null}
+                {savedBusinessProfile.landingPageUrl && <span>· Landing page: {savedBusinessProfile.landingPageUrl}</span>}
+                {savedBusinessProfile.productPriceRange && <span>· Price range (reference): {savedBusinessProfile.productPriceRange}</span>}
+                {typeof savedBusinessProfile.monthlyAdBudget === "number" && <span>· Monthly budget (reference): {savedBusinessProfile.currency || ""} {savedBusinessProfile.monthlyAdBudget.toLocaleString()}</span>}
+                {savedBusinessProfile.competitorWebsites?.length ? <span>· Competitors for research: {savedBusinessProfile.competitorWebsites.join(", ")}</span> : null}
+                {savedBusinessProfile.serviceAreas?.length ? <span>· Service areas (business context): {savedBusinessProfile.serviceAreas.join(", ")}</span> : null}
                 {savedBusinessProfile.preferredLanguages?.length ? <span>· Preferred languages: {savedBusinessProfile.preferredLanguages.join(", ")}</span> : null}
                 {savedBusinessProfile.targetLocations?.length ? <span>· Saved target preferences: {savedBusinessProfile.targetLocations.join(", ")}</span> : null}
 

@@ -2331,7 +2331,7 @@ function TemplateTargetingSuggestionsEditor({
           <div className="rounded-md border border-slate-200 bg-white p-2.5">
             <label className="block text-xs font-semibold text-slate-700">
               Location suggestions · {sourceLabel}
-              <textarea rows={3} value={draft.location.values.join("\\n")}
+              <textarea rows={3} value={draft.location.values.join("\n")}
                 onChange={(event) => updateLocations(event.target.value)}
                 placeholder="Add locations or service areas supplied by the advertiser"
                 className="mt-1 w-full rounded-md border border-slate-200 p-2 text-xs font-normal text-slate-800" />
@@ -2367,7 +2367,7 @@ function TemplateTargetingSuggestionsEditor({
       <div className="rounded-md border border-slate-200 bg-white p-2.5">
         <label className="block text-xs font-semibold text-slate-700">
           Platform placement suggestions
-          <textarea rows={2} value={draft.placements.join("\\n")}
+          <textarea rows={2} value={draft.placements.join("\n")}
             onChange={(event) => onChange({
               ...draft,
               placements: event.target.value.split("\\n").map((item) => item.trim()).filter(Boolean),
@@ -3764,7 +3764,7 @@ function CampaignBuilder({
   ].filter(([, value]) => Boolean(value));
   const googleAiLocationSuggestionValues = [...new Set(
     prefill.googleLocationSuggestions
-      .split(/[\\r\\n,]+/)
+      .split(/[\r\n,]+/)
       .map((value) => value.trim())
       .filter(Boolean),
   )];
@@ -5337,8 +5337,10 @@ function CampaignBuilder({
     await searchGoogleLocations();
   };
   const updateGoogleLocationSelection = (resourceName: string, checked: boolean) => {
-    if (googleLocationTargetMode === "INCLUDE") {
+    if (googleLocationTargetMode === "INCLUDE" || checked) {
       markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.locations");
+    }
+    if (googleLocationTargetMode === "INCLUDE") {
       setGoogleGeoTargetResources((current) =>
         toggleGoogleResourceName(current, resourceName, checked),
       );
@@ -7446,7 +7448,7 @@ function CampaignBuilder({
       return;
     }
     const customerId = normalizeGoogleCustomerId(connections.googleAds.selectedAccountId || "");
-    if (!/^\\d+$/.test(customerId) || !selectedPlatforms.includes("googleAds")) {
+    if (!/^\d+$/.test(customerId) || !selectedPlatforms.includes("googleAds")) {
       setAiGoogleLocationError("Connect Google Ads and select the account that will own this campaign before matching AI locations.");
       return;
     }
@@ -7491,7 +7493,7 @@ function CampaignBuilder({
     const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
     const fieldPath: CampaignBuilderPatchFieldPath = "campaign.locations";
     const verifiedResources = [...new Set(resourceNames.filter((resourceName) =>
-      /^geoTargetConstants\\/\\d+$/.test(resourceName)
+      /^geoTargetConstants\/\d+$/.test(resourceName)
       && aiGoogleLocationOptions.some((option) =>
         getGoogleLookupResourceName(option, "geoTargetConstants") === resourceName,
       ),
@@ -13211,7 +13213,7 @@ function CampaignBuilder({
     if (fieldPath === "campaign.locations") {
       if (provider !== "googleAds") return null;
       const includedResources = [...new Set(googleGeoTargetResources
-        .split(/[\\n,]+/)
+        .split(/[\n,]+/)
         .map((resourceName) => resourceName.trim())
         .filter(Boolean))];
       return includedResources.length ? {
@@ -13448,9 +13450,9 @@ function CampaignBuilder({
       if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.values)) return false;
       const resources = value.values;
       if (!resources.length || !resources.every((item) =>
-        typeof item === "string" && /^geoTargetConstants\\/\\d+$/.test(item),
+        typeof item === "string" && /^geoTargetConstants\/\d+$/.test(item),
       )) return false;
-      setGoogleGeoTargetResources([...new Set(resources as string[])].join("\\n"));
+      setGoogleGeoTargetResources([...new Set(resources as string[])].join("\n"));
       return true;
     }
     if (fieldPath === "campaign.languages") {

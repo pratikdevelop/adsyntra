@@ -2654,11 +2654,20 @@ function CampaignEntry({ search }: { search: string }) {
       const token = await getToken();
       if (!token) return false;
       const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+      const semanticKey = event.eventType === "DRAFT_CREATED"
+        ? "initial"
+        : event.eventType.startsWith("FUNNEL_STEP_")
+          ? `${event.eventType}:${event.stepId ?? "step"}`
+          : event.eventType.startsWith("SUGGESTION_")
+            ? `${event.eventType}:${event.suggestionId ?? "suggestion"}`
+            : event.correlationId
+              ? `${event.eventType}:${event.correlationId}`
+              : unique;
       return await recordAiDecisionEvent(token, {
         ...event,
         draftId: decisionDraftId,
         draftType: decisionDraftType,
-        idempotencyKey: `campaign-builder:${decisionDraftId}:${event.eventType}:${unique}`,
+        idempotencyKey: `campaign-builder:${decisionDraftId}:${semanticKey}`,
       }, options);
     } catch {
       return false;

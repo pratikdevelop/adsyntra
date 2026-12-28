@@ -99,6 +99,15 @@ test("previews only fields allowed by the AI task and current capability registr
   assert.equal(result.warnings.length, 0);
 });
 
+test("blocks a patch when every proposed field already matches the current value", () => {
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 40 },
+  ]), context());
+
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.blockers.join(" "), /already match/);
+});
+
 test("partial capability features remain explicitly warned before user approval", () => {
   const draft = context();
   const result = previewCampaignBuilderPatch(proposal([

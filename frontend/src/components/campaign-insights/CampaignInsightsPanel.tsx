@@ -10,6 +10,7 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Collapse,
   Divider,
   MenuItem,
   Stack,
@@ -19,8 +20,10 @@ import {
   Typography,
 } from "@mui/material";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import { buildInsightsSummary, pickTopActions, type SummaryMetricKey, type SummaryVerdict } from "./campaign-insights-summary";
 
 type ProviderKey = "googleAds" | "metaAds";
 type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMonth" | "lastMonth" | "custom";
@@ -266,6 +269,14 @@ interface Props {
   campaignName: string;
   backendUrl: string;
 }
+
+const SUMMARY_SEVERITY: Record<SummaryVerdict, "error" | "warning" | "success" | "info"> = {
+  attention: "error",
+  watch: "warning",
+  no_major_changes: "success",
+  limited_data: "info",
+  no_delivery: "warning",
+};
 
 const RANGE_OPTIONS: Array<{ value: RangeKey; label: string }> = [
   { value: "today", label: "Today" },
@@ -747,6 +758,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
+  const [showDataDetails, setShowDataDetails] = useState(false);
   const [demoScenario, setDemoScenario] = useState<DemoScenario>("performance");
   const requestSequence = useRef(0);
 
@@ -892,6 +904,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       ? ["provider-native-budget-guidance"]
       : []),
   ]).size;
+  const summary = report
+    ? buildInsightsSummary({
+        currentMetrics: report.current.metrics,
+        findings: report.findings,
+        coverageComplete: report.coverage.complete,
+        currentPartial: report.current.partial,
+      })
+    : null;
+  const topActions = pickTopActions([
+    ...(narrative?.recommendations ?? []).map((item) => ({ title: item.title, priority: item.priority })),
+    ...(report?.recommendations ?? []).map((item) => ({ title: item.title, priority: item.priority })),
+    ...(hierarchy?.recommendations ?? []).map((item) => ({ title: `${item.entityName}: ${item.title}`, priority: item.priority })),
+  ], 3);
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
   const googleHasNoDelivery = provider === "googleAds"
     && report?.current.metrics.spend === 0
@@ -1099,21 +1124,74 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
           <>
             <Divider sx={{ my: 2 }} />
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", mb: 1.5 }}>
-              <Chip size="small" label={report.current.period.currency ?? "Currency unavailable"} variant="outlined" />
-              <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
               {isDemoMode ? (
                 <Chip size="small" color="info" label="Illustrative demo" />
               ) : (
                 <>
                   <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
                   {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
-                  <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
                 </>
               )}
             </Stack>
+            <Button
+              size="small"
+              onClick={() => setShowDataDetails((value) => !value)}
+              endIcon={<ExpandMoreRoundedIcon sx={{ transform: showDataDetails ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />}
+              sx={{ textTransform: "none", mb: 0.5 }}
+              aria-expanded={showDataDetails}
+            >
+              Data details
+            </Button>
+            <Collapse in={showDataDetails} unmountOnExit>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", mb: 1 }}>
+                <Chip size="small" label={report.current.period.currency ?? "Currency unavailable"} variant="outlined" />
+                <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
+                {!isDemoMode && <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />}
+              </Stack>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
               {isDemoMode ? "Illustrative sample metrics for product preview" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · ${report.current.period.source.endpoint} · API ${report.current.period.source.apiVersion} · Attribution ${report.current.attributionContext?.status === "current_configuration_resolved" ? "current action settings identified; history unknown" : report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
             </Typography>
+            </Collapse>
+
+            {summary && (!isDemoMode || narrative) && (
+              <Box sx={{ mb: 2 }}>
+                <Alert severity={SUMMARY_SEVERITY[summary.verdict]} sx={{ alignItems: "flex-start" }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{summary.headline}</Typography>
+                  <Typography variant="body2">{summary.detail}</Typography>
+                </Alert>
+                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))", gap: 1.25, mt: 1.5 }}>
+                  {summary.kpiKeys.map((key: SummaryMetricKey) => (
+                    <Box key={key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>
+                      <Typography variant="caption" color="text.secondary">{metrics.find((metric) => metric.key === key)?.label ?? key}</Typography>
+                      <Typography variant="h6" sx={{ mt: 0.4, overflowWrap: "anywhere", fontWeight: 800 }}>{metricValue(key, current, currency)}</Typography>
+                      <Typography variant="caption" color="text.secondary">{delta(current[key], previous[key])}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+                {summary.efficiencyWithheld && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+                    Cost per conversion and ROAS are withheld until conversion attribution is verified. See the reporting notes.
+                  </Typography>
+                )}
+                {topActions.length > 0 && (
+                  <Box sx={{ mt: 1.5 }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>Top next steps</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Advisory only — nothing is changed in your ad account.</Typography>
+                    <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                      {topActions.map((action) => (
+                        <Stack key={action.title} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                          <Chip size="small" label={action.priority} color={action.priority === "high" ? "error" : action.priority === "medium" ? "warning" : "default"} />
+                          <Typography variant="body2">{action.title}</Typography>
+                        </Stack>
+                      ))}
+                    </Stack>
+                    <Button size="small" onClick={() => setActiveReportTab("recommendations")} sx={{ textTransform: "none", mt: 0.5 }}>
+                      See all recommendations{recommendationCount > 0 ? ` (${recommendationCount})` : ""}
+                    </Button>
+                  </Box>
+                )}
+              </Box>
+            )}
 
             {!isDemoMode && provider === "googleAds" && report.current.attributionContext && (
               <Alert
@@ -1211,6 +1289,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             </Tabs>
             {activeReportTab === "analysis" && (
               <>
+            <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, fontWeight: 800 }}>All metrics</Typography>
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 1.25 }}>
               {metrics.map((metric) => (
                 <Box key={metric.key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>

@@ -1038,9 +1038,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         </Stack>
 
         {isDemoMode && (
-          <Alert severity="info" sx={{ mt: 2 }}>
-            <strong>Illustrative demo data.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} preview demonstrates the campaign analysis experience using sample metrics. It is not connected to an advertising account, and no campaign settings are changed.
-          </Alert>
+          <>
+            <Alert severity="info" sx={{ mt: 2 }}>
+              <strong>Illustrative demo data.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} preview demonstrates the campaign analysis experience using sample metrics. It is not connected to an advertising account, and no campaign settings are changed.
+            </Alert>
+            {!narrative && (
+              <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 1 }}>
+                <Typography variant="subtitle2" fontWeight={800}>Demo metrics loaded · AI analysis not generated yet</Typography>
+                <Typography variant="body2">
+                  The sample KPIs, trends, hierarchy and segment breakdowns are ready below. Select “Generate full analysis” above to create the findings, AI explanation and recommendations.
+                </Typography>
+              </Alert>
+            )}
+          </>
         )}
         {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}

@@ -427,7 +427,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 
 export function buildCampaignInsightSegmentAnalysis(input: {
   provider: CampaignInsightProvider;
-  objective: string | null;
+  objective?: string | null;
   campaignMetrics: CampaignInsightMetrics;
   currentSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   previousSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
@@ -436,7 +436,7 @@ export function buildCampaignInsightSegmentAnalysis(input: {
 }): CampaignInsightSegmentAnalysis {
   const build = (category: CampaignInsightSegmentCategory) => buildBreakdown({
     provider: input.provider,
-    objective: input.objective,
+    objective: input.objective ?? null,
     category,
     campaignMetrics: input.campaignMetrics,
     currentSources: input.currentSources[category],

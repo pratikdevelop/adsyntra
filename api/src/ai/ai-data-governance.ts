@@ -16,11 +16,13 @@ const FORBIDDEN_KEY_EXACT = new Set([
   "credentials",
   "email",
   "emailaddress",
+  "emailaddresses",
   "useremail",
   "customeremail",
   "contactemail",
   "phone",
   "phonenumber",
+  "phonenumbers",
   "mobilephone",
   "userphone",
   "customerphone",
@@ -29,7 +31,8 @@ const FORBIDDEN_KEY_EXACT = new Set([
 
 const FORBIDDEN_SECRET_SUFFIX = /(?:access|refresh|oauth|bearer).*token$|(?:client|provider|google|meta|groq|openai).*?(?:secret|apikey|credential|token)$|(?:authorization|privatekey|password|credential|secret)$/;
 
-const FORBIDDEN_LIST_KEY = /(?:raw)?(?:customer|user|audience|contact|recipient|subscriber)(?:list|records|members|emails|data|phonenumbers)|(?:customer|user)(?:emails|phonenumbers)|(?:audience|contact)(?:members|list|records)/;
+const FORBIDDEN_LIST_KEY = /(?:raw)?(?:customer|user|audience|contact|recipient|subscriber)(?:list|records|members|emails|data|phonenumbers|contacts)|(?:customer|user)(?:emails|phonenumbers)|(?:audience|contact)(?:members|list|records)/;
+const RAW_PERSON_COLLECTION_KEYS = new Set(["customers", "users", "contacts", "recipients", "subscribers", "members"]);
 
 const SECRET_VALUE_PATTERNS = [
   /\bBearer\s+[A-Za-z0-9._~+\/-]{20,}={0,2}/i,
@@ -57,7 +60,7 @@ function inspectString(value: string, taskId: AiTaskId): void {
   if (SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
     throw new AiInputPolicyViolation(taskId, "secret_like_value");
   }
-  const emailCount = value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)?.length ?? 0;
+  const emailCount = value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)?.length ?? 0;
   if (emailCount >= 3) {
     throw new AiInputPolicyViolation(taskId, "prohibited_field");
   }
@@ -92,6 +95,7 @@ function inspectValue(value: unknown, taskId: AiTaskId, depth = 0): void {
       FORBIDDEN_KEY_EXACT.has(normalized)
       || FORBIDDEN_SECRET_SUFFIX.test(normalized)
       || FORBIDDEN_LIST_KEY.test(normalized)
+      || (RAW_PERSON_COLLECTION_KEYS.has(normalized) && Array.isArray(item))
     ) {
       throw new AiInputPolicyViolation(taskId, "prohibited_field");
     }

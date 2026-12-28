@@ -26,12 +26,29 @@ export interface GoogleConversionActionAttribution {
   conversionValue: number;
 }
 
+export interface GoogleCampaignConversionGoal {
+  category: string;
+  origin: string;
+  biddable: boolean;
+}
+
+export interface GoogleCampaignGoalConfiguration {
+  status: "resolved" | "unavailable";
+  goalConfigLevel: "CUSTOMER" | "CAMPAIGN" | null;
+  customGoalName: string | null;
+  customGoalStatus: string | null;
+  customGoalActionResourceNames: string[];
+  campaignGoals: GoogleCampaignConversionGoal[];
+  limitations: string[];
+}
+
 export interface GoogleCampaignAttributionContext {
   status: GoogleAttributionContextStatus;
   actionCount: number;
   conversionCustomerId: string | null;
   conversionTrackingStatus: string | null;
   actions: GoogleConversionActionAttribution[];
+  goalConfiguration: GoogleCampaignGoalConfiguration;
   currentSettingsFingerprint: string | null;
   /** Google Ads does not expose historical conversion-action/goal settings for these reporting periods. */
   historicalSettingsVerified: false;
@@ -157,6 +174,37 @@ export function buildGoogleConversionActionMetadataQuery(actionIds: string[]): s
   ].join(" ");
 }
 
+/** Reads the campaign's goal source and any attached custom goal without mutating provider state. */
+export function buildGoogleCampaignGoalConfigurationQuery(campaignId: string): string {
+  if (!/^\d+$/.test(campaignId)) {
+    throw new Error("A numeric Google Ads campaign ID is required.");
+  }
+  return [
+    "SELECT conversion_goal_campaign_config.campaign,",
+    "conversion_goal_campaign_config.custom_conversion_goal,",
+    "conversion_goal_campaign_config.goal_config_level,",
+    "custom_conversion_goal.name, custom_conversion_goal.status,",
+    "custom_conversion_goal.conversion_actions",
+    "FROM conversion_goal_campaign_config",
+    "WHERE campaign.id = " + campaignId,
+  ].join(" ");
+}
+
+/** Reads the effective standard campaign goal switches (category/origin biddability). */
+export function buildGoogleCampaignConversionGoalsQuery(campaignId: string): string {
+  if (!/^\d+$/.test(campaignId)) {
+    throw new Error("A numeric Google Ads campaign ID is required.");
+  }
+  return [
+    "SELECT campaign_conversion_goal.campaign,",
+    "campaign_conversion_goal.category, campaign_conversion_goal.origin,",
+    "campaign_conversion_goal.biddable",
+    "FROM campaign_conversion_goal",
+    "WHERE campaign.id = " + campaignId,
+    "ORDER BY campaign_conversion_goal.category, campaign_conversion_goal.origin",
+  ].join(" ");
+}
+
 function resolvedAction(
   raw: JsonRecord,
   conversions: number,
@@ -203,26 +251,146 @@ function totalsMatch(actual: number, expected: number): boolean {
   return Math.abs(actual - expected) <= tolerance;
 }
 
-function settingsFingerprint(actions: GoogleConversionActionAttribution[]): string {
-  return JSON.stringify(actions
-    .map((action) => ({
-      id: action.id,
-      status: action.status,
-      type: action.type,
-      category: action.category,
-      origin: action.origin,
-      attributionModel: action.attributionModel,
-      dataDrivenModelStatus: action.dataDrivenModelStatus,
-      clickThroughLookbackDays: action.clickThroughLookbackDays,
-      viewThroughLookbackDays: action.viewThroughLookbackDays,
-      countingType: action.countingType,
-      primaryForGoal: action.primaryForGoal,
-      includeInConversionsMetric: action.includeInConversionsMetric,
-      defaultValue: action.defaultValue,
-      defaultCurrencyCode: action.defaultCurrencyCode,
-      alwaysUseDefaultValue: action.alwaysUseDefaultValue,
-    }))
-    .sort((a, b) => a.id.localeCompare(b.id)));
+function settingsFingerprint(
+  actions: GoogleConversionActionAttribution[],
+  goalConfiguration: GoogleCampaignGoalConfiguration,
+): string {
+  return JSON.stringify({
+    actions: actions
+      .map((action) => ({
+        id: action.id,
+        status: action.status,
+        type: action.type,
+        category: action.category,
+        origin: action.origin,
+        attributionModel: action.attributionModel,
+        dataDrivenModelStatus: action.dataDrivenModelStatus,
+        clickThroughLookbackDays: action.clickThroughLookbackDays,
+        viewThroughLookbackDays: action.viewThroughLookbackDays,
+        countingType: action.countingType,
+        primaryForGoal: action.primaryForGoal,
+        includeInConversionsMetric: action.includeInConversionsMetric,
+        defaultValue: action.defaultValue,
+        defaultCurrencyCode: action.defaultCurrencyCode,
+        alwaysUseDefaultValue: action.alwaysUseDefaultValue,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    goalConfiguration: goalConfiguration.status === "resolved"
+      ? {
+          goalConfigLevel: goalConfiguration.goalConfigLevel,
+          customGoalName: goalConfiguration.customGoalName,
+          customGoalStatus: goalConfiguration.customGoalStatus,
+          customGoalActionResourceNames: goalConfiguration.customGoalActionResourceNames,
+          campaignGoals: goalConfiguration.campaignGoals,
+        }
+      : null,
+  });
+}
+
+function unavailableGoalConfiguration(reason: string): GoogleCampaignGoalConfiguration {
+  return {
+    status: "unavailable",
+    goalConfigLevel: null,
+    customGoalName: null,
+    customGoalStatus: null,
+    customGoalActionResourceNames: [],
+    campaignGoals: [],
+    limitations: [reason],
+  };
+}
+
+function resolveGoogleCampaignGoalConfiguration(input: {
+  configurationRows: JsonRecord[];
+  campaignGoalRows: JsonRecord[];
+  campaignId: string | null;
+  campaignCustomerId: string | null;
+  conversionCustomerId: string | null;
+  partial?: boolean;
+}): GoogleCampaignGoalConfiguration {
+  const unavailable = (reason: string) => unavailableGoalConfiguration(reason);
+  if (input.partial) {
+    return unavailable("Google Ads campaign goal reports were truncated; optimization-goal context is incomplete.");
+  }
+  if (!input.campaignId || !/^\d+$/.test(input.campaignId) || !input.campaignCustomerId) {
+    return unavailable("The campaign identity needed to verify current Google Ads goal configuration is unavailable.");
+  }
+  if (input.configurationRows.length !== 1) {
+    return unavailable("Google Ads did not return exactly one current goal-configuration row for this campaign.");
+  }
+
+  const config = asRecord(input.configurationRows[0]?.conversionGoalCampaignConfig);
+  const expectedCampaignResource = "customers/" + input.campaignCustomerId + "/campaigns/" + input.campaignId;
+  if (textValue(config.campaign) !== expectedCampaignResource) {
+    return unavailable("The goal-configuration row did not match the selected Google Ads campaign.");
+  }
+  const goalConfigLevel = textValue(config.goalConfigLevel)?.toUpperCase() ?? null;
+  if (goalConfigLevel !== "CUSTOMER" && goalConfigLevel !== "CAMPAIGN") {
+    return unavailable("Google Ads returned an unknown campaign goal-configuration level.");
+  }
+
+  const customGoalResource = textValue(config.customConversionGoal);
+  const customGoal = asRecord(input.configurationRows[0]?.customConversionGoal);
+  let customGoalName: string | null = null;
+  let customGoalStatus: string | null = null;
+  let customGoalActionResourceNames: string[] = [];
+  if (customGoalResource) {
+    const customGoalMatch = customGoalResource.match(/^customers\/(\d+)\/customConversionGoals\/(\d+)$/);
+    if (!customGoalMatch || customGoalMatch[1] !== input.conversionCustomerId) {
+      return unavailable("The campaign's custom goal is not owned by its configured conversion-tracking customer.");
+    }
+    customGoalName = textValue(customGoal.name);
+    customGoalStatus = textValue(customGoal.status)?.toUpperCase() ?? null;
+    if (!customGoalName || !customGoalStatus || !Array.isArray(customGoal.conversionActions)) {
+      return unavailable("Google Ads returned an incomplete custom conversion goal for this campaign.");
+    }
+    const actions = customGoal.conversionActions.map(textValue);
+    if (actions.some((resourceName) => {
+      if (!resourceName) return true;
+      const match = resourceName.match(/^customers\/(\d+)\/conversionActions\/(\d+)$/);
+      return !match || match[1] !== input.conversionCustomerId;
+    })) {
+      return unavailable("The campaign custom goal contains a malformed conversion-action resource or an action owned by another conversion customer.");
+    }
+    customGoalActionResourceNames = [...new Set(actions as string[])].sort();
+  }
+
+  if (!input.campaignGoalRows.length) {
+    return unavailable("Google Ads did not return the campaign's effective standard goal category/origin settings.");
+  }
+  const campaignGoals: GoogleCampaignConversionGoal[] = [];
+  for (const row of input.campaignGoalRows) {
+    const goal = asRecord(row.campaignConversionGoal);
+    if (
+      textValue(goal.campaign) !== expectedCampaignResource
+      || !textValue(goal.category)
+      || !textValue(goal.origin)
+      || typeof goal.biddable !== "boolean"
+      || ["UNKNOWN", "UNSPECIFIED"].includes(String(goal.category).toUpperCase())
+      || ["UNKNOWN", "UNSPECIFIED"].includes(String(goal.origin).toUpperCase())
+    ) {
+      return unavailable("A campaign goal row was missing its category, origin, biddability or selected campaign identity.");
+    }
+    campaignGoals.push({
+      category: String(goal.category).toUpperCase(),
+      origin: String(goal.origin).toUpperCase(),
+      biddable: goal.biddable,
+    });
+  }
+
+  campaignGoals.sort((a, b) =>
+    a.category.localeCompare(b.category) || a.origin.localeCompare(b.origin));
+  return {
+    status: "resolved",
+    goalConfigLevel,
+    customGoalName,
+    customGoalStatus,
+    customGoalActionResourceNames,
+    campaignGoals,
+    limitations: [
+      "Campaign goal settings describe current bidding optimization goals; they are separate from the conversion actions included in the Conversions reporting metric.",
+      "Google Ads does not expose historical campaign-goal or custom-goal versions for the selected reporting period.",
+    ],
+  };
 }
 
 export function createGoogleAttributionContextUnavailable(
@@ -236,6 +404,7 @@ export function createGoogleAttributionContextUnavailable(
     conversionCustomerId,
     conversionTrackingStatus,
     actions: [],
+    goalConfiguration: unavailableGoalConfiguration("Google Ads campaign goal configuration could not be collected."),
     currentSettingsFingerprint: null,
     historicalSettingsVerified: false,
     limitations: [
@@ -248,23 +417,42 @@ export function createGoogleAttributionContextUnavailable(
 export function resolveGoogleCampaignAttributionContext(input: {
   actionRows: JsonRecord[];
   metadataRows: JsonRecord[];
+  goalConfigurationRows?: JsonRecord[];
+  campaignGoalRows?: JsonRecord[];
+  campaignId?: string | null;
+  campaignCustomerId?: string | null;
   expectedConversions: number | null;
   expectedConversionValue: number | null;
   conversionCustomerId: string | null;
   conversionTrackingStatus: string | null;
   actionRowsPartial?: boolean;
   metadataRowsPartial?: boolean;
+  goalRowsPartial?: boolean;
 }): GoogleCampaignAttributionContext {
   const {
     actionRows,
     metadataRows,
+    goalConfigurationRows = [],
+    campaignGoalRows = [],
+    campaignId = null,
+    campaignCustomerId = null,
     expectedConversions,
     expectedConversionValue,
     conversionCustomerId,
     conversionTrackingStatus,
     actionRowsPartial = false,
     metadataRowsPartial = false,
+    goalRowsPartial = false,
   } = input;
+
+  const goalConfiguration = resolveGoogleCampaignGoalConfiguration({
+    configurationRows: goalConfigurationRows,
+    campaignGoalRows,
+    campaignId,
+    campaignCustomerId,
+    conversionCustomerId,
+    partial: goalRowsPartial,
+  });
 
   const unavailable = (reason: string): GoogleCampaignAttributionContext => ({
     status: "unresolved",
@@ -272,10 +460,12 @@ export function resolveGoogleCampaignAttributionContext(input: {
     conversionCustomerId,
     conversionTrackingStatus,
     actions: [],
+    goalConfiguration,
     currentSettingsFingerprint: null,
     historicalSettingsVerified: false,
     limitations: [
       reason,
+      ...goalConfiguration.limitations,
       "CPA and ROAS remain withheld until the conversion-action attribution context is verified.",
     ],
   });
@@ -326,10 +516,12 @@ export function resolveGoogleCampaignAttributionContext(input: {
         conversionCustomerId,
         conversionTrackingStatus,
         actions: [],
-        currentSettingsFingerprint: JSON.stringify([]),
+        goalConfiguration,
+        currentSettingsFingerprint: JSON.stringify({ actions: [], goalConfiguration: goalConfiguration.status === "resolved" ? goalConfiguration : null }),
         historicalSettingsVerified: false,
         limitations: [
           "Google Ads returned no conversion-action rows and the campaign conversion totals are zero for this period.",
+          ...goalConfiguration.limitations,
           "CPA and ROAS are not meaningful for a period with no recorded conversion activity.",
         ],
       };
@@ -405,11 +597,13 @@ export function resolveGoogleCampaignAttributionContext(input: {
     conversionCustomerId,
     conversionTrackingStatus,
     actions: sortedActions,
-    currentSettingsFingerprint: settingsFingerprint(sortedActions),
+    goalConfiguration,
+    currentSettingsFingerprint: settingsFingerprint(sortedActions, goalConfiguration),
     historicalSettingsVerified: false,
     limitations: [
       "Google Ads returned the current attribution model and click/view lookback settings for all "
         + sortedActions.length + " conversion action(s) that contributed to this period's Conversions metric.",
+      ...goalConfiguration.limitations,
       "Google Ads does not expose historical conversion-action and conversion-goal setting versions in the supported Change Event resource feed. Current settings therefore cannot prove which settings applied to earlier conversions.",
       "CPA and ROAS comparisons remain withheld until historical attribution configuration can be verified.",
     ],

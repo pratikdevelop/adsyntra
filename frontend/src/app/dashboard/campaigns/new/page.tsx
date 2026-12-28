@@ -3579,11 +3579,11 @@ function CampaignBuilder({
       || !selectedPlatforms.includes("googleAds")
       || googleLocationQueryTouchedRef.current
       || googleLocationQuery.trim()
-      || geoResources.length > 0
-      || excludedGeoResources.length > 0
+      || googleGeoTargetResources.trim().length > 0
+      || googleExcludedGeoTargetResources.trim().length > 0
     ) return;
     setGoogleLocationQuery(savedBusinessProfile.targetLocations[0]);
-  }, [savedBusinessProfile, selectedPlatforms, googleLocationQuery, geoResources.length, excludedGeoResources.length]);
+  }, [savedBusinessProfile, selectedPlatforms, googleLocationQuery, googleGeoTargetResources, googleExcludedGeoTargetResources]);
   const [googleLocationLoading, setGoogleLocationLoading] = useState(false);
   const [googleLocationError, setGoogleLocationError] = useState("");
 

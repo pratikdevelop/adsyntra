@@ -9,6 +9,7 @@ import type { WebsiteResearchResult } from "../website-research/website-research
 export interface WebsiteEvidenceCache {
   get(key: string): WebsiteResearchResult | null;
   set(key: string, value: WebsiteResearchResult): void;
+  deleteOwner?(ownerHash: string): number;
 }
 
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
@@ -43,6 +44,18 @@ export class InMemoryWebsiteEvidenceCache implements WebsiteEvidenceCache {
     return entry.value;
   }
 
+  deleteOwner(ownerHash: string): number {
+    const prefix = ownerHash + ":";
+    let removed = 0;
+    for (const key of this.entries.keys()) {
+      if (key.startsWith(prefix)) {
+        this.entries.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   set(key: string, value: WebsiteResearchResult): void {
     const ttl = this.ttlMs();
     if (ttl <= 0) return;
@@ -72,9 +85,9 @@ export function websiteEvidenceCacheKey(ownerUserId: string, websiteUrl: string)
   } catch {
     normalized = normalized.toLowerCase();
   }
-  return createHash("sha256")
-    .update(ownerUserId + "\n" + normalized)
-    .digest("hex");
+  const ownerHash = createHash("sha256").update(ownerUserId).digest("hex").slice(0, 16);
+  const websiteHash = createHash("sha256").update(normalized).digest("hex");
+  return ownerHash + ":" + websiteHash;
 }
 
 export const sharedWebsiteEvidenceCache: WebsiteEvidenceCache = new InMemoryWebsiteEvidenceCache();

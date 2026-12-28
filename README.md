@@ -91,18 +91,7 @@ The live roadmap is [`docs/unified-ads-platform/plan.md`](./docs/unified-ads-pla
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    U[Browser] --> F[Next.js frontend<br/>Clerk + route handlers]
-    F -->|Bearer token| A[Express API<br/>helmet, CORS, rate limits, Clerk]
-    A --> M[(MongoDB)]
-    A --> S[(Asset storage<br/>local disk volume)]
-    A --> G[Google Ads API]
-    A --> X[Meta Graph / Marketing API]
-    A --> L[LLM and image providers<br/>Groq, Gemini, Pollinations]
-    C[Clerk] -. identity .- F
-    C -. token verification .- A
-```
+[![Architecture diagram of pratikdevelop/adsyntra](https://gitdiagram.com/pratikdevelop/adsyntra/diagram.png)](https://gitdiagram.com/pratikdevelop/adsyntra?utm_source=readme&utm_medium=picture)
 
 Key design points:
 

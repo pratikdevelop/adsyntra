@@ -1,4 +1,5 @@
 import { AiCampaignDraftGenerationError } from "./blueprint-generation.service.js";
+import { checkAiTaskQuota } from "../ai/ai-gateway.js";
 import {
   consumeDailyAiQuota,
   recordDailyAiQuotaUsage,

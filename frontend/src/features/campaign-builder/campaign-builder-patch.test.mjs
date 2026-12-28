@@ -319,7 +319,7 @@ test("rejects provider/account/campaign mismatches, invalid values and duplicate
 
 test("accepts valid ISO dates and rejects impossible dates", () => {
   const valid = previewCampaignBuilderPatch(proposal([
-    { fieldPath: "campaign.startDate", beforeValue: "2026-12-01", afterValue: "2027-01-15" },
+    { fieldPath: "campaign.startDate", beforeValue: "2026-12-01", afterValue: "2026-12-15" },
   ]), context());
   assert.equal(valid.status, "READY");
 

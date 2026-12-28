@@ -319,7 +319,10 @@ export async function listAiDecisionEventsForDraft(
   const draftId = boundedText(input.draftId, 128, "draftId");
   if (!ownerUserId || !draftId) throw new AiDecisionEventValidationError("An authenticated owner and draft ID are required.");
   if (!AI_DECISION_DRAFT_TYPES.includes(input.draftType)) throw new AiDecisionEventValidationError("Unsupported draft type.");
-  const limit = Math.min(100, Math.max(1, Math.floor(input.limit ?? 50)));
+  const requestedLimit = typeof input.limit === "number" && Number.isFinite(input.limit)
+    ? Math.floor(input.limit)
+    : 50;
+  const limit = Math.min(100, Math.max(1, requestedLimit));
   const rows = await (dependencies.repository ?? defaultRepository).list(
     hashAiEventOwnerId(ownerUserId),
     draftId,

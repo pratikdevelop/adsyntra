@@ -20,6 +20,7 @@ import {
   AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
   getAiCampaignBlueprintSectionSchema,
   toGroqStrictJsonSchema,
+  validateAiCampaignBlueprintJsonSchema,
 } from "./ai-campaign-setup.schema.js";
 import {
   type AiCampaignBlueprint,
@@ -896,11 +897,22 @@ export async function generateOnboardingAiCampaignDraft(
       },
       transport: postTransport,
       validate: (content) => {
+        let parsed: unknown;
         try {
-          return { valid: true, value: JSON.parse(content) as unknown };
+          parsed = JSON.parse(content) as unknown;
         } catch {
           return { valid: false, reason: "The blueprint response was not valid JSON." };
         }
+        const responseSchema = refinementRequest
+          ? getAiCampaignBlueprintSectionSchema(refinementRequest.section)
+          : AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA;
+        const validation = validateAiCampaignBlueprintJsonSchema(parsed, responseSchema);
+        return validation.valid
+          ? { valid: true, value: parsed }
+          : {
+              valid: false,
+              reason: "The blueprint response did not match the canonical output schema: " + validation.issues.slice(0, 8).join(" "),
+            };
       },
     });
     raw = taskResult.completion.content;

@@ -531,8 +531,7 @@ async function fetchMetaInsightBreakdown(
     url.searchParams.set("fields", "campaign_id,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,attribution_setting,date_start,date_stop");
     url.searchParams.set("breakdowns", breakdowns);
     url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
-    url.searchParams.set("use_account_attribution_setting", "true");
-    url.searchParams.set("action_report_time", "conversion");
+    url.searchParams.set("use_unified_attribution_setting", "true");
     url.searchParams.set("limit", "200");
     if (after) url.searchParams.set("after", after);
     const response = await fetch(url, {

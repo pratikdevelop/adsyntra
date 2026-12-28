@@ -9,6 +9,7 @@ import {
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
 import { setAiModelTransportForTests } from "../ai/ai-model.adapter.js";
+import { buildCampaignInsightDemoAnalysis } from "./campaign-insights.demo.js";
 import {
   analyzeCampaignPerformance,
   type CampaignInsightSnapshot,
@@ -296,6 +297,26 @@ test("AI request context downsamples daily trends and stays within a conservativ
   assert.equal(context.previous.trend.length, 8);
   assert.ok(JSON.stringify(context).length <= 9_000);
   assert.equal(context.evidenceCatalog.some((item) => item.id === "campaign:ctr"), true);
+});
+
+test("customer-facing AI context omits demo provenance while preserving evidence references", () => {
+  const demoAnalysis = buildCampaignInsightDemoAnalysis({
+    provider: "metaAds",
+    range: { since: "2026-12-01", until: "2026-12-07" },
+    currentMetrics: snapshot().metrics,
+    previousMetrics: snapshot().metrics,
+  });
+  const context = buildCampaignInsightAiContext(demoAnalysis, "customer_simulation");
+  const serialized = JSON.stringify(context);
+
+  assert.doesNotMatch(serialized, /synthetic|customer[- ]simulation|demo fixture|demo data|no provider account|no provider api|simulation/i);
+  assert.equal(context.campaignName, "Campaign");
+  assert.equal(context.current.period.source.endpoint, "Campaign performance dataset");
+  assert.equal(context.current.period.apiVersion, undefined);
+  assert.ok(context.evidenceCatalog.length > 0);
+  assert.ok(context.evidenceCatalog.every((item) => !/demo/i.test(item.id)));
+  assert.ok(context.evidenceCatalog.every((item) => item.source === "Campaign performance dataset"));
+  assert.ok(context.coverage.complete === false);
 });
 
 test("deep analysis evidence catalog exposes campaign, entity and finding evidence references", () => {

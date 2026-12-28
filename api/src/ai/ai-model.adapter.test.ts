@@ -28,6 +28,7 @@ const request = { system: "sys", user: { a: 1 }, maxTokens: 100, timeoutMs: 1000
 
 test("adapter reports NOT_CONFIGURED when there is no provider key", async () => {
   delete process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEYS;
   assert.equal(isAiModelConfigured(), false);
   await assert.rejects(generateJsonText(request), (error: unknown) =>
     error instanceof AiModelError && error.code === "NOT_CONFIGURED");
@@ -38,6 +39,14 @@ test("parses comma-separated Groq keys and removes duplicates", () => {
   assert.deepEqual(parseGroqApiKeys(" key-one, key-two\nkey-three;key-two "), [
     "key-one", "key-two", "key-three",
   ]);
+});
+
+
+test("reads comma-separated keys from the existing GROQ_API_KEY variable", () => {
+  delete process.env.GROQ_API_KEYS;
+  process.env.GROQ_API_KEY = "key-one, key-two";
+  assert.equal(isAiModelConfigured(), true);
+  assert.deepEqual(getGroqApiKeys(), ["key-one", "key-two"]);
 });
 
 test("AI adapter is configured when only the plural Groq key variable is set", () => {

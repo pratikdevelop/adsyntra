@@ -871,7 +871,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             <Box sx={{ minWidth: 0 }}>
               <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
                 <Typography variant="body2" fontWeight={800}>{row.label}</Typography>
-                {row.isBest && <Chip size="small" color="primary" label="Highest measured" />}
+                {row.isBest && <Chip size="small" color="primary" label={isDemoMode ? "Top sample" : "Highest measured"} />}
                 <Chip size="small" variant="outlined" label={isDemoMode ? "Illustrative sample" : row.sampleStatus === "sufficient" ? "Sample threshold met" : row.sampleStatus === "low" ? "Low sample" : "Sample unavailable"} />
               </Stack>
               <Typography variant="caption" color="text.secondary">
@@ -982,6 +982,9 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     </Box>
   );
 
+  const reportingNotes = Array.from(new Set((report?.coverage.reasons ?? []).filter((reason) =>
+    !isDemoMode || !/synthetic|customer[- ]simulation|demo fixture/i.test(reason),
+  )));
   const currency = report?.current.period.currency ?? null;
   const current = report?.current.metrics;
   const previous = report?.previous.metrics;
@@ -1007,12 +1010,12 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { xs: "stretch", md: "center" } }}>
           <Box>
             <Typography variant="h6" fontWeight={800}>Campaign performance & AI insights</Typography>
-            <Typography variant="body2" color="text.secondary">{isDemoMode ? `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} sample report · synthetic data` : `${campaignName} · Provider-reported data and an equal-length previous-period comparison.`}</Typography>
+            <Typography variant="body2" color="text.secondary">{isDemoMode ? `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} · illustrative demo report` : `${campaignName} · Provider-reported data and an equal-length previous-period comparison.`}</Typography>
           </Box>
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Button size="small" variant={isDemoMode ? "contained" : "outlined"} color={isDemoMode ? "info" : "primary"} onClick={toggleDemoMode} disabled={!isDemoMode && !validDates} sx={{ textTransform: "none" }}>{isDemoMode ? "Exit demo" : "Preview demo data"}</Button>
             <Button size="small" variant="outlined" startIcon={loading ? <CircularProgress size={14} /> : <RefreshRoundedIcon />} onClick={() => void requestReport()} disabled={loading || !validDates || isDemoMode} sx={{ textTransform: "none" }}>Refresh</Button>
-            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report || (isDemoMode && !demoReport)} sx={{ textTransform: "none" }}>{isDemoMode ? "Analyze demo data with AI" : analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
+            <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report || (isDemoMode && !demoReport)} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
           </Stack>
         </Stack>
 
@@ -1036,8 +1039,8 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         </Stack>
 
         {isDemoMode && (
-          <Alert severity="warning" sx={{ mt: 2 }}>
-            <strong>DEMO DATA ONLY.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} scenario is synthetic. Choosing “Analyze demo data with AI” sends only these sample metrics to the authenticated PRA-17 demo-analysis route. It does not call Google Ads or Meta, read an ad account, or change a campaign. Zero-delivery samples with no qualifying findings return a deterministic no-findings result without calling the AI model.
+          <Alert severity="info" sx={{ mt: 2 }}>
+            <strong>Illustrative demo data.</strong> This {demoScenario === "zeroDelivery" ? "zero-delivery" : "performance"} preview demonstrates the campaign analysis experience using sample metrics. It is not connected to an advertising account, and no campaign settings are changed.
           </Alert>
         )}
         {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
@@ -1051,18 +1054,17 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               <Chip size="small" label={report.current.period.currency ?? "Currency unavailable"} variant="outlined" />
               <Chip size="small" label={report.current.period.timezone ?? "Timezone unavailable"} variant="outlined" />
               {isDemoMode ? (
-                <Chip size="small" color="info" label="Demo dataset" />
+                <Chip size="small" color="info" label="Illustrative demo" />
               ) : (
                 <>
                   <Chip size="small" color={report.coverage.complete ? "success" : "warning"} label={report.coverage.complete ? "Reporting coverage complete" : "Reporting limitations"} />
                   {report.current.partial && <Chip size="small" color="warning" label="Current data partial" />}
                   <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />
-                  <Chip size="small" color="warning" label="Preliminary — awaiting real-world validation" />
                 </>
               )}
             </Stack>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-              {isDemoMode ? "Sample data generated locally" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()}`} · {report.current.period.source.endpoint} · API {report.current.period.source.apiVersion} · Attribution {report.current.period.attributionSetting ?? "not resolved"}{report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}
+              {isDemoMode ? "Illustrative sample metrics for product preview" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · ${report.current.period.source.endpoint} · API ${report.current.period.source.apiVersion} · Attribution ${report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
             </Typography>
 
             <Tabs
@@ -1154,16 +1156,18 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 {renderSegmentBreakdown("Keyword breakdown", report.segments.keyword)}
                 <Alert severity="info" sx={{ mt: 1.5 }}>
                   <Typography variant="body2">
-                    Low-sample, unsupported or missing segments remain inconclusive. Google keyword rows refer to targeted keywords, not the actual search terms people typed; Meta Insights does not provide a standard keyword-performance breakdown. Google Search placement coverage is reported as network performance. Search-term mining remains in PRA-58.
+{provider === "googleAds"
+                      ? "Low-sample or unavailable breakdowns are inconclusive. Google keyword rows show targeted keywords, not the exact search queries people entered. Search campaign placement is reported by network."
+                      : "Low-sample or unavailable breakdowns are inconclusive. Meta Ads does not provide a standard keyword-performance breakdown."}
                   </Typography>
                 </Alert>
               </>
             )}
 
-            {report.coverage.reasons.length > 0 && (
+            {reportingNotes.length > 0 && (
               <Alert severity="info" sx={{ mt: 2 }}>
                 <Typography variant="subtitle2" fontWeight={800}>Reporting notes</Typography>
-                {report.coverage.reasons.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
+                {reportingNotes.map((reason) => <Typography key={reason} variant="body2">• {reason}</Typography>)}
               </Alert>
             )}
 
@@ -1172,7 +1176,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             {report.findings.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                 {isDemoMode && !narrative
-                  ? "Demo metrics are ready. Run “Analyze demo data with AI” to execute the PRA-17 evidence checks and explanation pipeline."
+                  ? "Sample metrics are ready. Generate the full analysis to see the performance findings and recommendations."
                   : "No material changes met the evidence and sample thresholds for this comparison."}
               </Typography>
             ) : (
@@ -1199,7 +1203,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             {narrative && (
               <>
                 <Alert severity="info" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 2 }}>
-                  <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "PRA-17 simulation analysis" : "AI-assisted performance analysis"}</Typography>
+                  <Typography variant="subtitle2" fontWeight={800}>AI-assisted performance analysis</Typography>
                   <Typography variant="body2">{narrative.executiveSummary}</Typography>
                 </Alert>
                 {narrative.deepAnalysis && (
@@ -1343,15 +1347,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 )}
                 {report.budgetGuidance && (
                   <>
-                    <Typography variant="subtitle2" fontWeight={800}>Provider budget guidance</Typography>
+                    <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "Budget planning context" : "Budget guidance"}</Typography>
                     <Alert severity="info">
-                      <Typography variant="subtitle2" fontWeight={800}>{report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? "Provider-native daily budget range" : "Budget guidance withheld"}</Typography>
-                      {report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
+                      <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "Illustrative budget context" : report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? "Provider-native daily budget range" : "Budget recommendation unavailable"}</Typography>
+                      {isDemoMode ? (
+                        <Typography variant="body2">
+                          Average daily sample spend: {formatMoney((report.current.metrics.spend ?? 0) / Math.max(1, demoDayCount(report.current.period.since, report.current.period.until)), currency)}. This is an illustrative baseline from the sample data, not a recommended budget.
+                        </Typography>
+                      ) : report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
                         <Typography variant="body2">
                           Google Ads returned {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)} – {formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)} per day.
                         </Typography>
                       ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
-                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Advisory only. No live budget is changed or prefilled.</Typography>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{isDemoMode ? "Preview only. No advertising account or budget is changed." : "Advisory only. No live budget is changed or prefilled."}</Typography>
                       {(report.budgetGuidance.limitations ?? []).map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block">{limitation}</Typography>)}
                     </Alert>
                   </>

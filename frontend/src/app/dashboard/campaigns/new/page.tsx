@@ -128,7 +128,6 @@ import {
   applyCampaignBuilderPatch,
   previewCampaignBuilderPatch,
   undoCampaignBuilderPatch,
-  type CampaignBuilderPatchChange,
   type CampaignBuilderPatchContext,
   type CampaignBuilderPatchFieldPath,
   type CampaignBuilderPatchPreview,
@@ -3858,11 +3857,24 @@ function CampaignBuilder({
     accountId: string;
     copyKey: string;
   } | null>(null);
-  const builderPatchRevisionRef = useRef(1);
-  const userEditedBuilderFieldsRef = useRef(new Set<CampaignBuilderPatchFieldPath>());
-  const markBuilderFieldEdited = (fieldPath: CampaignBuilderPatchFieldPath) => {
-    userEditedBuilderFieldsRef.current.add(fieldPath);
-    builderPatchRevisionRef.current += 1;
+  const builderPatchRevisionsRef = useRef(new Map<string, number>());
+  const userEditedBuilderFieldsRef = useRef(new Set<string>());
+  const builderPatchScopeKey = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+    accountId: string,
+  ) => `${provider}:${accountId}:${campaignType.trim().toUpperCase()}`;
+  const currentBuilderPatchRevision = (scopeKey: string) =>
+    builderPatchRevisionsRef.current.get(scopeKey) ?? 1;
+  const markBuilderFieldEdited = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+    fieldPath: CampaignBuilderPatchFieldPath,
+  ) => {
+    const accountId = String(connections[provider].selectedAccountId ?? "").trim();
+    const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
+    userEditedBuilderFieldsRef.current.add(`${scopeKey}::${fieldPath}`);
+    builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
   };
   type TemplateAdCopyDraft = {
     primaryTexts: string[];
@@ -12959,14 +12971,19 @@ function CampaignBuilder({
   ): CampaignBuilderPatchContext | null => {
     const capability = campaignCapabilityForPatch(provider, campaignType);
     if (!capability || !accountId.trim()) return null;
+    const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
+    const lockPrefix = `${scopeKey}::`;
+    const userEditedFieldPaths = [...userEditedBuilderFieldsRef.current]
+      .filter((key) => key.startsWith(lockPrefix))
+      .map((key) => key.slice(lockPrefix.length) as CampaignBuilderPatchFieldPath);
     return {
       phase: "DRAFT",
       provider,
       campaignType,
       accountId,
-      revision: builderPatchRevisionRef.current,
+      revision: currentBuilderPatchRevision(scopeKey),
       currentValues: { [fieldPath]: builderPatchCurrentValue(fieldPath, provider) },
-      userEditedFieldPaths: [...userEditedBuilderFieldsRef.current],
+      userEditedFieldPaths,
       capability,
     };
   };
@@ -13111,7 +13128,10 @@ function CampaignBuilder({
         else if (googleCampaignType === "APP") setGoogleAppDescriptions(nextValue);
       }
     }
-    builderPatchRevisionRef.current = result.revision;
+    builderPatchRevisionsRef.current.set(
+      builderPatchScopeKey(proposal.provider, proposal.campaignType, proposal.accountId),
+      result.revision,
+    );
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: true }));
     setAppliedBuilderPatch({
       receipt: result.receipt,
@@ -13171,11 +13191,16 @@ function CampaignBuilder({
         else if (googleCampaignType === "APP") setGoogleAppDescriptions(restored);
       }
     }
-    builderPatchRevisionRef.current = result.revision;
-    userEditedBuilderFieldsRef.current.delete(fieldPath);
+    builderPatchRevisionsRef.current.set(
+      builderPatchScopeKey(provider, campaignType, accountId),
+      result.revision,
+    );
+    userEditedBuilderFieldsRef.current.delete(
+      `${builderPatchScopeKey(provider, campaignType, accountId)}::${fieldPath}`,
+    );
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
     setAppliedBuilderPatch(null);
-    setAiCreativeNotice(`${labelForCopyField(fieldPath)} restored to its previous value.`);
+    setAiCreativeNotice(`${fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field"} restored to its previous value.`);
     clearPreview();
     await recordBuilderEvent({
       eventType: "PATCH_UNDONE",

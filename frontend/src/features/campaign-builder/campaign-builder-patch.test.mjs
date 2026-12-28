@@ -63,8 +63,14 @@ function context(overrides = {}) {
       "campaign.dailyBudget": 40,
       "campaign.startDate": "2026-12-01",
       "campaign.endDate": "2026-12-31",
-      "campaign.locations": "US",
-      "campaign.languages": "en",
+      "campaign.locations": {
+        source: "CAMPAIGN_INPUT",
+        mode: "ADVERTISER_DEFINED",
+        values: ["US"],
+        recommendationOnly: true,
+      },
+      "campaign.languages": ["en"],
+      "campaign.keywords": [],
       "campaign.targetAudience": "Home decor shoppers",
       "campaign.messaging.headline": "Original headline",
     },
@@ -91,7 +97,11 @@ test("previews only fields allowed by the AI task and current capability registr
   const draft = context();
   const result = previewCampaignBuilderPatch(proposal([
     { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
-    { fieldPath: "campaign.locations", beforeValue: "US", afterValue: "US,CA" },
+    { fieldPath: "campaign.locations", beforeValue: {
+      source: "CAMPAIGN_INPUT", mode: "ADVERTISER_DEFINED", values: ["US"], recommendationOnly: true,
+    }, afterValue: {
+      source: "CAMPAIGN_INPUT", mode: "ADVERTISER_DEFINED", values: ["US", "CA"], recommendationOnly: true,
+    } },
   ]), draft);
 
   assert.equal(result.status, "READY");
@@ -111,7 +121,7 @@ test("blocks a patch when every proposed field already matches the current value
 test("partial capability features remain explicitly warned before user approval", () => {
   const draft = context();
   const result = previewCampaignBuilderPatch(proposal([
-    { fieldPath: "campaign.languages", beforeValue: "en", afterValue: "en,fr" },
+    { fieldPath: "campaign.languages", beforeValue: ["en"], afterValue: ["en", "fr"] },
   ]), draft);
 
   assert.equal(result.status, "READY");
@@ -188,7 +198,11 @@ test("existing-campaign patches are restricted to paused campaigns and the verif
   assert.match(active.blockers.join(" "), /PAUSED/);
 
   const unsupportedField = previewCampaignBuilderPatch(proposal([
-    { fieldPath: "campaign.locations", beforeValue: "US", afterValue: "US,CA" },
+    { fieldPath: "campaign.locations", beforeValue: {
+      source: "CAMPAIGN_INPUT", mode: "ADVERTISER_DEFINED", values: ["US"], recommendationOnly: true,
+    }, afterValue: {
+      source: "CAMPAIGN_INPUT", mode: "ADVERTISER_DEFINED", values: ["US", "CA"], recommendationOnly: true,
+    } },
   ]), paused);
   assert.equal(unsupportedField.status, "BLOCKED");
   assert.match(unsupportedField.blockers.join(" "), /existing-campaign edit subset/);
@@ -301,4 +315,94 @@ test("rejects provider/account/campaign mismatches, invalid values and duplicate
     { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 60 },
   ]), draft);
   assert.equal(duplicate.status, "BLOCKED");
+});
+
+test("accepts valid ISO dates and rejects impossible dates", () => {
+  const valid = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.startDate", beforeValue: "2026-12-01", afterValue: "2027-01-15" },
+  ]), context());
+  assert.equal(valid.status, "READY");
+
+  const impossible = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.startDate", beforeValue: "2026-12-01", afterValue: "2026-02-30" },
+  ]), context());
+  assert.equal(impossible.status, "BLOCKED");
+});
+
+test("blocks business-profile location data from becoming ad targeting without advertiser input", () => {
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.locations", beforeValue: context().currentValues["campaign.locations"], afterValue: {
+      source: "SAVED_BUSINESS_PROFILE",
+      mode: "BUSINESS_LOCATION",
+      values: ["Ujjain"],
+      recommendationOnly: true,
+    } },
+  ]), context());
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.blockers.join(" "), /invalid value type or format/);
+});
+
+test("accepts structured location, language and audience suggestions without flattening their values", () => {
+  const draft = context();
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.locations", beforeValue: draft.currentValues["campaign.locations"], afterValue: {
+      source: "CAMPAIGN_INPUT", mode: "CAMPAIGN_OVERRIDE", values: ["Indore", "Dewas"], recommendationOnly: true,
+    } },
+    { fieldPath: "campaign.languages", beforeValue: ["en"], afterValue: ["en", "hi"] },
+    { fieldPath: "campaign.targetAudience", beforeValue: "Home decor shoppers", afterValue: [
+      { id: "persona-1", title: "Home renovators", persona: "Homeowners planning renovations", rationale: "User-confirmed audience direction", interestThemes: ["home renovation"] },
+    ] },
+  ]), draft);
+  assert.equal(result.status, "READY");
+  assert.deepEqual(result.changes.map((change) => change.status), ["READY", "READY", "READY"]);
+});
+
+test("keyword assistance accepts keyword arrays for Google Search and blocks unsupported providers or types", () => {
+  const googleDraft = context();
+  const keywordProposal = proposal([
+    { fieldPath: "campaign.keywords", beforeValue: [], afterValue: ["home decor", "modern furniture"] },
+  ], { taskId: "campaign-template.keyword-assistance" });
+  const googlePreview = previewCampaignBuilderPatch(keywordProposal, googleDraft);
+  assert.equal(googlePreview.status, "READY");
+
+  const metaCapability = capability("metaAds", "SEARCH");
+  const metaDraft = context({ provider: "metaAds", capability: metaCapability });
+  const metaPreview = previewCampaignBuilderPatch({
+    ...keywordProposal, provider: "metaAds",
+  }, metaDraft);
+  assert.equal(metaPreview.status, "BLOCKED");
+
+  const malformed = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.keywords", beforeValue: [], afterValue: [{ keyword: "home decor" }] },
+  ], { taskId: "campaign-template.keyword-assistance" }), googleDraft);
+  assert.equal(malformed.status, "BLOCKED");
+});
+
+test("structured patch apply and undo preserve nested values and unrelated fields", () => {
+  const draft = context();
+  const proposedLocations = {
+    source: "CAMPAIGN_INPUT",
+    mode: "CAMPAIGN_OVERRIDE",
+    values: ["US", "CA"],
+    recommendationOnly: true,
+  };
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.locations", beforeValue: draft.currentValues["campaign.locations"], afterValue: proposedLocations },
+  ]), draft);
+  assert.equal(preview.status, "READY");
+  const applied = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: true });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.deepEqual(applied.values["campaign.locations"], proposedLocations);
+  assert.equal(applied.values["campaign.dailyBudget"], 40);
+
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.deepEqual(undone.values["campaign.locations"], draft.currentValues["campaign.locations"]);
+  assert.equal(undone.values["campaign.dailyBudget"], 40);
 });

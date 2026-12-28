@@ -1037,12 +1037,13 @@ function CampaignAnalysisSection({
   const ctr =
     numberValue(metrics.ctr) ??
     (clicks !== null && impressions ? (clicks / impressions) * 100 : null);
-  const roas =
-    numberValue(metrics.roas) ??
-    (convValue !== null && spend ? convValue / spend : null);
+  // The campaign summary endpoint does not provide verified conversion-action
+  // history for this reporting period. Keep efficiency ratios withheld here;
+  // the Insights report owns CPA/ROAS once attribution comparability is proven.
+  const roas: number | null = null;
   const cpc = spend !== null && clicks ? spend / clicks : null;
   const cpm = spend !== null && impressions ? (spend / impressions) * 1000 : null;
-  const cpa = spend !== null && conversions ? spend / conversions : null;
+  const cpa: number | null = null;
   const convRate = clicks && conversions !== null ? (conversions / clicks) * 100 : null;
 
   const ctrStatus = evaluateCtr(ctr, campaign.campaignType);
@@ -1148,11 +1149,11 @@ function CampaignAnalysisSection({
       hint: "Conversions per click",
       status: convRateStatus,
     },
-    { label: "CPA", value: cpa === null ? "—" : formatCurrency(cpa, currency), hint: "Cost per conversion" },
+    { label: "CPA", value: cpa === null ? "—" : formatCurrency(cpa, currency), hint: "Withheld until conversion attribution is verified" },
     {
       label: "ROAS",
       value: roas === null ? "—" : `${formatNumber(roas)}×`,
-      hint: "Return on ad spend",
+      hint: "Withheld until conversion attribution is verified",
       status: roasStatus,
     },
   ];
@@ -1243,8 +1244,10 @@ function CampaignAnalysisSection({
         </Box>
 
         <Typography sx={{ mt: 2, fontSize: 10, color: "text.secondary" }}>
-          Benchmarks are typical industry ranges for this campaign type, not account-specific targets.
-          Use them as a starting point, not a verdict.
+          CPA and ROAS remain withheld in this live overview until conversion-action attribution can be verified. The detailed Insights report shows these ratios only when the reporting periods are comparable.
+        </Typography>
+        <Typography sx={{ mt: 0.75, fontSize: 10, color: "text.secondary" }}>
+          Benchmarks are typical industry ranges for this campaign type, not account-specific targets. Use them as a starting point, not a verdict.
         </Typography>
       </CardContent>
     </Card>

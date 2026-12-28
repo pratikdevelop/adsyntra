@@ -3811,6 +3811,13 @@ function CampaignBuilder({
         campaignPersonalization?.workflow ? "Workflow: " + campaignPersonalization.workflow : "",
         campaignPersonalization?.offer ? "Offer: " + campaignPersonalization.offer : "",
         campaignPersonalization?.locationOverride ? "Campaign location: " + campaignPersonalization.locationOverride : "",
+        savedBusinessProfile?.brandName ? "Brand name: " + savedBusinessProfile.brandName : "",
+        savedBusinessProfile?.marketingContext?.productOrService ? "Saved product or service: " + savedBusinessProfile.marketingContext.productOrService : "",
+        savedBusinessProfile?.marketingContext?.targetCustomer ? "Saved target customer: " + savedBusinessProfile.marketingContext.targetCustomer : "",
+        savedBusinessProfile?.marketingContext?.differentiator ? "Saved differentiator: " + savedBusinessProfile.marketingContext.differentiator : "",
+        savedBusinessProfile?.marketingContext?.workflow ? "Business workflow: " + savedBusinessProfile.marketingContext.workflow : "",
+        savedBusinessProfile?.productPriceRange ? "Product price range: " + savedBusinessProfile.productPriceRange : "",
+
       ].filter(Boolean).join("\n").slice(0, 2_000);
       const campaignContext = [
         campaignName.trim() ? "Campaign name: " + campaignName.trim() : "",
@@ -15258,6 +15265,13 @@ function CampaignBuilder({
                 {savedBusinessProfile.businessModel && <span>· Model: {savedBusinessProfile.businessModel.replace(/_/g, " ").toLowerCase()}</span>}
                 {savedBusinessProfile.marketingContext?.productOrService && <span>· Product/service: {savedBusinessProfile.marketingContext.productOrService}</span>}
                 {savedBusinessProfile.marketingContext?.targetCustomer && <span>· Customer: {savedBusinessProfile.marketingContext.targetCustomer}</span>}
+                {savedBusinessProfile.brandName && <span>· Brand: {savedBusinessProfile.brandName}</span>}
+                {savedBusinessProfile.marketingContext?.differentiator && <span>· Differentiator: {savedBusinessProfile.marketingContext.differentiator}</span>}
+                {savedBusinessProfile.marketingContext?.workflow && <span>· Workflow: {savedBusinessProfile.marketingContext.workflow}</span>}
+                {savedBusinessProfile.serviceAreas?.length ? <span>· Service areas: {savedBusinessProfile.serviceAreas.join(", ")}</span> : null}
+                {savedBusinessProfile.preferredLanguages?.length ? <span>· Preferred languages: {savedBusinessProfile.preferredLanguages.join(", ")}</span> : null}
+                {savedBusinessProfile.targetLocations?.length ? <span>· Saved target preferences: {savedBusinessProfile.targetLocations.join(", ")}</span> : null}
+
               </div>
             )}
 

@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  AiInputPolicyViolation,
+  assertAiTaskInputCompliant,
+} from "./ai-data-governance.js";
+
+test("allows minimized advertiser facts and aggregated campaign metrics", () => {
+  assert.doesNotThrow(() => assertAiTaskInputCompliant("campaign-insights.deep-analysis", {
+    provider: "googleAds",
+    reportingPeriod: { since: "2026-12-01", until: "2026-12-27", currency: "INR" },
+    campaignMetrics: { impressions: 10_000, clicks: 320, spend: 1200 },
+    segmentAggregates: [{ label: "Mobile", clicks: 180 }],
+  }));
+});
+
+test("rejects nested provider credentials, access tokens and secrets before model calls", () => {
+  const prohibited = [
+    { googleAccessToken: "not-a-real-token" },
+    { nested: { refresh_token: "not-a-real-token" } },
+    { provider: { groqApiKey: "not-a-real-key" } },
+    { authorizationHeader: "Bearer not-a-real-token-value-1234567890" },
+    { password: "example-password" },
+    { privateKey: "example-private-key" },
+  ];
+
+  for (const user of prohibited) {
+    assert.throws(
+      () => assertAiTaskInputCompliant("campaign-setup.blueprint-generation", user),
+      AiInputPolicyViolation,
+    );
+  }
+});
+
+test("rejects raw customer, audience-member and contact lists", () => {
+  const prohibited = [
+    { rawCustomerList: [{ id: "customer-1" }] },
+    { audienceMembers: [{ name: "Person 1" }] },
+    { userEmails: ["person@example.invalid"] },
+    { contactPhoneNumbers: ["0000000000"] },
+    { recipientRecords: [{ email: "person@example.invalid" }] },
+  ];
+
+  for (const user of prohibited) {
+    assert.throws(
+      () => assertAiTaskInputCompliant("campaign-template.ranking", user),
+      (error: unknown) => error instanceof AiInputPolicyViolation && error.reason === "prohibited_field",
+    );
+  }
+});
+
+test("rejects common credential formats embedded in free text", () => {
+  const secrets = [
+    "Authorization: Bearer example.example.example",
+    "Groq key gsk_abcdefghijklmnopqrstuvwxyz123456",
+    "Google key AIza012345678901234567890123456789012",
+    "JWT eyJabcdefghij.abcdefghij.abcdefghij",
+    "-----BEGIN PRIVATE KEY----- example",
+  ];
+
+  for (const user of secrets) {
+    assert.throws(
+      () => assertAiTaskInputCompliant("ai-creative.copy", user),
+      (error: unknown) => error instanceof AiInputPolicyViolation && error.reason === "secret_like_value",
+    );
+  }
+});
+
+test("does not reject ordinary business context or a targeting audience description", () => {
+  assert.doesNotThrow(() => assertAiTaskInputCompliant("campaign-template.personalization", {
+    businessName: "Northstar Home",
+    businessDescription: "A homeware brand serving modern households.",
+    targetAudience: "People interested in home organisation and practical decor.",
+    trustedEvidence: [{ id: "source-1", excerpt: "Designed for everyday family spaces." }],
+  }));
+});

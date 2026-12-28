@@ -227,3 +227,27 @@ test("rejects conversion-action metadata returned from a different customer", ()
   });
   assert.equal(result.status, "unresolved");
 });
+
+test("rejects click and view lookback windows outside the Google Ads action-type limits", () => {
+  const invalidNonCallClick = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", clickDays: 91 })],
+  });
+  const invalidCallClick = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", type: "AD_CALL", clickDays: 61, viewDays: null })],
+  });
+  const invalidView = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", viewDays: 31 })],
+  });
+  const validMaximums = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", clickDays: 90, viewDays: 30 })],
+  });
+  const validCallMaximum = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", type: "AD_CALL", clickDays: 60, viewDays: null })],
+  });
+
+  assert.equal(invalidNonCallClick.status, "unresolved");
+  assert.equal(invalidCallClick.status, "unresolved");
+  assert.equal(invalidView.status, "unresolved");
+  assert.equal(validMaximums.status, "current_configuration_resolved");
+  assert.equal(validCallMaximum.status, "current_configuration_resolved");
+});

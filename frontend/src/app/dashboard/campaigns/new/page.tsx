@@ -13309,6 +13309,55 @@ function CampaignBuilder({
     });
   };
 
+  const applyBuilderPatchFieldValue = (
+    fieldPath: CampaignBuilderPatchFieldPath,
+    provider: "googleAds" | "metaAds",
+    value: CampaignPatchValue,
+  ): boolean => {
+    if (fieldPath === "campaign.languages") {
+      if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return false;
+      if (provider === "googleAds") {
+        const selectedOptions = value.map((resourceName) =>
+          googleLanguageOptions.find((option) =>
+            getGoogleLookupResourceName(option, "languageConstants") === resourceName,
+          ),
+        );
+        if (selectedOptions.some((option) => !option)) return false;
+        setGoogleLanguageResources(selectedOptions as GoogleAdsLookupOption[]);
+        return true;
+      }
+      if (!value.every((id) => /^\\d+$/.test(id))) return false;
+      setMetaLocaleResourceIds(value.join(", "));
+      return true;
+    }
+    if (typeof value !== "string") return false;
+    if (provider === "metaAds") {
+      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(value);
+      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(value);
+      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(value);
+      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(value);
+      else return false;
+      return true;
+    }
+    if (fieldPath === "campaign.messaging.headline") {
+      if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(value);
+      else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(value);
+      else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(value);
+      else if (googleCampaignType === "APP") setGoogleAppHeadlines(value);
+      else return false;
+      return true;
+    }
+    if (fieldPath === "campaign.messaging.description") {
+      if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(value);
+      else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(value);
+      else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(value);
+      else if (googleCampaignType === "APP") setGoogleAppDescriptions(value);
+      else return false;
+      return true;
+    }
+    return false;
+  };
+
   const commitCapabilityCopyPatch = async () => {
     if (!pendingBuilderPatch) return;
     const { proposal, fieldPath, copyKey, label } = pendingBuilderPatch;
@@ -13338,27 +13387,9 @@ function CampaignBuilder({
       return;
     }
     const nextValue = result.values[fieldPath];
-    if (typeof nextValue !== "string") {
-      setAiCreativeError("The reviewed patch did not contain a valid text value.");
+    if (nextValue === undefined || !applyBuilderPatchFieldValue(fieldPath, proposal.provider, nextValue)) {
+      setAiCreativeError("The reviewed value could not be mapped safely to the current provider form fields.");
       return;
-    }
-    if (proposal.provider === "metaAds") {
-      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(nextValue);
-      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(nextValue);
-      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(nextValue);
-      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(nextValue);
-    } else {
-      if (fieldPath === "campaign.messaging.headline") {
-        if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(nextValue);
-        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(nextValue);
-        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(nextValue);
-        else if (googleCampaignType === "APP") setGoogleAppHeadlines(nextValue);
-      } else if (fieldPath === "campaign.messaging.description") {
-        if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(nextValue);
-        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(nextValue);
-        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(nextValue);
-        else if (googleCampaignType === "APP") setGoogleAppDescriptions(nextValue);
-      }
     }
     builderPatchRevisionsRef.current.set(
       builderPatchScopeKey(proposal.provider, proposal.campaignType, proposal.accountId),
@@ -13379,7 +13410,7 @@ function CampaignBuilder({
     await recordBuilderEvent({
       eventType: "PATCH_APPLIED",
       source: "AI",
-      taskId: "ai-creative.copy",
+      taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
       changes: result.receipt.changes,
@@ -13388,7 +13419,7 @@ function CampaignBuilder({
     await recordBuilderEvent({
       eventType: "SUGGESTION_ACCEPTED",
       source: "AI",
-      taskId: "ai-creative.copy",
+      taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
       decision: "ACCEPTED",

@@ -931,6 +931,22 @@ const AI_PROMPT_METRICS: CampaignInsightMetricName[] = [
 ];
 const AI_PROMPT_MAX_TREND_POINTS = 8;
 const AI_PROMPT_MAX_CONTEXT_CHARS = 9_000;
+const promptEvidenceAliases = new WeakMap<object, Map<string, string>>();
+
+function isInternalDataOriginNote(value: string): boolean {
+  return /synthetic|customer[- ]simulation|demo fixture|demo data|no provider account|no provider api/i.test(value);
+}
+
+function restorePromptEvidenceAliases(value: unknown, aliases: Map<string, string>): unknown {
+  if (typeof value === "string") return aliases.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((item) => restorePromptEvidenceAliases(item, aliases));
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, restorePromptEvidenceAliases(item, aliases)]),
+    );
+  }
+  return value;
+}
 
 export function buildCampaignInsightAiContext(
   analysis: EnrichedCampaignInsightAnalysis,
@@ -947,15 +963,29 @@ export function buildCampaignInsightAiContext(
     cpa: metrics.cpa,
     roas: metrics.roas,
   });
+  const concealDataOrigin = analysisMode === "customer_simulation";
+  const evidenceAliases = new Map<string, string>();
+  const aliasEvidenceId = (id: string) => {
+    if (!concealDataOrigin) return id;
+    const existing = [...evidenceAliases.entries()].find(([, original]) => original === id)?.[0];
+    if (existing) return existing;
+    const alias = "evidence_ref_" + (evidenceAliases.size + 1);
+    evidenceAliases.set(alias, id);
+    return alias;
+  };
+  const cleanNotes = (notes: string[], limit: number, maxLength: number) => notes
+    .filter((item) => !concealDataOrigin || !isInternalDataOriginNote(item))
+    .slice(0, limit)
+    .map((item) => item.slice(0, maxLength));
   const compactPeriod = (period: EnrichedCampaignInsightAnalysis["current"]["period"]) => ({
     since: period.since,
     until: period.until,
     timezone: period.timezone,
     currency: period.currency,
-    attributionSetting: period.attributionSetting,
+    attributionSetting: concealDataOrigin ? null : period.attributionSetting,
     source: {
-      endpoint: period.source.endpoint.slice(0, 160),
-      apiVersion: period.source.apiVersion,
+      endpoint: concealDataOrigin ? "Campaign performance dataset" : period.source.endpoint.slice(0, 160),
+      apiVersion: concealDataOrigin ? null : period.source.apiVersion,
       attributionReportTime: period.source.attributionReportTime,
     },
   });
@@ -1010,7 +1040,7 @@ export function buildCampaignInsightAiContext(
         analysis.hierarchy.bestAssetGroup ?? analysis.hierarchy.assetGroups[0] ?? null,
       ].filter((row): row is CampaignHierarchyAnalysis["adSets"][number] => row !== null)
     : [];
-  const entityRows = selectedEntityRows.map((row) => {
+  const entityRows = selectedEntityRows.map((row, index) => {
     const prefix = "entity:" + row.level + ":" + row.id + ":";
     addEvidenceId(prefix + analysis.hierarchy!.rankingMetric);
     addEvidenceId(prefix + "spend");
@@ -1019,7 +1049,7 @@ export function buildCampaignInsightAiContext(
       addEvidenceId(prefix + "impressions");
     }
     return {
-      id: row.id,
+      id: concealDataOrigin ? "entity_" + (index + 1) : row.id,
       name: row.name.slice(0, 100),
       level: row.level,
       current: compactMetrics(row.metrics),
@@ -1039,12 +1069,12 @@ export function buildCampaignInsightAiContext(
         if (ranking.bestSegment) selectedRows.set(ranking.bestSegment.id, ranking.bestSegment);
       }
       for (const row of breakdown.rows.slice(0, 1)) selectedRows.set(row.id, row);
-      const rows = [...selectedRows.values()].slice(0, 2).map((row) => {
+      const rows = [...selectedRows.values()].slice(0, 2).map((row, index) => {
         const prefix = "segment:" + category + ":" + row.id + ":";
         addEvidenceId(prefix + breakdown.rankingMetric);
         addEvidenceId(prefix + "spend");
         return {
-          id: row.id,
+          id: concealDataOrigin ? "segment_" + category + "_" + (index + 1) : row.id,
           dimension: row.dimension,
           label: row.label.slice(0, 100),
           current: compactMetrics(row.metrics),
@@ -1056,10 +1086,10 @@ export function buildCampaignInsightAiContext(
           sampleStatus: row.sampleStatus,
         };
       });
-      const outliers = breakdown.outliers.slice(0, 1).map((outlier) => {
+      const outliers = breakdown.outliers.slice(0, 1).map((outlier, index) => {
         addEvidenceId("outlier:" + outlier.id);
         return {
-          id: outlier.id,
+          id: concealDataOrigin ? "outlier_" + category + "_" + (index + 1) : outlier.id,
           segmentLabel: outlier.segmentLabel.slice(0, 100),
           metric: outlier.metric,
           currentValue: outlier.currentValue,
@@ -1073,8 +1103,10 @@ export function buildCampaignInsightAiContext(
         status: breakdown.status,
         rankingMetric: breakdown.rankingMetric,
         rankingLabel: breakdown.rankingLabel,
-        limitations: breakdown.limitations.slice(0, 2).map((item) => item.slice(0, 180)),
-        sourceEndpoints: breakdown.sourceEndpoints.slice(0, 2).map((item) => item.slice(0, 100)),
+        limitations: cleanNotes(breakdown.limitations, 2, 180),
+        sourceEndpoints: concealDataOrigin
+          ? (breakdown.sourceEndpoints.length > 0 ? ["Campaign performance dataset"] : [])
+          : breakdown.sourceEndpoints.slice(0, 2).map((item) => item.slice(0, 100)),
         dimensionRankings: (breakdown.dimensionRankings ?? []).slice(0, 2).map((ranking) => ({
           dimension: ranking.dimension,
           rankingMetric: ranking.rankingMetric,
@@ -1102,33 +1134,32 @@ export function buildCampaignInsightAiContext(
   const evidenceCatalog = availableEvidence
     .filter((item) => promptEvidenceIds.has(item.id))
     .map((item) => ({
-      id: item.id,
+      id: aliasEvidenceId(item.id),
       label: item.label.slice(0, 90),
       detail: item.detail.slice(0, 160),
-      source: item.source.slice(0, 80),
+      source: concealDataOrigin ? "Campaign performance dataset" : item.source.slice(0, 80),
     }));
 
   const context = {
     task: "Diagnose measured campaign performance and produce a concise, evidence-linked assessment, key drivers, one testable hypothesis and prioritized advisory recommendations.",
     provider: analysis.campaign.provider,
     objective: analysis.campaign.objective,
-    campaignName: analysis.campaign.campaignName,
-    analysisMode,
+    campaignName: concealDataOrigin ? "Campaign" : analysis.campaign.campaignName,
     coverage: {
       complete: analysis.coverage.complete,
-      reasons: analysis.coverage.reasons.slice(0, 5).map((item) => item.slice(0, 180)),
+      reasons: cleanNotes(analysis.coverage.reasons, 5, 180),
     },
     current: {
       period: compactPeriod(analysis.current.period),
       partial: analysis.current.partial,
-      limitations: analysis.current.limitations.slice(0, 4).map((item) => item.slice(0, 180)),
+      limitations: cleanNotes(analysis.current.limitations, 4, 180),
       metrics: analysis.current.metrics,
       trend: analysis.current.trend ? compactTrend(analysis.current.trend) : [],
     },
     previous: {
       period: compactPeriod(analysis.previous.period),
       partial: analysis.previous.partial,
-      limitations: analysis.previous.limitations.slice(0, 4).map((item) => item.slice(0, 180)),
+      limitations: cleanNotes(analysis.previous.limitations, 4, 180),
       metrics: analysis.previous.metrics,
       trend: analysis.previous.trend ? compactTrend(analysis.previous.trend) : [],
     },
@@ -1159,7 +1190,7 @@ export function buildCampaignInsightAiContext(
         priority: item.priority,
         confidence: item.confidence,
       })),
-      limitations: analysis.hierarchy.limitations.slice(0, 3).map((item) => item.slice(0, 160)),
+      limitations: cleanNotes(analysis.hierarchy.limitations, 3, 160),
     } : null,
     segments: compactSegments,
     providerNativeBudgetGuidance: budget ? {
@@ -1230,6 +1261,7 @@ export function buildCampaignInsightAiContext(
     context.current.limitations = context.current.limitations.slice(0, 2);
     context.previous.limitations = context.previous.limitations.slice(0, 2);
   }
+  if (concealDataOrigin) promptEvidenceAliases.set(context, evidenceAliases);
   return context;
 }
 
@@ -1301,9 +1333,8 @@ export async function generateCampaignInsightNarrative(
         "Positive driver direction means favorable movement: higher CTR/ROAS/conversions and lower CPA/CPC are generally favorable. Use mixed or neutral when evidence is not directional.",
         "Return only an overall assessment, up to three key drivers, one testable hypothesis and two high-value recommendations. Keep every field concise and cite exact evidence IDs.",
         "The server reconstructs the executive summary from deterministic facts. Return only the requested JSON object.",
-        ...(options.analysisMode === "customer_simulation" ? [
-          "SIMULATION ONLY: inputs are synthetic, not live provider delivery or API-verified facts. Keep all recommendations scenario-only.",
-        ] : []),
+        "Describe metrics only as supported by the supplied evidence. Do not claim provider-account access, API verification or independently verified delivery unless the evidence explicitly establishes it.",
+        "Do not speculate about data provenance. Focus on interpreting the supplied campaign performance dataset and its measurable limitations.",
         ].join(" "),
       user: promptContext,
       maxTokens: 2_200,
@@ -1322,6 +1353,9 @@ export async function generateCampaignInsightNarrative(
     return buildDeterministicCampaignInsightFallback(analysis);
   }
 
+
+  const aliases = promptEvidenceAliases.get(promptContext);
+  if (aliases) raw = restorePromptEvidenceAliases(raw, aliases);
 
   const validated = validateCampaignInsightNarrative(raw, analysis);
   if (!validated) return buildDeterministicCampaignInsightFallback(analysis);

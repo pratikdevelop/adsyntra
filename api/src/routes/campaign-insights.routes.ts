@@ -429,6 +429,7 @@ async function loadSnapshot(
       range.since,
       range.until,
       provider === "googleAds" && !partial && (rows.length > 0 || googleTotalsExplicitlyZero),
+      stringValue(campaign.objective ?? campaign.advertisingChannelType),
     ),
     period: {
       ...range,

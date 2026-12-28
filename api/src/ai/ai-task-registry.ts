@@ -4,7 +4,8 @@ export type AiTaskId =
   | "campaign-setup.section-refinement"
   | "ai-creative.copy"
   | "campaign-template.ranking"
-  | "campaign-template.personalization";
+  | "campaign-template.personalization"
+  | "campaign-template.keyword-assistance";
 
 export interface AiTaskDefinition {
   id: AiTaskId;
@@ -129,6 +130,23 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     dailyLimitEnvVar: "AI_PERSONALIZATION_DAILY_LIMIT",
     dailyLimit: 30,
     burstLimit: 12,
+    burstWindowMs: 60_000,
+    allowedOutputFields: ["suggestions"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-template.keyword-assistance": {
+    id: "campaign-template.keyword-assistance",
+    promptId: "campaign-template.keyword-assistance",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-template-keyword-assistance-context.v1",
+    outputSchemaId: "campaign-template-keyword-assistance-response.v1",
+    maxTokens: 2_600,
+    timeoutMs: 18_000,
+    dailyLimitEnvVar: "AI_KEYWORD_ASSISTANCE_DAILY_LIMIT",
+    dailyLimit: 60,
+    burstLimit: 8,
     burstWindowMs: 60_000,
     allowedOutputFields: ["suggestions"],
     repairPolicy: "one-validation-repair",

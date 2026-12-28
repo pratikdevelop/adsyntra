@@ -7,7 +7,6 @@ import { rateLimit } from "express-rate-limit";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import {
   checkAiDraftDailyQuota,
-  recordAiDraftDailyQuotaUsage,
 } from "../ai-campaign-setup/ai-draft-quota.js";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
@@ -1438,7 +1437,6 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "This AI campaign generation lease expired or was replaced. Reload the onboarding session before trying again.");
     }
 
-    await recordAiDraftDailyQuotaUsage("generation", clerkUserId);
     return res.status(200).json({ success: true, draft: savedRun.aiCampaignDraft, reused: false });
   } catch (error) {
     const safeMessage = error instanceof AiCampaignDraftGenerationError
@@ -1687,7 +1685,6 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
           409,
         );
       }
-      await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
       return generated;
     };
 
@@ -2072,7 +2069,6 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
     }
 
-    await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({
       success: true,

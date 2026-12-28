@@ -192,6 +192,10 @@ test("withholds conversion-based hierarchy recommendations when attribution comp
 
   assert.equal(result.recommendations.some((item) => ["cpa", "roas", "conversions"].includes(item.metric)), false);
   assert.ok(result.limitations.some((item) => /attribution settings are not verified as comparable/i.test(item)));
+  assert.equal(result.adSets[0]?.metrics.cpa, null);
+  assert.equal(result.adSets[0]?.metrics.roas, null);
+  assert.equal(result.ads[0]?.metrics.cpa, null);
+  assert.equal(result.ads[0]?.metrics.roas, null);
 });
 
 test("keeps rankings visible but withholds recommendations for partial provider data", () => {

@@ -1105,6 +1105,34 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     && current.period.timezone === previous.period.timezone
     && current.period.source.attributionReportTime === previous.period.source.attributionReportTime
   );
+  if (provider === "googleAds") {
+    const currentGoogleAttribution = current.attributionContext;
+    const previousGoogleAttribution = previous.attributionContext;
+    if (
+      currentGoogleAttribution?.status === "current_configuration_resolved"
+      && previousGoogleAttribution?.status === "current_configuration_resolved"
+    ) {
+      if (
+        currentGoogleAttribution.currentSettingsFingerprint
+        && currentGoogleAttribution.currentSettingsFingerprint === previousGoogleAttribution.currentSettingsFingerprint
+      ) {
+        const note = "The same current Google Ads conversion-action settings were returned for both attribution lookups, but the API does not establish which lookback-window and goal settings applied when historical conversions were recorded. CPA and ROAS remain withheld.";
+        current.limitations.push(note);
+        previous.limitations.push(note);
+      } else {
+        const note = "Google Ads returned different conversion-action settings between the two attribution lookups. CPA and ROAS remain withheld.";
+        current.limitations.push(note);
+        previous.limitations.push(note);
+      }
+    } else if (
+      currentGoogleAttribution?.status === "no_conversion_activity"
+      || previousGoogleAttribution?.status === "no_conversion_activity"
+    ) {
+      const note = "At least one Google Ads reporting period has no conversion activity to compare. Conversion-efficiency metrics are not available for a zero-conversion period.";
+      current.limitations.push(note);
+      previous.limitations.push(note);
+    }
+  }
   if (provider === "metaAds" && conversionMetricsComparable) {
     const detailRowsForAttribution = (
       hierarchyRows: typeof currentHierarchy,

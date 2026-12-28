@@ -20,6 +20,7 @@ import {
 } from "@mui/material";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 
 type ProviderKey = "googleAds" | "metaAds";
 type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMonth" | "lastMonth" | "custom";
@@ -1051,6 +1052,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             <Button size="small" variant="contained" disableElevation startIcon={analyzing ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRoundedIcon />} onClick={() => void explainWithAi()} disabled={loading || analyzing || !report || (isDemoMode && !demoReport)} sx={{ textTransform: "none" }}>{analyzing ? "Analyzing…" : "Generate full analysis"}</Button>
           </Stack>
         </Stack>
+
+        <Box sx={{ mt: 1.5 }}>
+          <AiProcessingDisclosure compact />
+        </Box>
 
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mt: 2, alignItems: { xs: "stretch", sm: "center" } }}>
           <TextField select size="small" label="Reporting period" value={range} onChange={(event) => setRange(event.target.value as RangeKey)} sx={{ minWidth: 170 }}>

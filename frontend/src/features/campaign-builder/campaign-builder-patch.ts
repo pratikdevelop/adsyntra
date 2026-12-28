@@ -282,7 +282,7 @@ function validStructuredFieldValue(
   }
   if (fieldPath === "campaign.keywords") {
     return Array.isArray(value)
-      && value.length > 0
+      && value.length <= 50
       && value.every((keyword) => typeof keyword === "string"
         && keyword.trim().length > 0
         && keyword.length <= 80);

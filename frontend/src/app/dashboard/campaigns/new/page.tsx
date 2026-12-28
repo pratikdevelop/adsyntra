@@ -12929,9 +12929,6 @@ function CampaignBuilder({
     return null;
   };
 
-  const builderPatchLabel = (fieldPath: CampaignBuilderPatchFieldPath) =>
-    fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field";
-
   const builderPatchCurrentValue = (
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
@@ -13020,7 +13017,7 @@ function CampaignBuilder({
       else if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
       else if (item.field === "DESCRIPTION") fieldPath = "campaign.messaging.description";
       else if (item.field === "CALL_TO_ACTION") {
-        const nativeCta = value.toUpperCase().replace(/[\\s-]+/g, "_");
+        const nativeCta = value.toUpperCase().replace(/[\s-]+/g, "_");
         const supportedCtas = ["APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE", "SHOP_NOW", "CONTACT_US"];
         if (!supportedCtas.includes(nativeCta)) {
           setAiCreativeError(`“${value}” is not a supported selectable Meta call to action.`);

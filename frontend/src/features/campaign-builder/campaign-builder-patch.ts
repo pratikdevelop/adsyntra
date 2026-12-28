@@ -317,8 +317,7 @@ export function previewCampaignBuilderPatch(
       if (blockers.length > beforeCapabilityBlockers) {
         status = "BLOCKED";
         reason = blockers[blockers.length - 1] ?? "The Campaign Capability Registry blocks this field.";
-      }
-      if (context.userEditedFieldPaths.includes(fieldPath)) {
+      } else if (context.userEditedFieldPaths.includes(fieldPath)) {
         status = "CONFLICT";
         reason = "You edited this field manually. The AI suggestion cannot overwrite your value.";
         conflicts.push(fieldPath + " was edited manually.");
@@ -326,7 +325,7 @@ export function previewCampaignBuilderPatch(
         status = "CONFLICT";
         reason = "The field changed after the AI suggestion was generated.";
         conflicts.push(fieldPath + " no longer matches the value used to generate this patch.");
-      } else if (Object.is(currentValue, change.afterValue) && status === "READY") {
+      } else if (Object.is(currentValue, change.afterValue)) {
         status = "UNCHANGED";
         reason = "The current field already matches the proposed value.";
       }
@@ -396,6 +395,19 @@ export function applyCampaignBuilderPatch(input: {
       conflicts: ["Draft revision changed."],
     };
   }
+  if (
+    preview.provider !== context.provider
+    || preview.provider !== context.capability.provider
+    || preview.campaignType.trim().toUpperCase() !== context.campaignType.trim().toUpperCase()
+    || preview.campaignType.trim().toUpperCase() !== context.capability.builderCampaignType.trim().toUpperCase()
+    || preview.accountId !== context.accountId
+  ) {
+    return {
+      status: "REVIEW_REQUIRED",
+      reason: "The selected provider, campaign type or account changed after preview.",
+      conflicts: ["Campaign context changed."],
+    };
+  }
 
   const conflicts = preview.changes.flatMap((change) => {
     if (context.userEditedFieldPaths.includes(change.fieldPath)) {
@@ -422,6 +434,13 @@ export function applyCampaignBuilderPatch(input: {
       beforeValue: change.beforeValue,
       afterValue: change.proposedValue,
     }));
+  if (!changes.length) {
+    return {
+      status: "REVIEW_REQUIRED",
+      reason: "There are no changed fields to apply.",
+      conflicts: [],
+    };
+  }
   for (const change of changes) values[change.fieldPath] = change.afterValue;
   const revisionAfter = context.revision + 1;
   return {

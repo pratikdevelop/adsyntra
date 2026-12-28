@@ -422,6 +422,17 @@ export function analyzeCampaignPerformance(
     ...previous.limitations,
   ])];
   const complete = reasons.length === 0 && !current.partial && !previous.partial;
+  const snapshotForOutput = (snapshot: CampaignInsightSnapshot): CampaignInsightSnapshot => {
+    if (comparableConversionContext) return snapshot;
+    return {
+      ...snapshot,
+      metrics: { ...snapshot.metrics, cpa: null, roas: null },
+      trend: snapshot.trend?.map((point) => ({
+        ...point,
+        metrics: { ...point.metrics, cpa: null, roas: null },
+      })),
+    };
+  };
   return {
     campaign: {
       provider: current.provider,
@@ -430,8 +441,8 @@ export function analyzeCampaignPerformance(
       campaignName: current.campaignName,
       objective: current.objective,
     },
-    current,
-    previous,
+    current: snapshotForOutput(current),
+    previous: snapshotForOutput(previous),
     findings,
     recommendations,
     coverage: { complete, reasons: coverageReasons },

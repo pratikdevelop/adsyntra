@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildCampaignInsightAiContext,
   buildCampaignInsightEvidenceCatalog,
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
@@ -164,6 +165,28 @@ test("AI narrative validator rejects invented, missing, duplicate or unbounded f
   assert.equal(validateCampaignInsightNarrative({ ...base, executiveSummary: "x".repeat(701) }, analysis), null);
 });
 
+
+
+test("AI request context downsamples daily trends and stays within a conservative payload budget", () => {
+  const trend = Array.from({ length: 31 }, (_, index) => ({
+    date: new Date(Date.UTC(2026, 11, index + 1)).toISOString().slice(0, 10),
+    metrics: {
+      ...snapshot().metrics,
+      spend: 1_000 + index,
+      impressions: 5_000 + index * 10,
+      clicks: 300 + index,
+    },
+  }));
+  const context = buildCampaignInsightAiContext({
+    ...analysis,
+    current: { ...analysis.current, trend },
+    previous: { ...analysis.previous, trend },
+  });
+  assert.equal(context.current.trend.length, 8);
+  assert.equal(context.previous.trend.length, 8);
+  assert.ok(JSON.stringify(context).length <= 13_000);
+  assert.equal(context.evidenceCatalog.some((item) => item.id === "campaign:ctr"), true);
+});
 
 test("deep analysis evidence catalog exposes campaign, entity and finding evidence references", () => {
   const catalog = buildCampaignInsightEvidenceCatalog({

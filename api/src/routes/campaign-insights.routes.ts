@@ -462,19 +462,15 @@ async function fetchGoogleEntityRows(
   let pageToken: string | undefined;
   let pages = 0;
   do {
-    const response = await fetch(
-      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
-        body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
-    const payload = asRecord(await response.json().catch(() => ({})));
-    if (!response.ok) {
-      throw new Error(stringValue(asRecord(payload.error).message) ?? "Google Ads " + level + " performance request failed.");
-    }
+    const payload = asRecord(await requestGoogleAdsJson<unknown>({
+      url: "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+      accessToken: context.accessToken,
+      loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
+      method: "POST",
+      validateOnly: true,
+      body: { query, ...(pageToken ? { pageToken } : {}) },
+      timeoutMs: 30_000,
+    }));
     if (Array.isArray(payload.results)) rows.push(...payload.results.map(asRecord));
     pageToken = stringValue(payload.nextPageToken) ?? undefined;
     pages += 1;
@@ -951,19 +947,15 @@ async function runGoogleInsightQuery(
   context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
   query: string,
 ): Promise<JsonRecord[]> {
-  const response = await fetch(
-    "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
-    {
-      method: "POST",
-      headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ query }),
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
-  const payload = asRecord(await response.json().catch(() => ({})));
-  if (!response.ok) {
-    throw new Error(stringValue(asRecord(payload.error).message) ?? "Google Ads recommendation reporting request failed.");
-  }
+  const payload = asRecord(await requestGoogleAdsJson<unknown>({
+    url: "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+    accessToken: context.accessToken,
+    loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
+    method: "POST",
+    validateOnly: true,
+    body: { query },
+    timeoutMs: 30_000,
+  }));
   return Array.isArray(payload.results) ? payload.results.map(asRecord) : [];
 }
 

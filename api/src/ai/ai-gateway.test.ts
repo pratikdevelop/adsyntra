@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test, { afterEach } from "node:test";
 import {
   AiModelError,
@@ -8,6 +9,7 @@ import {
   AiProviderCircuitBreaker,
   AiTaskBurstLimiter,
   InMemoryAiTaskCache,
+  InMemoryAiTaskUsageLedger,
   aiTaskUsageLedger,
   checkAiTaskQuota,
   clearAiGatewayStateForTests,
@@ -358,6 +360,41 @@ test("an open provider circuit breaker rejects before charging another quota uni
   const after = await checkAiTaskQuota("campaign-template.ranking", "circuit-user", { usageStore });
   assert.equal(after.global.used, before.global.used);
   assert.equal(after.task.used, before.task.used);
+});
+
+test("ranking cache entries expire at the task TTL", () => {
+  let nowMs = 1_000;
+  const cache = new InMemoryAiTaskCache(5, () => nowMs);
+  cache.set("ranking-key", { content: JSON.stringify({ ranked: [] }), model: "test-model", expiresAt: nowMs + 60_000 });
+  assert.ok(cache.get("ranking-key"));
+  nowMs += 60_001;
+  assert.equal(cache.get("ranking-key"), null);
+  assert.equal(cache.size, 0);
+});
+
+test("usage ledger expires metadata after the declared 30-day retention cap", () => {
+  let nowMs = Date.parse("2026-12-28T00:00:00.000Z");
+  const ledger = new InMemoryAiTaskUsageLedger(10, () => nowMs);
+  const userIdHash = createHash("sha256").update("retention-user").digest("hex").slice(0, 16);
+  ledger.record({
+    taskId: "campaign-template.ranking",
+    userIdHash,
+    date: "2026-12-28",
+    requestCount: 1,
+    successfulRequests: 1,
+    failedRequests: 0,
+    retries: 0,
+    cacheHits: 0,
+    promptTokens: 10,
+    completionTokens: 5,
+    totalTokens: 15,
+    estimatedCostUsd: null,
+    latencyMs: 25,
+    lastOutcome: "success",
+  });
+  assert.equal(ledger.snapshot("retention-user").length, 1);
+  nowMs += 30 * 24 * 60 * 60 * 1_000 + 1;
+  assert.equal(ledger.snapshot("retention-user").length, 0);
 });
 
 test("usage cost estimates require configured rates and are recorded against the AI task", async () => {

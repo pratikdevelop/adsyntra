@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import { recordAiDecisionEvent, type AiDecisionEventPayload } from "@/lib/ai-decision-events";
 import {
   Alert,
   Box,
@@ -1020,7 +1021,49 @@ const TEMPLATE_SEARCH_TEXT_DEBOUNCE_MS = 700;
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
-  const { isLoaded, isSignedIn } = useAuth();
+
+  useEffect(() => {
+    try {
+      const storageKey = "adsyntra:template-finder:draft-id";
+      const existing = window.sessionStorage.getItem(storageKey);
+      const id = existing || `template-finder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+      if (!existing) window.sessionStorage.setItem(storageKey, id);
+      setEventDraftId(id);
+    } catch {
+      setEventDraftId(`template-finder:${Date.now().toString(36)}`);
+    }
+  }, []);
+
+  const recordTemplateEvent = (
+    event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+  ) => {
+    if (!eventDraftId || !isSignedIn) return;
+    void getToken().then((token) => {
+      if (!token) return;
+      const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+      void recordAiDecisionEvent(token, {
+        ...event,
+        draftId: eventDraftId,
+        draftType: "TEMPLATE_CAMPAIGN",
+        idempotencyKey: `template-finder:${eventDraftId}:${event.eventType}:${unique}`,
+      });
+    }).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !eventDraftId || templateFinderStartedRef.current) return;
+    templateFinderStartedRef.current = true;
+    recordTemplateEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: "TEMPLATE",
+      stepId: "template_finder",
+      stepIndex: 1,
+      outcome: "SUCCEEDED",
+    });
+  }, [eventDraftId, isLoaded, isSignedIn]);
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const [eventDraftId, setEventDraftId] = useState("");
+  const templateFinderStartedRef = useRef(false);
   const theme = useTheme();
   const templatePickerTheme = useMemo(
     () => createTheme(theme, {

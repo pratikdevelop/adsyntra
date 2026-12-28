@@ -1,8 +1,13 @@
+import { createHash } from "node:crypto";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { getAuth } from "@clerk/express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 /** Resolves the Clerk user id without throwing when middleware is absent. */
+function hashQuotaUserId(userId: string): string {
+  return createHash("sha256").update(userId).digest("hex").slice(0, 16);
+}
+
 export function readRequestUserId(req: Request): string | null {
   try {
     return getAuth(req)?.userId ?? null;
@@ -27,7 +32,7 @@ export function createPerUserAiLimiter(options: {
     legacyHeaders: false,
     keyGenerator: (req) => {
       const userId = readRequestUserId(req as Request);
-      return userId ? `user:${userId}` : `ip:${ipKeyGenerator(req.ip ?? "")}`;
+      return userId ? `user:${hashQuotaUserId(userId)}` : `ip:${ipKeyGenerator(req.ip ?? "")}`;
     },
     message: { success: false, message: options.message },
   });
@@ -39,6 +44,8 @@ export interface AiUsageStore {
   increment(key: string, ttlMs: number): Promise<number>;
   /** Reads the current count without charging the request. */
   get?(key: string): Promise<number>;
+  /** Removes quota counters owned by the supplied hashed user key. */
+  deleteByUserHash?(userHash: string): Promise<void>;
 }
 
 export class InMemoryAiUsageStore implements AiUsageStore {
@@ -70,6 +77,13 @@ export class InMemoryAiUsageStore implements AiUsageStore {
     }
     return entry.count;
   }
+
+  async deleteByUserHash(userHash: string): Promise<void> {
+    const marker = ":" + userHash + ":";
+    for (const key of this.counters.keys()) {
+      if (key.includes(marker)) this.counters.delete(key);
+    }
+  }
 }
 
 const sharedStore = new InMemoryAiUsageStore();
@@ -97,7 +111,7 @@ function getDailyQuotaKey(userId: string, options: DailyAiQuotaOptions, current:
   const day = current.toISOString().slice(0, 10);
   const endOfDay = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + 1);
   return {
-    key: `${options.scope}:${userId}:${day}`,
+    key: `${options.scope}:${hashQuotaUserId(userId)}:${day}`,
     ttlMs: Math.max(endOfDay - current.getTime(), 1_000),
     limit: readPositiveInteger(options.envVar, options.defaultLimit),
   };
@@ -107,6 +121,15 @@ function getDailyQuotaKey(userId: string, options: DailyAiQuotaOptions, current:
  * Checks the current allowance without consuming it. Call
  * {@link recordDailyAiQuotaUsage} only after the model returns a validated result.
  */
+export async function purgeDailyAiQuotaForUser(
+  userId: string,
+  store: AiUsageStore = sharedStore,
+): Promise<boolean> {
+  if (!store.deleteByUserHash) return false;
+  await store.deleteByUserHash(hashQuotaUserId(userId));
+  return true;
+}
+
 export async function checkDailyAiQuota(
   userId: string,
   options: DailyAiQuotaOptions,
@@ -154,7 +177,7 @@ export async function consumeDailyAiQuota(userId: string, options: DailyAiQuotaO
   const endOfDay = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + 1);
   try {
     const used = await store.increment(
-      `${options.scope}:${userId}:${day}`,
+      `${options.scope}:${hashQuotaUserId(userId)}:${day}`,
       Math.max(endOfDay - current.getTime(), 1_000),
     );
     return { allowed: used <= limit, limit, used };

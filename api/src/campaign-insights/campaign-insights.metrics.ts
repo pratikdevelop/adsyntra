@@ -54,17 +54,19 @@ function normalizeMetaActionType(value: unknown): string | null {
   const raw = value.trim().toLowerCase();
   // Meta exposes grouped and source-specific aliases for the same event.
   // Canonicalize grouped aliases so they cannot be added on top of the event.
-  if (raw === "omni_purchase") return "purchase";
-  if (raw === "lead_grouped" || raw === "onsite_conversion.lead_grouped") return "lead";
-  if (raw === "omni_app_install" || raw === "mobile_app_install") return "app_install";
+  if (raw === "omni_purchase" || raw.endsWith(".omni_purchase") || raw.endsWith("_omni_purchase")) return "purchase";
+  if (raw === "lead_grouped" || raw.endsWith(".lead_grouped") || raw.endsWith("_lead_grouped")) return "lead";
+  if (raw === "omni_app_install" || raw === "mobile_app_install" || raw.endsWith(".omni_app_install")) return "app_install";
   if (META_CONVERSION_ACTIONS.has(raw) || META_NON_CONVERSION_ACTIONS.has(raw)) return raw;
-  // Meta prefixes pixel/app/website events with source namespaces. Only accept
-  // a terminal event token when it is in our explicit supported action set.
-  const tokens = raw.split(/[._]/).filter(Boolean);
-  const terminal = tokens[tokens.length - 1];
-  if (terminal && META_CONVERSION_ACTIONS.has(terminal)) return terminal;
-  if (terminal && META_NON_CONVERSION_ACTIONS.has(terminal)) return terminal;
-  return null;
+
+  // Match the longest explicitly supported event suffix. This preserves
+  // multi-token events such as add_to_cart and initiate_checkout when Meta
+  // prefixes them with pixel/app/website namespaces.
+  const supportedActions = [...META_CONVERSION_ACTIONS, ...META_NON_CONVERSION_ACTIONS]
+    .sort((left, right) => right.length - left.length);
+  return supportedActions.find((action) =>
+    raw.endsWith("." + action) || raw.endsWith("_" + action),
+  ) ?? null;
 }
 
 function sumMetaActions(rows: JsonRecord[], key: string, objective?: string | null): number | null {

@@ -294,7 +294,13 @@ function validPrimitiveForField(
   fieldPath: CampaignBuilderPatchFieldPath,
   value: CampaignPatchValue,
 ): boolean {
-  if (!isJsonValue(value)) return false;\n  if (value === null) return true;\n  if ([\"campaign.locations\", \"campaign.languages\", \"campaign.targetAudience\", \"campaign.keywords\"].includes(fieldPath)) {\n    // Keep legacy free-text audience values readable while validating all structured targeting values.\n    if (fieldPath === \"campaign.targetAudience\" && typeof value === \"string\") return value.trim().length > 0 && value.length <= 2_000;\n    return validStructuredFieldValue(fieldPath, value);\n  }
+  if (!isJsonValue(value)) return false;
+  if (value === null) return true;
+  if (["campaign.locations", "campaign.languages", "campaign.targetAudience", "campaign.keywords"].includes(fieldPath)) {
+    // Keep legacy free-text audience values readable while validating all structured targeting values.
+    if (fieldPath === "campaign.targetAudience" && typeof value === "string") return value.trim().length > 0 && value.length <= 2_000;
+    return validStructuredFieldValue(fieldPath, value);
+  }
   if (fieldPath === "campaign.dailyBudget") {
     return typeof value === "number" && Number.isFinite(value) && value > 0;
   }
@@ -542,7 +548,9 @@ export function applyCampaignBuilderPatch(input: {
     };
   }
 
-  const values = Object.fromEntries(\n    Object.entries(context.currentValues).map(([key, value]) => [key, value === undefined ? null : clonePatchValue(value)]),\n  ) as Partial<Record<CampaignBuilderPatchFieldPath, CampaignPatchValue>>;
+  const values = Object.fromEntries(
+    Object.entries(context.currentValues).map(([key, value]) => [key, value === undefined ? null : clonePatchValue(value)]),
+  ) as Partial<Record<CampaignBuilderPatchFieldPath, CampaignPatchValue>>;
   const changes = preview.changes
     .filter((change) => change.status === "READY")
     .map((change) => ({

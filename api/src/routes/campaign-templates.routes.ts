@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
-import { isAiModelConfigured, isAiModelTimeout } from "../ai/ai-model.adapter.js";
+import { AiModelError, isAiModelConfigured, isAiModelTimeout } from "../ai/ai-model.adapter.js";
 import { createDailyAiQuota, createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import BusinessProfileModel from "../models/business-profile.model.js";
 import UserModel from "../models/user.model.js";
@@ -36,13 +36,6 @@ const personalizationSuggestionsLimiter = createPerUserAiLimiter({
   limit: 10,
   message: "Too many personalization analyses. Please wait a moment and try again.",
 });
-const personalizationDailyQuota = createDailyAiQuota({
-  scope: "template-personalization",
-  envVar: "AI_PERSONALIZATION_DAILY_LIMIT",
-  defaultLimit: 30,
-  message: "You have reached today's limit for AI business analyses. Please try again tomorrow or fill the details manually.",
-});
-
 const keywordAssistanceLimiter = createPerUserAiLimiter({
   limit: 10,
   message: "Too many AI keyword requests. Please wait a moment and try again.",
@@ -231,7 +224,6 @@ router.get("/", async (req: Request, res: Response) => {
 router.post(
   "/personalization/suggestions",
   personalizationSuggestionsLimiter,
-  personalizationDailyQuota,
   async (req: Request, res: Response) => {
     const { userId } = getAuth(req);
     if (!userId) {
@@ -289,6 +281,15 @@ router.post(
         return res.status(504).json({
           success: false,
           message: "The personalization analysis took too long. Please try again.",
+        });
+      }
+      if (error instanceof AiModelError) {
+        const statusCode = error.statusCode === 429 ? 429 : 502;
+        return res.status(statusCode).json({
+          success: false,
+          message: statusCode === 429
+            ? "You have reached today's shared AI usage limit. Please try again tomorrow or fill the details manually."
+            : "AI personalization suggestions are temporarily unavailable. You can fill the details manually.",
         });
       }
 

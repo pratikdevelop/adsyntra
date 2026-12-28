@@ -89,6 +89,7 @@ export interface CampaignInsightSegmentAnalysis {
 
 interface BuildBreakdownInput {
   provider: CampaignInsightProvider;
+  objective: string | null;
   category: CampaignInsightSegmentCategory;
   campaignMetrics: CampaignInsightMetrics;
   currentSources: CampaignInsightSegmentSource[];
@@ -294,10 +295,10 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     const currentRows = currentGroup?.rows ?? [];
     const previousRows = previousGroup?.rows ?? [];
     const currentRaw = currentRows.length
-      ? buildCampaignInsightMetrics(currentRows, provider, provider === "metaAds" ? currentRows[0] : null)
+      ? buildCampaignInsightMetrics(currentRows, provider, provider === "metaAds" ? currentRows[0] : null, input.objective)
       : emptyMetrics(provider);
     const previousRaw = previousRows.length
-      ? buildCampaignInsightMetrics(previousRows, provider, provider === "metaAds" ? previousRows[0] : null)
+      ? buildCampaignInsightMetrics(previousRows, provider, provider === "metaAds" ? previousRows[0] : null, input.objective)
       : emptyMetrics(provider);
     const current = input.conversionMetricsComparable !== true
       ? withholdConversionEfficiency(currentRaw)
@@ -426,6 +427,7 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
 
 export function buildCampaignInsightSegmentAnalysis(input: {
   provider: CampaignInsightProvider;
+  objective: string | null;
   campaignMetrics: CampaignInsightMetrics;
   currentSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
   previousSources: Record<CampaignInsightSegmentCategory, CampaignInsightSegmentSource[]>;
@@ -434,6 +436,7 @@ export function buildCampaignInsightSegmentAnalysis(input: {
 }): CampaignInsightSegmentAnalysis {
   const build = (category: CampaignInsightSegmentCategory) => buildBreakdown({
     provider: input.provider,
+    objective: input.objective,
     category,
     campaignMetrics: input.campaignMetrics,
     currentSources: input.currentSources[category],

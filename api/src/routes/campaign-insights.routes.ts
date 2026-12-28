@@ -4,7 +4,8 @@ import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
-import { buildCampaignInsightMetrics } from "../campaign-insights/campaign-insights.metrics.js";
+import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "../campaign-insights/campaign-insights.metrics.js";
+import { resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
@@ -219,11 +220,10 @@ async function fetchMetaRows(
   let pages = 0;
   do {
     const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${campaignId}/insights`);
-    url.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,date_start,date_stop");
+    url.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,attribution_setting,date_start,date_stop");
     url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
     url.searchParams.set("time_increment", "1");
-    url.searchParams.set("use_account_attribution_setting", "true");
-    url.searchParams.set("action_report_time", "conversion");
+    url.searchParams.set("use_unified_attribution_setting", "true");
     url.searchParams.set("limit", "100");
     if (after) url.searchParams.set("after", after);
     const response = await fetch(url, {
@@ -246,10 +246,9 @@ async function fetchMetaRows(
   let aggregateError: string | null = null;
   try {
     const aggregateUrl = new URL(`https://graph.facebook.com/${context.apiVersion}/${campaignId}/insights`);
-    aggregateUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values");
+    aggregateUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values,attribution_setting");
     aggregateUrl.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
-    aggregateUrl.searchParams.set("use_account_attribution_setting", "true");
-    aggregateUrl.searchParams.set("action_report_time", "conversion");
+    aggregateUrl.searchParams.set("use_unified_attribution_setting", "true");
     aggregateUrl.searchParams.set("limit", "1");
     const aggregateResponse = await fetch(aggregateUrl, {
       headers: { Authorization: `Bearer ${context.accessToken}`, Accept: "application/json" },
@@ -305,7 +304,7 @@ async function loadSnapshot(
     currency = result.currency ?? currency;
     timezone = result.timezone ?? timezone;
     partial = result.partial;
-    limitations.push("Google Ads conversion attribution can vary by conversion action; action-level attribution settings are not resolved in this campaign report.");
+    limitations.push("Google Ads conversion attribution can vary by conversion action. CPA and ROAS are withheld until the attribution model and click/view lookback windows for the campaign's included conversion actions are verified.");
     if (stringValue(campaign.status) === "PAUSED") {
       limitations.push("This Google Ads campaign is PAUSED. Zero delivery during the selected period is consistent with its campaign status; the report does not infer that pausing was the cause of any prior performance change.");
     }
@@ -315,7 +314,7 @@ async function loadSnapshot(
       endpoint: "Meta Marketing API campaign Insights",
       metricLevel: "campaign",
       apiVersion: context.apiVersion,
-      attributionReportTime: "conversion",
+      attributionReportTime: "mixed",
     };
     const result = await fetchMetaRows(context, campaignId, range);
     rows = result.rows;
@@ -323,11 +322,27 @@ async function loadSnapshot(
     aggregate = result.aggregate;
     aggregateError = result.aggregateError;
     partial = result.partial;
-    // Both comparison periods use use_account_attribution_setting=true and
-    // action_report_time=conversion, so their reporting mode is consistent.
-    // The exact configured attribution window remains undisclosed.
-    attributionSetting = "meta_account_default";
-    limitations.push("Meta Insights uses the same account-default attribution mode and conversion report time for both periods; the exact configured attribution window is not returned in this report.");
+    const attributionResolution = resolveMetaAttributionSetting([
+      ...result.rows,
+      ...(result.aggregate ? [result.aggregate] : []),
+    ]);
+    attributionSetting = attributionResolution.setting;
+    if (attributionResolution.status === "resolved") {
+      limitations.push(
+        "Meta Insights returned the campaign's ad-set attribution setting (" + attributionSetting
+        + "). Action statistics use Meta's mixed report-time behavior: on-Meta actions are reported by impression time and off-Meta actions by conversion time.",
+      );
+    } else if (attributionResolution.status === "mixed") {
+      limitations.push("Meta Insights returned a mixed attribution setting because this campaign contains ad sets with different attribution windows. Campaign-level CPA and ROAS are withheld.");
+    } else if (attributionResolution.status === "skan") {
+      limitations.push("Meta Insights returned SKAdNetwork attribution. The report does not combine SKAdNetwork attribution with standard click/view attribution for CPA or ROAS.");
+    } else if (attributionResolution.status === "not_applicable") {
+      limitations.push("Meta Insights reported that a single ad-set attribution setting is not applicable to this campaign. CPA and ROAS are withheld.");
+    } else if (attributionResolution.status === "inconsistent") {
+      limitations.push("Meta Insights returned inconsistent attribution settings across the campaign report rows. CPA and ROAS are withheld.");
+    } else {
+      limitations.push("Meta Insights did not return a verifiable attribution setting for every campaign report row. CPA and ROAS are withheld.");
+    }
     if (aggregateError) limitations.push(`Meta period-level reach/frequency aggregate was unavailable: ${aggregateError}`);
   }
 
@@ -428,8 +443,8 @@ async function fetchMetaEntityRows(
   level: "adSet" | "ad",
 ): Promise<{ rows: JsonRecord[]; partial: boolean }> {
   const fields = level === "adSet"
-    ? "campaign_id,adset_id,adset_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values"
-    : "campaign_id,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values";
+    ? "campaign_id,adset_id,adset_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values,attribution_setting"
+    : "campaign_id,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values,attribution_setting";
   const rows: JsonRecord[] = [];
   let after: string | undefined;
   let pages = 0;
@@ -438,8 +453,7 @@ async function fetchMetaEntityRows(
     url.searchParams.set("level", level === "adSet" ? "adset" : "ad");
     url.searchParams.set("fields", fields);
     url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
-    url.searchParams.set("use_account_attribution_setting", "true");
-    url.searchParams.set("action_report_time", "conversion");
+    url.searchParams.set("use_unified_attribution_setting", "true");
     url.searchParams.set("limit", "200");
     if (after) url.searchParams.set("after", after);
     const response = await fetch(url, {
@@ -514,7 +528,7 @@ async function fetchMetaInsightBreakdown(
   do {
     const url = new URL("https://graph.facebook.com/" + context.apiVersion + "/" + campaignId + "/insights");
     url.searchParams.set("level", "campaign");
-    url.searchParams.set("fields", "campaign_id,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,date_start,date_stop");
+    url.searchParams.set("fields", "campaign_id,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,actions,action_values,attribution_setting,date_start,date_stop");
     url.searchParams.set("breakdowns", breakdowns);
     url.searchParams.set("time_range", JSON.stringify({ since: range.since, until: range.until }));
     url.searchParams.set("use_account_attribution_setting", "true");
@@ -1020,7 +1034,6 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     loadSegmentSources(userId, provider, campaignId, account, prior, current.objective).catch((error) =>
       failedSegmentSources(provider, "Comparison-period segment breakdowns could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."))),
   ]);
-  const analysis = analyzeCampaignPerformance(current, previous);
   const conversionMetricsComparable = Boolean(
     current.period.attributionSetting
     && previous.period.attributionSetting
@@ -1031,6 +1044,19 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     && current.period.timezone === previous.period.timezone
     && current.period.source.attributionReportTime === previous.period.source.attributionReportTime
   );
+  if (!conversionMetricsComparable) {
+    current.metrics = withholdConversionEfficiency(current.metrics);
+    previous.metrics = withholdConversionEfficiency(previous.metrics);
+    current.trend = current.trend?.map((point) => ({
+      ...point,
+      metrics: withholdConversionEfficiency(point.metrics),
+    }));
+    previous.trend = previous.trend?.map((point) => ({
+      ...point,
+      metrics: withholdConversionEfficiency(point.metrics),
+    }));
+  }
+  const analysis = analyzeCampaignPerformance(current, previous);
   const hierarchy = buildCampaignHierarchyAnalysis({
     provider,
     objective: current.objective,

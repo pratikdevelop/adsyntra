@@ -8,11 +8,15 @@ import {
   resolveGoogleCampaignAttributionContext,
 } from "./campaign-insights.google-attribution.js";
 
+const CONVERSION_CUSTOMER_ID = "1112223333";
+const TRACKING_STATUS = "CONVERSION_TRACKING_MANAGED_BY_SELF";
+
 function actionRow(input: {
   id?: string;
+  customerId?: string;
   model?: string;
   modelStatus?: string;
-  clickDays?: number;
+  clickDays?: number | null;
   viewDays?: number | null;
   type?: string;
   primary?: boolean;
@@ -22,7 +26,7 @@ function actionRow(input: {
   return {
     conversionAction: {
       id,
-      resourceName: "customers/1112223333/conversionActions/" + id,
+      resourceName: "customers/" + (input.customerId ?? CONVERSION_CUSTOMER_ID) + "/conversionActions/" + id,
       name: "Primary purchase",
       status: "ENABLED",
       type,
@@ -32,7 +36,7 @@ function actionRow(input: {
         attributionModel: input.model ?? "GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN",
         dataDrivenModelStatus: input.modelStatus ?? "AVAILABLE",
       },
-      clickThroughLookbackWindowDays: input.clickDays ?? 30,
+      clickThroughLookbackWindowDays: input.clickDays === undefined ? 30 : input.clickDays,
       viewThroughLookbackWindowDays: input.viewDays === undefined
         ? (type === "AD_CALL" || type === "WEBSITE_CALL" ? null : 1)
         : input.viewDays,
@@ -48,11 +52,30 @@ function actionRow(input: {
   };
 }
 
-function conversionRow(id: string, conversions: number, conversionValue: number) {
+function conversionRow(
+  id: string,
+  conversions: number,
+  conversionValue: number,
+  customerId = CONVERSION_CUSTOMER_ID,
+) {
   return {
-    segments: { conversionAction: "customers/1112223333/conversionActions/" + id },
+    segments: { conversionAction: "customers/" + customerId + "/conversionActions/" + id },
     metrics: { conversions: String(conversions), conversionsValue: String(conversionValue) },
   };
+}
+
+function resolveAttribution(
+  overrides: Partial<Parameters<typeof resolveGoogleCampaignAttributionContext>[0]> = {},
+) {
+  return resolveGoogleCampaignAttributionContext({
+    actionRows: [conversionRow("123", 4, 400)],
+    metadataRows: [actionRow({ id: "123" })],
+    expectedConversions: 4,
+    expectedConversionValue: 400,
+    conversionCustomerId: CONVERSION_CUSTOMER_ID,
+    conversionTrackingStatus: TRACKING_STATUS,
+    ...overrides,
+  });
 }
 
 test("builds a campaign-scoped conversion-action query for the selected period", () => {
@@ -64,6 +87,10 @@ test("builds a campaign-scoped conversion-action query for the selected period",
   assert.match(query, /metrics\.conversions, metrics\.conversions_value/);
   assert.match(query, /campaign\.id = 1234567890/);
   assert.match(query, /segments\.date BETWEEN '2026-12-01' AND '2026-12-07'/);
+  assert.throws(() => buildGoogleCampaignConversionActionQuery("123 OR 1=1", {
+    since: "2026-12-01",
+    until: "2026-12-07",
+  }));
 });
 
 test("queries the configured Google Ads conversion customer and tracking ownership", () => {
@@ -79,13 +106,14 @@ test("builds conversion-action metadata query only from validated action IDs", (
   assert.match(query, /conversion_action\.attribution_model_settings\.attribution_model/);
   assert.match(query, /conversion_action\.click_through_lookback_window_days/);
   assert.match(query, /conversion_action\.view_through_lookback_window_days/);
+  assert.match(query, /conversion_action\.primary_for_goal/);
   assert.match(query, /conversion_action\.id IN \(123, 456\)/);
   assert.throws(() => buildGoogleConversionActionMetadataQuery(["123 OR 1=1"]));
   assert.throws(() => buildGoogleConversionActionMetadataQuery([]));
 });
 
 test("resolves current settings only after action rows reconcile with campaign conversion totals", () => {
-  const result = resolveGoogleCampaignAttributionContext({
+  const result = resolveAttribution({
     actionRows: [conversionRow("123", 4, 400), conversionRow("456", 2, 250)],
     metadataRows: [
       actionRow({ id: "123" }),
@@ -93,44 +121,31 @@ test("resolves current settings only after action rows reconcile with campaign c
     ],
     expectedConversions: 6,
     expectedConversionValue: 650,
-  conversionCustomerId: "1112223333",
-  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(result.status, "current_configuration_resolved");
   assert.equal(result.actionCount, 2);
+  assert.equal(result.conversionCustomerId, CONVERSION_CUSTOMER_ID);
+  assert.equal(result.conversionTrackingStatus, TRACKING_STATUS);
   assert.equal(result.historicalSettingsVerified, false);
   assert.ok(result.currentSettingsFingerprint);
   assert.ok(result.limitations.some((item) => /does not expose historical/i.test(item)));
 });
 
 test("does not resolve when action totals do not reconcile with the campaign totals", () => {
-  const result = resolveGoogleCampaignAttributionContext({
-    actionRows: [conversionRow("123", 4, 400)],
-    metadataRows: [actionRow({ id: "123" })],
+  const result = resolveAttribution({
     expectedConversions: 5,
     expectedConversionValue: 400,
-  conversionCustomerId: "1112223333",
-  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(result.status, "unresolved");
   assert.equal(result.currentSettingsFingerprint, null);
 });
 
 test("does not resolve when a contributing action has missing or unknown attribution settings", () => {
-  const missingModel = actionRow({ id: "123" });
-  missingModel.conversionAction.attributionModelSettings.attributionModel = "UNSPECIFIED";
-  const missingWindow = actionRow({ id: "123" });
-  missingWindow.conversionAction.clickThroughLookbackWindowDays = null;
-  const actionRows = [conversionRow("123", 4, 400)];
-  for (const metadataRows of [[missingModel], [missingWindow], []]) {
-    const result = resolveGoogleCampaignAttributionContext({
-      actionRows,
-      metadataRows,
-      expectedConversions: 4,
-      expectedConversionValue: 400,
-    conversionCustomerId: "1112223333",
-    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
-    });
+  const missingModel = actionRow({ id: "123", model: "UNSPECIFIED" });
+  const missingWindow = actionRow({ id: "123", clickDays: null });
+  const missingType = actionRow({ id: "123", type: "UNSPECIFIED" });
+  for (const metadataRows of [[missingModel], [missingWindow], [missingType], []]) {
+    const result = resolveAttribution({ metadataRows });
     assert.equal(result.status, "unresolved");
   }
 });
@@ -139,38 +154,32 @@ test("requires a healthy data-driven model and valid call-specific lookback sema
   const staleModel = actionRow({ id: "123", modelStatus: "STALE" });
   const callWithViewWindow = actionRow({ id: "123", type: "AD_CALL", viewDays: 1 });
   for (const metadataRows of [[staleModel], [callWithViewWindow]]) {
-    const result = resolveGoogleCampaignAttributionContext({
-      actionRows: [conversionRow("123", 4, 400)],
-      metadataRows,
-      expectedConversions: 4,
-      expectedConversionValue: 400,
-    conversionCustomerId: "1112223333",
-    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
-    });
+    const result = resolveAttribution({ metadataRows });
     assert.equal(result.status, "unresolved");
   }
 });
 
 test("accepts a call action when its view-through lookback is unset", () => {
-  const result = resolveGoogleCampaignAttributionContext({
-    actionRows: [conversionRow("123", 4, 400)],
+  const result = resolveAttribution({
     metadataRows: [actionRow({ id: "123", type: "AD_CALL", viewDays: null })],
-    expectedConversions: 4,
-    expectedConversionValue: 400,
-  conversionCustomerId: "1112223333",
-  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(result.status, "current_configuration_resolved");
 });
 
+test("retains a secondary action's primary-goal flag instead of assuming it is a primary goal", () => {
+  const result = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", primary: false })],
+  });
+  assert.equal(result.status, "current_configuration_resolved");
+  assert.equal(result.actions[0]?.primaryForGoal, false);
+});
+
 test("distinguishes confirmed no-conversion activity from missing attribution data", () => {
-  const noActivity = resolveGoogleCampaignAttributionContext({
+  const noActivity = resolveAttribution({
     actionRows: [],
     metadataRows: [],
     expectedConversions: 0,
     expectedConversionValue: 0,
-  conversionCustomerId: "1112223333",
-  conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_SELF",
   });
   assert.equal(noActivity.status, "no_conversion_activity");
 
@@ -179,30 +188,23 @@ test("distinguishes confirmed no-conversion activity from missing attribution da
   assert.equal(unavailable.historicalSettingsVerified, false);
 });
 
-
 test("requires action resources to belong to the configured cross-account conversion customer", () => {
-  const result = resolveGoogleCampaignAttributionContext({
-    actionRows: [{
-      segments: { conversionAction: "customers/9998887777/conversionActions/123" },
-      metrics: { conversions: "4", conversionsValue: "400" },
-    }],
-    metadataRows: [actionRow({ id: "123" })],
-    expectedConversions: 4,
-    expectedConversionValue: 400,
-    conversionCustomerId: "1112223333",
-    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_ANOTHER_MANAGER",
+  const result = resolveAttribution({
+    actionRows: [conversionRow("123", 4, 400, "9998887777")],
   });
   assert.equal(result.status, "unresolved");
 });
 
 test("does not resolve attribution when conversion tracking is not enabled", () => {
-  const result = resolveGoogleCampaignAttributionContext({
-    actionRows: [conversionRow("123", 4, 400)],
-    metadataRows: [actionRow({ id: "123" })],
-    expectedConversions: 4,
-    expectedConversionValue: 400,
-    conversionCustomerId: "1112223333",
+  const result = resolveAttribution({
     conversionTrackingStatus: "NOT_CONVERSION_TRACKED",
   });
   assert.equal(result.status, "unresolved");
+});
+
+test("marks truncated action and metadata reports unresolved", () => {
+  const actionPartial = resolveAttribution({ actionRowsPartial: true });
+  const metadataPartial = resolveAttribution({ metadataRowsPartial: true });
+  assert.equal(actionPartial.status, "unresolved");
+  assert.equal(metadataPartial.status, "unresolved");
 });

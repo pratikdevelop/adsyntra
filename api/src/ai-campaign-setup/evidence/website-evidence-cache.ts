@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { WebsiteResearchResult } from "../website-research/website-research.types.js";
 
 /**
@@ -71,7 +72,9 @@ export function websiteEvidenceCacheKey(ownerUserId: string, websiteUrl: string)
   } catch {
     normalized = normalized.toLowerCase();
   }
-  return `${ownerUserId}::${normalized}`;
+  return createHash("sha256")
+    .update(ownerUserId + "\n" + normalized)
+    .digest("hex");
 }
 
 export const sharedWebsiteEvidenceCache: WebsiteEvidenceCache = new InMemoryWebsiteEvidenceCache();

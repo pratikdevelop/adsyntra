@@ -1063,14 +1063,23 @@ export default function CampaignTemplatePickerPage() {
       const token = await getToken();
       if (!token) return false;
       const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+      const semanticKey = event.eventType === "DRAFT_CREATED"
+        ? "initial"
+        : event.eventType.startsWith("FUNNEL_STEP_")
+          ? `${event.eventType}:${event.stepId ?? "step"}`
+          : event.eventType.startsWith("SUGGESTION_")
+            ? `${event.eventType}:${event.suggestionId ?? "suggestion"}`
+            : event.correlationId
+              ? `${event.eventType}:${event.correlationId}`
+              : unique;
       const recorded = await recordAiDecisionEvent(token, {
         ...event,
         draftId: eventDraftId,
         draftType: "TEMPLATE_CAMPAIGN",
-        idempotencyKey: `template-finder:${eventDraftId}:${event.eventType}:${unique}`,
+        idempotencyKey: `template-finder:${eventDraftId}:${semanticKey}`,
       }, options);
       if (recorded && !options.keepalive) await refreshDecisionHistory(token);
-      return recorded;
+      return Boolean(recorded);
     } catch {
       return false;
     }

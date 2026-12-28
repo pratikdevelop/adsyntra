@@ -3,11 +3,11 @@ import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL } from "../types/ai-creative.types.js";
 import {
   AiModelError,
-  generateChatCompletion,
   getAiTextModel,
   type AiModelResponseFormat,
   type AiModelTransport,
 } from "../ai/ai-model.adapter.js";
+import { executeAiTask } from "../ai/ai-gateway.js";
 import {
   AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
@@ -873,22 +873,37 @@ export async function generateOnboardingAiCampaignDraft(
     : undefined;
   let raw: string;
   try {
-    const completion = await generateChatCompletion({
-      system: systemPrompt,
-      user: userPrompt,
-      maxTokens: reservedCompletionTokens,
-      maxTokenField: "max_completion_tokens",
-      timeoutMs: GROQ_REQUEST_TIMEOUT_MS,
-      temperature: 0.15,
-      responseFormat,
-      ...(model.startsWith("openai/gpt-oss-")
-        ? { reasoning: { format: "hidden", effort: "low" } }
-        : {}),
-      feature: refinement ? "ai_campaign_refinement" : "ai_campaign_blueprint",
+    const taskResult = await executeAiTask({
+      taskId: refinement ? "campaign-setup.section-refinement" : "campaign-setup.blueprint-generation",
       userId: profile.clerkUserId,
-      requestId: input.requestId,
-    }, postTransport);
-    raw = completion.content;
+      request: {
+        system: systemPrompt,
+        user: userPrompt,
+        maxTokens: reservedCompletionTokens,
+        maxTokenField: "max_completion_tokens",
+        timeoutMs: GROQ_REQUEST_TIMEOUT_MS,
+        temperature: 0.15,
+        responseFormat,
+        ...(model.startsWith("openai/gpt-oss-")
+          ? { reasoning: { format: "hidden", effort: "low" } }
+          : {}),
+        feature: refinement ? "ai_campaign_refinement" : "ai_campaign_blueprint",
+        userId: profile.clerkUserId,
+        requestId: input.requestId,
+        promptVersion: refinement
+          ? AI_CAMPAIGN_SECTION_REFINEMENT_PROMPT_VERSION
+          : AI_CAMPAIGN_SETUP_PROMPT_VERSION,
+      },
+      transport: postTransport,
+      validate: (content) => {
+        try {
+          return { valid: true, value: JSON.parse(content) as unknown };
+        } catch {
+          return { valid: false, reason: "The blueprint response was not valid JSON." };
+        }
+      },
+    });
+    raw = taskResult.completion.content;
   } catch (error) {
     if (error instanceof AiCampaignDraftGenerationError) throw error;
     if (error instanceof AiModelBusyError) {

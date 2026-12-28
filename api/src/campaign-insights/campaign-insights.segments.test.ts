@@ -315,3 +315,42 @@ test("defaults to withholding segment efficiency metrics until attribution compa
   assert.equal(result.placement.rows[0]?.previousMetrics.roas, null);
   assert.equal(result.placement.outliers.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
 });
+
+test("applies the campaign objective when normalizing Meta segment conversion events", () => {
+  const current = emptySources();
+  current.placement = [source("placement", [{
+    key: "lead-only-placement",
+    label: "Lead-only placement",
+    row: {
+      spend: "40",
+      impressions: "2000",
+      clicks: "80",
+      inline_link_clicks: "60",
+      actions: [{ action_type: "lead", value: "4" }],
+      action_values: [{ action_type: "lead", value: "200" }],
+    },
+  }])];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      {
+        spend: "100",
+        impressions: "5000",
+        clicks: "200",
+        inline_link_clicks: "150",
+        actions: [{ action_type: "purchase", value: "10" }],
+        action_values: [{ action_type: "purchase", value: "800" }],
+      },
+    ], "metaAds", null, "OUTCOME_SALES"),
+    currentSources: current,
+    previousSources: emptySources(),
+    conversionMetricsComparable: true,
+  });
+
+  assert.equal(result.placement.rows[0]?.metrics.conversions, null);
+  assert.equal(result.placement.rows[0]?.metrics.conversionValue, null);
+  assert.equal(result.placement.rows[0]?.metrics.cpa, null);
+  assert.equal(result.placement.rows[0]?.metrics.roas, null);
+});

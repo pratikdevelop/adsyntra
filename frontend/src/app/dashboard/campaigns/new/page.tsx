@@ -16725,35 +16725,7 @@ function CampaignBuilder({
                                       />
                                     );
                                   })}
-                                {savedBusinessProfile?.targetLocations?.length ? (
-                          <Box sx={{ mt: 1, p: 1.25, border: 1, borderColor: "info.light", borderRadius: 1.5, bgcolor: "info.50" }}>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                              <strong>Suggested locations from Business Profile</strong>
-                            </Typography>
-                            <Typography variant="body2" sx={{ mt: 0.35 }}>
-                              {savedBusinessProfile.targetLocations.join(", ")}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                              Suggestions are not targeting yet. Search provider locations and choose the exact match before they are included or excluded.
-                            </Typography>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              sx={{ mt: 1, textTransform: "none" }}
-                              disabled={googleLocationLoading || !connections.googleAds.selectedAccountId}
-                              onClick={() => {
-                                const suggestion = savedBusinessProfile.targetLocations[0];
-                                setGoogleLocationQuery(suggestion);
-                                googleLocationQueryTouchedRef.current = true;
-                                setLocationOpen(true);
-                                setGoogleLocationOptionsOpen(true);
-                                void searchGoogleLocations(suggestion);
-                              }}
-                            >
-                              {googleLocationLoading ? "Searching provider locations…" : "Find matching locations"}
-                            </Button>
-                          </Box>
-                        ) : null}
+
                         </Box>
                               ) : null,
                               endAdornment: (
@@ -16793,6 +16765,35 @@ function CampaignBuilder({
                             }}
                           />
                         </Box>
+                        {savedBusinessProfile?.targetLocations?.length ? (
+                          <Box sx={{ mt: 1, p: 1.25, border: 1, borderColor: "info.light", borderRadius: 1.5, bgcolor: "info.50" }}>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                              <strong>Suggested locations from Business Profile</strong>
+                            </Typography>
+                            <Typography variant="body2" sx={{ mt: 0.35 }}>
+                              {savedBusinessProfile.targetLocations.join(", ")}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                              Suggestions are not targeting yet. Search provider locations and choose the exact match before they are included or excluded.
+                            </Typography>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              sx={{ mt: 1, textTransform: "none" }}
+                              disabled={googleLocationLoading || !connections.googleAds.selectedAccountId}
+                              onClick={() => {
+                                const suggestion = savedBusinessProfile.targetLocations[0];
+                                setGoogleLocationQuery(suggestion);
+                                googleLocationQueryTouchedRef.current = true;
+                                setLocationOpen(true);
+                                setGoogleLocationOptionsOpen(true);
+                                void searchGoogleLocations(suggestion);
+                              }}
+                            >
+                              {googleLocationLoading ? "Searching provider locations…" : "Find matching locations"}
+                            </Button>
+                          </Box>
+                        ) : null}
                         {googleLocationError && (
                           <Typography
                             color="error"

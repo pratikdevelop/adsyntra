@@ -1755,6 +1755,7 @@ export default function CampaignTemplatePickerPage() {
     }
 
     setNavigating(true);
+    const handoffEventId = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
     trackEvent("template_use_clicked", { templateId: item.id, objective: item.objective, industry: item.industry });
 
     const handoff = prepareTemplateHandoff(item, currentPersonalization, {
@@ -1781,25 +1782,26 @@ export default function CampaignTemplatePickerPage() {
       .sort((a, b) => Number(a.revisionNumber) - Number(b.revisionNumber));
     const latestRevision = priorRevisionEvents[priorRevisionEvents.length - 1] ?? null;
     const previousValueFor = (fieldPath: string): string | number | boolean | null => {
-      if (!latestRevision || !Array.isArray(latestRevision.changes)) return null;
-      const change = latestRevision.changes.find((item) =>
-        Boolean(item) && typeof item === "object"
-        && (item as Record<string, unknown>).fieldPath === fieldPath) as Record<string, unknown> | undefined;
-      if (!change || typeof change.afterValueJson !== "string") return null;
-      try {
-        const parsed: unknown = JSON.parse(change.afterValueJson);
-        return parsed === null || typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean"
-          ? parsed
-          : null;
-      } catch {
-        return null;
+      for (const revision of [...priorRevisionEvents].reverse()) {
+        if (!Array.isArray(revision.changes)) continue;
+        const change = revision.changes.find((entry) =>
+          Boolean(entry) && typeof entry === "object"
+          && (entry as Record<string, unknown>).fieldPath === fieldPath) as Record<string, unknown> | undefined;
+        if (!change || typeof change.afterValueJson !== "string") continue;
+        try {
+          const parsed: unknown = JSON.parse(change.afterValueJson);
+          if (parsed === null || typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean") return parsed;
+        } catch {
+          continue;
+        }
       }
+      return null;
     };
 
     await recordTemplateEvent({
       eventType: latestRevision ? "DRAFT_REVISED" : "DRAFT_CREATED",
       source: "TEMPLATE",
-      correlationId: item.id,
+      correlationId: handoffEventId,
       expectedParentRevisionId: typeof latestRevision?.revisionId === "string" ? latestRevision.revisionId : null,
       changes: [
         { fieldPath: "campaign.name", beforeValue: previousValueFor("campaign.name"), afterValue: item.name },
@@ -1813,7 +1815,7 @@ export default function CampaignTemplatePickerPage() {
       source: "TEMPLATE",
       stepId: "template_selection",
       stepIndex: 2,
-      correlationId: item.id,
+      correlationId: handoffEventId,
       outcome: "SUCCEEDED",
     });
     await recordTemplateEvent({
@@ -1821,13 +1823,13 @@ export default function CampaignTemplatePickerPage() {
       source: "TEMPLATE",
       stepId: "template_finder",
       stepIndex: 1,
-      correlationId: item.id,
+      correlationId: handoffEventId,
       outcome: "SUCCEEDED",
     });
     await recordTemplateEvent({
       eventType: "DRAFT_HANDED_OFF",
       source: "TEMPLATE",
-      correlationId: item.id,
+      correlationId: handoffEventId,
       outcome: "SUCCEEDED",
     });
 

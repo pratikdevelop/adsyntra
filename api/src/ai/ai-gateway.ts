@@ -31,6 +31,7 @@ export interface AiTaskExecutionInput<T> {
   now?: () => Date;
   cacheStore?: InMemoryAiTaskCache;
   circuitBreaker?: AiProviderCircuitBreaker;
+  burstLimiter?: AiTaskBurstLimiter;
   transport?: AiModelTransport;
 }
 
@@ -96,6 +97,69 @@ export class InMemoryAiTaskCache {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
       this.entries.delete(oldest);
+    }
+  }
+}
+
+export interface AiTaskBurstLimitResult {
+  allowed: boolean;
+  used: number;
+  limit: number;
+  retryAfterSeconds: number;
+}
+
+/** In-process per-user/per-task burst limiter; daily quotas remain independent. */
+export class AiTaskBurstLimiter {
+  private readonly windows = new Map<string, { used: number; resetAt: number }>();
+
+  constructor(
+    private readonly maxEntries = 10_000,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  consume(
+    userId: string,
+    taskId: AiTaskId,
+    limit: number,
+    windowMs: number,
+    nowMs = this.now(),
+  ): AiTaskBurstLimitResult {
+    const key = hashUserId(userId) + ":" + taskId;
+    const current = this.windows.get(key);
+    if (!current || current.resetAt <= nowMs) {
+      this.windows.set(key, { used: 1, resetAt: nowMs + windowMs });
+      this.prune(nowMs);
+      return { allowed: true, used: 1, limit, retryAfterSeconds: 0 };
+    }
+    if (current.used >= limit) {
+      return {
+        allowed: false,
+        used: current.used,
+        limit,
+        retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - nowMs) / 1_000)),
+      };
+    }
+    current.used += 1;
+    return { allowed: true, used: current.used, limit, retryAfterSeconds: 0 };
+  }
+
+  clear(): void {
+    this.windows.clear();
+  }
+
+  get size(): number {
+    return this.windows.size;
+  }
+
+  private prune(nowMs: number): void {
+    if (this.windows.size <= this.maxEntries) return;
+    for (const [key, value] of this.windows) {
+      if (value.resetAt <= nowMs) this.windows.delete(key);
+    }
+    while (this.windows.size > this.maxEntries) {
+      const oldest = this.windows.keys().next().value;
+      if (oldest === undefined) break;
+      this.windows.delete(oldest);
     }
   }
 }
@@ -219,6 +283,7 @@ export class InMemoryAiTaskUsageLedger {
 }
 
 const sharedCache = new InMemoryAiTaskCache();
+const sharedBurstLimiter = new AiTaskBurstLimiter();
 const sharedCircuitBreaker = new AiProviderCircuitBreaker();
 export const aiTaskUsageLedger = new InMemoryAiTaskUsageLedger();
 
@@ -271,6 +336,8 @@ function logTaskOutcome(input: {
   taskId: AiTaskId;
   promptId: string;
   promptVersion: string;
+  inputSchemaId: string;
+  outputSchemaId: string;
   userIdHash: string;
   requestId: string;
   model: string;
@@ -316,6 +383,8 @@ function logTaskOutcome(input: {
     taskId: input.taskId,
     promptId: input.promptId,
     promptVersion: input.promptVersion,
+    inputSchemaId: input.inputSchemaId,
+    outputSchemaId: input.outputSchemaId,
     userIdHash: input.userIdHash,
     requestId: input.requestId,
     model: input.model,
@@ -466,6 +535,8 @@ export async function executeAiTask<T = unknown>(
           taskId: input.taskId,
           promptId: definition.promptId,
           promptVersion,
+          inputSchemaId: definition.inputSchemaId,
+          outputSchemaId: definition.outputSchemaId,
           userIdHash,
           requestId,
           model: cached.model,
@@ -492,6 +563,8 @@ export async function executeAiTask<T = unknown>(
       taskId: input.taskId,
       promptId: definition.promptId,
       promptVersion,
+      inputSchemaId: definition.inputSchemaId,
+      outputSchemaId: definition.outputSchemaId,
       userIdHash,
       requestId,
       model,
@@ -499,6 +572,38 @@ export async function executeAiTask<T = unknown>(
       attempts: 0,
       cacheHit: false,
       outcome: "circuit_open",
+      errorCode: error.code,
+    });
+    throw error;
+  }
+
+  const burstLimiter = input.burstLimiter ?? sharedBurstLimiter;
+  const burst = burstLimiter.consume(
+    userId,
+    input.taskId,
+    definition.burstLimit,
+    definition.burstWindowMs,
+    (input.now ?? (() => new Date()))().getTime(),
+  );
+  if (!burst.allowed) {
+    const error = new AiModelError(
+      "RATE_LIMITED",
+      "Too many requests for this AI feature. Please wait before trying again.",
+      { statusCode: 429, retryAfterSeconds: burst.retryAfterSeconds },
+    );
+    logTaskOutcome({
+      taskId: input.taskId,
+      promptId: definition.promptId,
+      promptVersion,
+      inputSchemaId: definition.inputSchemaId,
+      outputSchemaId: definition.outputSchemaId,
+      userIdHash,
+      requestId,
+      model,
+      startedAt,
+      attempts: 0,
+      cacheHit: false,
+      outcome: "burst_limited",
       errorCode: error.code,
     });
     throw error;
@@ -575,6 +680,8 @@ export async function executeAiTask<T = unknown>(
           taskId: input.taskId,
           promptId: definition.promptId,
           promptVersion,
+          inputSchemaId: definition.inputSchemaId,
+          outputSchemaId: definition.outputSchemaId,
           userIdHash,
           requestId,
           model: lastCompletion.model,
@@ -599,6 +706,8 @@ export async function executeAiTask<T = unknown>(
       taskId: input.taskId,
       promptId: definition.promptId,
       promptVersion,
+      inputSchemaId: definition.inputSchemaId,
+      outputSchemaId: definition.outputSchemaId,
       userIdHash,
       requestId,
       model: lastCompletion?.model ?? model,
@@ -623,6 +732,8 @@ export async function executeAiTask<T = unknown>(
         taskId: input.taskId,
         promptId: definition.promptId,
         promptVersion,
+        inputSchemaId: definition.inputSchemaId,
+        outputSchemaId: definition.outputSchemaId,
         userIdHash,
         requestId,
         model: lastCompletion?.model ?? model,
@@ -643,12 +754,17 @@ export function clearAiTaskCacheForTests(): void {
   sharedCache.clear();
 }
 
+export function clearAiTaskBurstLimiterForTests(): void {
+  sharedBurstLimiter.clear();
+}
+
 export function resetAiProviderCircuitBreakerForTests(): void {
   sharedCircuitBreaker.reset();
 }
 
 export function clearAiGatewayStateForTests(): void {
   clearAiTaskCacheForTests();
+  clearAiTaskBurstLimiterForTests();
   resetAiProviderCircuitBreakerForTests();
   aiTaskUsageLedger.clear();
 }

@@ -2309,6 +2309,67 @@ export default function CampaignTemplatePickerPage() {
 
           <AiProcessingDisclosure compact />
 
+          {decisionHistory.length > 0 && (
+            <Box
+              sx={{
+                mt: 1.25,
+                p: 1.5,
+                borderRadius: 2.5,
+                border: "1px solid",
+                borderColor: "divider",
+                bgcolor: "background.paper",
+              }}
+            >
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1 }}>
+                <Typography variant="subtitle2" fontWeight={850}>
+                  Recent activity
+                </Typography>
+                <Chip size="small" variant="outlined" label={`${decisionHistory.length} events`} />
+              </Stack>
+              <Stack spacing={0.75}>
+                {decisionHistory.slice(-5).reverse().map((event, index) => {
+                  const eventType = typeof event.eventType === "string" ? event.eventType : "EVENT";
+                  const fieldPath = typeof event.fieldPath === "string" ? event.fieldPath : "";
+                  const stepId = typeof event.stepId === "string" ? event.stepId.replace(/_/g, " ") : "";
+                  const createdAt = typeof event.createdAt === "string" || event.createdAt instanceof Date
+                    ? new Date(event.createdAt).toLocaleString()
+                    : "";
+                  const labels: Record<string, string> = {
+                    FUNNEL_STEP_STARTED: "Started",
+                    FUNNEL_STEP_COMPLETED: "Completed",
+                    FUNNEL_STEP_ABANDONED: "Step abandoned",
+                    SUGGESTION_SHOWN: "AI suggestion shown",
+                    SUGGESTION_ACCEPTED: "Suggestion accepted",
+                    SUGGESTION_EDITED: "Suggestion edited",
+                    SUGGESTION_REJECTED: "Suggestion rejected",
+                    SUGGESTION_DISMISSED: "Suggestion dismissed",
+                    DRAFT_HANDED_OFF: "Template handed to Campaign Builder",
+                  };
+                  return (
+                    <Box key={String(event.eventId ?? index)} sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={700}>
+                          {labels[eventType] ?? eventType.replace(/_/g, " ")}
+                          {stepId ? ` · ${stepId}` : ""}
+                        </Typography>
+                        {fieldPath && (
+                          <Typography variant="caption" color="text.secondary">
+                            {fieldPath}
+                          </Typography>
+                        )}
+                      </Box>
+                      {createdAt && (
+                        <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                          {createdAt}
+                        </Typography>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
+          )}
+
           <Box
             sx={{
               position: { md: "sticky" },

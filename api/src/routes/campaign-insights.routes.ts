@@ -5,7 +5,7 @@ import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { requestGoogleAdsJson } from "../services/google-ads-api-request.service.js";
-import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
+import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "../campaign-insights/campaign-insights.metrics.js";
 import { metaAttributionRowsMatchSetting, resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";

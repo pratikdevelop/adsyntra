@@ -4,7 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
-import { recordAiDecisionEvent, type AiDecisionEventPayload } from "@/lib/ai-decision-events";
+import {
+  loadAiDecisionEvents,
+  recordAiDecisionEvent,
+  type AiDecisionEventPayload,
+} from "@/lib/ai-decision-events";
 import {
   Alert,
   Box,
@@ -1023,6 +1027,7 @@ export default function CampaignTemplatePickerPage() {
   const router = useRouter();
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const [eventDraftId, setEventDraftId] = useState("");
+  const [decisionHistory, setDecisionHistory] = useState<Record<string, unknown>[]>([]);
   const templateFinderStartedRef = useRef(false);
 
   useEffect(() => {
@@ -1037,22 +1042,50 @@ export default function CampaignTemplatePickerPage() {
     }
   }, []);
 
+  const refreshDecisionHistory = useCallback(async (token?: string | null) => {
+    if (!eventDraftId || !isSignedIn) return;
+    const sessionToken = token ?? await getToken();
+    if (!sessionToken) return;
+    const history = await loadAiDecisionEvents(sessionToken, {
+      draftId: eventDraftId,
+      draftType: "TEMPLATE_CAMPAIGN",
+      limit: 40,
+    });
+    setDecisionHistory(history);
+  }, [eventDraftId, getToken, isSignedIn]);
+
   const recordTemplateEvent = useCallback((
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
     options: { keepalive?: boolean } = {},
   ) => {
     if (!eventDraftId || !isSignedIn) return;
-    void getToken().then((token) => {
+    void getToken().then(async (token) => {
       if (!token) return;
       const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-      void recordAiDecisionEvent(token, {
+      const recorded = await recordAiDecisionEvent(token, {
         ...event,
         draftId: eventDraftId,
         draftType: "TEMPLATE_CAMPAIGN",
         idempotencyKey: `template-finder:${eventDraftId}:${event.eventType}:${unique}`,
       }, options);
+      if (recorded && !options.keepalive) await refreshDecisionHistory(token);
     }).catch(() => undefined);
-  }, [eventDraftId, getToken, isSignedIn]);
+  }, [eventDraftId, getToken, isSignedIn, refreshDecisionHistory]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isLoaded || !isSignedIn || !eventDraftId) return;
+    void getToken().then(async (token) => {
+      if (!token) return;
+      const history = await loadAiDecisionEvents(token, {
+        draftId: eventDraftId,
+        draftType: "TEMPLATE_CAMPAIGN",
+        limit: 40,
+      });
+      if (!cancelled) setDecisionHistory(history);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [eventDraftId, getToken, isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !eventDraftId || templateFinderStartedRef.current) return;

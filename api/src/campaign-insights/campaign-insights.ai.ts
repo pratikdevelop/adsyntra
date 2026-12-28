@@ -647,7 +647,41 @@ function evidenceMetric(reference: CampaignInsightEvidenceReference): CampaignIn
   for (const metric of EVIDENCE_METRICS) {
     if (new RegExp("-" + metric + "-\\d{4}-\\d{2}-\\d{2}").test(reference.id)) return metric;
   }
+  const label = reference.label.toLowerCase();
+  if (/click-through rate|\bctr\b/.test(label)) return "ctr";
+  if (/cost per conversion|\bcpa\b/.test(label)) return "cpa";
+  if (/return on ad spend|\broas\b/.test(label)) return "roas";
+  if (/cost per click|\bcpc\b/.test(label)) return "cpc";
+  if (/cost per mille|\bcpm\b/.test(label)) return "cpm";
+  if (/conversion value/.test(label)) return "conversionValue";
+  if (/conversions/.test(label)) return "conversions";
   return null;
+}
+
+function evidenceTrend(reference: CampaignInsightEvidenceReference): number | null {
+  const match = reference.detail.match(/(?:Change:|changed by)\s*([+-]?\d+(?:\.\d+)?)%/i)
+    ?? reference.detail.match(/\(([+-]?\d+(?:\.\d+)?)%\)/);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+function evidenceDirectionSupports(
+  direction: CampaignInsightDeepAnalysis["keyDrivers"][number]["direction"],
+  evidence: CampaignInsightEvidenceReference[],
+): boolean {
+  if (direction === "mixed" || direction === "neutral") return true;
+  const observations = evidence.flatMap((reference) => {
+    const metric = evidenceMetric(reference);
+    const change = evidenceTrend(reference);
+    if (!metric || change === null || change === 0) return [];
+    const inverseMetrics: CampaignInsightMetricName[] = ["cpa", "cpc", "cpm"];
+    const directMetrics: CampaignInsightMetricName[] = ["ctr", "roas", "conversions", "conversionValue"];
+    if (!inverseMetrics.includes(metric) && !directMetrics.includes(metric)) return [];
+    const isFavorable = inverseMetrics.includes(metric) ? change < 0 : change > 0;
+    return [isFavorable ? "positive" : "negative"];
+  });
+  return observations.length > 0 && observations.every((item) => item === direction);
 }
 
 function recommendationEvidenceMatchesCategory(
@@ -758,6 +792,7 @@ export function validateCampaignInsightNarrative(
         !title || !interpretation || !evidence
         || !safeEvidenceBackedCopy(title + " " + interpretation, evidence, analysis.current.period.currency)
         || !["positive", "negative", "mixed", "neutral"].includes(String(direction))
+        || !evidenceDirectionSupports(direction as CampaignInsightDeepAnalysis["keyDrivers"][number]["direction"], evidence)
         || !["moderate", "low"].includes(String(confidence))
       ) continue;
       keyDrivers.push({
@@ -1010,6 +1045,7 @@ export async function generateCampaignInsightNarrative(
       "For search campaigns, distinguish targeted keywords from actual user search terms. For Meta, do not imply standard keyword-level reporting exists.",
       "Treat missing, partial, low-sample, unsupported or delayed data as a reason to lower confidence or ask for more evidence. AI confidence may only be moderate or low.",
       "When attribution settings are unresolved or not comparable, do not use conversion counts, conversion value, CPA or ROAS to infer causes or recommend changes. Such metrics must not be cited unless the evidence catalog explicitly provides them.",
+      "For key-driver direction, positive means a favorable measured movement and negative means an unfavorable movement. Check each cited metric's meaning: higher CTR/ROAS/conversions can be favorable, while lower CPA/CPC can be favorable. Use mixed or neutral when evidence does not support one direction.",
       "Return a concise overall assessment, up to eight key drivers, up to six testable hypotheses, up to six research tasks, and up to eight high-value recommendations. Prefer a few strong recommendations over a long checklist.",
       "Keep the executive summary short; the server reconstructs it from deterministic facts.",
       "Return only the requested JSON object.",

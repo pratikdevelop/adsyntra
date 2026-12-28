@@ -314,6 +314,71 @@ test("research plans cannot cite provider-specific sources for a different provi
   assert.equal(result.deepAnalysis.researchPlan.length, 0);
 });
 
+
+
+test("AI audience recommendations must cite audience-segment evidence", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report shows a measured change that needs further context.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [{
+      id: "audience-rec",
+      category: "audience",
+      title: "Review the audience mix",
+      rationale: "The cited campaign metric does not establish an audience-level opportunity.",
+      priority: "low",
+      actionSteps: ["Collect an audience breakdown before changing targeting."],
+      expectedOutcome: "A relevant breakdown can show whether an audience segment merits review.",
+      validationPlan: ["Compare audience segment outcomes in the same reporting window."],
+      prerequisites: [],
+      risk: "low",
+      confidence: "low",
+      evidenceRefs: ["campaign:ctr"],
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.recommendations.length, 0);
+});
+
+test("AI key-driver direction must agree with its cited trend", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report shows a measured change that needs further context.",
+      keyDrivers: [{
+        title: "CTR recovery",
+        interpretation: "The cited evidence is presented as an improvement.",
+        direction: "positive",
+        confidence: "low",
+        evidenceRefs: ["finding:" + finding.id],
+      }],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.keyDrivers.length, 0);
+});
+
 test("AI-generated numeric claims must be present in cited evidence", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({

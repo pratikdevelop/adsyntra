@@ -1169,6 +1169,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     || (provider === "googleAds" && /PERFORMANCE_MAX/.test((previous.objective ?? "").toUpperCase()) && previousHierarchy.assetGroupPartial);
   const segments = buildCampaignInsightSegmentAnalysis({
     provider,
+    objective: current.objective,
     campaignMetrics: current.metrics,
     currentSources: currentSegmentResult,
     previousSources: previousSegmentResult,

@@ -347,6 +347,13 @@ function addCapabilityWarningsOrBlockers(
     if (fieldPath === "campaign.name") return;
   }
 
+  if (fieldPath === "campaign.keywords") {
+    if (context.provider !== "googleAds" || context.campaignType.trim().toUpperCase() !== "SEARCH") {
+      blockers.push("Keyword assistance is currently supported only for Google Ads Search campaigns.");
+    }
+    return;
+  }
+
   const feature = FEATURE_BY_FIELD[fieldPath];
   if (!feature) {
     blockers.push("The Campaign Capability Registry has no writable feature mapping for " + fieldPath + ".");

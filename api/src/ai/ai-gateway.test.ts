@@ -11,6 +11,7 @@ import {
   InMemoryAiTaskCache,
   InMemoryAiTaskUsageLedger,
   aiTaskUsageLedger,
+  purgeAiGatewayDataForUser,
   checkAiTaskQuota,
   clearAiGatewayStateForTests,
   estimateAiTaskCostUsd,
@@ -385,11 +386,48 @@ test("an open provider circuit breaker rejects before charging another quota uni
 test("ranking cache entries expire at the task TTL", () => {
   let nowMs = 1_000;
   const cache = new InMemoryAiTaskCache(5, () => nowMs);
-  cache.set("ranking-key", { content: JSON.stringify({ ranked: [] }), model: "test-model", expiresAt: nowMs + 60_000 });
+  cache.set("ranking-key", {
+    content: JSON.stringify({ ranked: [] }),
+    model: "test-model",
+    ownerUserHash: createHash("sha256").update("retention-user").digest("hex").slice(0, 16),
+    expiresAt: nowMs + 60_000,
+  });
   assert.ok(cache.get("ranking-key"));
   nowMs += 60_001;
   assert.equal(cache.get("ranking-key"), null);
   assert.equal(cache.size, 0);
+});
+
+test("owner-scoped gateway purge removes only that user's cache, burst, ledger and quota data", async () => {
+  const usageStore = new InMemoryAiUsageStore();
+  const transport: AiModelTransport = async () => completion(JSON.stringify({ ranked: [] }));
+  const executeFor = (userId: string, cacheKey: string) => executeAiTask({
+    ...rankingRequest(userId, cacheKey),
+    request: { ...rankingRequest(userId).request, user: { cacheKey } },
+    cache: { key: cacheKey },
+    usageStore,
+    transport,
+  });
+
+  await executeFor("purge-owner-a", "same-candidate-set");
+  await executeFor("purge-owner-b", "same-candidate-set");
+  assert.equal(aiTaskUsageLedger.snapshot("purge-owner-a").length, 1);
+  assert.equal(aiTaskUsageLedger.snapshot("purge-owner-b").length, 1);
+
+  const purged = await purgeAiGatewayDataForUser("purge-owner-a", usageStore);
+  assert.ok(purged.cacheEntries >= 1);
+  assert.ok(purged.burstWindows >= 1);
+  assert.equal(purged.usageRecords, 1);
+  assert.equal(purged.quotaPurged, true);
+  assert.equal(aiTaskUsageLedger.snapshot("purge-owner-a").length, 0);
+  assert.equal(aiTaskUsageLedger.snapshot("purge-owner-b").length, 1);
+
+  const ownerAQuota = await checkAiTaskQuota("campaign-template.ranking", "purge-owner-a", { usageStore });
+  const ownerBQuota = await checkAiTaskQuota("campaign-template.ranking", "purge-owner-b", { usageStore });
+  assert.equal(ownerAQuota.global.used, 0);
+  assert.equal(ownerAQuota.task.used, 0);
+  assert.equal(ownerBQuota.global.used, 1);
+  assert.equal(ownerBQuota.task.used, 1);
 });
 
 test("usage ledger expires metadata after the declared 30-day retention cap", () => {

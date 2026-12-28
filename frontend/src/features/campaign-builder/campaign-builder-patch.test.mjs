@@ -377,6 +377,38 @@ test("profile personalization may propose preferred languages through the typed 
   assert.equal(result.changes[0].status, "READY");
 });
 
+test("profile language personalization applies and undoes only the selected provider resource values", () => {
+  const draft = context({
+    currentValues: { ...context().currentValues, "campaign.languages": ["languageConstants/1000"] },
+  });
+  const languageProposal = proposal([
+    {
+      fieldPath: "campaign.languages",
+      beforeValue: ["languageConstants/1000"],
+      afterValue: ["languageConstants/1000", "languageConstants/1010"],
+    },
+  ], { taskId: "campaign-template.personalization" });
+  const preview = previewCampaignBuilderPatch(languageProposal, draft);
+  assert.equal(preview.status, "READY");
+
+  const applied = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: true });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.deepEqual(applied.values["campaign.languages"], [
+    "languageConstants/1000",
+    "languageConstants/1010",
+  ]);
+
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.deepEqual(undone.values["campaign.languages"], ["languageConstants/1000"]);
+});
+
 test("keyword assistance accepts keyword arrays for Google Search and blocks unsupported providers or types", () => {
   const googleDraft = context();
   const keywordProposal = proposal([

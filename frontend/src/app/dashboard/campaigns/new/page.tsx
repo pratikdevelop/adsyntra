@@ -123,6 +123,7 @@ import {
 } from "@/features/campaign-builder/onboarding-asset-handoff";
 import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
+import { resolveAiBlueprintLocationSuggestions } from "@/features/campaign-builder/ai-location-suggestions";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import {
   applyCampaignBuilderPatch,
@@ -2514,7 +2515,14 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   const confirmedM = (fieldPath: string) => readSavedAiConfirmedField(run, "metaAds", fieldPath);
   appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
   appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
-  appendAiDraftParam(params, "googleLocationSuggestions", readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"));
+  const blueprintLocationSuggestions = resolveAiBlueprintLocationSuggestions(blueprint.targeting);
+  appendAiDraftParam(
+    params,
+    "googleLocationSuggestions",
+    blueprintLocationSuggestions.length
+      ? blueprintLocationSuggestions
+      : readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"),
+  );
   appendAiDraftParam(params, "googleAudienceSuggestions", readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"));
   appendAiDraftParam(params, "googleLanguageSuggestions", readSavedAiReviewValues(run, "googleAds", "languages"));
   appendAiDraftParam(params, "metaLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"));

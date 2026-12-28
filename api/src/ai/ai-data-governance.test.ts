@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { listAiTaskDefinitions } from "./ai-task-registry.js";
 import {
   AiInputPolicyViolation,
   assertAiTaskInputCompliant,
@@ -73,4 +74,24 @@ test("does not reject ordinary business context or a targeting audience descript
     targetAudience: "People interested in home organisation and practical decor.",
     trustedEvidence: [{ id: "source-1", excerpt: "Designed for everyday family spaces." }],
   }));
+});
+
+test("each registered AI task declares permitted inputs, exclusions and retention", () => {
+  for (const task of listAiTaskDefinitions()) {
+    assert.ok(task.dataContract.allowedInputData.length > 0, task.id + " has no permitted input contract");
+    assert.ok(task.dataContract.excludedInputData.length >= 4, task.id + " has no prohibited-data exclusions");
+    assert.equal(task.dataContract.inputRetention, "ephemeral_in_gateway");
+    assert.equal(task.dataContract.outputRetention, "caller_managed");
+    assert.equal(task.dataContract.gatewayUsageMetadataRetentionDays, 30);
+  }
+});
+
+test("rejects a free-text dump containing multiple contact emails", () => {
+  assert.throws(
+    () => assertAiTaskInputCompliant(
+      "campaign-template.keyword-assistance",
+      "Contact exports: one@example.invalid, two@example.invalid, three@example.invalid",
+    ),
+    (error: unknown) => error instanceof AiInputPolicyViolation && error.reason === "prohibited_field",
+  );
 });

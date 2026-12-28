@@ -7,6 +7,7 @@ import {
   buildAiCampaignDraftClaimFilter,
   buildAiCampaignDraftClaimUpdate,
   buildAiCampaignDraftProviderConsumption,
+  classifyAiCampaignDraftProviderOutcome,
   claimAiCampaignDraftProviders,
   getAiCampaignDraftOutcomeFromCampaign,
   getEligibleAiCampaignDraftProviders,
@@ -373,4 +374,20 @@ test("idempotency replay reads durable campaign outcome rather than trusting req
     }).status,
     "AVAILABLE",
   );
+});
+
+test("provider that never started remains available for the remaining draft handoff", () => {
+  assert.equal(classifyAiCampaignDraftProviderOutcome({
+    accountId: accountIds.metaAds,
+    success: false,
+    creationStatus: "pending",
+    resources: [],
+  }), "AVAILABLE");
+  assert.equal(classifyAiCampaignDraftProviderOutcome({
+    accountId: accountIds.metaAds,
+    success: false,
+    creationStatus: "needs_attention",
+    providerCampaignId: "123456789",
+    resources: [{ resourceType: "campaign", resourceId: "123456789" }],
+  }), "NEEDS_ATTENTION");
 });

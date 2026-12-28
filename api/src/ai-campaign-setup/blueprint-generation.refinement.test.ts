@@ -15,6 +15,10 @@ import {
   mergeAiCampaignBlueprintSection,
   prepareAiCampaignSectionRefinementContext,
 } from "./blueprint-generation.service.js";
+import {
+  AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA,
+  validateAiCampaignBlueprintJsonSchema,
+} from "./ai-campaign-setup.schema.js";
 import type { WebsiteResearchResult } from "./website-research/website-research.types.js";
 
 function blueprintFixture(): AiCampaignBlueprint {
@@ -31,6 +35,23 @@ function blueprintFixture(): AiCampaignBlueprint {
     trustedEvidenceSources: blueprint.research.sources,
   });
 }
+
+test("canonical blueprint JSON schema accepts the checked-in example and rejects missing or extra fields", () => {
+  const valid = validateAiCampaignBlueprintJsonSchema(exampleBlueprint, AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA);
+  assert.equal(valid.valid, true, valid.issues.join(" "));
+
+  const missingRequired = structuredClone(exampleBlueprint) as Record<string, unknown>;
+  delete missingRequired.strategy;
+  const missing = validateAiCampaignBlueprintJsonSchema(missingRequired);
+  assert.equal(missing.valid, false);
+  assert.ok(missing.issues.some((issue) => issue.includes("$.strategy is required")));
+
+  const extraField = structuredClone(exampleBlueprint) as Record<string, unknown>;
+  (extraField.targeting as Record<string, unknown>).unregisteredField = "unexpected";
+  const extra = validateAiCampaignBlueprintJsonSchema(extraField);
+  assert.equal(extra.valid, false);
+  assert.ok(extra.issues.some((issue) => issue.includes("unregisteredField is not an allowed property")));
+});
 
 function profileFixture(overrides: Partial<BusinessProfile> = {}): BusinessProfile {
   return {
@@ -595,5 +616,5 @@ test("initial full-draft generation keeps its complete prompt and token reservat
   assert.equal(request.max_completion_tokens, 4_500);
   assert.match(prompts.system, /Campaign taxonomy/);
   assert.match(prompts.system, /campaignDefaults/);
-  assert.equal(generated.metadata.promptVersion, "1.6.0");
+  assert.equal(generated.metadata.promptVersion, "2.0.0");
 });

@@ -49,6 +49,43 @@ test("PARTIAL Meta capability allows only the guarded Single Image Website/Insta
   assert.equal(support.destinationType, "WEBSITE");
   assert.equal(evaluateCampaignCreateGate("metaAds", "CAMPAIGN", false, supportedWebsite).allowed, true);
 
+  const supportedExistingPagePost = {
+    campaign: { objective: "OUTCOME_SALES", buyingType: "AUCTION" },
+    adSet: { optimization_goal: "OFFSITE_CONVERSIONS" },
+    creative: {
+      format: "SINGLE_IMAGE",
+      pageId: "123456789",
+      existingPostId: "123456789_987654321",
+      destinationType: "WEBSITE",
+      // Existing Page posts supply their own published destination URL.
+    },
+  };
+  const existingPostSupport = evaluateMetaLiveCreationSupport(supportedExistingPagePost);
+  assert.equal(existingPostSupport.allowed, true);
+  assert.equal(existingPostSupport.destinationType, "WEBSITE");
+  assert.equal(evaluateCampaignCreateGate("metaAds", "CAMPAIGN", false, supportedExistingPagePost).allowed, true);
+
+  const postFromAnotherPage = {
+    ...supportedExistingPagePost,
+    creative: { ...supportedExistingPagePost.creative, existingPostId: "999999999_987654321" },
+  };
+  assert.equal(evaluateMetaLiveCreationSupport(postFromAnotherPage).allowed, false);
+  assert.match(evaluateMetaLiveCreationSupport(postFromAnotherPage).reason ?? "", /does not belong/i);
+
+  const malformedPostId = {
+    ...supportedExistingPagePost,
+    creative: { ...supportedExistingPagePost.creative, existingPostId: "not-a-post-id" },
+  };
+  assert.equal(evaluateMetaLiveCreationSupport(malformedPostId).allowed, false);
+  assert.match(evaluateMetaLiveCreationSupport(malformedPostId).reason ?? "", /PageID_PostID/i);
+
+  const unsupportedExistingPostFormat = {
+    ...supportedExistingPagePost,
+    creative: { ...supportedExistingPagePost.creative, format: "SINGLE_VIDEO" },
+  };
+  assert.equal(evaluateMetaLiveCreationSupport(unsupportedExistingPostFormat).allowed, false);
+  assert.match(evaluateMetaLiveCreationSupport(unsupportedExistingPostFormat).reason ?? "", /Single Image/i);
+
   const unsupportedCarousel = {
     ...supportedWebsite,
     creative: { ...supportedWebsite.creative, format: "CAROUSEL" },

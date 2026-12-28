@@ -1,0 +1,231 @@
+export type AiTaskId =
+  | "campaign-insights.deep-analysis"
+  | "campaign-setup.blueprint-generation"
+  | "campaign-setup.section-refinement"
+  | "ai-creative.copy"
+  | "campaign-template.ranking"
+  | "campaign-template.personalization"
+  | "campaign-template.keyword-assistance";
+
+export interface AiTaskDataContract {
+  allowedInputData: readonly string[];
+  excludedInputData: readonly string[];
+  inputRetention: "ephemeral_in_gateway";
+  outputRetention: "caller_managed";
+  gatewayUsageMetadataRetentionDays: 30;
+}
+
+const EXCLUDED_AI_INPUT_DATA = [
+  "OAuth access tokens and refresh tokens",
+  "Provider credentials, API keys, client secrets and private keys",
+  "Passwords, authorization headers and bearer tokens",
+  "Raw customer, user, audience-member, recipient or contact lists",
+] as const;
+
+function taskDataContract(allowedInputData: readonly string[]): AiTaskDataContract {
+  return {
+    allowedInputData,
+    excludedInputData: EXCLUDED_AI_INPUT_DATA,
+    inputRetention: "ephemeral_in_gateway",
+    outputRetention: "caller_managed",
+    gatewayUsageMetadataRetentionDays: 30,
+  };
+}
+
+export interface AiTaskDefinition {
+  id: AiTaskId;
+  dataContract: AiTaskDataContract;
+  promptId: string;
+  promptVersion: string;
+  modelEnvVar: "AI_TEXT_MODEL";
+  inputSchemaId: string;
+  outputSchemaId: string;
+  maxTokens: number;
+  timeoutMs: number;
+  dailyLimitEnvVar: string;
+  dailyLimit: number;
+  burstLimit: number;
+  burstWindowMs: number;
+  allowedOutputFields: readonly string[];
+  repairPolicy: "none" | "one-validation-repair";
+  cacheTtlMs: number;
+}
+
+const TASKS: Record<AiTaskId, AiTaskDefinition> = {
+  "campaign-insights.deep-analysis": {
+    id: "campaign-insights.deep-analysis",
+    dataContract: taskDataContract([
+      "Selected campaign performance aggregates and period-over-period metrics",
+      "Provider attribution/report-time metadata and currency/timezone",
+      "Aggregated ad/ad-group/ad-set/asset-group and audience/placement/device/keyword breakdowns",
+      "Evidence-backed deterministic findings and advisory recommendations",
+      "Verified provider-native campaign budget guidance when available",
+    ]),
+    promptId: "campaign-insights.deep-analysis",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-insight-analysis-context.v1",
+    outputSchemaId: "campaign-insight-narrative.v1",
+    maxTokens: 2_200,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
+    dailyLimit: 30,
+    burstLimit: 12,
+    burstWindowMs: 60_000,
+    allowedOutputFields: ["deepAnalysis", "recommendations"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-setup.blueprint-generation": {
+    id: "campaign-setup.blueprint-generation",
+    dataContract: taskDataContract([
+      "Advertiser-entered campaign intake, goals and selected providers",
+      "Business Profile fields required for campaign planning (business name, industry, model, product/service, differentiator, workflow)",
+      "User-selected campaign markets, planning budget and currency",
+      "Limited public website evidence excerpts and source metadata",
+    ]),
+    promptId: "ai-campaign-setup.blueprint",
+    promptVersion: "2.0.0",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "ai-campaign-intake-and-evidence.v1",
+    outputSchemaId: "ai-campaign-blueprint.1.1.0",
+    maxTokens: 5_500,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",
+    dailyLimit: 10,
+    burstLimit: 8,
+    burstWindowMs: 60_000,
+    allowedOutputFields: [
+      "schemaVersion", "status", "businessProfile", "research", "strategy",
+      "targeting", "messaging", "campaignDefaults", "providerRecommendations",
+      "review", "planningForecast",
+    ],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-setup.section-refinement": {
+    id: "campaign-setup.section-refinement",
+    dataContract: taskDataContract([
+      "Advertiser-entered refinement instruction and the requested saved blueprint section",
+      "Business Profile campaign-planning context",
+      "Only the active, limited website/profile evidence sources needed for the requested section",
+      "Campaign planning defaults and user-confirmed markets relevant to the section",
+    ]),
+    promptId: "ai-campaign-setup.section-refinement",
+    promptVersion: "1.1.0",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "ai-campaign-refinement-context.v1",
+    outputSchemaId: "ai-campaign-refinement-section.1.1.0",
+    maxTokens: 1_800,
+    timeoutMs: 30_000,
+    dailyLimitEnvVar: "AI_CAMPAIGN_REFINEMENT_DAILY_LIMIT",
+    dailyLimit: 40,
+    burstLimit: 12,
+    burstWindowMs: 60_000,
+    allowedOutputFields: ["targeting", "messaging"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "ai-creative.copy": {
+    id: "ai-creative.copy",
+    dataContract: taskDataContract([
+      "Advertiser-entered creative brief and brand/product description",
+      "Public destination URL supplied for the creative",
+      "Selected provider, objective, campaign type, ad format and capability requirements",
+      "Selected template ad message/seed copy and approved creative instructions",
+    ]),
+    promptId: "ai-creative.copy-generation",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "ai-creative-brief-and-target.v1",
+    outputSchemaId: "ai-creative-copy-pack.v1",
+    maxTokens: 1_600,
+    timeoutMs: 45_000,
+    dailyLimitEnvVar: "AI_CREATIVE_COPY_DAILY_LIMIT",
+    dailyLimit: 30,
+    burstLimit: 10,
+    burstWindowMs: 60_000,
+    allowedOutputFields: [
+      "headline", "primaryText", "longHeadline", "headlines",
+      "longHeadlines", "descriptions", "primaryTexts", "callToAction",
+    ],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-template.ranking": {
+    id: "campaign-template.ranking",
+    dataContract: taskDataContract([
+      "Minimized advertiser business facts needed to rank eligible template candidates",
+      "Reviewed campaign-template catalog metadata and eligible candidate identifiers",
+    ]),
+    promptId: "campaign-template.ranking",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-template-candidates-and-advertiser-facts.v1",
+    outputSchemaId: "campaign-template-ranking.v1",
+    maxTokens: 700,
+    timeoutMs: 4_500,
+    dailyLimitEnvVar: "AI_TEMPLATE_RANKING_DAILY_LIMIT",
+    dailyLimit: 30,
+    burstLimit: 20,
+    burstWindowMs: 60_000,
+    allowedOutputFields: ["ranked"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 60_000,
+  },
+  "campaign-template.personalization": {
+    id: "campaign-template.personalization",
+    dataContract: taskDataContract([
+      "Business Profile evidence summaries and the advertiser-supplied business name",
+      "Limited public website evidence excerpts, source IDs and source metadata",
+      "The six Template Finder fields requested for evidence-backed personalization",
+    ]),
+    promptId: "campaign-template.personalization",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "trusted-business-profile-evidence.v1",
+    outputSchemaId: "campaign-template-personalization.v1",
+    maxTokens: 1_800,
+    timeoutMs: 18_000,
+    dailyLimitEnvVar: "AI_PERSONALIZATION_DAILY_LIMIT",
+    dailyLimit: 30,
+    burstLimit: 12,
+    burstWindowMs: 60_000,
+    allowedOutputFields: ["suggestions"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-template.keyword-assistance": {
+    id: "campaign-template.keyword-assistance",
+    dataContract: taskDataContract([
+      "Advertiser-provided business and campaign context",
+      "Reviewed campaign-template keyword themes",
+      "The advertiser-entered positive keywords needed to avoid duplicate suggestions",
+      "Google Ads keyword syntax and length constraints",
+    ]),
+    promptId: "campaign-template.keyword-assistance",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-template-keyword-assistance-context.v1",
+    outputSchemaId: "campaign-template-keyword-assistance-response.v1",
+    maxTokens: 2_600,
+    timeoutMs: 18_000,
+    dailyLimitEnvVar: "AI_KEYWORD_ASSISTANCE_DAILY_LIMIT",
+    dailyLimit: 60,
+    burstLimit: 8,
+    burstWindowMs: 60_000,
+    allowedOutputFields: ["suggestions"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+};
+
+export function getAiTaskDefinition(taskId: AiTaskId): AiTaskDefinition {
+  const definition = TASKS[taskId];
+  if (!definition) throw new Error("Unknown AI task: " + String(taskId));
+  return definition;
+}
+
+export function listAiTaskDefinitions(): AiTaskDefinition[] {
+  return Object.values(TASKS).map((task) => ({ ...task, allowedOutputFields: [...task.allowedOutputFields] }));
+}

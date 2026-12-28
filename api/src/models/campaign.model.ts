@@ -24,6 +24,8 @@ export interface ProviderCampaignData {
   creationStatus: string;
   deliveryStatus: string;
   resources: unknown[];
+  /** Total recovery retry requests; tracked for diagnostics and never capped. */
+  recoveryRetryCount?: number;
   lastError?: string | null;
   lastErrorStatusCode?: number | null;
   lastSyncedAt?: Date | null;
@@ -137,6 +139,12 @@ const providerCampaignSchema = new Schema<ProviderCampaignData>(
     resources: {
       type: [Schema.Types.Mixed],
       default: [],
+    },
+    // Retry count is telemetry only. Recovery retries are not capped.
+    recoveryRetryCount: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     lastError: {
       type: String,

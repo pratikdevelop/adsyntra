@@ -3,13 +3,13 @@ import type {
     CampaignCreativeCapability,
     CreativeAssetSelection,
     LibraryAsset,
-} from "./interfaces";
+} from "../interfaces/campaign-creation.interface";
 
 import type {
     CampaignExecutionMode,
     CreativeMediaType,
     CreativeTextField,
-} from "./type";
+} from "../types/campaign-creation.type";
 
 /* -------------------------------------------------------------------------- */
 /* Validation contracts                                                       */

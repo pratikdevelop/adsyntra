@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
-import { isAiModelConfigured, isAiModelTimeout } from "../ai/ai-model.adapter.js";
-import { createDailyAiQuota, createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
+import { AiModelError, isAiModelConfigured, isAiModelTimeout } from "../ai/ai-model.adapter.js";
+import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import BusinessProfileModel from "../models/business-profile.model.js";
 import UserModel from "../models/user.model.js";
 import { validateCampaignTemplateFinderContext } from "../campaign-templates/campaign-template-context.validation.js";
@@ -36,24 +36,10 @@ const personalizationSuggestionsLimiter = createPerUserAiLimiter({
   limit: 10,
   message: "Too many personalization analyses. Please wait a moment and try again.",
 });
-const personalizationDailyQuota = createDailyAiQuota({
-  scope: "template-personalization",
-  envVar: "AI_PERSONALIZATION_DAILY_LIMIT",
-  defaultLimit: 30,
-  message: "You have reached today's limit for AI business analyses. Please try again tomorrow or fill the details manually.",
-});
-
 const keywordAssistanceLimiter = createPerUserAiLimiter({
   limit: 10,
   message: "Too many AI keyword requests. Please wait a moment and try again.",
 });
-const keywordAssistanceDailyQuota = createDailyAiQuota({
-  scope: "template-keywords",
-  envVar: "AI_KEYWORD_ASSISTANCE_DAILY_LIMIT",
-  defaultLimit: 60,
-  message: "You have reached today's limit for AI keyword suggestions. Please try again tomorrow or add keywords manually.",
-});
-
 function readOptionalQueryString(
   value: unknown,
   field: string,
@@ -231,7 +217,6 @@ router.get("/", async (req: Request, res: Response) => {
 router.post(
   "/personalization/suggestions",
   personalizationSuggestionsLimiter,
-  personalizationDailyQuota,
   async (req: Request, res: Response) => {
     const { userId } = getAuth(req);
     if (!userId) {
@@ -291,6 +276,15 @@ router.post(
           message: "The personalization analysis took too long. Please try again.",
         });
       }
+      if (error instanceof AiModelError) {
+        const statusCode = error.statusCode === 429 ? 429 : 502;
+        return res.status(statusCode).json({
+          success: false,
+          message: statusCode === 429
+            ? "You have reached today's shared AI usage limit. Please try again tomorrow or fill the details manually."
+            : "AI personalization suggestions are temporarily unavailable. You can fill the details manually.",
+        });
+      }
 
       console.error("[Campaign Templates] Personalization suggestions failed:", error);
       return res.status(502).json({
@@ -305,7 +299,6 @@ router.post(
 router.post(
   "/keyword-assistance",
   keywordAssistanceLimiter,
-  keywordAssistanceDailyQuota,
   async (req: Request, res: Response) => {
     const { userId } = getAuth(req);
     if (!userId) {
@@ -336,7 +329,7 @@ router.post(
     }
 
     try {
-      const data = await assistCampaignTemplateKeywords(input);
+      const data = await assistCampaignTemplateKeywords(input, { ownerUserId: userId });
       res.setHeader("Cache-Control", "private, no-store");
       return res.status(200).json({ success: true, data });
     } catch (error) {
@@ -352,6 +345,15 @@ router.post(
         return res.status(504).json({
           success: false,
           message: "AI keyword suggestions took too long. Please try again.",
+        });
+      }
+      if (error instanceof AiModelError) {
+        const statusCode = error.statusCode === 429 ? 429 : 502;
+        return res.status(statusCode).json({
+          success: false,
+          message: statusCode === 429
+            ? "You have reached today's shared AI or keyword-assistance limit. Try again later or add keywords manually."
+            : "AI keyword suggestions are temporarily unavailable. You can add keywords manually.",
         });
       }
 

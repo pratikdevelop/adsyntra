@@ -6,6 +6,7 @@ import type {
   CampaignTemplateHierarchy,
   CampaignTemplatePersonalizationData,
   CampaignTemplateMarketingPlaybook,
+  CampaignTemplateProvider,
 } from "./campaign-template-picker.types";
 import type { OnboardingCampaignAssetReference } from "../campaign-builder/onboarding-asset-handoff";
 

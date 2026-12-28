@@ -6,6 +6,7 @@ import {
   listAssets,
   type LibraryAsset,
 } from "../../../lib/asset-library-api";
+import { NativeProviderPreview, ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 const ASSET_PAGE_SIZE = 100;
@@ -1337,7 +1338,71 @@ export default function AdManagementPage() {
           <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3 sm:p-5">
             {filtered.map((ad) => (
               <article key={`${ad.provider}-${ad.id}`} className="overflow-hidden rounded-xl border border-slate-200 transition hover:border-slate-300 hover:shadow-md">
-                <AdImages urls={ad.imageUrls} alt={ad.name} videoId={ad.videoId} />
+                {ad.recordKind === "STANDARD_AD" ? (
+                  ad.provider === "googleAds" ? (
+                    <div className="p-3">
+                      <ProviderAdPreview
+                        provider="googleAds"
+                        format={
+                          /PERFORMANCE_MAX/i.test(`${(ad.raw as GoogleAd).campaignChannelType || ""} ${(ad.raw as GoogleAd).type || ""}`)
+                            ? "PERFORMANCE_MAX"
+                            : /SEARCH/i.test(`${(ad.raw as GoogleAd).campaignChannelType || ""}`)
+                              ? "SEARCH"
+                              : "DISPLAY"
+                        }
+                        businessName={(ad.raw as GoogleAd).businessNames?.[0] || ad.campaign}
+                        finalUrl={(ad.raw as GoogleAd).finalUrls?.[0] || ad.urls[0] || ""}
+                        headlines={(ad.raw as GoogleAd).headlines || ad.text}
+                        descriptions={(ad.raw as GoogleAd).descriptions || ad.text}
+                        imageUrls={ad.imageUrls}
+                        callToAction={(ad.raw as GoogleAd).callToActions?.[0]}
+                      />
+                    </div>
+                  ) : (
+                    <div className="p-3">
+                      <NativeProviderPreview
+                        provider="metaAds"
+                        backendUrl={API_BASE_URL}
+                        getToken={getToken}
+                        resourceId={ad.id}
+                        metaFormat="MOBILE_FEED_STANDARD"
+                      />
+                      <div className="mt-3">
+                      <ProviderAdPreview
+                        provider="metaAds"
+                        pageName={ad.name}
+                        primaryText={(ad.raw as MetaAd).creative?.body || ad.text[0] || ""}
+                        headline={(ad.raw as MetaAd).creative?.title || ad.text.find((text) => text !== (ad.raw as MetaAd).creative?.body) || ad.name}
+                        description={ad.text.find((text) => text !== (ad.raw as MetaAd).creative?.body && text !== (ad.raw as MetaAd).creative?.title) || ""}
+                        callToAction={ad.cta || ""}
+                        destinationUrl={ad.urls[0] || ""}
+                        imageUrl={ad.imageUrls[0]}
+                      />
+                      </div>
+                    </div>
+                  )
+                ) : (
+                  <div className="p-3">
+                    <NativeProviderPreview
+                      provider="googleAds"
+                      backendUrl={API_BASE_URL}
+                      getToken={getToken}
+                      resourceId={(ad.raw as GooglePMaxRaw).assetGroup.id}
+                    />
+                    <div className="mt-3">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="PERFORMANCE_MAX"
+                      businessName={(ad.raw as GooglePMaxRaw).campaign.name || ad.campaign}
+                      finalUrl={(ad.raw as GooglePMaxRaw).assetGroup.finalUrls?.[0] || ad.urls[0] || ""}
+                      headlines={ad.text.length ? ad.text : [ad.name]}
+                      descriptions={[ad.assetGroupName || "", ad.assetFieldType || ""].filter(Boolean)}
+                      imageUrls={ad.imageUrls}
+                      callToAction={ad.cta}
+                    />
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-3 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">

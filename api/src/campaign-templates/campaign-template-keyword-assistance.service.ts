@@ -1,4 +1,5 @@
-import { generateJson, type AiJsonRequest } from "../ai/ai-model.adapter.js";
+import type { AiJsonRequest } from "../ai/ai-model.adapter.js";
+import { executeAiTask } from "../ai/ai-gateway.js";
 import {
   validateModelCampaignTemplateKeywordSuggestions,
   type CampaignTemplateKeywordAssistanceRequest,
@@ -55,16 +56,52 @@ function buildUserPayload(request: CampaignTemplateKeywordAssistanceRequest) {
 
 export async function assistCampaignTemplateKeywords(
   request: CampaignTemplateKeywordAssistanceRequest,
-  dependencies: { generateJson?: (request: AiJsonRequest) => Promise<unknown> } = {},
+  dependencies: {
+    ownerUserId?: string;
+    generateJson?: (request: AiJsonRequest) => Promise<unknown>;
+  } = {},
 ): Promise<CampaignTemplateKeywordAssistanceResponse> {
-  const callModel = dependencies.generateJson ?? generateJson;
-  const parsed = await callModel({
+  const modelRequest: AiJsonRequest = {
     system: buildSystemPrompt(request.mode),
     user: buildUserPayload(request),
     temperature: 0.2,
     maxTokens: 2_600,
     timeoutMs: AI_KEYWORD_ASSISTANCE_TIMEOUT_MS,
+  };
+
+  if (dependencies.generateJson) {
+    const parsed = await dependencies.generateJson(modelRequest);
+    return validateModelCampaignTemplateKeywordSuggestions(parsed, request);
+  }
+
+  const taskResult = await executeAiTask({
+    taskId: "campaign-template.keyword-assistance",
+    userId: dependencies.ownerUserId ?? "",
+    request: {
+      ...modelRequest,
+      userId: dependencies.ownerUserId,
+      feature: "campaign_template_keyword_assistance",
+    },
+    validate: (content) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        return { valid: false, reason: "The keyword-assistance response was not valid JSON." };
+      }
+      try {
+        return {
+          valid: true,
+          value: validateModelCampaignTemplateKeywordSuggestions(parsed, request),
+        };
+      } catch (error) {
+        return {
+          valid: false,
+          reason: error instanceof Error ? error.message : "The response did not contain valid Google Ads keywords.",
+        };
+      }
+    },
   });
 
-  return validateModelCampaignTemplateKeywordSuggestions(parsed, request);
+  return taskResult.value;
 }

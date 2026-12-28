@@ -12,12 +12,14 @@ import {
     listGoogleAdsAdGroups,
     listGoogleAdsAssetGroups,
     listGoogleAdsAssetGroupAssets,
+    generateGoogleAssetGroupPreview,
     type ListGoogleAdsInput,
 } from "../googleadsAPI/services/ads.js";
 import {
     listMetaAccountAds,
     listMetaCampaignAdSets,
     listMetaAdSetAds,
+    getMetaAdPreview,
     type MetaAdsServiceContext,
     type ListMetaAdsInput,
 } from "../metaadsAPI/services/ads.js";
@@ -246,6 +248,26 @@ router.get("/google/ad-groups/:adGroupId/ads", async (req: Request, res: Respons
     }
 });
 
+/* Google native shareable UI preview for Performance Max asset groups.
+   Responsive Search and Responsive Display are not supported by this API.
+*/
+router.get("/google/asset-groups/:assetGroupId/preview", async (req: Request, res: Response) => {
+    try {
+        const userId = requireAuthenticatedUser(req, res);
+        if (!userId) return;
+        const account = await getSelectedAccount(userId, "googleAds");
+        const assetGroupId = String(req.params.assetGroupId ?? "").trim();
+        const result = await generateGoogleAssetGroupPreview(
+            userId,
+            account.externalAccountId,
+            assetGroupId,
+        );
+        return res.status(200).json({ success: true, provider: "googleAds", ...result });
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
 /* -------------------------------------------------------------------------- */
 /* Campaign hierarchy: Meta Ads ad sets                                      */
 /* GET /meta/campaigns/:campaignId/ad-sets?after=...                          */
@@ -391,6 +413,36 @@ router.get("/meta/ad-sets/:adSetId/ads", async (req: Request, res: Response) => 
             adSetId,
             ...result,
         });
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
+/* Provider-native Meta ad preview:
+   GET /meta/ads/:adId/preview?adFormat=MOBILE_FEED_STANDARD
+*/
+router.get("/meta/ads/:adId/preview", async (req: Request, res: Response) => {
+    try {
+        const userId = requireAuthenticatedUser(req, res);
+        if (!userId) return;
+
+        const adId = String(req.params.adId ?? "").trim();
+        if (!/^\d+$/.test(adId)) {
+            throw new RouteError("A valid numeric Meta adId is required.");
+        }
+
+        const account = await getSelectedAccount(userId, "metaAds");
+        const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
+            userId,
+            account.externalAccountId,
+        );
+        const adFormat = queryString(req, "adFormat");
+        const result = await getMetaAdPreview(context, {
+            adId,
+            adFormat: adFormat as Parameters<typeof getMetaAdPreview>[1]["adFormat"],
+        });
+
+        return res.status(200).json({ success: true, provider: "metaAds", ...result });
     } catch (error) {
         return sendError(res, error);
     }

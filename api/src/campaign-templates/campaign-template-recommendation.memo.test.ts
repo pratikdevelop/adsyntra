@@ -27,20 +27,20 @@ test("identical re-ranking inputs reuse the short-lived memo instead of calling 
     const payload = JSON.parse(user) as { allowedTemplateIds: string[] };
     return JSON.stringify({ ranked: [{ templateId: payload.allowedTemplateIds[1], evidenceQuote: "New autumn clothing collection" }] });
   });
-  const first = await searchCampaignTemplatesWithRecommendations(query);
-  const second = await searchCampaignTemplatesWithRecommendations(query);
+  const first = await searchCampaignTemplatesWithRecommendations(query, { userId: "test-user" });
+  const second = await searchCampaignTemplatesWithRecommendations(query, { userId: "test-user" });
   assert.equal(calls, 1);
   assert.equal(first.matching.method, "AI_ASSISTED");
   assert.deepEqual(second.templates.map((t) => t.id), first.templates.map((t) => t.id));
 
-  await searchCampaignTemplatesWithRecommendations({ ...query, productOrService: "Winter jackets and boots" });
+  await searchCampaignTemplatesWithRecommendations({ ...query, productOrService: "Winter jackets and boots" }, { userId: "test-user" });
   assert.equal(calls, 2, "different advertiser facts must not share a memo entry");
 });
 
 test("a model failure still falls back to the deterministic ordering", async () => {
   delete process.env.GROQ_API_KEY;
   setAiModelTransportForTests(async () => { throw new Error("down"); });
-  const result = await searchCampaignTemplatesWithRecommendations(query);
+  const result = await searchCampaignTemplatesWithRecommendations(query, { userId: "test-user" });
   assert.notEqual(result.matching.method, "AI_ASSISTED");
   assert.ok(result.templates.length > 0);
 });

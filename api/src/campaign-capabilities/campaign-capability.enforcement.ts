@@ -127,8 +127,11 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
     return result(false, "A complete Meta Campaign, Ad Set and Creative configuration is required for live creation.");
   }
   if (!creativeFormat) return result(false, "Select a supported Meta creative format.");
-  if (existingPostId) {
-    return result(false, "Template launch must create a new Single Image Ad Creative. Existing Page-post mode is not supported by this launch path.");
+  if (
+    existingPostId &&
+    (creativeFormat.toUpperCase() !== "SINGLE_IMAGE" || destinationType?.toUpperCase() !== "WEBSITE")
+  ) {
+    return result(false, "Existing Page posts currently support Single Image creatives with a Website destination only.");
   }
   if (buyingType !== "AUCTION") {
     return result(false, "The current live Meta template path supports Auction buying only.");
@@ -151,10 +154,19 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
   if (!pageId || !/^\d+$/.test(pageId)) {
     return result(false, "Select a Facebook Page with advertising access before creating a Meta ad.");
   }
+  if (existingPostId) {
+    const postMatch = /^(\d+)_(\d+)$/.exec(existingPostId);
+    if (!postMatch) {
+      return result(false, "Select a valid published Page post ID in PageID_PostID format.");
+    }
+    if (postMatch[1] !== pageId) {
+      return result(false, "The selected published post does not belong to the selected Facebook Page.");
+    }
+  }
 
   const destinationUrl = readString(destination, "url", "destinationUrl", "destination_url") ??
     readString(creative, "destinationUrl", "destination_url");
-  if (destinationType === "WEBSITE") {
+  if (destinationType?.toUpperCase() === "WEBSITE" && !existingPostId) {
     let isHttps = false;
     try {
       isHttps = typeof destinationUrl === "string" && new URL(destinationUrl).protocol === "https:";

@@ -2,6 +2,7 @@
 
 import {
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -10,6 +11,8 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import { recordAiDecisionEvent, type AiDecisionEventPayload, type AiDecisionDraftType, type AiDecisionEventSource } from "@/lib/ai-decision-events";
 import { useAuth } from "@clerk/nextjs";
 import {
   CAMPAIGNS_STORAGE_KEY,
@@ -118,9 +121,21 @@ import {
   resolveOnboardingCampaignAssets,
   shouldRunDefaultCampaignAssetSelection,
 } from "@/features/campaign-builder/onboarding-asset-handoff";
-import { alternativeStarters, availablePlatforms, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
+import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
+import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
+import {
+  applyCampaignBuilderPatch,
+  previewCampaignBuilderPatch,
+  undoCampaignBuilderPatch,
+  type CampaignBuilderPatchContext,
+  type CampaignBuilderPatchFieldPath,
+  type CampaignBuilderPatchPreview,
+  type CampaignBuilderPatchProposal,
+  type CampaignBuilderPatchReceipt,
+} from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
+import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
   CampaignStarterTemplate,
   CampaignTemplateProvider,
@@ -608,6 +623,47 @@ async function requestMetaPageLookup(
     );
   }
 
+  return payload;
+}
+
+type MetaPagePostResource = {
+  id: string;
+  message: string;
+  permalinkUrl: string | null;
+  createdTime: string | null;
+  pictureUrl: string | null;
+};
+
+type MetaPagePostLookupResponse = {
+  success: boolean;
+  message?: string;
+  pageId?: string;
+  posts?: MetaPagePostResource[];
+  pagination?: {
+    hasNextPage?: boolean;
+    nextCursor?: string | null;
+  };
+};
+
+async function requestMetaPagePostsLookup(
+  getToken: () => Promise<string | null>,
+  pageId: string,
+  after?: string,
+): Promise<MetaPagePostLookupResponse> {
+  const token = await getToken();
+  if (!token) throw new Error("Unable to retrieve your authentication token.");
+  const url = new URL(
+    `${API_BASE_URL}/api/campaigns/lookups/meta/pages/${encodeURIComponent(pageId)}/posts`,
+  );
+  if (after) url.searchParams.set("after", after);
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => null) as MetaPagePostLookupResponse | null;
+  if (!response.ok || payload?.success !== true) {
+    throw new Error(payload?.message || `Facebook Page post lookup failed (${response.status}).`);
+  }
   return payload;
 }
 
@@ -2321,7 +2377,14 @@ function CampaignNavigation() {
 type Connections = Record<CampaignTemplateProvider, ProviderConnection>;
 
 
-type SavedAiDraftField = { path: string; value: unknown };
+type SavedAiDraftField = {
+  path: string;
+  value: unknown;
+  source?: string;
+  state?: string;
+  requiresConfirmation?: boolean;
+  options?: Array<{ value: string; label: string }>;
+};
 type SavedAiProviderDraft = { status?: string; fields?: SavedAiDraftField[] };
 type SavedAiDraftRun = {
   _id?: string;
@@ -2348,6 +2411,33 @@ type OnboardingRunResponse = { success?: boolean; message?: string; run?: SavedA
 
 function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
   return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
+}
+
+function readSavedAiConfirmedField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
+  const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
+  if (!field) return undefined;
+  if (field.source === "USER_INPUT") return field.value;
+  if (
+    field.source === "ACCOUNT_LOOKUP" &&
+    field.state === "RESOLVED" &&
+    field.requiresConfirmation !== true
+  ) return field.value;
+  return undefined;
+}
+
+function readSavedAiReviewValues(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): string[] {
+  const field = run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path);
+  if (!field || field.source === "USER_INPUT") return [];
+  const values = Array.isArray(field.value) ? field.value : field.value == null ? [] : [field.value];
+  return values.flatMap((value) => {
+    if (typeof value === "string") {
+      return [field.options?.find((option) => option.value === value)?.label ?? value];
+    }
+    if (value && typeof value === "object" && "name" in value && typeof value.name === "string") {
+      return [value.name];
+    }
+    return [];
+  }).map((value) => value.trim()).filter(Boolean);
 }
 
 function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown): void {
@@ -2396,6 +2486,18 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
   const g = (fieldPath: string) => readSavedAiField(run, "googleAds", fieldPath);
   const m = (fieldPath: string) => readSavedAiField(run, "metaAds", fieldPath);
+  const confirmedG = (fieldPath: string) => readSavedAiConfirmedField(run, "googleAds", fieldPath);
+  const confirmedM = (fieldPath: string) => readSavedAiConfirmedField(run, "metaAds", fieldPath);
+  appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
+  appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
+  appendAiDraftParam(params, "googleLocationSuggestions", readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"));
+  appendAiDraftParam(params, "googleAudienceSuggestions", readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"));
+  appendAiDraftParam(params, "googleLanguageSuggestions", readSavedAiReviewValues(run, "googleAds", "languages"));
+  appendAiDraftParam(params, "metaLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"));
+  appendAiDraftParam(params, "metaExcludedLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.excludedGeoLocations"));
+  appendAiDraftParam(params, "metaAudienceSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.audienceThemes"));
+  appendAiDraftParam(params, "metaLanguageSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.locales"));
+  appendAiDraftParam(params, "metaLocaleResourceIds", confirmedM("adSets[0].targeting.locales"));
 
   appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
   appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
@@ -2407,17 +2509,21 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleDefaultCpcBid", g("campaign.biddingOptions.cpcBidCeiling") ?? g("adGroup.defaultCpcBidAmount"));
   appendAiDraftParam(params, "googleSearchPartners", g("campaign.networkSettings.targetSearchNetwork"));
   appendAiDraftParam(params, "googleDisplayExpansion", g("campaign.networkSettings.targetContentNetwork"));
+  appendAiDraftParam(params, "googleGeoTargetResources", confirmedG("locations.includedGeoTargetConstants"));
+  appendAiDraftParam(params, "googleExcludedGeoTargetResources", confirmedG("locations.excludedGeoTargetConstants"));
+  appendAiDraftParam(params, "googleLanguageResourceNames", confirmedG("languages"));
+  appendAiDraftParam(params, "googleAdGroupUserLists", confirmedG("adGroup.audienceCriteria"));
+  appendAiDraftParam(params, "pmaxAudienceResourceNames", confirmedG("assetGroups[0].audienceSignals"));
   appendAiDraftParam(params, "googleDailyBudget", usesCustomGoogleBudget ? null : g("budget.amount"));
   appendAiDraftParam(params, "googleCampaignTotalBudget", usesCustomGoogleBudget ? g("budget.amount") : null);
   appendAiDraftParam(params, "googleStartDate", g("campaign.schedule.startDate"));
   appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
   appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));
   appendAiDraftParam(params, "googleTargetRoas", g("campaign.biddingOptions.targetRoas"));
-  appendAiDraftParam(params, "googleKeywordLines", g("keywords.positive"));
+  appendAiDraftParam(params, "googleKeywordLines", resolveSavedGoogleKeywordPrefill(g("keywords.positive"), g("keywords.themes")));
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
-  appendAiDraftParam(params, "googleAdGroupUserLists", g("adGroup.audienceCriteria"));
   appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl"));
   appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
   appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
@@ -2465,15 +2571,38 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "metaInstagramActorId", m("ads[0].identity.instagramActorId"));
   appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
   appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
+  appendAiDraftParam(params, "metaCustomConversionId", confirmedM("ads[0].measurement.customConversionId"));
   appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
-  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", m("adSets[0].targeting.includedCustomAudiences"));
-  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", m("adSets[0].targeting.excludedCustomAudiences"));
-  appendAiDraftParam(params, "metaPlacementMode", m("adSets[0].placements.mode"));
-  appendAiDraftParam(params, "metaPublisherPlatforms", m("adSets[0].placements.publisherPlatforms"));
-  appendAiDraftParam(params, "metaFacebookPositions", m("adSets[0].placements.facebookPositions"));
-  appendAiDraftParam(params, "metaInstagramPositions", m("adSets[0].placements.instagramPositions"));
-  appendAiDraftParam(params, "metaAudienceNetworkPositions", m("adSets[0].placements.audienceNetworkPositions"));
-  appendAiDraftParam(params, "metaMessengerPositions", m("adSets[0].placements.messengerPositions"));
+  appendAiDraftParam(params, "metaIncludedCustomAudienceIds", confirmedM("adSets[0].targeting.includedCustomAudiences"));
+  appendAiDraftParam(params, "metaExcludedCustomAudienceIds", confirmedM("adSets[0].targeting.excludedCustomAudiences"));
+  appendConfirmedMetaLocations(params, "meta", confirmedM("adSets[0].targeting.includedGeoResourceIds"));
+  appendConfirmedMetaLocations(params, "metaExcluded", confirmedM("adSets[0].targeting.excludedGeoResourceIds"));
+  appendAiDraftParam(params, "metaAgeMin", confirmedM("adSets[0].targeting.ageMin"));
+  appendAiDraftParam(params, "metaAgeMax", confirmedM("adSets[0].targeting.ageMax"));
+  const confirmedGenders = confirmedM("adSets[0].targeting.genders");
+  appendAiDraftParam(params, "metaGender",
+    Array.isArray(confirmedGenders) && confirmedGenders.length === 1
+      ? confirmedGenders[0] === 1 || confirmedGenders[0] === "1" ? "MEN"
+        : confirmedGenders[0] === 2 || confirmedGenders[0] === "2" ? "WOMEN" : "ALL"
+      : "ALL");
+  const confirmedDetailedTargeting = confirmedM("adSets[0].targeting.flexibleSpec");
+  if (Array.isArray(confirmedDetailedTargeting)) {
+    appendAiDraftParam(
+      params,
+      "metaAudienceInterestIds",
+      confirmedDetailedTargeting.flatMap((item) => {
+        if (typeof item !== "string") return [];
+        const match = /^interest:(\d+):/.exec(item);
+        return match ? [match[1]!] : [];
+      }),
+    );
+  }
+  appendAiDraftParam(params, "metaPlacementMode", confirmedM("adSets[0].placements.mode"));
+  appendAiDraftParam(params, "metaPublisherPlatforms", confirmedM("adSets[0].placements.publisherPlatforms"));
+  appendAiDraftParam(params, "metaFacebookPositions", confirmedM("adSets[0].placements.facebookPositions"));
+  appendAiDraftParam(params, "metaInstagramPositions", confirmedM("adSets[0].placements.instagramPositions"));
+  appendAiDraftParam(params, "metaAudienceNetworkPositions", confirmedM("adSets[0].placements.audienceNetworkPositions"));
+  appendAiDraftParam(params, "metaMessengerPositions", confirmedM("adSets[0].placements.messengerPositions"));
   return {
     kind: "legacy",
     params,
@@ -2490,6 +2619,106 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [start, setStart] = useState<CampaignStart | null>(null);
+  const isOnboardingAiDraft = Boolean(start && isOnboardingAiDraftStart(start));
+  const decisionDraftType: AiDecisionDraftType = isOnboardingAiDraft
+    ? "ONBOARDING_AI"
+    : start?.kind === "restored" ? "TEMPLATE_CAMPAIGN" : "MANUAL_CAMPAIGN";
+  const decisionSource: AiDecisionEventSource = isOnboardingAiDraft
+    ? "AI"
+    : start?.kind === "restored" ? "TEMPLATE" : "MANUAL";
+  const [decisionDraftId, setDecisionDraftId] = useState("");
+  const builderFunnelStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (!start || start.kind === "invalid" || start.kind === "completed") {
+      setDecisionDraftId("");
+      return;
+    }
+    try {
+      const storageKey = `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`;
+      const existing = window.sessionStorage.getItem(storageKey);
+      const id = existing || `campaign-builder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+      if (!existing) window.sessionStorage.setItem(storageKey, id);
+      setDecisionDraftId(id);
+    } catch {
+      setDecisionDraftId(`campaign-builder:${Date.now().toString(36)}`);
+    }
+  }, [decisionDraftType, start]);
+
+  const builderEventQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const recordBuilderEvent = useCallback((
+    event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+    options: { keepalive?: boolean } = {},
+  ): Promise<boolean> => {
+    const operation = builderEventQueueRef.current.then(async () => {
+      if (!decisionDraftId || !isSignedIn) return false;
+      try {
+        const token = await getToken();
+        if (!token) return false;
+        const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+        const semanticKey = event.eventType === "DRAFT_CREATED"
+          ? "initial"
+          : event.eventType.startsWith("FUNNEL_STEP_")
+            ? `${event.eventType}:${event.stepId ?? "step"}:${event.correlationId ?? "initial"}`
+            : event.eventType.startsWith("SUGGESTION_")
+              ? `${event.eventType}:${event.suggestionId ?? "suggestion"}`
+              : event.correlationId
+                ? `${event.eventType}:${event.correlationId}`
+                : unique;
+        const recorded = await recordAiDecisionEvent(token, {
+          ...event,
+          draftId: decisionDraftId,
+          draftType: decisionDraftType,
+          idempotencyKey: `campaign-builder:${decisionDraftId}:${semanticKey}`,
+        }, options);
+        return Boolean(recorded);
+      } catch {
+        return false;
+      }
+    });
+    builderEventQueueRef.current = operation.then(() => undefined, () => undefined);
+    return operation;
+  }, [decisionDraftId, decisionDraftType, getToken, isSignedIn]);
+
+  useEffect(() => {
+    if (
+      !isLoaded
+      || !isSignedIn
+      || !start
+      || start.kind === "invalid"
+      || start.kind === "completed"
+      || !decisionDraftId
+      || builderFunnelStartedRef.current
+    ) return;
+    builderFunnelStartedRef.current = true;
+    void (async () => {
+      const correlationId = start.kind === "legacy"
+        ? start.onboardingRunId ?? null
+        : start.kind === "restored"
+          ? start.params.get("templateId")
+          : null;
+      await recordBuilderEvent({
+        eventType: "DRAFT_CREATED",
+        source: decisionSource,
+        correlationId,
+      });
+      await recordBuilderEvent({
+        eventType: "FUNNEL_STEP_STARTED",
+        source: decisionSource,
+        stepId: "campaign_builder",
+        stepIndex: 2,
+        correlationId: decisionDraftId,
+      });
+      if (isOnboardingAiDraft || start.kind === "restored") {
+        await recordBuilderEvent({
+          eventType: "DRAFT_HANDED_OFF",
+          source: decisionSource,
+          correlationId,
+          outcome: "SUCCEEDED",
+        });
+      }
+    })();
+  }, [decisionDraftId, decisionSource, isLoaded, isOnboardingAiDraft, isSignedIn, recordBuilderEvent, start]);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
   const [retry, setRetry] = useState(0);
@@ -2522,6 +2751,15 @@ function CampaignEntry({ search }: { search: string }) {
         const payload = await response.json().catch(() => ({})) as OnboardingRunResponse;
         if (!response.ok || !payload.run) {
           throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
+        }
+        const draftStatuses = payload.run.aiCampaignDraftConsumption?.providers ?? {};
+        const recoveryProvider = (["googleAds", "metaAds"] as const).find(
+          (provider) => draftStatuses[provider]?.status === "NEEDS_ATTENTION",
+        );
+        const recoveryCampaignId = recoveryProvider ? draftStatuses[recoveryProvider]?.campaignId : null;
+        if (recoveryProvider && typeof recoveryCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(recoveryCampaignId)) {
+          window.location.replace(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
+          return;
         }
         if (
           !payload.run.aiCampaignDraft?.blueprint ||
@@ -2623,7 +2861,8 @@ function CampaignEntry({ search }: { search: string }) {
   if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
     <CampaignBuilder start={start} connections={connections} explicit={explicit}
-      onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh} />
+      onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
+      recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource} />
   );
 }
 
@@ -2690,6 +2929,7 @@ function StarterAlternatives({ start, platform }: {
 
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
+  recordBuilderEvent, decisionSource,
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>;
   connections: Connections;
@@ -2698,6 +2938,11 @@ function CampaignBuilder({
   loadingConnections: boolean;
   connectionError: string;
   refresh: () => void;
+  recordBuilderEvent: (
+    event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+    options?: { keepalive?: boolean },
+  ) => Promise<boolean>;
+  decisionSource: AiDecisionEventSource;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
   const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
@@ -2823,8 +3068,8 @@ function CampaignBuilder({
   ] = useState("");
   const [googleStartDate, setGoogleStartDate] = useState(prefill.googleStartDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleStartDate);
   const [googleEndDate, setGoogleEndDate] = useState(prefill.googleEndDate || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleEndDate);
-  const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState("");
-  const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState("");
+  const [googleGeoTargetResources, setGoogleGeoTargetResources] = useState(prefill.googleGeoTargetResources);
+  const [googleExcludedGeoTargetResources, setGoogleExcludedGeoTargetResources] = useState(prefill.googleExcludedGeoTargetResources);
   const [googleLocationTargetMode, setGoogleLocationTargetMode] =
     useState<"INCLUDE" | "EXCLUDE">("INCLUDE");
   const [googleProximityTargets, setGoogleProximityTargets] = useState<GoogleAdsProximityTargetInput[]>([]);
@@ -2846,7 +3091,7 @@ function CampaignBuilder({
   const [
     metaCustomConversionId,
     setMetaCustomConversionId,
-  ] = useState("");
+  ] = useState(prefill.metaCustomConversionId);
 
   const [
     metaCustomConversionsLoading,
@@ -2936,6 +3181,8 @@ function CampaignBuilder({
   const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(prefill.metaLifetimeBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
   const [metaStartTime, setMetaStartTime] = useState(prefill.metaStartTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
   const [metaEndTime, setMetaEndTime] = useState(prefill.metaEndTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
+  const [metaLocaleResourceIds, setMetaLocaleResourceIds] = useState(prefill.metaLocaleResourceIds);
+  const [metaLocaleOptions, setMetaLocaleOptions] = useState<MetaCampaignLookupOption[]>([]);
   const [metaOptimizationGoal, setMetaOptimizationGoal] = useState(prefill.metaOptimizationGoal);
   const [metaBillingEvent, setMetaBillingEvent] = useState(prefill.metaBillingEvent);
   const [metaBillingLookupState, setMetaBillingLookupState] =
@@ -2946,24 +3193,24 @@ function CampaignBuilder({
   );
   const [metaBidAmount, setMetaBidAmount] = useState(prefill.metaBidAmount || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaBidAmount);
   const [metaMinimumRoas, setMetaMinimumRoas] = useState(prefill.metaMinimumRoas || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaMinimumRoas);
-  const [metaCountries, setMetaCountries] = useState("");
-  const [metaRegionKeys, setMetaRegionKeys] = useState("");
-  const [metaCityKeys, setMetaCityKeys] = useState("");
-  const [metaZipKeys, setMetaZipKeys] = useState("");
+  const [metaCountries, setMetaCountries] = useState(prefill.metaCountries);
+  const [metaRegionKeys, setMetaRegionKeys] = useState(prefill.metaRegionKeys);
+  const [metaCityKeys, setMetaCityKeys] = useState(prefill.metaCityKeys);
+  const [metaZipKeys, setMetaZipKeys] = useState(prefill.metaZipKeys);
   const [metaCityRadius, setMetaCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaCityRadius);
   const [metaCityDistanceUnit, setMetaCityDistanceUnit] = useState<
     "kilometer" | "mile"
   >("kilometer");
-  const [metaExcludedCountries, setMetaExcludedCountries] = useState("");
-  const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState("");
-  const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState("");
-  const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState("");
+  const [metaExcludedCountries, setMetaExcludedCountries] = useState(prefill.metaExcludedCountries);
+  const [metaExcludedRegionKeys, setMetaExcludedRegionKeys] = useState(prefill.metaExcludedRegionKeys);
+  const [metaExcludedCityKeys, setMetaExcludedCityKeys] = useState(prefill.metaExcludedCityKeys);
+  const [metaExcludedZipKeys, setMetaExcludedZipKeys] = useState(prefill.metaExcludedZipKeys);
   const [metaExcludedCityRadius, setMetaExcludedCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaExcludedCityRadius);
   const [metaExcludedCityDistanceUnit, setMetaExcludedCityDistanceUnit] =
     useState<"kilometer" | "mile">("kilometer");
-  const [metaAgeMin, setMetaAgeMin] = useState("18");
-  const [metaAgeMax, setMetaAgeMax] = useState("65");
-  const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">("ALL");
+  const [metaAgeMin, setMetaAgeMin] = useState(prefill.metaAgeMin || "18");
+  const [metaAgeMax, setMetaAgeMax] = useState(prefill.metaAgeMax || "65");
+  const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">(prefill.metaGender);
   const [metaSpecialAdCategories, setMetaSpecialAdCategories] = useState<
     string[]
   >([]);
@@ -2993,7 +3240,7 @@ function CampaignBuilder({
   const [metaAudienceNetworkPositions, setMetaAudienceNetworkPositions] =
     useState<string[]>(prefill.metaAudienceNetworkPositions.length ? prefill.metaAudienceNetworkPositions : ["classic", "rewarded_video"]);
   const [metaAudienceInterestIds, setMetaAudienceInterestIds] =
-    useState("");
+    useState(prefill.metaAudienceInterestIds);
   const [metaIncludedCustomAudienceIds, setMetaIncludedCustomAudienceIds] =
     useState(prefill.metaIncludedCustomAudienceIds);
   const [metaExcludedCustomAudienceIds, setMetaExcludedCustomAudienceIds] =
@@ -3032,7 +3279,7 @@ function CampaignBuilder({
   const [pmaxSquareImageUrl, setPmaxSquareImageUrl] = useState<string>("");
   const [pmaxSearchThemes, setPmaxSearchThemes] = useState(prefill.pmaxSearchThemes || prefill.pmax?.searchThemes.join("\n") || "");
   const [pmaxAudienceResourceNames, setPmaxAudienceResourceNames] =
-    useState("");
+    useState(prefill.googlePmaxAudienceResourceNames);
   const [
     googleDemandGenAudienceResources,
     setGoogleDemandGenAudienceResources,
@@ -3045,7 +3292,35 @@ function CampaignBuilder({
   const [metaPagesError, setMetaPagesError] = useState("");
   const [metaPagesNextCursor, setMetaPagesNextCursor] = useState<string | null>(null);
   const [metaPageId, setMetaPageId] = useState(prefill.metaPageId);
+  const [metaUseExistingPagePost, setMetaUseExistingPagePost] = useState(false);
+  const [metaExistingPostId, setMetaExistingPostId] = useState("");
+  const [metaPagePostOptions, setMetaPagePostOptions] = useState<MetaPagePostResource[]>([]);
+  const [metaPagePostsLoading, setMetaPagePostsLoading] = useState(false);
+  const [metaPagePostsError, setMetaPagePostsError] = useState("");
+  const [metaPagePostsNextCursor, setMetaPagePostsNextCursor] = useState<string | null>(null);
   const [metaInstagramActorId, setMetaInstagramActorId] = useState(prefill.metaInstagramActorId);
+
+  const loadMetaPagePosts = async (pageId: string, after?: string) => {
+    if (!pageId) return;
+    setMetaPagePostsLoading(true);
+    setMetaPagePostsError("");
+    try {
+      const payload = await requestMetaPagePostsLookup(getToken, pageId, after);
+      if (payload.pageId && payload.pageId !== pageId) {
+        throw new Error("Meta returned posts for a different Facebook Page.");
+      }
+      const incoming = Array.isArray(payload.posts) ? payload.posts : [];
+      setMetaPagePostOptions((current) => after ? [
+        ...current.filter((item) => !incoming.some((post) => post.id === item.id)),
+        ...incoming,
+      ] : incoming);
+      setMetaPagePostsNextCursor(payload.pagination?.nextCursor ?? null);
+    } catch (error) {
+      setMetaPagePostsError(error instanceof Error ? error.message : "Unable to load Facebook Page posts.");
+    } finally {
+      setMetaPagePostsLoading(false);
+    }
+  };
   const [metaPixelId, setMetaPixelId] = useState(prefill.metaPixelId);
   const [metaConversionEvent, setMetaConversionEvent] = useState(prefill.metaConversionEvent || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaConversionEvent);
 
@@ -3367,6 +3642,15 @@ function CampaignBuilder({
     useState<CreativeAspectRatio>(prefill.googleCreativeAspectRatio);
   const campaignTemplateName = prefill.templateName;
   const creativeBriefFromTemplate = Boolean(prefill.creativePrompt);
+  const reviewableAiRecommendations = [
+    ["Google Ads location proposals", prefill.googleLocationSuggestions],
+    ["Google Ads audience proposals", prefill.googleAudienceSuggestions],
+    ["Google Ads language proposals", prefill.googleLanguageSuggestions],
+    ["Meta location proposals", prefill.metaLocationSuggestions],
+    ["Meta location exclusions to review", prefill.metaExcludedLocationSuggestions],
+    ["Meta audience proposals", prefill.metaAudienceSuggestions],
+    ["Meta language proposals", prefill.metaLanguageSuggestions],
+  ].filter(([, value]) => Boolean(value));
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
@@ -3574,6 +3858,41 @@ function CampaignBuilder({
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] = useState<
     NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>
   >([]);
+  const [pendingBuilderPatch, setPendingBuilderPatch] = useState<{
+    proposal: CampaignBuilderPatchProposal;
+    preview: CampaignBuilderPatchPreview;
+    fieldPath: CampaignBuilderPatchFieldPath;
+    copyKey: string;
+    label: string;
+  } | null>(null);
+  const [appliedBuilderPatch, setAppliedBuilderPatch] = useState<{
+    receipt: CampaignBuilderPatchReceipt;
+    fieldPath: CampaignBuilderPatchFieldPath;
+    provider: "googleAds" | "metaAds";
+    campaignType: string;
+    accountId: string;
+    copyKey: string;
+  } | null>(null);
+  const builderPatchRevisionsRef = useRef(new Map<string, number>());
+  const userEditedBuilderFieldsRef = useRef(new Set<string>());
+  const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
+  const builderPatchScopeKey = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+    accountId: string,
+  ) => `${provider}:${accountId}:${campaignType.trim().toUpperCase()}`;
+  const currentBuilderPatchRevision = (scopeKey: string) =>
+    builderPatchRevisionsRef.current.get(scopeKey) ?? 1;
+  const markBuilderFieldEdited = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+    fieldPath: CampaignBuilderPatchFieldPath,
+  ) => {
+    const accountId = String(connections[provider].selectedAccountId ?? "").trim();
+    const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
+    userEditedBuilderFieldsRef.current.add(`${scopeKey}::${fieldPath}`);
+    builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
+  };
   type TemplateAdCopyDraft = {
     primaryTexts: string[];
     headlines: string[];
@@ -3767,6 +4086,8 @@ function CampaignBuilder({
     name: string;
     savedAt: string;
     step: number;
+    objective: string;
+    platforms: string[];
   } | null>(null);
 
   const [preparedPayload, setPreparedPayload] = useState("");
@@ -3980,6 +4301,9 @@ function CampaignBuilder({
         setMetaCustomConversionOptions(
           result.customConversions ?? [],
         );
+        if (result.customConversions?.some((conversion) => conversion.id === prefill.metaCustomConversionId)) {
+          setMetaCustomConversionId(prefill.metaCustomConversionId);
+        }
       } catch (error) {
         if (cancelled) return;
 
@@ -4009,6 +4333,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     getToken,
+    prefill.metaCustomConversionId,
   ]);
   // Only local drafts remain in browser storage. Live campaign rows always
   // come from the authenticated backend listing endpoint.
@@ -5534,6 +5859,22 @@ function CampaignBuilder({
   ]);
 
   useEffect(() => {
+    if (
+      metaUseExistingPagePost &&
+      (
+        metaCreativeFormat !== "SINGLE_IMAGE" ||
+        metaDestinationType !== "WEBSITE"
+      )
+    ) {
+      setMetaUseExistingPagePost(false);
+      setMetaExistingPostId("");
+      setMetaPagePostOptions([]);
+      setMetaPagePostsNextCursor(null);
+      setMetaPagePostsError("");
+    }
+  }, [metaUseExistingPagePost, metaCreativeFormat, metaDestinationType]);
+
+  useEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn) {
       setAssetLibrary([]);
@@ -6191,6 +6532,13 @@ function CampaignBuilder({
 
         if (languages.status === "fulfilled") {
           setGoogleLanguageOptions(languages.value);
+          const confirmedLanguageResources = new Set(
+            prefill.googleLanguageResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setGoogleLanguageResources(languages.value.filter((option) => {
+            const resourceName = getGoogleLookupResourceName(option, "languageConstants");
+            return Boolean(resourceName && confirmedLanguageResources.has(resourceName));
+          }));
         } else {
           setGoogleLanguageOptions([]);
           setGoogleLanguageError(
@@ -6202,6 +6550,15 @@ function CampaignBuilder({
 
         if (audiences.status === "fulfilled") {
           setGoogleAudienceOptions(audiences.value);
+          const confirmedAudienceResources = new Set(
+            prefill.googlePmaxAudienceResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setPmaxAudienceResourceNames(audiences.value
+            .map((option) => getGoogleLookupResourceName(option))
+            .filter((resourceName): resourceName is string =>
+              Boolean(resourceName && confirmedAudienceResources.has(resourceName)),
+            )
+            .join("\n"));
         } else {
           setGoogleAudienceOptions([]);
           setGoogleAudienceError(audiences.reason instanceof Error ? audiences.reason.message : "Unable to load Google Ads Audiences.");
@@ -6232,6 +6589,15 @@ function CampaignBuilder({
 
         if (userLists.status === "fulfilled") {
           setGoogleUserListOptions(userLists.value);
+          const confirmedUserLists = new Set(
+            prefill.googleAdGroupUserLists.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+          );
+          setGoogleAdGroupUserLists(userLists.value
+            .map((option) => getGoogleLookupResourceName(option))
+            .filter((resourceName): resourceName is string =>
+              Boolean(resourceName && confirmedUserLists.has(resourceName)),
+            )
+            .join("\n"));
         } else {
           setGoogleUserListOptions([]);
           setGoogleUserListError(
@@ -6285,7 +6651,33 @@ function CampaignBuilder({
     return () => {
       cancelled = true;
     };
-  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId]);
+  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId, prefill.googleLanguageResourceNames]);
+
+  useEffect(() => {
+    const selectedAccountId = connections.metaAds.selectedAccountId;
+    if (!isLoaded || !isSignedIn || !selectedAccountId) {
+      setMetaLocaleOptions([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMetaLocales = async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
+        const options = await fetchMetaCampaignLookupOptions(
+          API_BASE_URL,
+          token,
+          "meta/targeting/locales",
+          { limit: "100" },
+        );
+        if (!cancelled) setMetaLocaleOptions(options);
+      } catch {
+        if (!cancelled) setMetaLocaleOptions([]);
+      }
+    };
+    void loadMetaLocales();
+    return () => { cancelled = true; };
+  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -6321,7 +6713,14 @@ function CampaignBuilder({
         ]);
         if (cancelled) return;
         const [custom, saved] = results;
-        if (custom.status === "fulfilled") setMetaCustomAudienceOptions(custom.value);
+        if (custom.status === "fulfilled") {
+          setMetaCustomAudienceOptions(custom.value);
+          const accountAudienceIds = new Set(custom.value.map(getMetaLookupId).filter(Boolean));
+          const included = prefill.metaIncludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).filter((value) => accountAudienceIds.has(value));
+          const excluded = prefill.metaExcludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).filter((value) => accountAudienceIds.has(value));
+          setMetaIncludedCustomAudienceIds(included.join("\n"));
+          setMetaExcludedCustomAudienceIds(excluded.join("\n"));
+        }
         else setMetaAudienceError(custom.reason instanceof Error ? custom.reason.message : "Unable to load Meta Custom Audiences.");
         if (saved.status === "fulfilled") setMetaSavedAudienceOptions(saved.value);
         else setMetaAudienceError((current) => current || (saved.reason instanceof Error ? saved.reason.message : "Unable to load Meta Saved Audiences."));
@@ -6333,7 +6732,7 @@ function CampaignBuilder({
     };
     void loadMetaAudiences();
     return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId]);
+  }, [getToken, isLoaded, isSignedIn, connections.metaAds.selectedAccountId, prefill.metaIncludedCustomAudienceIds, prefill.metaExcludedCustomAudienceIds]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -7072,6 +7471,26 @@ function CampaignBuilder({
       setError(
         "Select an active advertising account for every chosen platform.",
       );
+      return false;
+    }
+    if (
+      isOnboardingAiDraft &&
+      selectedPlatforms.includes("googleAds") &&
+      prefill.googleDraftAccountId &&
+      normalizeGoogleCustomerId(prefill.googleDraftAccountId) !==
+        normalizeGoogleCustomerId(connections.googleAds.selectedAccountId ?? "")
+    ) {
+      setError("The selected Google Ads account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
+      return false;
+    }
+    if (
+      isOnboardingAiDraft &&
+      selectedPlatforms.includes("metaAds") &&
+      prefill.metaDraftAccountId &&
+      prefill.metaDraftAccountId.replace(/\D/g, "") !==
+        String(connections.metaAds.selectedAccountId ?? "").replace(/\D/g, "")
+    ) {
+      setError("The selected Meta Ad Account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
       return false;
     }
     if (!campaignName.trim()) {
@@ -8304,9 +8723,22 @@ function CampaignBuilder({
           return false;
         }
       }
-      if (!metaPrimaryText.trim() || !metaAdHeadline.trim()) {
+      if (!metaUseExistingPagePost && (!metaPrimaryText.trim() || !metaAdHeadline.trim())) {
         setError("Enter the Meta ad primary text and headline.");
         return false;
+      }
+      if (metaUseExistingPagePost) {
+        const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
+        if (
+          metaCreativeFormat !== "SINGLE_IMAGE" ||
+          metaDestinationType !== "WEBSITE" ||
+          !metaPageId ||
+          !selectedPost ||
+          !selectedPost.id.startsWith(metaPageId + "_")
+        ) {
+          setError("Select a published post from the chosen Facebook Page. Existing Page posts currently support Website Single Image creatives.");
+          return false;
+        }
       }
       if (
         templateMetaLaunchEnabled &&
@@ -8323,6 +8755,7 @@ function CampaignBuilder({
       if (
         !metaCatalogCreativeEnabled &&
         metaCreativeFormat === "SINGLE_IMAGE" &&
+        !metaUseExistingPagePost &&
         !selectedMetaPrivateImageAsset &&
         !isValidHttpUrl(metaCreativeImageUrl)
       ) {
@@ -8359,6 +8792,7 @@ function CampaignBuilder({
       }
       if (
         metaDestinationType === "WEBSITE" &&
+        !metaUseExistingPagePost &&
         !isValidHttpUrl(metaDestinationUrl.trim() || websiteUrl.trim())
       ) {
         setError("Enter a valid Meta website destination URL.");
@@ -8473,6 +8907,39 @@ function CampaignBuilder({
     return true;
   };
 
+  const builderFunnelStep = (stepNumber: number) => {
+    const steps = [
+      { stepId: "campaign_basics", stepIndex: 3 },
+      { stepId: "platform_settings", stepIndex: 4 },
+      { stepId: "ad_structure", stepIndex: 5 },
+      { stepId: "ad_creation_assets", stepIndex: 6 },
+      { stepId: "review_create", stepIndex: 7 },
+    ];
+    return steps[Math.min(5, Math.max(1, stepNumber)) - 1]!;
+  };
+
+  const recordBuilderStepTransition = (fromStep: number, toStep: number) => {
+    if (fromStep === toStep) return;
+    const completed = builderFunnelStep(fromStep);
+    const started = builderFunnelStep(toStep);
+    const transitionId = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+    void recordBuilderEvent({
+      eventType: "FUNNEL_STEP_COMPLETED",
+      source: decisionSource,
+      stepId: completed.stepId,
+      stepIndex: completed.stepIndex,
+      outcome: "SUCCEEDED",
+      correlationId: transitionId,
+    });
+    void recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: started.stepId,
+      stepIndex: started.stepIndex,
+      correlationId: transitionId,
+    });
+  };
+
   const markStepReached = (targetStep: number) => {
     const nextStep = Math.min(5, Math.max(1, targetStep));
     setStep(nextStep);
@@ -8497,6 +8964,18 @@ function CampaignBuilder({
       }
     }
 
+    if (targetStep > step) {
+      recordBuilderStepTransition(targetStep - 1, targetStep);
+    } else if (targetStep < step) {
+      const started = builderFunnelStep(targetStep);
+      void recordBuilderEvent({
+        eventType: "FUNNEL_STEP_STARTED",
+        source: decisionSource,
+        stepId: started.stepId,
+        stepIndex: started.stepIndex,
+        correlationId: window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
+      });
+    }
     setStep(targetStep);
     setError("");
     clearPreview();
@@ -8509,13 +8988,23 @@ function CampaignBuilder({
     if (step === 4 && !validateAdCreation()) return;
     clearPreview();
     setError("");
+    recordBuilderStepTransition(step, step + 1);
     markStepReached(step + 1);
   };
 
   const goBack = () => {
     setError("");
     clearPreview();
-    setStep((current) => Math.max(current - 1, 1));
+    const previousStep = Math.max(step - 1, 1);
+    const started = builderFunnelStep(previousStep);
+    void recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: started.stepId,
+      stepIndex: started.stepIndex,
+      correlationId: window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
+    });
+    setStep(previousStep);
   };
 
   const prepareCampaign = () => {
@@ -9325,6 +9814,13 @@ function CampaignBuilder({
                 ...(Object.keys(executionExcludedGeoLocations).length > 0 && {
                   excluded_geo_locations: executionExcludedGeoLocations,
                 }),
+                ...(metaLocaleResourceIds.trim() && {
+                  locales: [...new Set(metaLocaleResourceIds
+                    .split(/[\n,]+/)
+                    .map((id) => id.trim())
+                    .filter((id) => /^\d+$/.test(id))
+                    .map((id) => Number(id)))],
+                }),
                 ...(!metaHasRestrictedAudienceSpecialCategory && {
                   age_min: Number(metaAgeMin),
                   age_max: Number(metaAgeMax),
@@ -9435,13 +9931,14 @@ function CampaignBuilder({
               creativeDraft: {
                 format: metaCreativeFormat,
                 pageId: metaPageId.trim(),
+                ...(metaUseExistingPagePost && { existingPostId: metaExistingPostId }),
                 ...(metaInstagramActorId.trim() && {
                   instagramActorId: metaInstagramActorId.trim(),
                 }),
-                primaryText: metaPrimaryText.trim(),
-                headline: metaAdHeadline.trim(),
-                description: metaAdDescription.trim() || null,
-                ...(metaCreativeFormat === "SINGLE_IMAGE" && {
+                primaryText: metaUseExistingPagePost ? "" : metaPrimaryText.trim(),
+                headline: metaUseExistingPagePost ? "" : metaAdHeadline.trim(),
+                description: metaUseExistingPagePost ? null : metaAdDescription.trim() || null,
+                ...(!metaUseExistingPagePost && metaCreativeFormat === "SINGLE_IMAGE" && {
                   imageUrl: metaCreativeImageUrl.trim(),
                 }),
                 ...(metaCreativeFormat === "CAROUSEL" && {
@@ -9454,7 +9951,7 @@ function CampaignBuilder({
                 }),
                 destination: {
                   type: metaDestinationType,
-                  ...(metaDestinationType === "WEBSITE" && {
+                  ...(!metaUseExistingPagePost && metaDestinationType === "WEBSITE" && {
                     url: metaDestinationUrl.trim() || websiteUrl.trim(),
                   }),
                   ...(metaDestinationType === "INSTANT_FORM" && {
@@ -9747,6 +10244,13 @@ function CampaignBuilder({
       if (!confirmed) return;
     }
 
+    recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: "campaign_submit",
+      stepIndex: 7,
+    });
+
     try {
       setCampaignSubmitting(true);
       setCampaignApiError("");
@@ -9792,7 +10296,26 @@ function CampaignBuilder({
           `Campaign API request failed with status ${response.status}.`,
         );
       }
+      recordBuilderEvent({
+        eventType: "FUNNEL_STEP_COMPLETED",
+        source: decisionSource,
+        stepId: "campaign_submit",
+        stepIndex: 7,
+        outcome: "SUCCEEDED",
+      });
+      recordBuilderEvent({
+        eventType: "FUNNEL_COMPLETED",
+        source: decisionSource,
+        outcome: "SUCCEEDED",
+      });
     } catch (err) {
+      recordBuilderEvent({
+        eventType: "FUNNEL_STEP_ABANDONED",
+        source: decisionSource,
+        stepId: "campaign_submit",
+        stepIndex: 7,
+        outcome: "FAILED",
+      });
       setCampaignApiError(
         err instanceof Error
           ? err.message
@@ -9854,7 +10377,11 @@ function CampaignBuilder({
       const responseRoot = asObject(responseData);
 
       if (!response.ok || responseRoot.success !== true) {
-        if (String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention") {
+        if (
+          response.status === 429 ||
+          responseRoot.errorCode === "META_RECOVERY_RETRY_LIMIT_REACHED" ||
+          String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention"
+        ) {
           setMetaRetryNeedsAttention(true);
         }
         throw new Error(
@@ -10833,6 +11360,7 @@ function CampaignBuilder({
       if (
         !metaCatalogCreativeEnabled &&
         metaCreativeFormat === "SINGLE_IMAGE" &&
+        !metaUseExistingPagePost &&
         !selectedMetaPrivateImageAsset &&
         !isHttpsUrl(metaImageUrl)
       ) {
@@ -10844,6 +11372,7 @@ function CampaignBuilder({
 
       if (
         metaDestinationType === "WEBSITE" &&
+        !metaUseExistingPagePost &&
         !isHttpsUrl(metaDestination)
       ) {
         throw new Error(
@@ -11170,15 +11699,16 @@ function CampaignBuilder({
               ...(hasRealInstagramActorId && {
                 instagramActorId,
               }),
-              primaryText: metaPrimaryText.trim(),
-              headline: metaAdHeadline.trim(),
-              description: metaAdDescription.trim() || null,
-              ...(!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && {
+              ...(metaUseExistingPagePost && { existingPostId: metaExistingPostId }),
+              primaryText: metaUseExistingPagePost ? "" : metaPrimaryText.trim(),
+              headline: metaUseExistingPagePost ? "" : metaAdHeadline.trim(),
+              description: metaUseExistingPagePost ? null : metaAdDescription.trim() || null,
+              ...(!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && {
                 imageUrl: metaImageUrl,
               }),
               destination: {
                 type: metaDestinationType,
-                ...(metaDestinationType === "WEBSITE" && { url: metaDestination }),
+                ...(!metaUseExistingPagePost && metaDestinationType === "WEBSITE" && { url: metaDestination }),
                 ...(metaDestinationType === "INSTANT_FORM" && {
                   instantFormId: metaInstantFormId.trim(),
                 }),
@@ -11234,7 +11764,7 @@ function CampaignBuilder({
     };
   };
 
-  const saveCurrentDraft = () => {
+  const saveCurrentDraft = async () => {
     if (!validateBasics() || !validatePlatformSettings()) return;
     const savedAt = new Date().toLocaleString();
     const recordId = `LOCAL-DRAFT-${String(Date.now()).slice(-7)}`;
@@ -11262,10 +11792,46 @@ function CampaignBuilder({
       updatedAt: savedAt,
       source: "LOCAL",
     }));
+    const draftName = draftRecords[0]?.name ?? "Untitled campaign";
+    const draftObjective = (objective || "SALES") as Objective;
+    const draftPlatformList = [...selectedPlatforms];
+    await recordBuilderEvent({
+      eventType: "DRAFT_REVISED",
+      source: decisionSource,
+      correlationId: recordId,
+      changes: [
+        {
+          fieldPath: "campaign.name",
+          beforeValue: savedDraft?.name ?? null,
+          afterValue: draftName,
+        },
+        {
+          fieldPath: "campaign.objective",
+          beforeValue: savedDraft?.objective ?? null,
+          afterValue: draftObjective,
+        },
+        {
+          fieldPath: "campaign.platforms",
+          beforeValue: savedDraft?.platforms.join(",") ?? null,
+          afterValue: draftPlatformList.join(","),
+        },
+      ],
+    });
+    const currentFunnelStep = builderFunnelStep(step);
+    await recordBuilderEvent({
+      eventType: "FUNNEL_STEP_ABANDONED",
+      source: decisionSource,
+      stepId: currentFunnelStep.stepId,
+      stepIndex: currentFunnelStep.stepIndex,
+      outcome: "ABANDONED",
+      correlationId: recordId,
+    });
     setSavedDraft({
-      name: draftRecords[0]?.name ?? "Untitled campaign",
+      name: draftName,
       savedAt,
       step,
+      objective: draftObjective,
+      platforms: draftPlatformList,
     });
     setCampaignRecords((current) => [...draftRecords, ...current]);
     setSelectedCampaignId(draftRecords[0]?.id ?? recordId);
@@ -12279,14 +12845,19 @@ function CampaignBuilder({
         if (!selectedPlatforms.includes("googleAds")) return;
         const value = parts.headline || parts.raw;
         if (googleCampaignType === "SEARCH") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleSearchHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setPmaxHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DISPLAY") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "APP") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleAppHeadlines((current) => appendLibraryText(current, value));
         } else {
           setAssetNotice("This Google campaign format does not use a reusable headline field here.");
@@ -12313,14 +12884,19 @@ function CampaignBuilder({
         if (!selectedPlatforms.includes("googleAds")) return;
         const value = parts.body || parts.raw;
         if (googleCampaignType === "SEARCH") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleSearchDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setPmaxDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DISPLAY") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "APP") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleAppDescriptions((current) => appendLibraryText(current, value));
         } else {
           setAssetNotice("This Google campaign format does not use a reusable description field here.");
@@ -12331,24 +12907,28 @@ function CampaignBuilder({
       }
       case "meta-primary-text": {
         if (!selectedPlatforms.includes("metaAds")) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.primaryText");
         setMetaPrimaryText(parts.body || parts.raw);
         appliedLabel = "Meta primary text";
         break;
       }
       case "meta-headline": {
         if (!selectedPlatforms.includes("metaAds")) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.headline");
         setMetaAdHeadline(parts.headline || parts.raw);
         appliedLabel = "Meta headline";
         break;
       }
       case "meta-description": {
         if (!selectedPlatforms.includes("metaAds")) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.description");
         setMetaAdDescription(parts.body || parts.raw);
         appliedLabel = "Meta description";
         break;
       }
       case "meta-cta": {
         if (!selectedPlatforms.includes("metaAds") || !parts.callToAction) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(parts.callToAction.replace(/\s+/g, "_").toUpperCase());
         appliedLabel = "Meta call to action";
         break;
@@ -12381,16 +12961,82 @@ function CampaignBuilder({
     }
 
     if (!selectedPlatforms.includes("googleAds")) return null;
-    if (item.field === "HEADLINE") return "Use as Google headline";
-    if (item.field === "LONG_HEADLINE") return "Use as Google long headline";
-    if (item.field === "DESCRIPTION") return "Use as Google description";
-    if (item.field === "BUSINESS_NAME" && googleCampaignType === "DISPLAY") {
-      return "Use as business name";
-    }
+    if (copy.campaignType !== googleCampaignType) return null;
+    const supportsSharedTextFields = ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(copy.campaignType)
+      || (copy.campaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET");
+    if (!supportsSharedTextFields) return null;
+    if (item.field === "HEADLINE") return "Review Google headline";
+    if (item.field === "DESCRIPTION") return "Review Google description";
     return null;
   };
 
-  const applyCapabilitySpecificCopy = (
+  const builderPatchCurrentValue = (
+    fieldPath: CampaignBuilderPatchFieldPath,
+    provider: "googleAds" | "metaAds",
+  ): string | null => {
+    if (fieldPath === "campaign.messaging.primaryText") return provider === "metaAds" ? metaPrimaryText : null;
+    if (fieldPath === "campaign.messaging.headline") {
+      if (provider === "metaAds") return metaAdHeadline;
+      if (googleCampaignType === "SEARCH") return googleSearchHeadlines;
+      if (googleCampaignType === "PERFORMANCE_MAX") return pmaxHeadlines;
+      if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) return googleDisplayHeadlines;
+      if (googleCampaignType === "APP") return googleAppHeadlines;
+      return null;
+    }
+    if (fieldPath === "campaign.messaging.description") {
+      if (provider === "metaAds") return metaAdDescription;
+      if (googleCampaignType === "SEARCH") return googleSearchDescriptions;
+      if (googleCampaignType === "PERFORMANCE_MAX") return pmaxDescriptions;
+      if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) return googleDisplayDescriptions;
+      if (googleCampaignType === "APP") return googleAppDescriptions;
+      return null;
+    }
+    if (fieldPath === "campaign.callToAction") return provider === "metaAds" ? metaCallToAction : null;
+    return null;
+  };
+
+  const campaignCapabilityForPatch = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+  ) => campaignCapabilityRegistry?.providers
+    .find((entry) => entry.provider === provider)
+    ?.campaignTypes.find((entry) =>
+      entry.builderCampaignType.trim().toUpperCase() === campaignType.trim().toUpperCase(),
+    ) ?? null;
+
+  const buildCapabilityCopyPatchContext = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+    accountId: string,
+    fieldPath: CampaignBuilderPatchFieldPath,
+  ): CampaignBuilderPatchContext | null => {
+    const capability = campaignCapabilityForPatch(provider, campaignType);
+    const selectedAccountId = String(connections[provider].selectedAccountId ?? "").trim();
+    if (
+      !capability
+      || !accountId.trim()
+      || selectedAccountId !== accountId.trim()
+      || !selectedPlatforms.includes(provider)
+      || (provider === "googleAds" && googleCampaignType !== campaignType)
+    ) return null;
+    const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
+    const lockPrefix = `${scopeKey}::`;
+    const userEditedFieldPaths = [...userEditedBuilderFieldsRef.current]
+      .filter((key) => key.startsWith(lockPrefix))
+      .map((key) => key.slice(lockPrefix.length) as CampaignBuilderPatchFieldPath);
+    return {
+      phase: "DRAFT",
+      provider,
+      campaignType,
+      accountId,
+      revision: currentBuilderPatchRevision(scopeKey),
+      currentValues: { [fieldPath]: builderPatchCurrentValue(fieldPath, provider) },
+      userEditedFieldPaths,
+      capability,
+    };
+  };
+
+  const prepareCapabilityCopyPatch = (
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
     item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
   ) => {
@@ -12398,139 +13044,275 @@ function CampaignBuilder({
     const value = item.text.trim();
     if (!value) return;
 
+    let fieldPath: CampaignBuilderPatchFieldPath | null = null;
+    let afterValue = value;
+    let label = item.field.replaceAll("_", " ").toLowerCase();
+
     if (copy.platform === "metaAds") {
       if (!selectedPlatforms.includes("metaAds")) {
         setAiCreativeError("Select Meta Ads in Campaign Basics before applying this copy.");
         return;
       }
-
-      switch (item.field) {
-        case "PRIMARY_TEXT":
-          setMetaPrimaryText(value);
-          break;
-        case "HEADLINE":
-          setMetaAdHeadline(value);
-          break;
-        case "DESCRIPTION":
-          setMetaAdDescription(value);
-          break;
-        case "CALL_TO_ACTION": {
-          const nativeCta = value.toUpperCase().replace(/[\s-]+/g, "_");
-          const supportedCtas = [
-            "APPLY_NOW",
-            "DOWNLOAD",
-            "GET_QUOTE",
-            "LEARN_MORE",
-            "SIGN_UP",
-            "SUBSCRIBE",
-            "SHOP_NOW",
-            "CONTACT_US",
-          ];
-          if (!supportedCtas.includes(nativeCta)) {
-            setAiCreativeError(
-              `“${value}” is not a supported selectable Meta call to action. Choose one of the available CTA options in Ad Creation.`,
-            );
-            return;
-          }
-          if (metaDestinationType === "APP" || metaDestinationType === "MESSAGING" || metaCatalogCreativeEnabled) {
-            setAiCreativeError(
-              "The selected Meta destination uses a fixed call to action. The generated CTA cannot override it.",
-            );
-            return;
-          }
-          setMetaCallToAction(nativeCta);
-          break;
-        }
-        default:
-          setAiCreativeError("This generated text field is not editable in the current Meta ad form.");
-          return;
-      }
-
-      setAiCreativeError("");
-      setAiCreativeNotice(
-        `${item.field.replaceAll("_", " ")} applied to the Meta Ad Creation fields. Review or edit it before preparing the campaign.`,
-      );
-      setAppliedCapabilityCopyKeys((current) => ({ ...current, [key]: true }));
-      return;
-    }
-
-    if (!selectedPlatforms.includes("googleAds")) {
-      setAiCreativeError("Select Google Ads in Campaign Basics before applying this copy.");
-      return;
-    }
-    if (copy.campaignType !== googleCampaignType) {
-      setAiCreativeError(
-        `This copy was generated for Google ${copy.campaignType.replaceAll("_", " ")}. Switch the Google campaign type to match before applying it.`,
-      );
-      return;
-    }
-
-    let appliedLabel = "";
-    switch (item.field) {
-      case "HEADLINE":
-        if (googleCampaignType === "SEARCH") {
-          setGoogleSearchHeadlines((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "PERFORMANCE_MAX") {
-          setPmaxHeadlines((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "DISPLAY" ||
-          (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) {
-          setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "APP") {
-          setGoogleAppHeadlines((current) => appendLibraryText(current, value));
-        } else {
-          setAiCreativeError("The selected Google format has no headline field in this builder step.");
-          return;
-        }
-        appliedLabel = "Google headlines";
-        break;
-      case "LONG_HEADLINE":
-        if (googleCampaignType === "PERFORMANCE_MAX") {
-          setPmaxLongHeadline((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "DISPLAY") {
-          setGoogleDisplayLongHeadline(value);
-        } else {
-          setAiCreativeError("Long headlines are not available for the selected Google campaign type in this builder.");
-          return;
-        }
-        appliedLabel = "Google long headline";
-        break;
-      case "DESCRIPTION":
-        if (googleCampaignType === "SEARCH") {
-          setGoogleSearchDescriptions((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "PERFORMANCE_MAX") {
-          setPmaxDescriptions((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "DISPLAY" ||
-          (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) {
-          setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
-        } else if (googleCampaignType === "APP") {
-          setGoogleAppDescriptions((current) => appendLibraryText(current, value));
-        } else {
-          setAiCreativeError("The selected Google format has no description field in this builder step.");
-          return;
-        }
-        appliedLabel = "Google descriptions";
-        break;
-      case "BUSINESS_NAME":
-        if (googleCampaignType !== "DISPLAY") {
-          setAiCreativeError("Business name copy can only be applied to the current Google Display form.");
-          return;
-        }
-        setGoogleDisplayBusinessName(value);
-        appliedLabel = "Google Display business name";
-        break;
-      default:
-        setAiCreativeError(
-          `${item.field.replaceAll("_", " ")} cannot currently be applied to a Google field in this builder.`,
-        );
+      if (metaUseExistingPagePost) {
+        setAiCreativeError("Published Page post copy is locked and cannot be replaced by generated text.");
         return;
+      }
+      if (metaCatalogCreativeEnabled && item.field === "CALL_TO_ACTION") {
+        setAiCreativeError("Catalog Dynamic Product Ads use their fixed Shop Now call to action.");
+        return;
+      }
+      if (item.field === "PRIMARY_TEXT") fieldPath = "campaign.messaging.primaryText";
+      else if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
+      else if (item.field === "DESCRIPTION") fieldPath = "campaign.messaging.description";
+      else if (item.field === "CALL_TO_ACTION") {
+        const nativeCta = value.toUpperCase().replace(/[\s-]+/g, "_");
+        const supportedCtas = ["APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE", "SHOP_NOW", "CONTACT_US"];
+        if (!supportedCtas.includes(nativeCta)) {
+          setAiCreativeError(`“${value}” is not a supported selectable Meta call to action.`);
+          return;
+        }
+        if (metaDestinationType === "APP" || metaDestinationType === "MESSAGING") {
+          setAiCreativeError("The selected Meta destination uses a fixed call to action. The generated CTA cannot override it.");
+          return;
+        }
+        fieldPath = "campaign.callToAction";
+        afterValue = nativeCta;
+        label = "Meta call to action";
+      }
+    } else {
+      if (!selectedPlatforms.includes("googleAds")) {
+        setAiCreativeError("Select Google Ads in Campaign Basics before applying this copy.");
+        return;
+      }
+      if (copy.campaignType !== googleCampaignType) {
+        setAiCreativeError(`This copy was generated for Google ${copy.campaignType.replaceAll("_", " ")}. Switch the Google campaign type to match before applying it.`);
+        return;
+      }
+      if (copy.campaignType === "DEMAND_GEN" && googleDemandGenFormat !== "MULTI_ASSET") {
+        setAiCreativeError("Generated copy can only be applied through shared text fields for Demand Gen multi-asset campaigns.");
+        return;
+      }
+      if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
+      else if (item.field === "DESCRIPTION") fieldPath = "campaign.messaging.description";
+      if (fieldPath) {
+        const current = builderPatchCurrentValue(fieldPath, "googleAds") ?? "";
+        afterValue = appendLibraryText(current, value);
+        label = `Google ${item.field.toLowerCase()}`;
+      }
     }
 
+    if (!fieldPath) {
+      setAiCreativeError("This generated text field is not yet supported by the safe review and undo workflow.");
+      return;
+    }
+    const accountId = String(connections[copy.platform].selectedAccountId ?? "").trim();
+    const context = buildCapabilityCopyPatchContext(copy.platform, copy.campaignType === "CAMPAIGN" ? "CAMPAIGN" : copy.campaignType, accountId, fieldPath);
+    if (!context) {
+      setAiCreativeError("The current provider campaign capability or selected account could not be verified. Refresh the campaign settings and try again.");
+      return;
+    }
+    const beforeValue = context.currentValues[fieldPath] ?? null;
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? `copy-patch:${Date.now().toString(36)}`,
+      taskId: "ai-creative.copy",
+      provider: copy.platform,
+      campaignType: context.campaignType,
+      accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey: key, label });
     setAiCreativeError("");
-    setAiCreativeNotice(
-      `${item.field.replaceAll("_", " ")} added to ${appliedLabel}. Existing Google text was preserved and duplicate lines were skipped. Review or edit it before preparing the campaign.`,
-    );
-    setAppliedCapabilityCopyKeys((current) => ({ ...current, [key]: true }));
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: key,
+      fieldPath,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
   };
+
+  const commitCapabilityCopyPatch = async () => {
+    if (!pendingBuilderPatch) return;
+    const { proposal, fieldPath, copyKey, label } = pendingBuilderPatch;
+    const context = buildCapabilityCopyPatchContext(
+      proposal.provider,
+      proposal.campaignType,
+      proposal.accountId,
+      fieldPath,
+    );
+    if (!context) {
+      setAiCreativeError("The provider account or campaign capability changed. Review a new patch before applying.");
+      return;
+    }
+    const freshPreview = previewCampaignBuilderPatch(proposal, context);
+    if (freshPreview.status !== "READY") {
+      setPendingBuilderPatch({ ...pendingBuilderPatch, preview: freshPreview });
+      setAiCreativeError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
+      return;
+    }
+    const result = applyCampaignBuilderPatch({
+      preview: freshPreview,
+      context,
+      explicitlyApproved: true,
+    });
+    if (result.status !== "APPLIED") {
+      setAiCreativeError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
+      return;
+    }
+    const nextValue = result.values[fieldPath];
+    if (typeof nextValue !== "string") {
+      setAiCreativeError("The reviewed patch did not contain a valid text value.");
+      return;
+    }
+    if (proposal.provider === "metaAds") {
+      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(nextValue);
+      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(nextValue);
+      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(nextValue);
+      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(nextValue);
+    } else {
+      if (fieldPath === "campaign.messaging.headline") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(nextValue);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(nextValue);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(nextValue);
+        else if (googleCampaignType === "APP") setGoogleAppHeadlines(nextValue);
+      } else if (fieldPath === "campaign.messaging.description") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(nextValue);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(nextValue);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(nextValue);
+        else if (googleCampaignType === "APP") setGoogleAppDescriptions(nextValue);
+      }
+    }
+    builderPatchRevisionsRef.current.set(
+      builderPatchScopeKey(proposal.provider, proposal.campaignType, proposal.accountId),
+      result.revision,
+    );
+    setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: true }));
+    setAppliedBuilderPatch({
+      receipt: result.receipt,
+      fieldPath,
+      provider: proposal.provider,
+      campaignType: proposal.campaignType,
+      accountId: proposal.accountId,
+      copyKey,
+    });
+    setAiCreativeNotice(`${label} applied after review. Undo remains available until the draft changes.`);
+    setPendingBuilderPatch(null);
+    clearPreview();
+    await recordBuilderEvent({
+      eventType: "PATCH_APPLIED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: copyKey,
+      fieldPath,
+      changes: result.receipt.changes,
+      correlationId: proposal.patchId,
+    });
+    await recordBuilderEvent({
+      eventType: "SUGGESTION_ACCEPTED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: copyKey,
+      fieldPath,
+      decision: "ACCEPTED",
+    });
+  };
+
+  const dismissPendingCapabilityCopyPatch = () => {
+    if (!pendingBuilderPatch) return;
+    void recordBuilderEvent({
+      eventType: "SUGGESTION_DISMISSED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: pendingBuilderPatch.copyKey,
+      fieldPath: pendingBuilderPatch.fieldPath,
+      decision: "DISMISSED",
+    });
+    setPendingBuilderPatch(null);
+  };
+
+  const rejectPendingCapabilityCopyPatch = () => {
+    if (!pendingBuilderPatch) return;
+    void recordBuilderEvent({
+      eventType: "SUGGESTION_REJECTED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: pendingBuilderPatch.copyKey,
+      fieldPath: pendingBuilderPatch.fieldPath,
+      decision: "REJECTED",
+    });
+    setPendingBuilderPatch(null);
+  };
+
+  const undoCapabilityCopyPatch = async () => {
+    if (!appliedBuilderPatch) return;
+    const { receipt, fieldPath, provider, campaignType, accountId, copyKey } = appliedBuilderPatch;
+    const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, fieldPath);
+    if (!context) {
+      setAiCreativeError("The provider account or campaign capability changed. Undo is withheld.");
+      return;
+    }
+    const result = undoCampaignBuilderPatch(receipt, context);
+    if (result.status !== "UNDONE") {
+      setAiCreativeError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
+      return;
+    }
+    const restored = result.values[fieldPath];
+    if (typeof restored !== "string") {
+      setAiCreativeError("The original field value could not be restored safely.");
+      return;
+    }
+    if (provider === "metaAds") {
+      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(restored);
+      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(restored);
+      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(restored);
+      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(restored);
+    } else {
+      if (fieldPath === "campaign.messaging.headline") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(restored);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(restored);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(restored);
+        else if (googleCampaignType === "APP") setGoogleAppHeadlines(restored);
+      } else if (fieldPath === "campaign.messaging.description") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(restored);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(restored);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(restored);
+        else if (googleCampaignType === "APP") setGoogleAppDescriptions(restored);
+      }
+    }
+    builderPatchRevisionsRef.current.set(
+      builderPatchScopeKey(provider, campaignType, accountId),
+      result.revision,
+    );
+    userEditedBuilderFieldsRef.current.delete(
+      `${builderPatchScopeKey(provider, campaignType, accountId)}::${fieldPath}`,
+    );
+    setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
+    setAppliedBuilderPatch(null);
+    setAiCreativeNotice(`${fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field"} restored to its previous value.`);
+    clearPreview();
+    await recordBuilderEvent({
+      eventType: "PATCH_UNDONE",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: copyKey,
+      fieldPath,
+      changes: receipt.changes.map((change) => ({
+        fieldPath: change.fieldPath,
+        beforeValue: change.afterValue,
+        afterValue: change.beforeValue,
+      })),
+      correlationId: receipt.patchId,
+    });
+  };
+
+  const applyCapabilitySpecificCopy = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => prepareCapabilityCopyPatch(copy, item);
 
   const GOOGLE_PMAX_CAPABILITY_ID = "google-performance-max-asset-group";
   const GOOGLE_PMAX_REQUIREMENTS = {
@@ -12658,6 +13440,18 @@ function CampaignBuilder({
 
     const headlines = pack.headlines.join("\n");
     const descriptions = pack.descriptions.join("\n");
+    if (pack.headlines.length > 0 && (
+      ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(googleCampaignType)
+      || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")
+    )) {
+      markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
+    }
+    if (pack.descriptions.length > 0 && (
+      ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(googleCampaignType)
+      || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")
+    )) {
+      markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
+    }
     if (googleCampaignType === "SEARCH") {
       setGoogleSearchHeadlines(headlines);
       setGoogleSearchDescriptions(descriptions);
@@ -13412,6 +14206,26 @@ function CampaignBuilder({
       setSelectedCreativeId(validVariations[0]?.id ?? null);
       setCampaignGeneratedAssets(validAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
+      for (const capabilityCopy of validCapabilityCopies) {
+        for (const textItem of capabilityCopy.texts) {
+          const fieldPath = capabilityCopy.platform === "metaAds"
+            ? textItem.field === "PRIMARY_TEXT" ? "campaign.messaging.primaryText"
+              : textItem.field === "HEADLINE" ? "campaign.messaging.headline"
+                : textItem.field === "DESCRIPTION" ? "campaign.messaging.description"
+                  : textItem.field === "CALL_TO_ACTION" ? "campaign.callToAction"
+                    : undefined
+            : textItem.field === "HEADLINE" ? "campaign.messaging.headline"
+              : textItem.field === "DESCRIPTION" ? "campaign.messaging.description"
+                : undefined;
+          void recordBuilderEvent({
+            eventType: "SUGGESTION_SHOWN",
+            source: "AI",
+            taskId: "ai-creative.copy",
+            suggestionId: `${capabilityCopy.targetId ?? capabilityCopy.capabilityId}:${textItem.requirementId}:${textItem.textIndex}`,
+            ...(fieldPath ? { fieldPath } : {}),
+          });
+        }
+      }
       setCreativeBrandIdentity(data.brandIdentity ?? null);
 
       const assetErrors = Array.isArray(data.assetErrors)
@@ -13895,13 +14709,20 @@ function CampaignBuilder({
     let metaCopyApplied = false;
     if (selectedPlatforms.includes("metaAds")) {
       const pack = variation.metaPack;
+      markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.primaryText");
+      markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.headline");
+      markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.description");
       setMetaPrimaryText(pack?.primaryTexts?.[0] || variation.primaryText);
       setMetaAdHeadline(pack?.headlines?.[0] || variation.headline);
       setMetaAdDescription(pack?.descriptions?.[0] || "");
-      if (pack?.callToActionType || pack?.callToAction)
+      if (pack?.callToActionType || pack?.callToAction) {
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(pack.callToActionType || pack.callToAction);
-      else if (variation.callToAction)
+      }
+      else if (variation.callToAction) {
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(variation.callToAction);
+      }
       if (pack?.format === "CAROUSEL" && pack.carouselCards?.length) {
         setMetaCreativeFormat("CAROUSEL");
         setMetaCarouselCardAssets(
@@ -14036,6 +14857,26 @@ function CampaignBuilder({
         </div>
       </Paper>
 
+      <div className="mt-3">
+        <AiProcessingDisclosure compact />
+      </div>
+
+      {isOnboardingAiDraft && reviewableAiRecommendations.length > 0 && (
+        <Alert severity="info" sx={{ mt: 2, borderRadius: 2 }}>
+          <p className="font-semibold">Saved AI recommendations to review</p>
+          <p className="mt-1 text-sm">
+            These proposals are not active targeting. Confirm locations and account-owned resources through the provider controls before using them.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            {reviewableAiRecommendations.map(([label, value]) => (
+              <li key={label}>
+                <strong>{label}:</strong> {String(value).split(/[\n,]+/).filter(Boolean).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
       {campaignAssetSelectionNotice && (
         <Alert
           severity={campaignAssetSelectionWarning ? "warning" : "success"}
@@ -14135,40 +14976,10 @@ function CampaignBuilder({
               Choose one platform or select Both to prepare campaigns for Google
               and Meta together.
             </p>
-            {isOnboardingAiDraft && (
-              <>
-                {(["googleAds", "metaAds"] as const).map((provider) => {
-                  const status = aiDraftProviderStatus(provider);
-                  if (!status || status === "AVAILABLE") return null;
-                  const providerName = provider === "googleAds" ? "Google Ads" : "Meta Ads";
-                  const savedCampaignId = aiDraftConsumption?.providers?.[provider]?.campaignId;
-                  const message = status === "SUCCEEDED"
-                    ? `${providerName} was already created from this draft and cannot be submitted again.`
-                    : status === "NEEDS_ATTENTION"
-                      ? `${providerName} has a partial or uncertain creation result. Full campaign resubmission is blocked; use the existing campaign recovery flow.`
-                      : `${providerName} is already being created from this draft. Wait for the operation to finish before retrying.`;
-                  return (
-                    <Alert key={provider} severity={status === "SUCCEEDED" ? "success" : "warning"} sx={{ mt: 2 }}>
-                      {message}{" "}
-                      {status === "NEEDS_ATTENTION" && (
-                        <Link
-                          className="font-semibold underline"
-                          href={typeof savedCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(savedCampaignId)
-                            ? `/dashboard/campaigns/retry?campaignId=${encodeURIComponent(savedCampaignId)}`
-                            : "/dashboard/campaigns"}
-                        >
-                          Open recovery tools
-                        </Link>
-                      )}
-                    </Alert>
-                  );
-                })}
-                {availableDraftPlatforms.length === 0 && (
-                  <Alert severity="info" sx={{ mt: 2 }}>
-                    No provider from this draft is available for a new campaign submission.
-                  </Alert>
-                )}
-              </>
+            {isOnboardingAiDraft && availableDraftPlatforms.length === 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                This draft has no remaining platform available for a new submission. Open the saved campaign to review its status.
+              </Alert>
             )}
 
             <Button size="small" onClick={refresh} disabled={loadingConnections || campaignSubmitting}>
@@ -14234,7 +15045,11 @@ function CampaignBuilder({
                     connection: [],
                   },
                 ] as const
-              ).map((option) => {
+              ).filter((option) => {
+                if (!isOnboardingAiDraft) return true;
+                if (option.mode === "both") return availableDraftPlatforms.length === 2;
+                return availableDraftPlatforms.includes(option.mode);
+              }).map((option) => {
                 const active = platformMode === option.mode;
                 const manual = availableDraftPlatforms.filter(key =>
                   !selection.supported.includes(key) && (option.mode === "both" || key === option.mode));
@@ -16829,6 +17644,34 @@ function CampaignBuilder({
                     </p>
                     <div className="mt-4 space-y-4">
                       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <label className={labelClass}>Confirmed Meta locale IDs</label>
+                        <input
+                          value={metaLocaleResourceIds}
+                          onChange={(e) => {
+                            setMetaLocaleResourceIds(e.target.value);
+                            clearPreview();
+                          }}
+                          placeholder="Numeric Meta adlocale IDs, one per line or comma-separated"
+                          className={inputClass}
+                        />
+                        <p className="mt-1 text-xs text-slate-500">
+                          AI language proposals are shown separately and are not activated here until their numeric provider locale IDs are confirmed.
+                        </p>
+                        {metaLocaleOptions.length > 0 && metaLocaleResourceIds.trim() && (
+                          <p className="mt-2 text-xs text-slate-600">
+                            Selected locale names:{" "}
+                            {metaLocaleResourceIds
+                              .split(/[\n,]+/)
+                              .map((id) => id.trim())
+                              .filter(Boolean)
+                              .map((id) => metaLocaleOptions.find((option) => getMetaLookupId(option) === id))
+                              .filter(Boolean)
+                              .map((option) => getMetaLookupLabel(option!))
+                              .join(", ") || "No matching account lookup locale names loaded."}
+                          </p>
+                        )}
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                         <label className={labelClass}>Saved Audience template (optional)</label>
                         <Autocomplete
                           options={metaSavedAudienceOptions}
@@ -18735,7 +19578,7 @@ function CampaignBuilder({
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. “Copy to shared editor” is a convenience for the legacy provider-level fields; the per-ad copy below is also carried in the template draft request. Nothing is published automatically.
+                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Review the before/after values before applying supported copy to the shared campaign fields; unsupported fields remain available as template-ad copy only. Nothing is published automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (
@@ -18774,7 +19617,7 @@ function CampaignBuilder({
                         return (
                           <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
                             <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                            <textarea rows={2} value={item.text} onChange={(event) => { setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
+                            <textarea rows={2} value={item.text} onChange={(event) => { manuallyEditedCapabilityCopyKeysRef.current.add(copyKey); setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} onBlur={() => { if (manuallyEditedCapabilityCopyKeysRef.current.delete(copyKey)) { void recordBuilderEvent({ eventType: "SUGGESTION_EDITED", source: "AI", taskId: "ai-creative.copy", suggestionId: copyKey, decision: "EDITED" }); } }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
                               {actionLabel && (
@@ -18783,6 +19626,7 @@ function CampaignBuilder({
                                   variant={isApplied ? "contained" : "outlined"}
                                   color={isApplied ? "success" : "primary"}
                                   onClick={() => applyCapabilitySpecificCopy(copy, item)}
+                                  disabled={isApplied}
                                 >
                                   {isApplied ? "Applied to ad" : actionLabel}
                                 </Button>
@@ -18796,6 +19640,82 @@ function CampaignBuilder({
                 ))}
               </div>
             )}
+
+            {appliedBuilderPatch && (
+              <Alert
+                severity="success"
+                action={(
+                  <Button color="inherit" size="small" onClick={() => void undoCapabilityCopyPatch()}>
+                    Undo
+                  </Button>
+                )}
+                sx={{ borderRadius: 2, alignItems: "center" }}
+              >
+                Reviewed AI copy is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
+              </Alert>
+            )}
+
+            <Dialog
+              open={Boolean(pendingBuilderPatch)}
+              onClose={dismissPendingCapabilityCopyPatch}
+              fullWidth
+              maxWidth="sm"
+            >
+              <DialogTitle>Review AI copy change</DialogTitle>
+              <DialogContent dividers>
+                {pendingBuilderPatch && (
+                  <Stack spacing={1.5}>
+                    <Typography variant="body2" color="text.secondary">
+                      {pendingBuilderPatch.proposal.provider === "googleAds" ? "Google Ads" : "Meta Ads"} · {pendingBuilderPatch.proposal.campaignType.replaceAll("_", " ")} · {pendingBuilderPatch.label}
+                    </Typography>
+                    <Alert severity={pendingBuilderPatch.preview.status === "READY" ? "info" : "warning"}>
+                      {pendingBuilderPatch.preview.status === "READY"
+                        ? "Review the before and after values. Nothing changes until you confirm Apply."
+                        : "This suggestion cannot be applied automatically. Resolve the conflict or capability limitation first."}
+                    </Alert>
+                    {pendingBuilderPatch.preview.changes.map((change) => (
+                      <Box key={change.fieldPath} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                        <Typography variant="caption" color="text.secondary">{change.fieldPath}</Typography>
+                        <Typography variant="subtitle2" sx={{ mt: 0.5 }}>Current value</Typography>
+                        <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
+                          {change.currentValue ?? "—"}
+                        </Box>
+                        <Typography variant="subtitle2" sx={{ mt: 1 }}>Proposed value</Typography>
+                        <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
+                          {change.proposedValue ?? "—"}
+                        </Box>
+                        {change.reason && <Typography variant="caption" color="warning.main">{change.reason}</Typography>}
+                      </Box>
+                    ))}
+                    {pendingBuilderPatch.preview.blockers.length > 0 && (
+                      <Alert severity="error">
+                        {pendingBuilderPatch.preview.blockers.join(" ")}
+                      </Alert>
+                    )}
+                    {pendingBuilderPatch.preview.conflicts.length > 0 && (
+                      <Alert severity="warning">
+                        {pendingBuilderPatch.preview.conflicts.join(" ")}
+                      </Alert>
+                    )}
+                    {pendingBuilderPatch.preview.warnings.length > 0 && (
+                      <Alert severity="info">
+                        {pendingBuilderPatch.preview.warnings.join(" ")}
+                      </Alert>
+                    )}
+                  </Stack>
+                )}
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={rejectPendingCapabilityCopyPatch}>Reject suggestion</Button>
+                <Button
+                  variant="contained"
+                  onClick={() => void commitCapabilityCopyPatch()}
+                  disabled={pendingBuilderPatch?.preview.status !== "READY"}
+                >
+                  Apply reviewed change
+                </Button>
+              </DialogActions>
+            </Dialog>
 
             {templateCampaignHierarchy && (
               <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">
@@ -19591,6 +20511,40 @@ function CampaignBuilder({
                 </div>
 
                 {googleCampaignType === "SEARCH" && (
+                  <div className="mt-5">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      businessName={pmaxBusinessName || campaignName}
+                      finalUrl={googleSearchFinalUrl}
+                      headlines={googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
+                    />
+                  </div>
+                )}
+
+                {!["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "DEMAND_GEN"].includes(googleCampaignType) && (
+                  <div className="mt-5">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="DISPLAY"
+                      businessName={campaignName}
+                      finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
+                      headlines={
+                        googleSearchHeadlines
+                          ? googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)
+                          : pmaxHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)
+                      }
+                      descriptions={
+                        googleSearchDescriptions
+                          ? googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
+                          : pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
+                      }
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
+                  </div>
+                )}
+
+                {googleCampaignType === "SEARCH" && (
                   <div className="mt-5 space-y-4">
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -19647,6 +20601,7 @@ function CampaignBuilder({
                         value={googleSearchHeadlines}
                         onChange={(e) => {
                           setGoogleSearchHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         placeholder={
@@ -19673,6 +20628,7 @@ function CampaignBuilder({
                         value={googleSearchDescriptions}
                         onChange={(e) => {
                           setGoogleSearchDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         placeholder={
@@ -19700,6 +20656,18 @@ function CampaignBuilder({
 
                 {googleCampaignType === "PERFORMANCE_MAX" && (
                   <div className="mt-5 space-y-4">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="PERFORMANCE_MAX"
+                      businessName={pmaxBusinessName || campaignName}
+                      finalUrl={pmaxFinalUrl}
+                      headlines={pmaxHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={[
+                        ...pmaxLongHeadline.split("\n").map((item) => item.trim()).filter(Boolean),
+                        ...pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean),
+                      ]}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
                     <div>
                       <label className={labelClass}>Final URL *</label>
                       <input
@@ -19759,6 +20727,7 @@ function CampaignBuilder({
                         value={pmaxHeadlines}
                         onChange={(e) => {
                           setPmaxHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         placeholder={
@@ -19792,6 +20761,7 @@ function CampaignBuilder({
                         value={pmaxDescriptions}
                         onChange={(e) => {
                           setPmaxDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         placeholder={"First description\nSecond description"}
@@ -20011,6 +20981,15 @@ function CampaignBuilder({
 
                 {googleCampaignType === "DISPLAY" && (
                   <div className="mt-5 space-y-4">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="DISPLAY"
+                      businessName={campaignName}
+                      finalUrl={googleDisplayFinalUrl}
+                      headlines={googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
                     <div>
                       <label className={labelClass}>Final URL *</label>
                       <input
@@ -20035,6 +21014,7 @@ function CampaignBuilder({
                         value={googleDisplayHeadlines}
                         onChange={(e) => {
                           setGoogleDisplayHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -20062,6 +21042,7 @@ function CampaignBuilder({
                         value={googleDisplayDescriptions}
                         onChange={(e) => {
                           setGoogleDisplayDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -20212,6 +21193,15 @@ function CampaignBuilder({
 
                 {googleCampaignType === "DEMAND_GEN" && (
                   <div className="mt-5 space-y-4">
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format="DISPLAY"
+                      businessName={campaignName}
+                      finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
+                      headlines={[googleDemandGenProductHeadline].filter(Boolean)}
+                      descriptions={[googleDemandGenProductDescription].filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                    />
                     <div>
                       <label className={labelClass}>
                         Demand Gen Ad Format *
@@ -20274,6 +21264,7 @@ function CampaignBuilder({
                             value={googleDisplayHeadlines}
                             onChange={(e) => {
                               setGoogleDisplayHeadlines(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -20286,6 +21277,7 @@ function CampaignBuilder({
                             value={googleDisplayDescriptions}
                             onChange={(e) => {
                               setGoogleDisplayDescriptions(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -20333,6 +21325,7 @@ function CampaignBuilder({
                             value={googleDisplayHeadlines}
                             onChange={(e) => {
                               setGoogleDisplayHeadlines(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -20345,6 +21338,7 @@ function CampaignBuilder({
                             value={googleDisplayDescriptions}
                             onChange={(e) => {
                               setGoogleDisplayDescriptions(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -20542,6 +21536,7 @@ function CampaignBuilder({
                         value={googleAppHeadlines}
                         onChange={(e) => {
                           setGoogleAppHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -20556,6 +21551,7 @@ function CampaignBuilder({
                         value={googleAppDescriptions}
                         onChange={(e) => {
                           setGoogleAppDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -20654,6 +21650,29 @@ function CampaignBuilder({
                   >
                     Open Asset Library
                   </button>
+                </div>
+                <div className="mt-5">
+                  <ProviderAdPreview
+                    provider="metaAds"
+                    pageName={selectedMetaPage?.name || "Facebook Page"}
+                    primaryText={metaPrimaryText}
+                    headline={metaAdHeadline}
+                    description={metaAdDescription}
+                    callToAction={metaCallToAction}
+                    destinationUrl={
+                      metaDestinationType === "WEBSITE"
+                        ? (metaDestinationUrl || websiteUrl)
+                        : (websiteUrl || "")
+                    }
+                    imageUrl={
+                      (metaCreativeImageAssetId
+                        ? assetLibraryPreviewUrls[metaCreativeImageAssetId]
+                        : "") ||
+                      metaCreativeImageUrl ||
+                      selectedMetaPrivateImageAsset?.contentUrl ||
+                      undefined
+                    }
+                  />
                 </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
@@ -20896,6 +21915,13 @@ function CampaignBuilder({
                         setMetaInstagramActorId(
                           nextPage?.instagram_business_account?.id ?? "",
                         );
+                        setMetaExistingPostId("");
+                        setMetaPagePostOptions([]);
+                        setMetaPagePostsNextCursor(null);
+                        setMetaPagePostsError("");
+                        if (metaUseExistingPagePost && nextPageId) {
+                          void loadMetaPagePosts(nextPageId);
+                        }
                         clearPreview();
                       }}
                       disabled={metaPagesLoading || metaPageOptions.length === 0}
@@ -20965,7 +21991,108 @@ function CampaignBuilder({
                       </button>
                     )}
                   </div>
-                  <div>
+                  <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={metaUseExistingPagePost}
+                        disabled={!metaPageId || metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE"}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setMetaUseExistingPagePost(checked);
+                          setMetaExistingPostId("");
+                          setMetaPagePostOptions([]);
+                          setMetaPagePostsNextCursor(null);
+                          setMetaPagePostsError("");
+                          if (checked && metaPageId) void loadMetaPagePosts(metaPageId);
+                          clearPreview();
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                      />
+                      <span>Use an existing published Facebook Page post as the ad creative</span>
+                    </label>
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      Select one of the posts published by this Page. Meta will use the post's existing copy, media and link instead of the template-generated copy and image. This option is currently available for Single Image + Website creatives.
+                    </p>
+                    {metaUseExistingPagePost && (
+                      <div className="mt-3 space-y-2">
+                        <label className={labelClass}>Published Page post *</label>
+                        <select
+                          value={metaExistingPostId}
+                          onChange={(event) => {
+                            setMetaExistingPostId(event.target.value);
+                            clearPreview();
+                          }}
+                          disabled={metaPagePostsLoading || metaPagePostOptions.length === 0}
+                          className={inputClass}
+                        >
+                          <option value="">
+                            {metaPagePostsLoading
+                              ? "Loading published Page posts..."
+                              : metaPagePostOptions.length
+                                ? "Select a published post"
+                                : "No published posts loaded"}
+                          </option>
+                          {metaPagePostOptions.map((post) => {
+                            const created = post.createdTime
+                              ? new Date(post.createdTime).toLocaleString()
+                              : "Date not returned";
+                            const summary = post.message.trim().replace(/\s+/g, " ").slice(0, 110);
+                            return (
+                              <option key={post.id} value={post.id}>
+                                {created} · {summary || "Post without text"}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        {metaPagePostsError && (
+                          <div className="space-y-1">
+                            <p className="text-xs text-red-600">{metaPagePostsError}</p>
+                            <button
+                              type="button"
+                              onClick={() => void loadMetaPagePosts(metaPageId)}
+                              disabled={metaPagePostsLoading}
+                              className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                            >
+                              Retry post lookup
+                            </button>
+                          </div>
+                        )}
+                        {metaExistingPostId && (() => {
+                          const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
+                          return selectedPost ? (
+                            <div className="rounded-lg border border-slate-200 bg-white p-3">
+                              <p className="text-xs font-semibold text-slate-800">Selected Page post</p>
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                                {selectedPost.message || "This post has no text. Meta will use its published content."}
+                              </p>
+                              {selectedPost.permalinkUrl && (
+                                <a
+                                  href={selectedPost.permalinkUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 inline-block text-xs font-semibold text-blue-700 hover:underline"
+                                >
+                                  View original Facebook post
+                                </a>
+                              )}
+                            </div>
+                          ) : null;
+                        })()}
+                        {metaPagePostsNextCursor && (
+                          <button
+                            type="button"
+                            onClick={() => void loadMetaPagePosts(metaPageId, metaPagePostsNextCursor ?? undefined)}
+                            disabled={metaPagePostsLoading}
+                            className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                          >
+                            {metaPagePostsLoading ? "Loading..." : "Load more Page posts"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                                    <div>
                     <label className={labelClass}>
                       Linked Instagram Professional Account (optional)
                     </label>
@@ -20996,27 +22123,31 @@ function CampaignBuilder({
                     </p>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className={labelClass}>Primary Text *</label>
+                    <label className={labelClass}>Primary Text {metaUseExistingPagePost ? "(from published Page post)" : "*"}</label>
                     <textarea
                       rows={4}
                       value={metaPrimaryText}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaPrimaryText(e.target.value);
+                        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.primaryText");
                         clearPreview();
                       }}
-                      placeholder="Write the main message users will see in the ad..."
+                      placeholder={metaUseExistingPagePost ? "Meta will use the post's published copy." : "Write the main message users will see in the ad..."}
                       className={inputClass}
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>{metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
+                    <label className={labelClass}>{metaUseExistingPagePost ? "Ad Headline (from published Page post)" : metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
                     <input
                       value={metaAdHeadline}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdHeadline(e.target.value);
+                        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.headline");
                         clearPreview();
                       }}
-                      placeholder="A short compelling headline"
+                      placeholder={metaUseExistingPagePost ? "Meta will use the post's published headline." : "A short compelling headline"}
                       className={inputClass}
                     />
                   </div>
@@ -21026,14 +22157,20 @@ function CampaignBuilder({
                     </label>
                     <input
                       value={metaAdDescription}
+                      disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdDescription(e.target.value);
+                        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.description");
                         clearPreview();
                       }}
                       className={inputClass}
                     />
                   </div>
-                  {metaDestinationType === "MESSAGING" ? (
+                  {metaUseExistingPagePost ? (
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+                      The selected published Page post supplies its own call to action and destination.
+                    </div>
+                  ) : metaDestinationType === "MESSAGING" ? (
                     <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
                       AdSyntra selects the native {metaMessagingType === "MESSENGER" ? "Send Message" : metaMessagingType === "INSTAGRAM_DIRECT" ? "Send Instagram Message" : "Send WhatsApp Message"} call to action for this destination.
                     </div>
@@ -21052,6 +22189,7 @@ function CampaignBuilder({
                         value={metaCallToAction}
                         onChange={(e) => {
                           setMetaCallToAction(e.target.value);
+                          markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -21078,7 +22216,7 @@ function CampaignBuilder({
                       </select>
                     </div>
                   )}
-                  {!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
+                  {!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
                     <div>
                       <label className={labelClass}>
                         Creative Image (Asset Library or HTTPS URL) *
@@ -23042,6 +24180,15 @@ function CampaignBuilder({
                                   </div>
                                 )}
 
+                                {metaRetryNeedsAttention && providerKey === "metaAds" && (
+                                  <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                                    The automatic retry limit has been reached or the provider result needs reconciliation. Continue in the guided recovery page; the existing campaign will be reused.
+                                    <Link className="ml-1 font-semibold underline" href={/^[a-fA-F0-9]{24}$/.test(String(liveApiResponse?.campaign?.id ?? "")) ? `/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(String(liveApiResponse?.campaign?.id))}` : "/dashboard/campaigns"}>
+                                      Open campaign recovery
+                                    </Link>
+                                  </p>
+                                )}
+
                                 {isMetaCampaignCreateWithoutRemoteId && (
                                   <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                                     Meta Campaign creation failed before a remote Campaign ID was saved. The Ad Set / Creative retry endpoints require an existing Campaign and cannot safely retry this stage. Correct the Campaign settings, prepare a fresh request and submit a new live attempt. For Ad Set-level budgets, the updated builder now sends an explicit budget-sharing boolean (false by default).
@@ -23139,6 +24286,13 @@ function CampaignBuilder({
           <Button
             component={Link}
             href="/dashboard"
+            onClick={() => {
+              void recordBuilderEvent({
+                eventType: "FUNNEL_ABANDONED",
+                source: decisionSource,
+                outcome: "ABANDONED",
+              }, { keepalive: true });
+            }}
             variant="outlined"
             color="inherit"
             sx={{

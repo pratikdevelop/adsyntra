@@ -628,6 +628,52 @@ function normalizeGeographicReviewRequirements(blueprint: AiCampaignBlueprint): 
   blueprint.status = review.readiness;
 }
 
+export function upgradeAiCampaignBlueprint(value: unknown): AiCampaignBlueprint {
+  if (!isRecord(value)) {
+    throw new AiCampaignSetupValidationError("A saved AI campaign blueprint must be an object.");
+  }
+  const blueprint = structuredClone(value) as unknown as AiCampaignBlueprint;
+  blueprint.schemaVersion = "1.1.0";
+  const messaging = blueprint.messaging as AiCampaignBlueprint["messaging"] & { longHeadlines?: string[] };
+  messaging.longHeadlines = Array.isArray(messaging.longHeadlines) ? messaging.longHeadlines : [];
+
+  if (!blueprint.planningForecast) {
+    const createEstimate = (provider: "googleAds" | "metaAds") => {
+      const recommendation = blueprint.providerRecommendations[provider];
+      const googleSearch = provider === "googleAds"
+        && recommendation.recommended
+        && recommendation.campaignType === "SEARCH";
+      const status = googleSearch
+        ? "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE" as const
+        : recommendation.recommended
+          ? "INSUFFICIENT_INPUT" as const
+          : "NOT_RECOMMENDED" as const;
+      return {
+        status,
+        budgetSharePercent: 0,
+        impressions: { minimum: null, maximum: null },
+        reach: { minimum: null, maximum: null },
+        frequency: { minimum: null, maximum: null },
+        confidence: 0,
+        assumptions: [],
+        limitations: [
+          "This saved draft predates AI planning estimates. Regenerate the draft to create a contextual reach/frequency scenario; no estimate was invented during migration.",
+        ],
+      };
+    };
+    blueprint.planningForecast = {
+      periodDays: 30,
+      monthlyBudgetAmount: null,
+      currencyCode: null,
+      providerEstimates: {
+        googleAds: createEstimate("googleAds"),
+        metaAds: createEstimate("metaAds"),
+      },
+    };
+  }
+  return blueprint;
+}
+
 export function validateAiCampaignBlueprint(
   value: unknown,
   context: AiCampaignBlueprintValidationContext,
@@ -635,7 +681,7 @@ export function validateAiCampaignBlueprint(
   const schemaIssues: AiCampaignSetupValidationIssue[] = [];
   validateSchemaNode(value, AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA as JsonSchemaNode, "$", schemaIssues);
   if (schemaIssues.length) {
-    throw new AiCampaignSetupValidationError("AI campaign blueprint does not match schema version 1.0.0.", schemaIssues);
+    throw new AiCampaignSetupValidationError("AI campaign blueprint does not match schema version 1.1.0.", schemaIssues);
   }
   if (!isRecord(value)) {
     throw new AiCampaignSetupValidationError("AI campaign blueprint must be an object.");
@@ -732,7 +778,7 @@ export function validateAiCampaignBlueprint(
     if (blueprint.providerRecommendations.googleAds.recommended || blueprint.providerRecommendations.metaAds.recommended || blueprint.strategy.recommendedChannels.length > 0) {
       businessIssues.push({ path: "$.providerRecommendations", message: "Do not select provider campaign types from minimal intake alone; request the missing business information first." });
     }
-    if (blueprint.messaging.headlines.length || blueprint.messaging.primaryTexts.length || blueprint.messaging.descriptions.length || blueprint.messaging.angles.length || blueprint.messaging.valuePropositions.length) {
+    if (blueprint.messaging.headlines.length || blueprint.messaging.longHeadlines.length || blueprint.messaging.primaryTexts.length || blueprint.messaging.descriptions.length || blueprint.messaging.angles.length || blueprint.messaging.valuePropositions.length) {
       businessIssues.push({ path: "$.messaging", message: "Do not generate business-specific ad claims until products/services and their evidence are available." });
     }
   }
@@ -775,6 +821,140 @@ export function validateAiCampaignBlueprint(
     }
     if (blueprint.strategy.recommendedChannels.some((channel) => !selected.has(channel.provider))) {
       businessIssues.push({ path: "$.strategy.recommendedChannels", message: "Recommended channels must be limited to providers selected by the user." });
+    }
+  }
+
+  const forecast = blueprint.planningForecast;
+  const trustedPlanningBudget = typeof context.trustedPlanningBudgetAmount === "number"
+    && Number.isFinite(context.trustedPlanningBudgetAmount)
+    && context.trustedPlanningBudgetAmount > 0
+      ? context.trustedPlanningBudgetAmount
+      : null;
+  const trustedPlanningCurrency = context.trustedPlanningCurrencyCode?.trim().toUpperCase() ?? null;
+  const explicitTargetMarkets = [...new Set((context.trustedPlanningTargetMarkets ?? [])
+    .map((market) => market.trim())
+    .filter(Boolean))];
+  const selectedForecastProviders = new Set(
+    context.intake.selectedProviders ?? blueprint.strategy.recommendedChannels.map((channel) => channel.provider),
+  );
+
+  forecast.periodDays = 30;
+  forecast.monthlyBudgetAmount = trustedPlanningBudget;
+  forecast.currencyCode = /^[A-Z]{3}$/.test(trustedPlanningCurrency ?? "")
+    ? trustedPlanningCurrency
+    : null;
+  const directionalProviders: Array<"googleAds" | "metaAds"> = [];
+
+  for (const provider of ["googleAds", "metaAds"] as const) {
+    const estimate = forecast.providerEstimates[provider];
+    const recommendation = blueprint.providerRecommendations[provider];
+    const clearEstimate = () => {
+      estimate.budgetSharePercent = 0;
+      estimate.impressions = { minimum: null, maximum: null };
+      estimate.reach = { minimum: null, maximum: null };
+      estimate.frequency = { minimum: null, maximum: null };
+      estimate.confidence = 0;
+    };
+
+    if (!selectedForecastProviders.has(provider)) {
+      estimate.status = "NOT_SELECTED";
+      estimate.assumptions = [];
+      estimate.limitations = ["This provider was not selected for the current campaign draft."];
+      clearEstimate();
+      continue;
+    }
+    if (!recommendation.recommended) {
+      estimate.status = "NOT_RECOMMENDED";
+      estimate.assumptions = [];
+      estimate.limitations = ["The AI strategy did not recommend this provider from the supplied business evidence and campaign goal."];
+      clearEstimate();
+      continue;
+    }
+    if (
+      provider === "googleAds" &&
+      !["DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN"].includes(recommendation.campaignType)
+    ) {
+      estimate.status = "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE";
+      estimate.assumptions = [];
+      estimate.limitations = [
+        "AdSyntra's current Google Ads planning integration provides directional reach/frequency scenarios only for Display, Performance Max and Demand Gen. This campaign type should be evaluated with its supported provider-native delivery metrics instead.",
+      ];
+      clearEstimate();
+      continue;
+    }
+    if (!trustedPlanningBudget || !forecast.currencyCode || explicitTargetMarkets.length === 0) {
+      estimate.status = "INSUFFICIENT_INPUT";
+      estimate.assumptions = [];
+      estimate.limitations = [
+        ...(!trustedPlanningBudget ? ["Add a positive monthly planning budget in Business Profile."] : []),
+        ...(!forecast.currencyCode ? ["Add a valid Business Profile currency before estimating cost-based delivery."] : []),
+        ...(explicitTargetMarkets.length === 0 ? ["Confirm campaign target markets in Business Profile. Registered address and operational service areas are not assumed to be ad targets."] : []),
+      ];
+      clearEstimate();
+      continue;
+    }
+
+    const validRange = (range: { minimum: number | null; maximum: number | null }) =>
+      typeof range.minimum === "number" &&
+      Number.isFinite(range.minimum) &&
+      range.minimum > 0 &&
+      typeof range.maximum === "number" &&
+      Number.isFinite(range.maximum) &&
+      range.maximum >= range.minimum &&
+      range.maximum <= 1_000_000_000_000;
+    const validDirectional =
+      estimate.status === "DIRECTIONAL" &&
+      validRange(estimate.impressions) &&
+      validRange(estimate.reach) &&
+      validRange(estimate.frequency) &&
+      estimate.reach.maximum! <= estimate.impressions.maximum! &&
+      estimate.reach.minimum! <= estimate.impressions.minimum! &&
+      estimate.frequency.minimum! >= 1 &&
+      estimate.frequency.maximum! <= 10 &&
+      estimate.budgetSharePercent > 0 &&
+      estimate.budgetSharePercent <= 100 &&
+      estimate.assumptions.length > 0;
+    if (!validDirectional) {
+      estimate.status = "INSUFFICIENT_INPUT";
+      estimate.assumptions = [];
+      estimate.limitations = [
+        "The model did not return a complete, internally consistent planning scenario. Reach and frequency are left blank rather than invented.",
+      ];
+      clearEstimate();
+      continue;
+    }
+
+    estimate.confidence = Math.min(0.6, Math.max(0.2, estimate.confidence));
+    estimate.limitations = [...new Set([
+      ...estimate.limitations,
+      "AI-generated directional scenario only; not a provider forecast, benchmark, guarantee or provider-reported performance.",
+    ])];
+    directionalProviders.push(provider);
+  }
+
+  if (directionalProviders.length === 1) {
+    forecast.providerEstimates[directionalProviders[0]]!.budgetSharePercent = 100;
+  } else if (directionalProviders.length > 1) {
+    const totalShare = directionalProviders.reduce(
+      (total, provider) => total + forecast.providerEstimates[provider].budgetSharePercent,
+      0,
+    );
+    if (totalShare <= 0) {
+      for (const provider of directionalProviders) {
+        const estimate = forecast.providerEstimates[provider];
+        estimate.status = "INSUFFICIENT_INPUT";
+        estimate.limitations.push("A valid provider budget allocation could not be determined.");
+        estimate.budgetSharePercent = 0;
+        estimate.impressions = { minimum: null, maximum: null };
+        estimate.reach = { minimum: null, maximum: null };
+        estimate.frequency = { minimum: null, maximum: null };
+        estimate.confidence = 0;
+      }
+    } else {
+      for (const provider of directionalProviders) {
+        forecast.providerEstimates[provider].budgetSharePercent =
+          Math.round((forecast.providerEstimates[provider].budgetSharePercent / totalShare) * 1000) / 10;
+      }
     }
   }
 

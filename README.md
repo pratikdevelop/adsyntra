@@ -327,11 +327,30 @@ The platform refresh token is stored AES-256-GCM encrypted in MongoDB. **Never p
 
 | Variable | Description |
 |---|---|
-| `GROQ_API_KEY`, `GROQ_TEXT_MODEL`, `GROQ_BASE_URL` | Text LLM used by the Template Finder, keyword assistance and AI creative copy. |
+| `GROQ_API_KEY`, `GROQ_TEXT_MODEL`, `GROQ_BASE_URL`, `AI_TEXT_MODEL` | Text model provider, default model and optional model override used by the shared AI Gateway. |
 | `GEMINI_API_KEY` | Gemini, used by AI video creation. |
 | `IMAGE_PROVIDER`, `POLLINATIONS_BASE_URL`, `POLLINATIONS_MODEL`, `POLLINATIONS_API_KEY`, `POLLINATIONS_NOLOGO` | Image generation provider settings. |
 
-AI calls have bounded timeouts. A failed or timed-out AI call must never block the manual or template workflow.
+**Shared text-AI task quotas** (UTC day; defaults are enforced in the task registry):
+
+| Variable | Default requests per user/day |
+|---|---:|
+| `AI_GLOBAL_DAILY_LIMIT` | 100 across registered text-AI tasks |
+| `CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT` | 30 |
+| `AI_CAMPAIGN_DRAFT_DAILY_LIMIT` | 10 |
+| `AI_CAMPAIGN_REFINEMENT_DAILY_LIMIT` | 40 |
+| `AI_CREATIVE_COPY_DAILY_LIMIT` | 30 |
+| `AI_TEMPLATE_RANKING_DAILY_LIMIT` | 30 |
+| `AI_PERSONALIZATION_DAILY_LIMIT` | 30 |
+| `AI_KEYWORD_ASSISTANCE_DAILY_LIMIT` | 60 |
+
+The gateway also enforces per-user, per-task burst limits, validates each task's registered output fields, permits at most one structured-output repair attempt, and uses a short-lived user-scoped cache only for template ranking. Provider/model, prompt and schema versions, request outcomes, retries, latency and token usage are logged with a hashed user identifier; prompts, secrets and advertiser text are not included in gateway telemetry.
+
+Optional cost estimation uses `AI_INPUT_COST_PER_MILLION_TOKENS_USD` and `AI_OUTPUT_COST_PER_MILLION_TOKENS_USD`. Set these only to verified rates for the configured model. When the rates or provider token usage are unavailable, estimated cost is recorded as unknown rather than guessed.
+
+> **Deployment limitation:** gateway quotas, burst windows, ranking cache, circuit breaker and the usage ledger currently use in-process memory. They are bounded and suitable only for a single API instance; a multi-instance deployment needs a shared atomic quota/cache/telemetry store. Restarting the API clears these in-memory records. This shared-store adapter remains open work; do not treat current limits as globally consistent across multiple instances.
+
+AI calls have bounded timeouts and deterministic/manual fallbacks. A failed or timed-out AI call must never block the manual or template workflow. Image and video generation remain provider-specific media-generation paths outside the shared text-AI task registry. See [AI data governance and retention](docs/ai-data-governance.md) for task input categories, prohibited data, evidence provenance, cache/telemetry retention and deployment limitations.
 
 ### Optional and diagnostic
 

@@ -159,14 +159,11 @@ export async function searchGoogleAdsLocations(
     }
 
     if (!/^[a-z]{2}$/i.test(locale)) {
-        throw new GoogleAdsLookupError(
-            "Locale must be a two-letter language code, such as en.",
-            400,
-        );
+        throw new GoogleAdsLookupError("Locale must be a two-letter language code, such as en.", 400);
     }
 
     const url =
-        `https://googleads.googleapis.com/` +
+        "https://googleads.googleapis.com/" +
         `${context.apiVersion}/geoTargetConstants:suggest`;
 
     const requestBody: Record<string, unknown> = {
@@ -257,7 +254,6 @@ export async function searchGoogleAdsLocations(
         locations,
     };
 }
-
 // ==========================================
 // 2. GOOGLE ADS LANGUAGE LOOKUP
 // ==========================================
@@ -267,7 +263,7 @@ export async function getGoogleAdsLanguages(
 ) {
     const query = `
         SELECT
-            language_constant.id,
+           language_constant.id,
             language_constant.name,
             language_constant.code,
             language_constant.resource_name,

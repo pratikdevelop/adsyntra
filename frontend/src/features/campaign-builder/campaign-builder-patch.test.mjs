@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  applyCampaignBuilderPatch,
+  previewCampaignBuilderPatch,
+  undoCampaignBuilderPatch,
+} from "./campaign-builder-patch.ts";
+
+const implemented = { status: "IMPLEMENTED_IN_SOURCE", summary: "Implemented for this campaign type." };
+const partial = { status: "PARTIAL", summary: "This feature is only partially supported.", limitations: ["Review provider-specific availability."] };
+
+function capability(provider = "googleAds", campaignType = "SEARCH", overrides = {}) {
+  const features = {
+    budget: implemented,
+    schedule: implemented,
+    locationTargeting: implemented,
+    languageTargeting: partial,
+    audienceTargeting: partial,
+    identityAndDestination: implemented,
+    creativeAssets: implemented,
+    ...overrides.features,
+  };
+  return {
+    id: provider + "." + campaignType.toLowerCase(),
+    liveVerified: null,
+    provider,
+    label: campaignType,
+    builderCampaignType: campaignType,
+    providerCampaignType: campaignType,
+    providerCampaignTypeKind: "NATIVE",
+    hierarchy: [],
+    apiVersion: provider === "googleAds" ? "v26" : "v26.0",
+    operations: {
+      create: implemented,
+      list: implemented,
+      read: implemented,
+      rename: implemented,
+      pause: implemented,
+      resume: implemented,
+      delete: implemented,
+      editConfiguration: { status: "PARTIAL", summary: "Paused campaign name, budget and schedule edits only." },
+      ...overrides.operations,
+    },
+    features,
+  };
+}
+
+function context(overrides = {}) {
+  const selectedCapability = overrides.capability ?? capability(
+    overrides.provider ?? "googleAds",
+    overrides.campaignType ?? "SEARCH",
+    overrides.capabilityOverrides ?? {},
+  );
+  return {
+    phase: "DRAFT",
+    provider: "googleAds",
+    campaignType: "SEARCH",
+    accountId: "google-account-1",
+    revision: 4,
+    campaignStatus: null,
+    currentValues: {
+      "campaign.name": "Spring campaign",
+      "campaign.dailyBudget": 40,
+      "campaign.startDate": "2026-12-01",
+      "campaign.endDate": "2026-12-31",
+      "campaign.locations": "US",
+      "campaign.languages": "en",
+      "campaign.targetAudience": "Home decor shoppers",
+      "campaign.messaging.headline": "Original headline",
+    },
+    userEditedFieldPaths: [],
+    capability: selectedCapability,
+    ...overrides,
+  };
+}
+
+function proposal(changes, overrides = {}) {
+  return {
+    patchId: "patch-001",
+    taskId: "campaign-setup.blueprint-generation",
+    provider: "googleAds",
+    campaignType: "SEARCH",
+    accountId: "google-account-1",
+    expectedRevision: 4,
+    changes,
+    ...overrides,
+  };
+}
+
+test("previews only fields allowed by the AI task and current capability registry", () => {
+  const draft = context();
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+    { fieldPath: "campaign.locations", beforeValue: "US", afterValue: "US,CA" },
+  ]), draft);
+
+  assert.equal(result.status, "READY");
+  assert.deepEqual(result.changes.map((change) => change.status), ["READY", "READY"]);
+  assert.equal(result.warnings.length, 0);
+});
+
+test("blocks a patch when every proposed field already matches the current value", () => {
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 40 },
+  ]), context());
+
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.blockers.join(" "), /already match/);
+});
+
+test("partial capability features remain explicitly warned before user approval", () => {
+  const draft = context();
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.languages", beforeValue: "en", afterValue: "en,fr" },
+  ]), draft);
+
+  assert.equal(result.status, "READY");
+  assert.ok(result.warnings.some((warning) => warning.includes("partially supported")));
+});
+
+test("blocks task fields outside its writable-field allowlist", () => {
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ], { taskId: "campaign-insights.deep-analysis" }), context());
+
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.blockers.join(" "), /not permitted/);
+});
+
+test("blocks fields missing from the selected provider capability registry", () => {
+  const draft = context({
+    capabilityOverrides: { features: { audienceTargeting: { status: "NOT_IMPLEMENTED", summary: "Not available." } } },
+  });
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: "Home decor shoppers", afterValue: "Furniture buyers" },
+  ]), draft);
+
+  assert.equal(result.status, "BLOCKED");
+  assert.match(result.blockers.join(" "), /does not support audienceTargeting/);
+});
+
+test("conflicts when a field was manually edited after the AI proposal", () => {
+  const draft = context({
+    currentValues: {
+      ...context().currentValues,
+      "campaign.dailyBudget": 48,
+    },
+  });
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ]), draft);
+
+  assert.equal(result.status, "CONFLICT");
+  assert.equal(result.changes[0]?.status, "CONFLICT");
+  assert.match(result.conflicts.join(" "), /no longer matches/);
+});
+
+test("locks user-edited fields even when the current value still matches the AI baseline", () => {
+  const draft = context({ userEditedFieldPaths: ["campaign.dailyBudget"] });
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ]), draft);
+
+  assert.equal(result.status, "CONFLICT");
+  assert.match(result.conflicts.join(" "), /edited manually/);
+});
+
+test("stale draft revisions require a fresh preview", () => {
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ], { expectedRevision: 3 }), context());
+
+  assert.equal(result.status, "CONFLICT");
+  assert.match(result.conflicts.join(" "), /revision changed/);
+});
+
+test("existing-campaign patches are restricted to paused campaigns and the verified edit subset", () => {
+  const paused = context({ phase: "EXISTING", campaignStatus: "PAUSED" });
+  const allowed = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ]), paused);
+  assert.equal(allowed.status, "READY");
+
+  const active = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ]), context({ phase: "EXISTING", campaignStatus: "ENABLED" }));
+  assert.equal(active.status, "BLOCKED");
+  assert.match(active.blockers.join(" "), /PAUSED/);
+
+  const unsupportedField = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.locations", beforeValue: "US", afterValue: "US,CA" },
+  ]), paused);
+  assert.equal(unsupportedField.status, "BLOCKED");
+  assert.match(unsupportedField.blockers.join(" "), /existing-campaign edit subset/);
+});
+
+test("requires explicit approval and rechecks revision and user locks before apply", () => {
+  const draft = context();
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ]), draft);
+
+  const unapproved = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: false });
+  assert.equal(unapproved.status, "REVIEW_REQUIRED");
+
+  const changed = applyCampaignBuilderPatch({
+    preview,
+    context: { ...draft, currentValues: { ...draft.currentValues, "campaign.dailyBudget": 45 } },
+    explicitlyApproved: true,
+  });
+  assert.equal(changed.status, "REVIEW_REQUIRED");
+  assert.match(changed.conflicts.join(" "), /changed after preview/);
+});
+
+test("applies an approved patch as local builder state and produces an undo receipt", () => {
+  const draft = context();
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+    { fieldPath: "campaign.endDate", beforeValue: "2026-12-31", afterValue: "2027-01-31" },
+  ]), draft);
+
+  const applied = applyCampaignBuilderPatch({
+    preview,
+    context: draft,
+    explicitlyApproved: true,
+    now: new Date("2026-12-28T10:00:00.000Z"),
+  });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.equal(applied.values["campaign.dailyBudget"], 55);
+  assert.equal(applied.revision, 5);
+  assert.equal(applied.receipt.changes.length, 2);
+
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.equal(undone.values["campaign.dailyBudget"], 40);
+  assert.equal(undone.values["campaign.endDate"], "2026-12-31");
+  assert.equal(undone.revision, 6);
+});
+
+test("undo refuses to overwrite a newer manual value or a newer draft revision", () => {
+  const draft = context();
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ]), draft);
+  const applied = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: true });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+
+  const newerManualValue = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: { ...applied.values, "campaign.dailyBudget": 60 },
+  });
+  assert.equal(newerManualValue.status, "CONFLICT");
+
+  const newerRevision = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision + 1,
+    currentValues: applied.values,
+  });
+  assert.equal(newerRevision.status, "CONFLICT");
+
+  const wrongAccount = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    accountId: "other-account",
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(wrongAccount.status, "CONFLICT");
+
+  const wrongCampaignType = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    campaignType: "DISPLAY",
+    capability: capability("googleAds", "DISPLAY"),
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(wrongCampaignType.status, "CONFLICT");
+});
+
+test("rejects provider/account/campaign mismatches, invalid values and duplicate fields", () => {
+  const draft = context();
+  const wrongAccount = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+  ], { accountId: "other-account" }), draft);
+  assert.equal(wrongAccount.status, "BLOCKED");
+
+  const invalidBudget = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: "55" },
+  ]), draft);
+  assert.equal(invalidBudget.status, "BLOCKED");
+
+  const duplicate = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 55 },
+    { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: 60 },
+  ]), draft);
+  assert.equal(duplicate.status, "BLOCKED");
+});

@@ -63,7 +63,7 @@ export interface ProviderDraftField {
   blocking: boolean;
   requiresConfirmation: boolean;
   editable: boolean;
-  source: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
+  source: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "SYSTEM_DEFAULT" | "NONE";
   evidenceIds?: string[];
   /** Values returned by an authenticated provider lookup; never model-generated IDs. */
   options?: ProviderDraftOption[];
@@ -315,11 +315,14 @@ function field(
   value: ProviderDraftFieldValue,
   options: Partial<Pick<ProviderDraftField, "required" | "evidenceIds" | "constraints" | "note" | "editable" | "requiresConfirmation" | "appliesWhen" | "source">> = {},
 ): ProviderDraftField {
-  const source = options.source ??
-    (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
-    requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
-    requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" :
-    value === null ? "NONE" : "USER_INPUT");
+  const emptyValue = value === null || (Array.isArray(value) && value.length === 0);
+  const source = emptyValue && options.source === "AI_BLUEPRINT"
+    ? "NONE"
+    : options.source ??
+      (requirement === "ACCOUNT_LOOKUP_REQUIRED" ? "ACCOUNT_LOOKUP" :
+      requirement === "SYSTEM_DERIVED" ? "PROVIDER_REGISTRY" :
+      emptyValue ? "NONE" :
+      requirement === "AI_PROPOSABLE" ? "AI_BLUEPRINT" : "SYSTEM_DEFAULT");
   const suggested = source === "AI_BLUEPRINT" && options.constraints?.maxLength !== undefined
     ? path === "assetGroups[0].headlines"
       ? fitPmaxHeadline(value, options.constraints.maxLength)
@@ -357,7 +360,9 @@ function field(
           note: [
             options.note,
             ...(suggested.adjusted
-              ? ["AI copy was shortened to fit the provider character limit; review it before use."]
+              ? [path === "assetGroups[0].headlines"
+                  ? "AI-generated PMax headlines were shortened at phrase boundaries to fit the 30-character provider limit; review before use."
+                  : "AI copy was shortened to fit the provider character limit; review it before use."]
               : []),
           ].filter(Boolean).join(" "),
         }
@@ -462,6 +467,19 @@ function resolveConditionalDraftFields(fields: ProviderDraftField[]): ProviderDr
   });
 }
 
+function suggestedGroupName(blueprint: AiCampaignBlueprint, suffix: string): string {
+  const intent = blueprint.strategy.keywordThemes[0]
+    ?? blueprint.strategy.audiences[0]?.name
+    ?? blueprint.businessProfile.offerings[0]?.name;
+  return ((intent?.trim() || blueprint.campaignDefaults.campaignName) + " — " + suffix).slice(0, 128);
+}
+
+function suggestedMetaResourceName(blueprint: AiCampaignBlueprint, suffix: string, maxLength: number): string {
+  const headline = blueprint.messaging.headlines[0]?.trim();
+  const base = headline || blueprint.strategy.audiences[0]?.name || blueprint.campaignDefaults.campaignName;
+  return (base + " — " + suffix).slice(0, maxLength);
+}
+
 function googleFields(
   blueprint: AiCampaignBlueprint,
   capability: AiCampaignCapabilityResolution["providers"]["googleAds"],
@@ -556,11 +574,13 @@ function googleFields(
         requiresConfirmation: true,
         note: "Explicitly choose whether to enable Display Network expansion for this Search campaign.",
       }),
-      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Ad Group", { required: true }),
+      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Search"), { required: true, source: "AI_BLUEPRINT", note: "Suggested from the AI-recommended search theme or audience; review before use." }),
       field("keywords.themes", "Positive keyword themes", "AD_GROUP", "AI_PROPOSABLE", blueprint.strategy.keywordThemes, {
         note: "AI-generated high-intent search phrase candidates also prefill executable positive keywords with Phrase match. Review and edit them before campaign creation.",
       }),
-      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", [], {
+      field("keywords.positive", "Executable positive keywords", "AD_GROUP", "ADVERTISER_REQUIRED", blueprint.strategy.keywordThemes, {
+        source: blueprint.strategy.keywordThemes.length ? "AI_BLUEPRINT" : "NONE",
+        requiresConfirmation: true,
         required: true,
         constraints: { minItems: 1, maxItems: 100 },
         note: "AI may prefill concrete, high-intent keyword candidates. Review or edit the phrases; the selected match type is applied to each keyword before provider creation.",
@@ -586,6 +606,7 @@ function googleFields(
         constraints: { minItems: 2, maxItems: 4, maxLength: 90 },
       }),
       field("ad.finalUrl", "Final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, {
+        source: "BUSINESS_PROFILE",
         required: true,
         requiresConfirmation: true,
         note: "Advertiser must confirm the exact landing page for this campaign.",
@@ -601,14 +622,15 @@ function googleFields(
         constraints: { minValue: 0.01 },
         note: "Used only with supported Manual CPM bidding.",
       }),
-      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Display", { required: true }),
+      field("adGroup.name", "Ad group name", "AD_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Display"), { required: true, source: "AI_BLUEPRINT", note: "Suggested from the AI-recommended audience or offering; review before use." }),
       field("adCreativeDraft.headlines", "Responsive Display headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: true,
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 1, maxItems: 5, maxLength: 30 },
       }),
-      field("adCreativeDraft.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", null, {
+      field("adCreativeDraft.longHeadline", "Long headline", "AD", "AI_PROPOSABLE", blueprint.messaging.longHeadlines[0] ?? null, {
         required: true,
+        source: blueprint.messaging.longHeadlines[0] ? "AI_BLUEPRINT" : "NONE",
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { maxLength: 90 },
         note: "Requires a dedicated long headline; do not assume a short headline satisfies this field.",
@@ -635,15 +657,15 @@ function googleFields(
     );
   } else if (campaignType === "DEMAND_GEN") {
     fields.push(
-      field("adGroup.name", "Demand Gen Ad Group name", "AD_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Demand Gen", { required: true }),
+      field("adGroup.name", "Demand Gen Ad Group name", "AD_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Demand Gen"), { required: true, source: "AI_BLUEPRINT" }),
       field("adCreativeDraft.format", "Demand Gen creative format", "AD", "ADVERTISER_REQUIRED", "MULTI_ASSET", {
         required: true,
         constraints: { acceptedValues: ["MULTI_ASSET", "VIDEO_RESPONSIVE", "CAROUSEL"] },
         requiresConfirmation: true,
         note: "Choose one explicit Demand Gen format. Multi-asset, video-responsive and carousel ads must not be mixed.",
       }),
-      field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true }),
-      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 } }),
+      field("adCreativeDraft.finalUrl", "Demand Gen final URL", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl, { required: true, requiresConfirmation: true, source: "BUSINESS_PROFILE" }),
+      field("adCreativeDraft.businessName", "Advertiser business name", "AD", "ADVERTISER_REQUIRED", blueprint.businessProfile.businessName, { required: true, constraints: { maxLength: 25 }, source: "BUSINESS_PROFILE" }),
       field("adCreativeDraft.headlines", "Demand Gen headlines", "AD", "AI_PROPOSABLE", blueprint.messaging.headlines, {
         required: false,
         constraints: { maxItems: 5, maxLength: 30 },
@@ -774,7 +796,7 @@ function googleFields(
         constraints: { acceptedValues: ["APPLY_NOW", "BOOK_NOW", "CONTACT_US", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SHOP_NOW", "SIGN_UP", "SUBSCRIBE"] },
         note: "Optional explicit CTA. Leave unset to let Google choose automatically.",
       }),
-      field("assetGroups[0].name", "Asset group name", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.campaignDefaults.campaignName + " - Assets", { required: true }),
+      field("assetGroups[0].name", "Asset group name", "ASSET_GROUP", "AI_PROPOSABLE", suggestedGroupName(blueprint, "Asset group"), { required: true, source: "AI_BLUEPRINT", note: "Suggested from the AI-recommended audience or offering; review before use." }),
       field("assetGroups[0].finalUrls", "Asset group final URLs", "ASSET_GROUP", "ADVERTISER_REQUIRED", blueprint.businessProfile.websiteUrl ? [blueprint.businessProfile.websiteUrl] : [], {
         required: true,
         source: "BUSINESS_PROFILE",
@@ -786,7 +808,8 @@ function googleFields(
         evidenceIds: blueprint.messaging.evidenceIds,
         constraints: { minItems: 3, maxItems: 15, maxLength: 30 },
       }),
-      field("assetGroups[0].longHeadlines", "Asset group long headlines", "ASSET_GROUP", "AI_PROPOSABLE", [], {
+      field("assetGroups[0].longHeadlines", "Asset group long headlines", "ASSET_GROUP", "AI_PROPOSABLE", blueprint.messaging.longHeadlines, {
+        source: blueprint.messaging.longHeadlines.length ? "AI_BLUEPRINT" : "NONE",
         required: true,
         constraints: { minItems: 1, maxItems: 5, maxLength: 90 },
         note: "Needs dedicated long-headline copy; do not pad by copying short headlines.",
@@ -904,16 +927,19 @@ function metaFields(
       required: true,
       constraints: { acceptedValues: resolution.allowedObjectives.map((item) => item.value) },
     }),
-    field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Ad Set").slice(0, 255), {
+    field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Audience set", 255), {
+      source: "AI_BLUEPRINT",
       required: true,
       constraints: { maxLength: 255 },
       note: "Suggested name for the first Ad Set. Additional Ad Sets are not yet represented in this onboarding draft.",
     }),
-    field("ads[0].name", "Ad name", "AD", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Ad").slice(0, 255), {
+    field("ads[0].name", "Ad name", "AD", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Ad", 255), {
+      source: "AI_BLUEPRINT",
       required: true,
       constraints: { maxLength: 255 },
     }),
-    field("ads[0].creative.name", "Ad Creative name", "CREATIVE", "AI_PROPOSABLE", (blueprint.campaignDefaults.campaignName + " - Creative").slice(0, 100), {
+    field("ads[0].creative.name", "Ad Creative name", "CREATIVE", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Creative", 100), {
+      source: "AI_BLUEPRINT",
       required: true,
       constraints: { maxLength: 100 },
     }),
@@ -2029,6 +2055,7 @@ export function updateProviderDraftField(
 export function applyProviderDraftRecommendations(
   providerDraft: ProviderCampaignDraft,
   defaults: Record<string, ProviderDraftFieldValue>,
+  options: { onlyMissing?: boolean } = {},
 ): ProviderCampaignDraft {
   const legacyBudgetNote = "Estimated from the user-provided monthly budget, split across selected providers and converted to a daily amount using 30.4 days per month. Confirm or edit before saving; the LLM did not set spend.";
   const fields = providerDraft.fields.map((originalItem) => {
@@ -2042,6 +2069,12 @@ export function applyProviderDraftRecommendations(
     if (!Object.prototype.hasOwnProperty.call(defaults, item.path)) return item;
     const defaultValue = defaults[item.path];
     if (defaultValue === undefined) return item;
+    const hasExistingValue = item.value !== null &&
+      item.value !== "" &&
+      (!Array.isArray(item.value) || item.value.length > 0);
+    const existingValueIsInvalid = item.state === "INVALID" ||
+      getConstraintErrors(item.value, item.constraints).length > 0;
+    if (options.onlyMissing && hasExistingValue && !existingValueIsInvalid) return item;
     const conditionWillApply = item.appliesWhen && defaults[item.appliesWhen.fieldPath] === item.appliesWhen.equals;
     if (
       (!item.editable && !conditionWillApply) ||
@@ -2121,11 +2154,12 @@ export function applyProviderDraftLookupOptions(
     );
     const allowed = new Set(options.map((option) => option.value));
     const previousValue = item.value;
-    const previousIsValid = item.source === "USER_INPUT" && (
+    const hasPreviousSelection = item.source === "USER_INPUT" || hasDraftValue(previousValue);
+    const previousIsValid = hasPreviousSelection && (
       previousValue === null ||
       typeof previousValue === "string" && allowed.has(previousValue) ||
       Array.isArray(previousValue) && previousValue.every((value) => allowed.has(value))
-    );
+    ) && (item.source === "USER_INPUT" || !item.requiresConfirmation);
     const defaultValue = lookup.defaultValue !== undefined
       ? lookup.defaultValue
       : lookup.autoSelectSingle !== false && options.length === 1
@@ -2145,8 +2179,8 @@ export function applyProviderDraftLookupOptions(
       state: hasValue ? "RESOLVED" as const : item.required ? "LOOKUP_PENDING" as const : "MISSING" as const,
       blocking: validationMessages.length > 0 || (item.required && !hasValue),
       editable: options.length > 0,
-      requiresConfirmation: previousIsValid ? false : Boolean(lookup.requiresConfirmation && hasValue),
-      source: previousIsValid ? "USER_INPUT" as const : "ACCOUNT_LOOKUP" as const,
+      requiresConfirmation: previousIsValid ? item.requiresConfirmation : Boolean(lookup.requiresConfirmation && hasValue),
+      source: previousIsValid ? item.source : "ACCOUNT_LOOKUP" as const,
       validationMessages: validationMessages.length ? validationMessages : undefined,
       note,
     };

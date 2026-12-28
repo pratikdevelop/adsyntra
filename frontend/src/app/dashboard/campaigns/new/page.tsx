@@ -17041,6 +17041,46 @@ function CampaignBuilder({
                             <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
                               Languages
                             </Typography>
+                            {savedBusinessProfile?.preferredLanguages?.length ? (() => {
+                              const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+                              const matched = savedBusinessProfile.preferredLanguages.flatMap((preferred) => {
+                                const matches = googleLanguageOptions.filter((option) =>
+                                  normalize(getGoogleLookupLabel(option)) === normalize(preferred),
+                                );
+                                return matches.length === 1 ? matches : [];
+                              });
+                              const unique = [...new Map(matched.map((option) => [
+                                getGoogleLookupResourceName(option, "languageConstants") || getGoogleLookupLabel(option),
+                                option,
+                              ])).values()];
+                              return (
+                                <Box sx={{ mb: 1 }}>
+                                  <Typography variant="caption" color="text.secondary" display="block">
+                                    Business Profile preferences: {savedBusinessProfile.preferredLanguages.join(", ")}
+                                  </Typography>
+                                  {unique.length > 0 && (
+                                    <Button size="small" variant="outlined" sx={{ mt: 0.75 }}
+                                      onClick={() => {
+                                        setGoogleLanguageResources((current) => [...new Map(
+                                          [...current, ...unique].map((option) => [
+                                            getGoogleLookupResourceName(option, "languageConstants") || getGoogleLookupLabel(option),
+                                            option,
+                                          ]),
+                                        ).values()]);
+                                        markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.languages");
+                                        clearPreview();
+                                      }}>
+                                      Add {unique.length} matched profile language{unique.length === 1 ? "" : "s"}
+                                    </Button>
+                                  )}
+                                  {unique.length === 0 && !googleLanguageLoading && (
+                                    <Typography variant="caption" color="text.secondary" display="block">
+                                      No exact provider language matches yet. Search and select languages manually.
+                                    </Typography>
+                                  )}
+                                </Box>
+                              );
+                            })() : null}
 
                             <Autocomplete
                               multiple
@@ -17808,6 +17848,38 @@ function CampaignBuilder({
                     <div className="mt-4 space-y-4">
                       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                         <label className={labelClass}>Confirmed Meta locale IDs</label>
+                        {savedBusinessProfile?.preferredLanguages?.length ? (() => {
+                          const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+                          const matched = savedBusinessProfile.preferredLanguages.flatMap((preferred) => {
+                            const matches = metaLocaleOptions.filter((option) =>
+                              normalize(getMetaLookupLabel(option)) === normalize(preferred),
+                            );
+                            return matches.length === 1 ? matches : [];
+                          });
+                          const ids = [...new Set(matched.map(getMetaLookupId).filter((id) => /^\\d+$/.test(id)))];
+                          return (
+                            <Box sx={{ mb: 1 }}>
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                Business Profile preferences: {savedBusinessProfile.preferredLanguages.join(", ")}
+                              </Typography>
+                              {ids.length > 0 && (
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75 }}
+                                  onClick={() => {
+                                    setMetaLocaleResourceIds((current) => appendUniqueValues(current, ids));
+                                    markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.languages");
+                                    clearPreview();
+                                  }}>
+                                  Add {ids.length} matched profile language{ids.length === 1 ? "" : "s"}
+                                </Button>
+                              )}
+                              {ids.length === 0 && (
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  No exact provider locale matches yet. Keep the current selection or review the provider locale options below.
+                                </Typography>
+                              )}
+                            </Box>
+                          );
+                        })() : null}
                         <input
                           value={metaLocaleResourceIds}
                           onChange={(e) => {

@@ -357,6 +357,26 @@ test("accepts structured location, language and audience suggestions without fla
   assert.deepEqual(result.changes.map((change) => change.status), ["READY", "READY", "READY"]);
 });
 
+test("profile personalization may propose preferred languages through the typed patch boundary", () => {
+  const draft = context({
+    currentValues: {
+      "campaign.dailyBudget": 40,
+      "campaign.locations": {
+        source: "CAMPAIGN_INPUT",
+        mode: "ADVERTISER_DEFINED",
+        values: ["US"],
+        recommendationOnly: true,
+      },
+      "campaign.languages": ["en"],
+    },
+  });
+  const result = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.languages", beforeValue: ["en"], afterValue: ["en", "hi"] },
+  ], { taskId: "campaign-template.personalization" }), draft);
+  assert.equal(result.status, "READY");
+  assert.equal(result.changes[0].status, "READY");
+});
+
 test("keyword assistance accepts keyword arrays for Google Search and blocks unsupported providers or types", () => {
   const googleDraft = context();
   const keywordProposal = proposal([

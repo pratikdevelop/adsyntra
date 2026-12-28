@@ -312,7 +312,7 @@ test("customer-facing AI context omits demo provenance while preserving evidence
   assert.doesNotMatch(serialized, /synthetic|customer[- ]simulation|demo fixture|demo data|no provider account|no provider api|simulation/i);
   assert.equal(context.campaignName, "Campaign");
   assert.equal(context.current.period.source.endpoint, "Campaign performance dataset");
-  assert.equal(context.current.period.apiVersion, undefined);
+  assert.equal(context.current.period.source.apiVersion, undefined);
   assert.ok(context.evidenceCatalog.length > 0);
   assert.ok(context.evidenceCatalog.every((item) => !/demo/i.test(item.id)));
   assert.ok(context.evidenceCatalog.every((item) => item.source === "Campaign performance dataset"));

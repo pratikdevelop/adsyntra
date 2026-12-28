@@ -131,23 +131,15 @@ async function fetchGoogleRows(
     let pageToken: string | undefined;
     let pages = 0;
     do {
-      const response = await fetch(
-        "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
-        {
-          method: "POST",
-          headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
-          body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
-          signal: AbortSignal.timeout(30_000),
-        },
-      );
-      const payload = asRecord(await response.json().catch(() => ({})));
-      if (!response.ok) {
-        throw new CampaignInsightsRouteError(
-          stringValue(asRecord(payload.error).message) ?? "Google Ads reporting request failed.",
-          response.status >= 400 && response.status < 500 ? response.status : 502,
-          payload,
-        );
-      }
+      const payload = asRecord(await requestGoogleAdsJson<unknown>({
+        url: "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+        accessToken: context.accessToken,
+        loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
+        method: "POST",
+        validateOnly: true,
+        body: { query, ...(pageToken ? { pageToken } : {}) },
+        timeoutMs: 30_000,
+      }));
       if (Array.isArray(payload.results)) rows.push(...payload.results.map(asRecord));
       pageToken = stringValue(payload.nextPageToken) ?? undefined;
       pages += 1;
@@ -221,23 +213,15 @@ async function fetchGoogleRows(
       "WHERE campaign.id = " + campaignId + " AND campaign.status != 'REMOVED'",
       "LIMIT 1",
     ].join(" ");
-    const response = await fetch(
-      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
-        body: JSON.stringify({ query: metadataQuery }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
-    const payload = asRecord(await response.json().catch(() => ({})));
-    if (!response.ok) {
-      throw new CampaignInsightsRouteError(
-        stringValue(asRecord(payload.error).message) ?? "Google Ads campaign identity could not be verified.",
-        response.status >= 400 && response.status < 500 ? response.status : 502,
-        payload,
-      );
-    }
+    const payload = asRecord(await requestGoogleAdsJson<unknown>({
+      url: "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+      accessToken: context.accessToken,
+      loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
+      method: "POST",
+      validateOnly: true,
+      body: { query: metadataQuery },
+      timeoutMs: 30_000,
+    }));
     const row = Array.isArray(payload.results) ? asRecord(payload.results[0]) : {};
     campaign = asRecord(row.campaign);
     currency ??= stringValue(asRecord(row.customer).currencyCode);

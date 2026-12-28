@@ -192,7 +192,7 @@ function validateEventKinds(input: AiDecisionEventInput, changes: AiDecisionFiel
   if (input.eventType.startsWith("SUGGESTION_") && !input.suggestionId?.trim()) {
     throw new AiDecisionEventValidationError("Suggestion events require a suggestion ID.");
   }
-  if (input.eventType.startsWith("FUNNEL_") && !input.stepId?.trim()) {
+  if (input.eventType.startsWith("FUNNEL_STEP_") && !input.stepId?.trim()) {
     throw new AiDecisionEventValidationError("Funnel events require a step ID.");
   }
   if (

@@ -135,6 +135,7 @@ test("Meta conversion aliases are canonicalized instead of double-counted", () =
         { action_type: "purchase", value: "3" },
         { action_type: "omni_purchase", value: "3" },
         { action_type: "offsite_conversion.fb_pixel_purchase", value: "3" },
+        { action_type: "offsite_conversion.fb_pixel_add_to_cart", value: "12" },
       ],
       action_values: [
         { action_type: "purchase", value: "300" },

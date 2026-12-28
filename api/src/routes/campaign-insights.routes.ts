@@ -4,7 +4,7 @@ import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { requestGoogleAdsJson } from "../services/google-ads-api-request.service.js";
-import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
+import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "../campaign-insights/campaign-insights.metrics.js";
 import { metaAttributionRowsMatchSetting, resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
@@ -15,7 +15,6 @@ import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries
 import { buildGoogleCampaignConversionActionQuery, buildGoogleCampaignConversionGoalsQuery, buildGoogleCampaignGoalConfigurationQuery, buildGoogleConversionActionMetadataQuery, buildGoogleConversionTrackingSettingQuery, createGoogleAttributionContextUnavailable, googleConversionActionCustomerIdsFromRows, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
-import { consumeDailyAiQuota } from "../utils/ai-usage-limits.js";
 import {
   buildGoogleCampaignBudgetGuidance,
   buildGoogleCampaignBudgetLookupQuery,
@@ -81,20 +80,6 @@ function previousRange(range: DateRange): DateRange {
   previousStart.setUTCDate(previousStart.getUTCDate() - (days - 1));
   return { since: previousStart.toISOString().slice(0, 10), until: previousEnd.toISOString().slice(0, 10) };
 }
-async function enforceCampaignInsightAiQuota(userId: string): Promise<void> {
-  const quota = await consumeDailyAiQuota(userId, {
-    scope: "campaign-insights-narrative",
-    envVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
-    defaultLimit: 30,
-  });
-  if (!quota.allowed) {
-    throw new CampaignInsightsRouteError(
-      "You have reached today's AI campaign-insights limit. Your report is unchanged; try again tomorrow.",
-      429,
-    );
-  }
-}
-
 function requireUser(req: Request, res: Response): string | null {
   const auth = getAuth(req);
   if (!auth.isAuthenticated || !auth.userId) {
@@ -1284,7 +1269,6 @@ router.post("/demo/analyze", async (req: Request, res: Response) => {
         "Synthetic customer-simulation inputs only; no provider account or API was queried.",
       ])],
     };
-    if (hasCampaignInsightAiEvidence(analysis)) await enforceCampaignInsightAiQuota(userId);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,

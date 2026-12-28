@@ -13102,7 +13102,7 @@ function CampaignBuilder({
           .map((option) => getGoogleLookupResourceName(option, "languageConstants"))
           .filter(Boolean);
       }
-      return [...new Set(metaLocaleResourceIds.split(/[\\s,;]+/).map((id) => id.trim()).filter((id) => /^\\d+$/.test(id)))];
+      return [...new Set(metaLocaleResourceIds.split(/[\s,;]+/).map((id) => id.trim()).filter((id) => /^\d+$/.test(id)))];
     }
     if (fieldPath === "campaign.messaging.primaryText") return provider === "metaAds" ? metaPrimaryText : null;
     if (fieldPath === "campaign.messaging.headline") {
@@ -13326,7 +13326,7 @@ function CampaignBuilder({
         setGoogleLanguageResources(selectedOptions as GoogleAdsLookupOption[]);
         return true;
       }
-      if (!value.every((id) => /^\\d+$/.test(id))) return false;
+      if (!value.every((id) => /^\d+$/.test(id))) return false;
       setMetaLocaleResourceIds(value.join(", "));
       return true;
     }
@@ -13431,7 +13431,7 @@ function CampaignBuilder({
     void recordBuilderEvent({
       eventType: "SUGGESTION_DISMISSED",
       source: "AI",
-      taskId: "ai-creative.copy",
+      taskId: pendingBuilderPatch.proposal.taskId,
       suggestionId: pendingBuilderPatch.copyKey,
       fieldPath: pendingBuilderPatch.fieldPath,
       decision: "DISMISSED",
@@ -19944,7 +19944,7 @@ function CampaignBuilder({
                 )}
                 sx={{ borderRadius: 2, alignItems: "center" }}
               >
-                Reviewed AI copy is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
+                Reviewed AI suggestion is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
               </Alert>
             )}
 
@@ -19954,7 +19954,7 @@ function CampaignBuilder({
               fullWidth
               maxWidth="sm"
             >
-              <DialogTitle>Review AI copy change</DialogTitle>
+              <DialogTitle>Review AI campaign change</DialogTitle>
               <DialogContent dividers>
                 {pendingBuilderPatch && (
                   <Stack spacing={1.5}>

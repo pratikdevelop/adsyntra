@@ -224,3 +224,26 @@ test("keeps rankings visible but withholds recommendations for partial provider 
   assert.equal(result.recommendations.length, 0);
   assert.match(result.limitations.join(" "), /partial/);
 });
+
+test("defaults to withholding hierarchy efficiency metrics until attribution comparability is verified", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [
+      { adGroup: { id: "group-default", name: "Default guard group" }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+
+  assert.equal(result.rankingMetric, "conversions");
+  assert.equal(result.adSets[0]?.metrics.cpa, null);
+  assert.equal(result.adSets[0]?.metrics.roas, null);
+  assert.equal(result.recommendations.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
+});

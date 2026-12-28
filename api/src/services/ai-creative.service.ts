@@ -1606,11 +1606,37 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     requestId: modelContext.requestId,
                 },
                 validate: (content) => {
+                    let parsed: Record<string, unknown>;
                     try {
-                        return { valid: true, value: parseGroqJson(content) as Record<string, unknown> };
+                        parsed = parseGroqJson(content);
                     } catch {
                         return { valid: false, reason: "The creative response was not valid JSON." };
                     }
+
+                    if (target?.platform === "metaAds") {
+                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                            return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                        }
+                    }
+
+                    const normalized = normalizeGeneratedCopy(parsed, Boolean(target));
+                    if (target?.platform === "googleAds") {
+                        if (normalized.headlines.length < 3 || normalized.descriptions.length < 2) {
+                            return { valid: false, reason: "Google creative copy requires at least three headlines and two descriptions." };
+                        }
+                        if (target.adFormat !== "RESPONSIVE_SEARCH" && normalized.longHeadlines.length < 1) {
+                            return { valid: false, reason: "This Google ad format requires at least one long headline." };
+                        }
+                    }
+                    if (target?.platform === "metaAds" && (
+                        normalized.primaryTexts.length < 1
+                        || normalized.headlines.length < 1
+                        || normalized.descriptions.length < 1
+                    )) {
+                        return { valid: false, reason: "Meta creative copy requires primary text, a headline and a description." };
+                    }
+                    return { valid: true, value: parsed };
                 },
             });
             completion = taskResult.completion;

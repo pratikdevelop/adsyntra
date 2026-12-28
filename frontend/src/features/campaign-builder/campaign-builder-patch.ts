@@ -298,7 +298,18 @@ function validPrimitiveForField(
   value: CampaignPatchValue,
 ): boolean {
   if (!isJsonValue(value)) return false;
-  if (value === null) return true;
+  if (value === null) {
+    return [
+      "campaign.websiteUrl",
+      "campaign.description",
+      "campaign.locations",
+      "campaign.languages",
+      "campaign.targetAudience",
+      "campaign.keywords",
+      "campaign.startDate",
+      "campaign.endDate",
+    ].includes(fieldPath);
+  }
   if (["campaign.locations", "campaign.languages", "campaign.targetAudience", "campaign.keywords"].includes(fieldPath)) {
     // Keep legacy free-text audience values readable while validating all structured targeting values.
     if (fieldPath === "campaign.targetAudience" && typeof value === "string") return value.trim().length > 0 && value.length <= 2_000;

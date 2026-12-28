@@ -387,6 +387,7 @@ export function buildCampaignInsightDemoAnalysis(
 
   const segments = buildCampaignInsightSegmentAnalysis({
     provider: input.provider,
+    objective: current.objective,
     campaignMetrics: current.metrics,
     currentSources: buildSegmentSources(input.provider, current.metrics, false),
     previousSources: buildSegmentSources(input.provider, previous.metrics, true),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
 
-test("Google normalizes cost micros and derives campaign cost metrics", () => {
+test("Google normalizes micros and derives CPC, CPM, CTR, CPA and ROAS without inventing unsupported metrics", () => {
   const metrics = buildCampaignInsightMetrics([
     { metrics: { costMicros: "2500000", impressions: "10000", clicks: "250", conversions: "10", conversionsValue: "12500" } },
     { metrics: { costMicros: "500000", impressions: "2000", clicks: "50", conversions: "2", conversionsValue: "2500" } },

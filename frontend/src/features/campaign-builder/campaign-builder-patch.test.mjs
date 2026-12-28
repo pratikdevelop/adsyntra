@@ -422,7 +422,7 @@ test("validates website URLs and rejects zero or negative budgets", () => {
   ]), draft);
   assert.equal(invalidUrl.status, "BLOCKED");
 
-  for (const amount of [0, -1]) {
+  for (const amount of [0, -1, null]) {
     const invalidBudget = previewCampaignBuilderPatch(proposal([
       { fieldPath: "campaign.dailyBudget", beforeValue: 40, afterValue: amount },
     ]), draft);

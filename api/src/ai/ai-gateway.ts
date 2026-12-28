@@ -9,7 +9,12 @@ import {
   type AiModelTransport,
 } from "./ai-model.adapter.js";
 import { getAiTaskDefinition, type AiTaskId } from "./ai-task-registry.js";
-import { assertAiTaskInputCompliant, AiInputPolicyViolation } from "./ai-data-governance.js";
+import {
+  assertAiTaskInputCompliant,
+  assertAiTaskOutputCompliant,
+  AiInputPolicyViolation,
+  AiOutputPolicyViolation,
+} from "./ai-data-governance.js";
 import {
   checkDailyAiQuota,
   consumeDailyAiQuota,
@@ -777,6 +782,33 @@ export async function executeAiTask<T = unknown>(
       lastCompletion = await generateChatCompletion(request, input.transport);
       addUsage(lastCompletion.usage);
       breaker.recordSuccess();
+      try {
+        assertAiTaskOutputCompliant(input.taskId, lastCompletion.content);
+      } catch (error) {
+        if (!(error instanceof AiOutputPolicyViolation)) throw error;
+        logTaskOutcome({
+          taskId: input.taskId,
+          promptId: definition.promptId,
+          promptVersion,
+          inputSchemaId: definition.inputSchemaId,
+          outputSchemaId: definition.outputSchemaId,
+          userIdHash,
+          requestId,
+          model: lastCompletion.model,
+          startedAt,
+          attempts,
+          cacheHit: false,
+          outcome: "output_policy_blocked",
+          completion: lastCompletion,
+          usage: aggregateUsage(),
+          errorCode: "OUTPUT_POLICY_BLOCKED",
+        });
+        throw new AiModelError(
+          "INVALID_JSON",
+          error.message,
+          { usage: aggregateUsage(), providerStatus: 200, cause: error },
+        );
+      }
       const validation = validator(lastCompletion.content);
       if (validation.valid) {
         if (cacheKey) {

@@ -213,6 +213,7 @@ function selectRankingMetric(
 
 function buildLevelRows(
   provider: CampaignInsightProvider,
+  objective: string | null,
   level: EntityLevel,
   currentRows: JsonRecord[],
   previousRows: JsonRecord[],
@@ -228,10 +229,10 @@ function buildLevelRows(
     const currentGroup = currentGroups.get(id);
     const previousGroup = previousGroups.get(id);
     const currentMetricsRaw = currentGroup
-      ? buildCampaignInsightMetrics(currentGroup.rows, provider, provider === "metaAds" ? currentGroup.rows[0] ?? null : null)
+      ? buildCampaignInsightMetrics(currentGroup.rows, provider, provider === "metaAds" ? currentGroup.rows[0] ?? null : null, objective)
       : emptyMetrics(provider);
     const previousMetricsRaw = previousGroup
-      ? buildCampaignInsightMetrics(previousGroup.rows, provider, provider === "metaAds" ? previousGroup.rows[0] ?? null : null)
+      ? buildCampaignInsightMetrics(previousGroup.rows, provider, provider === "metaAds" ? previousGroup.rows[0] ?? null : null, objective)
       : emptyMetrics(provider);
     const currentMetrics = conversionMetricsComparable
       ? currentMetricsRaw
@@ -449,9 +450,9 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
     ? input.campaignMetrics
     : withholdConversionEfficiency(input.campaignMetrics);
   const rankingMetric = selectRankingMetric(input.provider, input.objective, campaignMetrics);
-  const adSets = buildLevelRows(input.provider, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric, conversionMetricsComparable);
-  const ads = buildLevelRows(input.provider, "ad", input.currentAdRows, input.previousAdRows, rankingMetric, conversionMetricsComparable);
-  const assetGroups = buildLevelRows(input.provider, "assetGroup", input.currentAssetGroupRows ?? [], input.previousAssetGroupRows ?? [], rankingMetric, conversionMetricsComparable);
+  const adSets = buildLevelRows(input.provider, input.objective, "adSet", input.currentAdSetRows, input.previousAdSetRows, rankingMetric, conversionMetricsComparable);
+  const ads = buildLevelRows(input.provider, input.objective, "ad", input.currentAdRows, input.previousAdRows, rankingMetric, conversionMetricsComparable);
+  const assetGroups = buildLevelRows(input.provider, input.objective, "assetGroup", input.currentAssetGroupRows ?? [], input.previousAssetGroupRows ?? [], rankingMetric, conversionMetricsComparable);
   const limitations = [...(input.limitations ?? [])];
 
   if (input.currentPartial || input.previousPartial) {

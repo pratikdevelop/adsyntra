@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveMetaAttributionSetting } from "./campaign-insights.attribution.js";
+import { metaAttributionRowsMatchSetting, resolveMetaAttributionSetting } from "./campaign-insights.attribution.js";
 
 test("resolves a single concrete Meta attribution setting", () => {
   assert.deepEqual(
@@ -35,4 +35,23 @@ test("does not infer attribution when a row omits its setting or rows disagree",
     { attribution_setting: "7d_click" },
     { attribution_setting: "1d_click" },
   ]).status, "inconsistent");
+});
+
+
+test("detail rows must match the expected Meta attribution setting", () => {
+  assert.equal(
+    metaAttributionRowsMatchSetting([
+      { attribution_setting: "7d_click,1d_view" },
+      { attribution_setting: "7d_click,1d_view" },
+    ], "7d_click,1d_view"),
+    true,
+  );
+  assert.equal(
+    metaAttributionRowsMatchSetting([{ attribution_setting: "1d_click" }], "7d_click"),
+    false,
+  );
+  assert.equal(metaAttributionRowsMatchSetting([{ spend: "50" }], "7d_click"), false);
+  assert.equal(metaAttributionRowsMatchSetting([{ attribution_setting: "mixed" }], "7d_click"), false);
+  assert.equal(metaAttributionRowsMatchSetting([], "7d_click"), true);
+  assert.equal(metaAttributionRowsMatchSetting([{ attribution_setting: "7d_click" }], null), false);
 });

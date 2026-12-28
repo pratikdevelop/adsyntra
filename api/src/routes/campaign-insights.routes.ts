@@ -3,6 +3,7 @@ import { getAuth } from "@clerk/express";
 import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
+import { requestGoogleAdsJson } from "../services/google-ads-api-request.service.js";
 import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "../campaign-insights/campaign-insights.metrics.js";
 import { metaAttributionRowsMatchSetting, resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
@@ -558,19 +559,15 @@ async function fetchGoogleInsightQuery(
   let pageToken: string | undefined;
   let pages = 0;
   do {
-    const response = await fetch(
-      "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + customerId + "/googleAds:search",
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
-        body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
-    const payload = asRecord(await response.json().catch(() => ({})));
-    if (!response.ok || payload.error) {
-      throw new Error(stringValue(asRecord(payload.error).message) ?? "Google Ads segment report request failed.");
-    }
+    const payload = asRecord(await requestGoogleAdsJson<unknown>({
+      url: "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + customerId + "/googleAds:search",
+      accessToken: context.accessToken,
+      loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
+      method: "POST",
+      validateOnly: true,
+      body: { query, ...(pageToken ? { pageToken } : {}) },
+      timeoutMs: 30_000,
+    }));
     if (Array.isArray(payload.results)) rows.push(...payload.results.map(asRecord));
     pageToken = stringValue(payload.nextPageToken) ?? undefined;
     pages += 1;

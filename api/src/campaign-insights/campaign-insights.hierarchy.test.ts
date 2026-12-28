@@ -29,6 +29,7 @@ test("ranks the best Meta ad and ad set by ROAS when conversion value is availab
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.equal(result.rankingMetric, "roas");
   assert.equal(result.bestAdSet?.id, "set-1");
@@ -53,6 +54,7 @@ test("creates evidence-based creative and efficiency recommendations for weak en
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
     scope: {
       accountId: "1234567890",
       campaignId: "campaign-1",
@@ -105,6 +107,7 @@ test("flags high CPC and low ROAS against campaign averages", () => {
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.ok(result.recommendations.some((item) => item.title === "Cost per click is above the campaign average"));
   assert.ok(result.recommendations.some((item) => item.title === "Return on ad spend is below the campaign average"));
@@ -125,6 +128,7 @@ test("flags a potential scaling candidate only when entity ROAS and conversion v
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.ok(result.recommendations.some((item) => item.title === "Potential scaling candidate"));
   assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
@@ -165,6 +169,7 @@ test("ranks Google Performance Max asset groups separately", () => {
     previousAssetGroupRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.equal(result.bestAssetGroup?.id, "asset-group-1");
   assert.equal(result.assetGroups.length, 2);

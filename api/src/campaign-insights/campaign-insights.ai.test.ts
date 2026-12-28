@@ -168,6 +168,30 @@ test("AI narrative validator rejects invented, missing, duplicate or unbounded f
 
 
 
+
+test("AI narrative accepts uncertainty notes above the former strict 100-character cap", () => {
+  const finding = analysis.findings[0]!;
+  const uncertainty = "The observed change may also reflect seasonality, attribution differences, or another factor not available in this report.";
+  assert.ok(uncertainty.length > 100);
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "CTR declined in the selected reporting period.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: "The measured CTR is lower than the comparison period.",
+      uncertainty,
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected period shows a measured CTR decline.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+  assert.ok(result);
+  assert.equal(result.explanations[0]?.uncertainty, uncertainty);
+});
+
 test("compact AI narrative keeps every required response section valid", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -894,6 +895,10 @@ export default function OnboardingAiCampaignPage() {
             This is a preview. No campaign has been created or activated here.
           </p>
         </header>
+
+        <div className="mb-6">
+          <AiProcessingDisclosure compact />
+        </div>
 
         {pageError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{pageError}</div>}
 

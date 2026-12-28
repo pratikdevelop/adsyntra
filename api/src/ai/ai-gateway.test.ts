@@ -90,6 +90,26 @@ test("governance policy blocks prohibited request fields before consuming quota 
   assert.equal(aiTaskUsageLedger.snapshot("governance-user", "campaign-template.ranking")[0]?.lastOutcome, "input_policy_blocked");
 });
 
+test("governance policy checks system instructions as well as user payloads", async () => {
+  let calls = 0;
+  await assert.rejects(
+    executeAiTask({
+      ...rankingRequest("governance-system-user", "blocked-system"),
+      request: {
+        ...rankingRequest("governance-system-user").request,
+        system: "Use this provider key gsk_abcdefghijklmnopqrstuvwxyz123456",
+      },
+      transport: async () => {
+        calls += 1;
+        return completion(JSON.stringify({ ranked: [] }));
+      },
+    }),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 400,
+  );
+  assert.equal(calls, 0);
+  assert.equal(aiTaskUsageLedger.snapshot("governance-system-user", "campaign-template.ranking")[0]?.lastOutcome, "input_policy_blocked");
+});
+
 test("registered task limits reject oversized model requests before quota or provider use", async () => {
   const usageStore = new InMemoryAiUsageStore();
   let calls = 0;

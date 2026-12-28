@@ -1,3 +1,5 @@
+import type { GoogleCampaignAttributionContext } from "./campaign-insights.google-attribution.js";
+
 export type CampaignInsightProvider = "googleAds" | "metaAds";
 export type CampaignInsightMetricName =
   | "spend"
@@ -63,6 +65,8 @@ export interface CampaignInsightSnapshot {
   /** Daily provider values; missing provider days stay null rather than becoming zero. */
   trend?: CampaignInsightTrendPoint[];
   period: CampaignInsightPeriod;
+  /** Current conversion-action settings and evidence collected for Google Ads attribution. */
+  attributionContext?: GoogleCampaignAttributionContext;
   /** True when the provider response was truncated, delayed, or incomplete. */
   partial: boolean;
   limitations: string[];

@@ -13234,6 +13234,19 @@ function CampaignBuilder({
     setPendingBuilderPatch(null);
   };
 
+  const rejectPendingCapabilityCopyPatch = () => {
+    if (!pendingBuilderPatch) return;
+    void recordBuilderEvent({
+      eventType: "SUGGESTION_REJECTED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: pendingBuilderPatch.copyKey,
+      fieldPath: pendingBuilderPatch.fieldPath,
+      decision: "REJECTED",
+    });
+    setPendingBuilderPatch(null);
+  };
+
   const undoCapabilityCopyPatch = async () => {
     if (!appliedBuilderPatch) return;
     const { receipt, fieldPath, provider, campaignType, accountId, copyKey } = appliedBuilderPatch;
@@ -19565,7 +19578,7 @@ function CampaignBuilder({
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. “Copy to shared editor” is a convenience for the legacy provider-level fields; the per-ad copy below is also carried in the template draft request. Nothing is published automatically.
+                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Review the before/after values before applying supported copy to the shared campaign fields; unsupported fields remain available as template-ad copy only. Nothing is published automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (
@@ -19693,7 +19706,7 @@ function CampaignBuilder({
                 )}
               </DialogContent>
               <DialogActions>
-                <Button onClick={dismissPendingCapabilityCopyPatch}>Cancel</Button>
+                <Button onClick={rejectPendingCapabilityCopyPatch}>Reject suggestion</Button>
                 <Button
                   variant="contained"
                   onClick={() => void commitCapabilityCopyPatch()}

@@ -208,3 +208,22 @@ test("marks truncated action and metadata reports unresolved", () => {
   assert.equal(actionPartial.status, "unresolved");
   assert.equal(metadataPartial.status, "unresolved");
 });
+
+test("accepts a conversion action owned by the configured manager conversion customer", () => {
+  const managerCustomerId = "9998887777";
+  const result = resolveAttribution({
+    actionRows: [conversionRow("123", 4, 400, managerCustomerId)],
+    metadataRows: [actionRow({ id: "123", customerId: managerCustomerId })],
+    conversionCustomerId: managerCustomerId,
+    conversionTrackingStatus: "CONVERSION_TRACKING_MANAGED_BY_ANOTHER_MANAGER",
+  });
+  assert.equal(result.status, "current_configuration_resolved");
+  assert.equal(result.conversionCustomerId, managerCustomerId);
+});
+
+test("rejects conversion-action metadata returned from a different customer", () => {
+  const result = resolveAttribution({
+    metadataRows: [actionRow({ id: "123", customerId: "9998887777" })],
+  });
+  assert.equal(result.status, "unresolved");
+});

@@ -294,7 +294,7 @@ async function groqTransport(request: AiModelTransportRequest): Promise<unknown>
       ...(request.reasoning?.include !== undefined ? { include_reasoning: request.reasoning.include } : {}),
     };
     return axios.post(
-      `${GROQ_BASE_URL.replace(/\\/+$/, "")}/chat/completions`,
+      `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
       body,
       {
         headers: {

@@ -1607,7 +1607,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     responseFormat: { type: "json_object" },
                     reasoning: { effort: "low", include: false },
                     feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
-                    userId: modelContext.userId,
+                    userId: modelUserId,
                     requestId: modelRequestId,
                 },
                 validate: (content) => {

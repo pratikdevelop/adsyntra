@@ -29,6 +29,8 @@ export interface GoogleConversionActionAttribution {
 export interface GoogleCampaignAttributionContext {
   status: GoogleAttributionContextStatus;
   actionCount: number;
+  conversionCustomerId: string | null;
+  conversionTrackingStatus: string | null;
   actions: GoogleConversionActionAttribution[];
   currentSettingsFingerprint: string | null;
   /** Google Ads does not expose historical conversion-action/goal settings for these reporting periods. */
@@ -199,10 +201,14 @@ function settingsFingerprint(actions: GoogleConversionActionAttribution[]): stri
 
 export function createGoogleAttributionContextUnavailable(
   reason: string,
+  conversionCustomerId: string | null = null,
+  conversionTrackingStatus: string | null = null,
 ): GoogleCampaignAttributionContext {
   return {
     status: "unavailable",
     actionCount: 0,
+    conversionCustomerId,
+    conversionTrackingStatus,
     actions: [],
     currentSettingsFingerprint: null,
     historicalSettingsVerified: false,
@@ -218,6 +224,8 @@ export function resolveGoogleCampaignAttributionContext(input: {
   metadataRows: JsonRecord[];
   expectedConversions: number | null;
   expectedConversionValue: number | null;
+  conversionCustomerId: string | null;
+  conversionTrackingStatus: string | null;
   actionRowsPartial?: boolean;
   metadataRowsPartial?: boolean;
 }): GoogleCampaignAttributionContext {
@@ -226,6 +234,8 @@ export function resolveGoogleCampaignAttributionContext(input: {
     metadataRows,
     expectedConversions,
     expectedConversionValue,
+    conversionCustomerId,
+    conversionTrackingStatus,
     actionRowsPartial = false,
     metadataRowsPartial = false,
   } = input;
@@ -233,6 +243,8 @@ export function resolveGoogleCampaignAttributionContext(input: {
   const unavailable = (reason: string): GoogleCampaignAttributionContext => ({
     status: "unresolved",
     actionCount: 0,
+    conversionCustomerId,
+    conversionTrackingStatus,
     actions: [],
     currentSettingsFingerprint: null,
     historicalSettingsVerified: false,
@@ -242,6 +254,12 @@ export function resolveGoogleCampaignAttributionContext(input: {
     ],
   });
 
+  if (
+    !conversionCustomerId
+    || !["CONVERSION_TRACKING_MANAGED_BY_ANOTHER_MANAGER", "CONVERSION_TRACKING_MANAGED_BY_SELF", "CONVERSION_TRACKING_MANAGED_BY_THIS_MANAGER"].includes(conversionTrackingStatus ?? "")
+  ) {
+    return unavailable("Google Ads did not confirm an active conversion-tracking customer for this account.");
+  }
   if (
     expectedConversions === null
     || expectedConversionValue === null
@@ -256,7 +274,14 @@ export function resolveGoogleCampaignAttributionContext(input: {
 
   const totalsByAction = new Map<string, { conversions: number; conversionValue: number }>();
   for (const row of actionRows) {
-    const id = actionIdFromResourceName(asRecord(row.segments).conversionAction);
+    const actionResourceName = asRecord(row.segments).conversionAction;
+    const id = actionIdFromResourceName(actionResourceName);
+    const actionCustomerId = typeof actionResourceName === "string"
+      ? actionResourceName.match(/^customers\\/(\\d+)\\/conversionActions\\/\\d+$/)?.[1] ?? null
+      : null;
+    if (actionCustomerId !== conversionCustomerId) {
+      return unavailable("A contributing conversion action belongs to a different conversion customer than the account's configured conversion-tracking customer.");
+    }
     const metrics = asRecord(row.metrics);
     const conversions = nonNegativeNumber(metrics.conversions);
     const conversionValue = nonNegativeNumber(metrics.conversionsValue);
@@ -274,6 +299,8 @@ export function resolveGoogleCampaignAttributionContext(input: {
       return {
         status: "no_conversion_activity",
         actionCount: 0,
+        conversionCustomerId,
+        conversionTrackingStatus,
         actions: [],
         currentSettingsFingerprint: JSON.stringify([]),
         historicalSettingsVerified: false,
@@ -337,6 +364,8 @@ export function resolveGoogleCampaignAttributionContext(input: {
   return {
     status: "current_configuration_resolved",
     actionCount: sortedActions.length,
+    conversionCustomerId,
+    conversionTrackingStatus,
     actions: sortedActions,
     currentSettingsFingerprint: settingsFingerprint(sortedActions),
     historicalSettingsVerified: false,
@@ -352,5 +381,15 @@ export function resolveGoogleCampaignAttributionContext(input: {
 export function googleConversionActionIdsFromRows(rows: JsonRecord[]): string[] {
   return [...new Set(rows
     .map((row) => actionIdFromResourceName(asRecord(row.segments).conversionAction))
+    .filter((id): id is string => id !== null))];
+}
+
+export function googleConversionActionCustomerIdsFromRows(rows: JsonRecord[]): string[] {
+  return [...new Set(rows
+    .map((row) => {
+      const resourceName = asRecord(row.segments).conversionAction;
+      if (typeof resourceName !== "string") return null;
+      return resourceName.match(/^customers\\/(\\d+)\\/conversionActions\\/\\d+$/)?.[1] ?? null;
+    })
     .filter((id): id is string => id !== null))];
 }

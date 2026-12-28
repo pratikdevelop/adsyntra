@@ -79,8 +79,23 @@ function isCallConversionAction(type: string | null): boolean {
   return type === "AD_CALL" || type === "WEBSITE_CALL";
 }
 
+function customerIdFromActionResource(value: unknown): string | null {
+  if (!actionIdFromResourceName(value) || typeof value !== "string") return null;
+  return value.split("/")[1] ?? null;
+}
+
 function isKnownAttributionModel(value: string | null): boolean {
   return Boolean(value && !["UNKNOWN", "UNSPECIFIED"].includes(value.toUpperCase()));
+}
+
+/** Resolves the account that owns conversion actions, including cross-account tracking. */
+export function buildGoogleConversionTrackingSettingQuery(): string {
+  return [
+    "SELECT customer.conversion_tracking_setting.google_ads_conversion_customer,",
+    "customer.conversion_tracking_setting.conversion_tracking_status,",
+    "customer.conversion_tracking_setting.cross_account_conversion_tracking_id",
+    "FROM customer",
+  ].join(" ");
 }
 
 /** GAQL query for the conversion actions which actually contributed to Conversions in one period. */
@@ -276,9 +291,7 @@ export function resolveGoogleCampaignAttributionContext(input: {
   for (const row of actionRows) {
     const actionResourceName = asRecord(row.segments).conversionAction;
     const id = actionIdFromResourceName(actionResourceName);
-    const actionCustomerId = typeof actionResourceName === "string"
-      ? actionResourceName.match(/^customers\\/(\\d+)\\/conversionActions\\/\\d+$/)?.[1] ?? null
-      : null;
+    const actionCustomerId = customerIdFromActionResource(actionResourceName);
     if (actionCustomerId !== conversionCustomerId) {
       return unavailable("A contributing conversion action belongs to a different conversion customer than the account's configured conversion-tracking customer.");
     }
@@ -342,7 +355,7 @@ export function resolveGoogleCampaignAttributionContext(input: {
       || !isKnownAttributionModel(action.attributionModel)
       || action.clickThroughLookbackDays === null
       || !action.countingType
-      || !action.primaryForGoal && action.primaryForGoal !== false
+      || action.primaryForGoal === null
     ) {
       return unavailable("A contributing conversion action has a missing or unknown attribution model, click-through lookback window, counting type, or primary-goal setting.");
     }
@@ -386,10 +399,6 @@ export function googleConversionActionIdsFromRows(rows: JsonRecord[]): string[] 
 
 export function googleConversionActionCustomerIdsFromRows(rows: JsonRecord[]): string[] {
   return [...new Set(rows
-    .map((row) => {
-      const resourceName = asRecord(row.segments).conversionAction;
-      if (typeof resourceName !== "string") return null;
-      return resourceName.match(/^customers\\/(\\d+)\\/conversionActions\\/\\d+$/)?.[1] ?? null;
-    })
+    .map((row) => customerIdFromActionResource(asRecord(row.segments).conversionAction))
     .filter((id): id is string => id !== null))];
 }

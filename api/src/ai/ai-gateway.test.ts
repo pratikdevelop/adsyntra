@@ -91,6 +91,26 @@ test("governance policy blocks prohibited request fields before consuming quota 
   assert.equal(aiTaskUsageLedger.snapshot("governance-user", "campaign-template.ranking")[0]?.lastOutcome, "input_policy_blocked");
 });
 
+test("gateway discards model output containing prohibited secret fields without repair or cache", async () => {
+  let calls = 0;
+  await assert.rejects(
+    executeAiTask({
+      ...rankingRequest("output-policy-user", "unsafe-output"),
+      cache: { key: "unsafe-output" },
+      transport: async () => {
+        calls += 1;
+        return completion(JSON.stringify({
+          ranked: [],
+          apiKey: "not-a-real-key",
+        }));
+      },
+    }),
+    (error: unknown) => error instanceof AiModelError && error.code === "INVALID_JSON",
+  );
+  assert.equal(calls, 1);
+  assert.equal(aiTaskUsageLedger.snapshot("output-policy-user", "campaign-template.ranking")[0]?.lastOutcome, "output_policy_blocked");
+});
+
 test("governance policy checks system instructions as well as user payloads", async () => {
   let calls = 0;
   await assert.rejects(

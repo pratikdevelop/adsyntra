@@ -289,15 +289,17 @@ test("gateway burst rejection does not consume another daily quota unit", async 
     transport,
   });
 
-  await run("first");
+  for (let index = 0; index < 20; index += 1) {
+    await run("attempt-" + index);
+  }
   await assert.rejects(
-    run("second"),
+    run("attempt-21"),
     (error: unknown) => error instanceof AiModelError && error.statusCode === 429,
   );
   const usage = await checkAiTaskQuota("campaign-template.ranking", "burst-gateway-user", { usageStore, now });
-  assert.equal(calls, 1);
-  assert.equal(usage.global.used, 1);
-  assert.equal(usage.task.used, 1);
+  assert.equal(calls, 20);
+  assert.equal(usage.global.used, 20);
+  assert.equal(usage.task.used, 20);
 });
 
 test("an open provider circuit breaker rejects before charging another quota unit", async () => {

@@ -1466,8 +1466,13 @@ async function generateCopyVariation(
     index: number,
     target?: CreativeGenerationTarget,
     dynamicInstructions?: string,
-    modelContext: { userId: string; requestId: string },
+    modelContext?: { userId: string; requestId: string },
 ): Promise<GeneratedCopy> {
+    const modelUserId = modelContext?.userId.trim();
+    if (!modelUserId) {
+        throw new AiModelError("PROVIDER_ERROR", "Authenticated user ID is required for AI creative generation.", { statusCode: 401 });
+    }
+    const modelRequestId = modelContext?.requestId;
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
         "Generate original, truthful and platform-appropriate advertising copy.",
@@ -1592,7 +1597,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
         try {
             const taskResult = await executeAiTask({
                 taskId: "ai-creative.copy",
-                userId: modelContext.userId,
+                userId: modelUserId,
                 request: {
                     system: systemPrompt,
                     user: userPrompt,
@@ -1603,7 +1608,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     reasoning: { effort: "low", include: false },
                     feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
                     userId: modelContext.userId,
-                    requestId: modelContext.requestId,
+                    requestId: modelRequestId,
                 },
                 validate: (content) => {
                     let parsed: Record<string, unknown>;

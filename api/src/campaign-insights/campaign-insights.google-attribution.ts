@@ -348,3 +348,9 @@ export function resolveGoogleCampaignAttributionContext(input: {
     ],
   };
 }
+/** Extract validated action IDs from the Google Ads segmented conversion report. */
+export function googleConversionActionIdsFromRows(rows: JsonRecord[]): string[] {
+  return [...new Set(rows
+    .map((row) => actionIdFromResourceName(asRecord(row.segments).conversionAction))
+    .filter((id): id is string => id !== null))];
+}

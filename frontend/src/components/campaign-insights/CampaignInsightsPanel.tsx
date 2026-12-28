@@ -1124,11 +1124,14 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                             <Chip size="small" variant="outlined" label={(action.attributionModel ?? "Model unavailable").replace(/_/g, " ")} />
                             <Chip size="small" variant="outlined" label={action.clickThroughLookbackDays === null ? "Click window unavailable" : `Click window · ${action.clickThroughLookbackDays}d`} />
                             <Chip size="small" variant="outlined" label={action.viewThroughLookbackDays === null ? "No view window" : `View window · ${action.viewThroughLookbackDays}d`} />
-                            <Chip size="small" variant="outlined" label={action.primaryForGoal === true ? "Primary goal" : action.primaryForGoal === false ? "Secondary goal" : "Goal status unknown"} />
+                            <Chip size="small" variant="outlined" label={action.primaryForGoal === true ? "Primary for standard goals" : action.primaryForGoal === false ? "Not primary for standard goals" : "Standard-goal status unknown"} />
                           </Stack>
                         </Box>
                       ))}
                     </Stack>
+                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                      Custom campaign goals can include an action independently of its standard-goal primary flag.
+                    </Typography>
                   </>
                 ) : (
                   <Typography variant="body2" sx={{ mt: 0.5 }}>

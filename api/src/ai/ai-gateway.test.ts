@@ -62,6 +62,32 @@ function rankingRequest(userId: string, requestId = "gateway-test") {
   };
 }
 
+test("governance policy blocks prohibited request fields before consuming quota or calling the provider", async () => {
+  const usageStore = new InMemoryAiUsageStore();
+  let calls = 0;
+  await assert.rejects(
+    executeAiTask({
+      ...rankingRequest("governance-user", "blocked-input"),
+      request: {
+        ...rankingRequest("governance-user").request,
+        user: { advertiserFacts: ["A valid business fact."], rawCustomerList: [{ email: "person@example.invalid" }] },
+      },
+      usageStore,
+      transport: async () => {
+        calls += 1;
+        return completion(JSON.stringify({ ranked: [] }));
+      },
+    }),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 400,
+  );
+
+  const quota = await checkAiTaskQuota("campaign-template.ranking", "governance-user", { usageStore });
+  assert.equal(calls, 0);
+  assert.equal(quota.global.used, 0);
+  assert.equal(quota.task.used, 0);
+  assert.equal(aiTaskUsageLedger.snapshot("governance-user", "campaign-template.ranking")[0]?.lastOutcome, "input_policy_blocked");
+});
+
 test("registered task limits reject oversized model requests before quota or provider use", async () => {
   const usageStore = new InMemoryAiUsageStore();
   let calls = 0;

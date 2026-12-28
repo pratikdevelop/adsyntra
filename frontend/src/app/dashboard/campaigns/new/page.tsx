@@ -124,6 +124,17 @@ import {
 import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
+import {
+  applyCampaignBuilderPatch,
+  previewCampaignBuilderPatch,
+  undoCampaignBuilderPatch,
+  type CampaignBuilderPatchChange,
+  type CampaignBuilderPatchContext,
+  type CampaignBuilderPatchFieldPath,
+  type CampaignBuilderPatchPreview,
+  type CampaignBuilderPatchProposal,
+  type CampaignBuilderPatchReceipt,
+} from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
@@ -3832,6 +3843,27 @@ function CampaignBuilder({
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] = useState<
     NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>
   >([]);
+  const [pendingBuilderPatch, setPendingBuilderPatch] = useState<{
+    proposal: CampaignBuilderPatchProposal;
+    preview: CampaignBuilderPatchPreview;
+    fieldPath: CampaignBuilderPatchFieldPath;
+    copyKey: string;
+    label: string;
+  } | null>(null);
+  const [appliedBuilderPatch, setAppliedBuilderPatch] = useState<{
+    receipt: CampaignBuilderPatchReceipt;
+    fieldPath: CampaignBuilderPatchFieldPath;
+    provider: "googleAds" | "metaAds";
+    campaignType: string;
+    accountId: string;
+    copyKey: string;
+  } | null>(null);
+  const builderPatchRevisionRef = useRef(1);
+  const userEditedBuilderFieldsRef = useRef(new Set<CampaignBuilderPatchFieldPath>());
+  const markBuilderFieldEdited = (fieldPath: CampaignBuilderPatchFieldPath) => {
+    userEditedBuilderFieldsRef.current.add(fieldPath);
+    builderPatchRevisionRef.current += 1;
+  };
   type TemplateAdCopyDraft = {
     primaryTexts: string[];
     headlines: string[];
@@ -12880,13 +12912,284 @@ function CampaignBuilder({
     }
 
     if (!selectedPlatforms.includes("googleAds")) return null;
-    if (item.field === "HEADLINE") return "Use as Google headline";
-    if (item.field === "LONG_HEADLINE") return "Use as Google long headline";
-    if (item.field === "DESCRIPTION") return "Use as Google description";
-    if (item.field === "BUSINESS_NAME" && googleCampaignType === "DISPLAY") {
-      return "Use as business name";
-    }
+    if (item.field === "HEADLINE") return "Review Google headline";
+    if (item.field === "DESCRIPTION") return "Review Google description";
     return null;
+  };
+
+  const builderPatchCurrentValue = (
+    fieldPath: CampaignBuilderPatchFieldPath,
+    provider: "googleAds" | "metaAds",
+  ): string | null => {
+    if (fieldPath === "campaign.messaging.primaryText") return provider === "metaAds" ? metaPrimaryText : null;
+    if (fieldPath === "campaign.messaging.headline") {
+      if (provider === "metaAds") return metaAdHeadline;
+      if (googleCampaignType === "SEARCH") return googleSearchHeadlines;
+      if (googleCampaignType === "PERFORMANCE_MAX") return pmaxHeadlines;
+      if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) return googleDisplayHeadlines;
+      if (googleCampaignType === "APP") return googleAppHeadlines;
+      return null;
+    }
+    if (fieldPath === "campaign.messaging.description") {
+      if (provider === "metaAds") return metaAdDescription;
+      if (googleCampaignType === "SEARCH") return googleSearchDescriptions;
+      if (googleCampaignType === "PERFORMANCE_MAX") return pmaxDescriptions;
+      if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) return googleDisplayDescriptions;
+      if (googleCampaignType === "APP") return googleAppDescriptions;
+      return null;
+    }
+    if (fieldPath === "campaign.callToAction") return provider === "metaAds" ? metaCallToAction : null;
+    return null;
+  };
+
+  const campaignCapabilityForPatch = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+  ) => campaignCapabilityRegistry?.providers
+    .find((entry) => entry.provider === provider)
+    ?.campaignTypes.find((entry) =>
+      entry.builderCampaignType.trim().toUpperCase() === campaignType.trim().toUpperCase(),
+    ) ?? null;
+
+  const buildCapabilityCopyPatchContext = (
+    provider: "googleAds" | "metaAds",
+    campaignType: string,
+    accountId: string,
+    fieldPath: CampaignBuilderPatchFieldPath,
+  ): CampaignBuilderPatchContext | null => {
+    const capability = campaignCapabilityForPatch(provider, campaignType);
+    if (!capability || !accountId.trim()) return null;
+    return {
+      phase: "DRAFT",
+      provider,
+      campaignType,
+      accountId,
+      revision: builderPatchRevisionRef.current,
+      currentValues: { [fieldPath]: builderPatchCurrentValue(fieldPath, provider) },
+      userEditedFieldPaths: [...userEditedBuilderFieldsRef.current],
+      capability,
+    };
+  };
+
+  const prepareCapabilityCopyPatch = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => {
+    const key = getCapabilityCopyKey(copy, item);
+    const value = item.text.trim();
+    if (!value) return;
+
+    let fieldPath: CampaignBuilderPatchFieldPath | null = null;
+    let afterValue = value;
+    let label = item.field.replaceAll("_", " ").toLowerCase();
+
+    if (copy.platform === "metaAds") {
+      if (!selectedPlatforms.includes("metaAds")) {
+        setAiCreativeError("Select Meta Ads in Campaign Basics before applying this copy.");
+        return;
+      }
+      if (metaUseExistingPagePost) {
+        setAiCreativeError("Published Page post copy is locked and cannot be replaced by generated text.");
+        return;
+      }
+      if (metaCatalogCreativeEnabled && item.field === "CALL_TO_ACTION") {
+        setAiCreativeError("Catalog Dynamic Product Ads use their fixed Shop Now call to action.");
+        return;
+      }
+      if (item.field === "PRIMARY_TEXT") fieldPath = "campaign.messaging.primaryText";
+      else if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
+      else if (item.field === "DESCRIPTION") fieldPath = "campaign.messaging.description";
+      else if (item.field === "CALL_TO_ACTION") {
+        const nativeCta = value.toUpperCase().replace(/[\\s-]+/g, "_");
+        const supportedCtas = ["APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE", "SHOP_NOW", "CONTACT_US"];
+        if (!supportedCtas.includes(nativeCta)) {
+          setAiCreativeError(`“${value}” is not a supported selectable Meta call to action.`);
+          return;
+        }
+        if (metaDestinationType === "APP" || metaDestinationType === "MESSAGING") {
+          setAiCreativeError("The selected Meta destination uses a fixed call to action. The generated CTA cannot override it.");
+          return;
+        }
+        fieldPath = "campaign.callToAction";
+        afterValue = nativeCta;
+        label = "Meta call to action";
+      }
+    } else {
+      if (!selectedPlatforms.includes("googleAds")) {
+        setAiCreativeError("Select Google Ads in Campaign Basics before applying this copy.");
+        return;
+      }
+      if (copy.campaignType !== googleCampaignType) {
+        setAiCreativeError(`This copy was generated for Google ${copy.campaignType.replaceAll("_", " ")}. Switch the Google campaign type to match before applying it.`);
+        return;
+      }
+      if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
+      else if (item.field === "DESCRIPTION") fieldPath = "campaign.messaging.description";
+      if (fieldPath) {
+        const current = builderPatchCurrentValue(fieldPath, "googleAds") ?? "";
+        afterValue = appendLibraryText(current, value);
+        label = `Google ${item.field.toLowerCase()}`;
+      }
+    }
+
+    if (!fieldPath) {
+      setAiCreativeError("This generated text field is not yet supported by the safe review and undo workflow.");
+      return;
+    }
+    const accountId = String(connections[copy.platform].selectedAccountId ?? "").trim();
+    const context = buildCapabilityCopyPatchContext(copy.platform, copy.campaignType === "CAMPAIGN" ? "CAMPAIGN" : copy.campaignType, accountId, fieldPath);
+    if (!context) {
+      setAiCreativeError("The current provider campaign capability or selected account could not be verified. Refresh the campaign settings and try again.");
+      return;
+    }
+    const beforeValue = context.currentValues[fieldPath] ?? null;
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? `copy-patch:${Date.now().toString(36)}`,
+      taskId: "ai-creative.copy",
+      provider: copy.platform,
+      campaignType: context.campaignType,
+      accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey: key, label });
+    setAiCreativeError("");
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: key,
+      fieldPath,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
+  };
+
+  const commitCapabilityCopyPatch = async () => {
+    if (!pendingBuilderPatch) return;
+    const { proposal, preview, fieldPath, copyKey, label } = pendingBuilderPatch;
+    const context = buildCapabilityCopyPatchContext(
+      proposal.provider,
+      proposal.campaignType,
+      proposal.accountId,
+      fieldPath,
+    );
+    if (!context) {
+      setAiCreativeError("The provider account or campaign capability changed. Review a new patch before applying.");
+      return;
+    }
+    const result = applyCampaignBuilderPatch({
+      preview,
+      context,
+      explicitlyApproved: true,
+    });
+    if (result.status !== "APPLIED") {
+      setAiCreativeError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
+      return;
+    }
+    const nextValue = result.values[fieldPath];
+    if (typeof nextValue !== "string") {
+      setAiCreativeError("The reviewed patch did not contain a valid text value.");
+      return;
+    }
+    if (proposal.provider === "metaAds") {
+      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(nextValue);
+      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(nextValue);
+      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(nextValue);
+      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(nextValue);
+    } else {
+      if (fieldPath === "campaign.messaging.headline") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(nextValue);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(nextValue);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(nextValue);
+        else if (googleCampaignType === "APP") setGoogleAppHeadlines(nextValue);
+      } else if (fieldPath === "campaign.messaging.description") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(nextValue);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(nextValue);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(nextValue);
+        else if (googleCampaignType === "APP") setGoogleAppDescriptions(nextValue);
+      }
+    }
+    builderPatchRevisionRef.current = result.revision;
+    setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: true }));
+    setAppliedBuilderPatch({
+      receipt: result.receipt,
+      fieldPath,
+      provider: proposal.provider,
+      campaignType: proposal.campaignType,
+      accountId: proposal.accountId,
+      copyKey,
+    });
+    setAiCreativeNotice(`${label} applied after review. You can undo this change until the affected field is edited again.`);
+    setPendingBuilderPatch(null);
+    clearPreview();
+    await recordBuilderEvent({
+      eventType: "PATCH_APPLIED",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: copyKey,
+      fieldPath,
+      changes: result.receipt.changes,
+      correlationId: proposal.patchId,
+    });
+  };
+
+  const undoCapabilityCopyPatch = async () => {
+    if (!appliedBuilderPatch) return;
+    const { receipt, fieldPath, provider, campaignType, accountId, copyKey } = appliedBuilderPatch;
+    const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, fieldPath);
+    if (!context) {
+      setAiCreativeError("The provider account or campaign capability changed. Undo is withheld.");
+      return;
+    }
+    const result = undoCampaignBuilderPatch(receipt, context);
+    if (result.status !== "UNDONE") {
+      setAiCreativeError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
+      return;
+    }
+    const restored = result.values[fieldPath];
+    if (typeof restored !== "string") {
+      setAiCreativeError("The original field value could not be restored safely.");
+      return;
+    }
+    if (provider === "metaAds") {
+      if (fieldPath === "campaign.messaging.primaryText") setMetaPrimaryText(restored);
+      else if (fieldPath === "campaign.messaging.headline") setMetaAdHeadline(restored);
+      else if (fieldPath === "campaign.messaging.description") setMetaAdDescription(restored);
+      else if (fieldPath === "campaign.callToAction") setMetaCallToAction(restored);
+    } else {
+      if (fieldPath === "campaign.messaging.headline") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchHeadlines(restored);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxHeadlines(restored);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayHeadlines(restored);
+        else if (googleCampaignType === "APP") setGoogleAppHeadlines(restored);
+      } else if (fieldPath === "campaign.messaging.description") {
+        if (googleCampaignType === "SEARCH") setGoogleSearchDescriptions(restored);
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxDescriptions(restored);
+        else if (googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")) setGoogleDisplayDescriptions(restored);
+        else if (googleCampaignType === "APP") setGoogleAppDescriptions(restored);
+      }
+    }
+    builderPatchRevisionRef.current = result.revision;
+    userEditedBuilderFieldsRef.current.delete(fieldPath);
+    setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
+    setAppliedBuilderPatch(null);
+    setAiCreativeNotice(`${labelForCopyField(fieldPath)} restored to its previous value.`);
+    clearPreview();
+    await recordBuilderEvent({
+      eventType: "PATCH_UNDONE",
+      source: "AI",
+      taskId: "ai-creative.copy",
+      suggestionId: copyKey,
+      fieldPath,
+      changes: receipt.changes.map((change) => ({
+        fieldPath: change.fieldPath,
+        beforeValue: change.afterValue,
+        afterValue: change.beforeValue,
+      })),
+      correlationId: receipt.patchId,
+    });
   };
 
   const applyCapabilitySpecificCopy = (
@@ -12896,6 +13199,15 @@ function CampaignBuilder({
     const key = getCapabilityCopyKey(copy, item);
     const value = item.text.trim();
     if (!value) return;
+    if (
+      item.field === "PRIMARY_TEXT"
+      || item.field === "HEADLINE"
+      || item.field === "DESCRIPTION"
+      || item.field === "CALL_TO_ACTION"
+    ) {
+      prepareCapabilityCopyPatch(copy, item);
+      return;
+    }
 
     if (copy.platform === "metaAds") {
       if (!selectedPlatforms.includes("metaAds")) {
@@ -19317,6 +19629,82 @@ function CampaignBuilder({
                 ))}
               </div>
             )}
+
+            {appliedBuilderPatch && (
+              <Alert
+                severity="success"
+                action={(
+                  <Button color="inherit" size="small" onClick={() => void undoCapabilityCopyPatch()}>
+                    Undo
+                  </Button>
+                )}
+                sx={{ borderRadius: 2, alignItems: "center" }}
+              >
+                Reviewed AI copy is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
+              </Alert>
+            )}
+
+            <Dialog
+              open={Boolean(pendingBuilderPatch)}
+              onClose={() => setPendingBuilderPatch(null)}
+              fullWidth
+              maxWidth="sm"
+            >
+              <DialogTitle>Review AI copy change</DialogTitle>
+              <DialogContent dividers>
+                {pendingBuilderPatch && (
+                  <Stack spacing={1.5}>
+                    <Typography variant="body2" color="text.secondary">
+                      {pendingBuilderPatch.proposal.provider === "googleAds" ? "Google Ads" : "Meta Ads"} · {pendingBuilderPatch.proposal.campaignType.replaceAll("_", " ")} · {pendingBuilderPatch.label}
+                    </Typography>
+                    <Alert severity={pendingBuilderPatch.preview.status === "READY" ? "info" : "warning"}>
+                      {pendingBuilderPatch.preview.status === "READY"
+                        ? "Review the before and after values. Nothing changes until you confirm Apply."
+                        : "This suggestion cannot be applied automatically. Resolve the conflict or capability limitation first."}
+                    </Alert>
+                    {pendingBuilderPatch.preview.changes.map((change) => (
+                      <Box key={change.fieldPath} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                        <Typography variant="caption" color="text.secondary">{change.fieldPath}</Typography>
+                        <Typography variant="subtitle2" sx={{ mt: 0.5 }}>Current value</Typography>
+                        <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
+                          {change.currentValue ?? "—"}
+                        </Box>
+                        <Typography variant="subtitle2" sx={{ mt: 1 }}>Proposed value</Typography>
+                        <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
+                          {change.proposedValue ?? "—"}
+                        </Box>
+                        {change.reason && <Typography variant="caption" color="warning.main">{change.reason}</Typography>}
+                      </Box>
+                    ))}
+                    {pendingBuilderPatch.preview.blockers.length > 0 && (
+                      <Alert severity="error">
+                        {pendingBuilderPatch.preview.blockers.join(" ")}
+                      </Alert>
+                    )}
+                    {pendingBuilderPatch.preview.conflicts.length > 0 && (
+                      <Alert severity="warning">
+                        {pendingBuilderPatch.preview.conflicts.join(" ")}
+                      </Alert>
+                    )}
+                    {pendingBuilderPatch.preview.warnings.length > 0 && (
+                      <Alert severity="info">
+                        {pendingBuilderPatch.preview.warnings.join(" ")}
+                      </Alert>
+                    )}
+                  </Stack>
+                )}
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setPendingBuilderPatch(null)}>Cancel</Button>
+                <Button
+                  variant="contained"
+                  onClick={() => void commitCapabilityCopyPatch()}
+                  disabled={pendingBuilderPatch?.preview.status !== "READY"}
+                >
+                  Apply reviewed change
+                </Button>
+              </DialogActions>
+            </Dialog>
 
             {templateCampaignHierarchy && (
               <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">

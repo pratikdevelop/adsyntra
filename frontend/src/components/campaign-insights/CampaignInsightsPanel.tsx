@@ -44,6 +44,27 @@ interface TrendPoint {
   date: string;
   metrics: Metrics;
 }
+interface GoogleConversionActionAttribution {
+  id: string;
+  name: string | null;
+  type: string | null;
+  category: string | null;
+  attributionModel: string | null;
+  dataDrivenModelStatus: string | null;
+  clickThroughLookbackDays: number | null;
+  viewThroughLookbackDays: number | null;
+  countingType: string | null;
+  primaryForGoal: boolean | null;
+  conversions: number;
+  conversionValue: number;
+}
+interface GoogleAttributionContext {
+  status: "current_configuration_resolved" | "no_conversion_activity" | "unresolved" | "unavailable";
+  actionCount: number;
+  historicalSettingsVerified: false;
+  actions: GoogleConversionActionAttribution[];
+  limitations: string[];
+}
 interface Period {
   since: string;
   until: string;
@@ -196,8 +217,8 @@ interface BudgetGuidance {
   reason: string;
 }
 interface Report {
-  current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[]; trend?: TrendPoint[] };
-  previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[]; trend?: TrendPoint[] };
+  current: { metrics: Metrics; period: Period; partial: boolean; limitations: string[]; trend?: TrendPoint[]; attributionContext?: GoogleAttributionContext };
+  previous: { metrics: Metrics; period: Period; partial: boolean; limitations: string[]; trend?: TrendPoint[]; attributionContext?: GoogleAttributionContext };
   findings: Finding[];
   recommendations: Recommendation[];
   coverage: { complete: boolean; reasons: string[] };
@@ -1075,6 +1096,47 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
               {isDemoMode ? "Illustrative sample metrics for product preview" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · ${report.current.period.source.endpoint} · API ${report.current.period.source.apiVersion} · Attribution ${report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
             </Typography>
+
+            {!isDemoMode && provider === "googleAds" && report.current.attributionContext && (
+              <Alert
+                severity={report.current.attributionContext.status === "no_conversion_activity" ? "info" : "warning"}
+                sx={{ mb: 1.5 }}
+              >
+                <Typography variant="subtitle2" fontWeight={800}>
+                  {report.current.attributionContext.status === "current_configuration_resolved"
+                    ? `Current attribution settings found for ${report.current.attributionContext.actionCount} conversion action(s)`
+                    : report.current.attributionContext.status === "no_conversion_activity"
+                      ? "No conversion activity in this period"
+                      : "Google Ads attribution could not be fully verified"}
+                </Typography>
+                {report.current.attributionContext.status === "current_configuration_resolved" ? (
+                  <>
+                    <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      These are the settings Google reports now. Conversion-window edits apply to conversions going forward, so current settings cannot prove which windows applied to historical conversions. CPA and ROAS remain withheld.
+                    </Typography>
+                    <Stack spacing={0.75} sx={{ mt: 1 }}>
+                      {report.current.attributionContext.actions.map((action) => (
+                        <Box key={action.id}>
+                          <Typography variant="body2" fontWeight={700}>
+                            {action.name || `Conversion action ${action.id}`}
+                          </Typography>
+                          <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap", mt: 0.35 }}>
+                            <Chip size="small" variant="outlined" label={(action.attributionModel ?? "Model unavailable").replace(/_/g, " ")} />
+                            <Chip size="small" variant="outlined" label={action.clickThroughLookbackDays === null ? "Click window unavailable" : `Click window · ${action.clickThroughLookbackDays}d`} />
+                            <Chip size="small" variant="outlined" label={action.viewThroughLookbackDays === null ? "No view window" : `View window · ${action.viewThroughLookbackDays}d`} />
+                            <Chip size="small" variant="outlined" label={action.primaryForGoal === true ? "Primary goal" : action.primaryForGoal === false ? "Secondary goal" : "Goal status unknown"} />
+                          </Stack>
+                        </Box>
+                      ))}
+                    </Stack>
+                  </>
+                ) : (
+                  <Typography variant="body2" sx={{ mt: 0.5 }}>
+                    {report.current.attributionContext.limitations.join(" ")}
+                  </Typography>
+                )}
+              </Alert>
+            )}
 
             <Tabs
               value={activeReportTab}

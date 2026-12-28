@@ -1094,7 +1094,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               )}
             </Stack>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-              {isDemoMode ? "Illustrative sample metrics for product preview" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · ${report.current.period.source.endpoint} · API ${report.current.period.source.apiVersion} · Attribution ${report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
+              {isDemoMode ? "Illustrative sample metrics for product preview" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · ${report.current.period.source.endpoint} · API ${report.current.period.source.apiVersion} · Attribution ${report.current.attributionContext?.status === "current_configuration_resolved" ? "current action settings identified; history unknown" : report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
             </Typography>
 
             {!isDemoMode && provider === "googleAds" && report.current.attributionContext && (

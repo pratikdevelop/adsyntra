@@ -377,6 +377,41 @@ test("profile personalization may propose preferred languages through the typed 
   assert.equal(result.changes[0].status, "READY");
 });
 
+test("applies and undoes AI location recommendations when no location is currently included", () => {
+  const base = context();
+  const draft = context({
+    currentValues: { ...base.currentValues, "campaign.locations": null },
+  });
+  const proposedLocations = {
+    source: "CAMPAIGN_INPUT",
+    mode: "ADVERTISER_DEFINED",
+    values: ["geoTargetConstants/1001", "geoTargetConstants/1002"],
+    recommendationOnly: true,
+  };
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.locations", beforeValue: null, afterValue: proposedLocations },
+  ]), draft);
+
+  assert.equal(preview.status, "READY");
+  const applied = applyCampaignBuilderPatch({
+    preview,
+    context: draft,
+    explicitlyApproved: true,
+  });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.deepEqual(applied.values["campaign.locations"], proposedLocations);
+
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.equal(undone.values["campaign.locations"], null);
+});
+
 test("profile language personalization applies and undoes only the selected provider resource values", () => {
   const draft = context({
     currentValues: { ...context().currentValues, "campaign.languages": ["languageConstants/1000"] },

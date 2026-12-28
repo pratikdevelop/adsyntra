@@ -11,7 +11,7 @@ import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategor
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
 import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "../campaign-insights/campaign-insights.trends.js";
 import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
-import { buildGoogleCampaignConversionActionQuery, buildGoogleConversionActionMetadataQuery, createGoogleAttributionContextUnavailable, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
+import { buildGoogleCampaignConversionActionQuery, buildGoogleConversionActionMetadataQuery, buildGoogleConversionTrackingSettingQuery, createGoogleAttributionContextUnavailable, googleConversionActionCustomerIdsFromRows, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
 import { consumeDailyAiQuota } from "../utils/ai-usage-limits.js";
@@ -131,7 +131,7 @@ async function fetchGoogleRows(
     let pages = 0;
     do {
       const response = await fetch(
-        "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/googleAds:search",
+        "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + customerId + "/googleAds:search",
         {
           method: "POST",
           headers: { Authorization: "Bearer " + context.accessToken, "Content-Type": "application/json" },
@@ -157,15 +157,33 @@ async function fetchGoogleRows(
   const rows = dailyResult.rows;
   const aggregateMetrics = totalsResult.rows[0] ?? null;
 
+  let conversionCustomerId: string | null = null;
+  let conversionTrackingStatus: string | null = null;
   let conversionAttribution = createGoogleAttributionContextUnavailable("The conversion-action attribution lookup did not complete.");
   try {
-    const actionResult = await fetchGoogleInsightQuery(
-      context,
-      buildGoogleCampaignConversionActionQuery(campaignId, range),
-    );
+    const [actionResult, trackingResult] = await Promise.all([
+      fetchGoogleInsightQuery(context, buildGoogleCampaignConversionActionQuery(campaignId, range)),
+      fetchGoogleInsightQuery(context, buildGoogleConversionTrackingSettingQuery()),
+    ]);
+    const tracking = asRecord(asRecord(trackingResult.rows[0]?.customer).conversionTrackingSetting);
+    const conversionCustomerResource = stringValue(tracking.googleAdsConversionCustomer);
+    conversionCustomerId = conversionCustomerResource?.match(/^customers\/(\d+)$/)?.[1] ?? null;
+    conversionTrackingStatus = stringValue(tracking.conversionTrackingStatus)?.toUpperCase() ?? null;
+
     const actionIds = googleConversionActionIdsFromRows(actionResult.rows);
-    const metadataResult = actionIds.length
-      ? await fetchGoogleInsightQuery(context, buildGoogleConversionActionMetadataQuery(actionIds))
+    const actionCustomerIds = googleConversionActionCustomerIdsFromRows(actionResult.rows);
+    const actionCustomerMatches = actionCustomerIds.every((id) => id === conversionCustomerId);
+    const canReadActionMetadata = Boolean(
+      conversionCustomerId
+      && actionCustomerMatches
+      && ["CONVERSION_TRACKING_MANAGED_BY_ANOTHER_MANAGER", "CONVERSION_TRACKING_MANAGED_BY_SELF", "CONVERSION_TRACKING_MANAGED_BY_THIS_MANAGER"].includes(conversionTrackingStatus ?? "")
+    );
+    const metadataResult = actionIds.length && canReadActionMetadata
+      ? await fetchGoogleInsightQuery(
+          context,
+          buildGoogleConversionActionMetadataQuery(actionIds),
+          conversionCustomerId as string,
+        )
       : { rows: [] as JsonRecord[], partial: false };
     const totalMetrics = asRecord(aggregateMetrics?.metrics);
     conversionAttribution = resolveGoogleCampaignAttributionContext({
@@ -173,12 +191,16 @@ async function fetchGoogleRows(
       metadataRows: metadataResult.rows,
       expectedConversions: finiteNumber(totalMetrics.conversions),
       expectedConversionValue: finiteNumber(totalMetrics.conversionsValue),
+      conversionCustomerId,
+      conversionTrackingStatus,
       actionRowsPartial: actionResult.partial,
-      metadataRowsPartial: metadataResult.partial,
+      metadataRowsPartial: metadataResult.partial || trackingResult.partial,
     });
   } catch (error) {
     conversionAttribution = createGoogleAttributionContextUnavailable(
       error instanceof Error ? error.message : "the provider request failed.",
+      conversionCustomerId,
+      conversionTrackingStatus,
     );
   }
   let campaign: JsonRecord | null = null;
@@ -530,6 +552,7 @@ function readSegmentPath(value: unknown, path: string[]): string | null {
 async function fetchGoogleInsightQuery(
   context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
   query: string,
+  customerId: string = context.customerId,
 ): Promise<{ rows: JsonRecord[]; partial: boolean }> {
   const rows: JsonRecord[] = [];
   let pageToken: string | undefined;

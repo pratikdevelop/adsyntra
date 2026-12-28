@@ -286,3 +286,32 @@ test("withholds segment outliers for partial or low-volume breakdowns", () => {
   assert.equal(partialResult.device.outliers.length, 0);
   assert.equal(lowVolumeResult.device.outliers.length, 0);
 });
+
+test("defaults to withholding segment efficiency metrics until attribution comparability is verified", () => {
+  const current = emptySources();
+  current.placement = [source("placement", [{
+    key: "unknown-attribution",
+    label: "Unknown attribution placement",
+    row: { metrics: { impressions: 5_000, clicks: 100, costMicros: 80_000_000, conversions: 5, conversionsValue: 200 } },
+  }])];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics({
+      impressions: 10_000,
+      clicks: 500,
+      costMicros: 100_000_000,
+      conversions: 10,
+      conversionsValue: 800,
+    }),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(result.placement.rankingMetric, "conversions");
+  assert.equal(result.placement.rows[0]?.metrics.cpa, null);
+  assert.equal(result.placement.rows[0]?.metrics.roas, null);
+  assert.equal(result.placement.rows[0]?.previousMetrics.cpa, null);
+  assert.equal(result.placement.rows[0]?.previousMetrics.roas, null);
+  assert.equal(result.placement.outliers.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
+});

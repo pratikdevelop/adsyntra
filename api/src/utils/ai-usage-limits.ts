@@ -3,11 +3,12 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { getAuth } from "@clerk/express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
-/** Resolves the Clerk user id without throwing when middleware is absent. */
+/** Creates a one-way owner key for transient AI quota and rate-limit stores. */
 function hashQuotaUserId(userId: string): string {
   return createHash("sha256").update(userId).digest("hex").slice(0, 16);
 }
 
+/** Resolves the Clerk user id without throwing when middleware is absent. */
 export function readRequestUserId(req: Request): string | null {
   try {
     return getAuth(req)?.userId ?? null;

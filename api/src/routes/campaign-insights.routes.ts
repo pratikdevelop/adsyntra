@@ -683,7 +683,7 @@ async function loadSegmentSources(
         endpoint: "Google Ads keyword_view",
         status: "unsupported",
         rows: [],
-        limitation: "Google targeted-keyword performance is only requested for Search campaigns in this report. Display and Performance Max keyword-like signals are not inferred; search-term mining is a separate PRA-58 scope.",
+        limitation: "Google targeted-keyword performance is only requested for Search campaigns in this report. Display and Performance Max keyword-like signals are not inferred. Actual user search queries are not included in this breakdown.",
       });
     }
 

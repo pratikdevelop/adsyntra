@@ -283,11 +283,20 @@ test("an open provider circuit breaker rejects before charging another quota uni
   assert.equal(after.task.used, before.task.used);
 });
 
-test("usage cost estimates require configured per-million token rates", () => {
+test("usage cost estimates require configured rates and are recorded against the AI task", async () => {
   process.env.AI_INPUT_COST_PER_MILLION_TOKENS_USD = "2";
   process.env.AI_OUTPUT_COST_PER_MILLION_TOKENS_USD = "3";
   assert.equal(estimateAiTaskCostUsd("configured-model", 1_000_000, 1_000_000), 5);
   assert.equal(estimateAiTaskCostUsd("configured-model", null, 1_000_000), null);
+
+  await executeAiTask({
+    ...rankingRequest("cost-user", "cost-record"),
+    transport: async () => completion(JSON.stringify({ ranked: [] }), 1_000_000, 1_000_000),
+  });
+  const record = aiTaskUsageLedger.snapshot("cost-user", "campaign-template.ranking")[0];
+  assert.equal(record?.promptTokens, 1_000_000);
+  assert.equal(record?.completionTokens, 1_000_000);
+  assert.equal(record?.estimatedCostUsd, 5);
 });
 
 test("gateway telemetry does not log prompt or customer input content", async () => {

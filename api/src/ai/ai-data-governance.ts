@@ -16,10 +16,18 @@ const FORBIDDEN_KEY_EXACT = new Set([
   "credentials",
   "email",
   "emailaddress",
+  "useremail",
+  "customeremail",
+  "contactemail",
   "phone",
   "phonenumber",
   "mobilephone",
+  "userphone",
+  "customerphone",
+  "contactphone",
 ]);
+
+const FORBIDDEN_SECRET_SUFFIX = /(?:access|refresh|oauth|bearer).*token$|(?:client|provider|google|meta|groq|openai).*?(?:secret|apikey|credential|token)$|(?:authorization|privatekey|password|credential|secret)$/;
 
 const FORBIDDEN_LIST_KEY = /(?:raw)?(?:customer|user|audience|contact|recipient|subscriber)(?:list|records|members|emails|data|phonenumbers)|(?:customer|user)(?:emails|phonenumbers)|(?:audience|contact)(?:members|list|records)/;
 
@@ -75,7 +83,11 @@ function inspectValue(value: unknown, taskId: AiTaskId, depth = 0): void {
 
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const normalized = normalizeKey(key);
-    if (FORBIDDEN_KEY_EXACT.has(normalized) || FORBIDDEN_LIST_KEY.test(normalized)) {
+    if (
+      FORBIDDEN_KEY_EXACT.has(normalized)
+      || FORBIDDEN_SECRET_SUFFIX.test(normalized)
+      || FORBIDDEN_LIST_KEY.test(normalized)
+    ) {
       throw new AiInputPolicyViolation(taskId, "prohibited_field");
     }
     inspectValue(item, taskId, depth + 1);

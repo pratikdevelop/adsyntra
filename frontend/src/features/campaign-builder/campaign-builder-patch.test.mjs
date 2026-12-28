@@ -256,6 +256,23 @@ test("undo refuses to overwrite a newer manual value or a newer draft revision",
     currentValues: applied.values,
   });
   assert.equal(newerRevision.status, "CONFLICT");
+
+  const wrongAccount = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    accountId: "other-account",
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(wrongAccount.status, "CONFLICT");
+
+  const wrongCampaignType = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    campaignType: "DISPLAY",
+    capability: capability("googleAds", "DISPLAY"),
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(wrongCampaignType.status, "CONFLICT");
 });
 
 test("rejects provider/account/campaign mismatches, invalid values and duplicate fields", () => {

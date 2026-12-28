@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   buildCampaignInsightAiContext,
   buildCampaignInsightEvidenceCatalog,
+  buildCampaignInsightResearchPlan,
+  buildDeterministicCampaignInsightFallback,
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
 import {
@@ -192,6 +194,51 @@ test("AI narrative accepts uncertainty notes above the former strict 100-charact
   assert.equal(result.explanations[0]?.uncertainty, uncertainty);
 });
 
+test("AI response validator reconstructs deterministic fields when the model omits them", () => {
+  const result = validateCampaignInsightNarrative({
+    deepAnalysis: {
+      overallAssessment: "CTR declined in the selected comparison period.",
+      keyDrivers: [],
+      hypotheses: [],
+    },
+    recommendations: [],
+  }, analysis);
+  assert.ok(result);
+  assert.equal(result.executiveSummary.includes(analysis.findings[0]!.title), true);
+  assert.equal(result.explanations.length, analysis.findings.length);
+  assert.equal(result.deepAnalysis.researchPlan.length, 4);
+});
+
+test("research plan is built deterministically for the selected ad provider", () => {
+  const googlePlan = buildCampaignInsightResearchPlan(analysis);
+  assert.equal(googlePlan.length, 4);
+  assert.ok(googlePlan.some((item) => item.sourceKey === "google_change_history"));
+  assert.ok(googlePlan.some((item) => item.sourceKey === "google_auction_insights"));
+  assert.ok(googlePlan.every((item) => item.status && item.sourceLabel));
+
+  const metaCurrent = snapshot({ provider: "metaAds", accountId: "meta-account", campaignId: "meta-campaign" });
+  const metaPrevious = snapshot({
+    provider: "metaAds",
+    accountId: "meta-account",
+    campaignId: "meta-campaign",
+    period: period("2026-12-01", "2026-12-07"),
+  });
+  const metaPlan = buildCampaignInsightResearchPlan(analyzeCampaignPerformance(metaCurrent, metaPrevious));
+  assert.equal(metaPlan.length, 4);
+  assert.ok(metaPlan.some((item) => item.sourceKey === "meta_insights_breakdowns"));
+  assert.ok(metaPlan.some((item) => item.sourceKey === "meta_creative_asset_breakdowns"));
+  assert.equal(metaPlan.some((item) => item.sourceKey.startsWith("google_")), false);
+});
+
+test("deterministic fallback keeps the report usable when AI output is unavailable", () => {
+  const fallback = buildDeterministicCampaignInsightFallback(analysis);
+  assert.equal(fallback.model, "deterministic-fallback");
+  assert.equal(fallback.explanations.length, analysis.findings.length);
+  assert.ok(fallback.deepAnalysis.overallAssessment.includes("AI-assisted diagnosis is temporarily unavailable"));
+  assert.equal(fallback.deepAnalysis.researchPlan.length, 4);
+  assert.deepEqual(fallback.recommendations, []);
+});
+
 test("compact AI narrative keeps every required response section valid", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({
@@ -231,7 +278,7 @@ test("AI request context downsamples daily trends and stays within a conservativ
   });
   assert.equal(context.current.trend.length, 8);
   assert.equal(context.previous.trend.length, 8);
-  assert.ok(JSON.stringify(context).length <= 13_000);
+  assert.ok(JSON.stringify(context).length <= 9_000);
   assert.equal(context.evidenceCatalog.some((item) => item.id === "campaign:ctr"), true);
 });
 

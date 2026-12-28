@@ -12,7 +12,7 @@ import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategor
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
 import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "../campaign-insights/campaign-insights.trends.js";
 import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
-import { buildGoogleCampaignConversionActionQuery, buildGoogleConversionActionMetadataQuery, buildGoogleConversionTrackingSettingQuery, createGoogleAttributionContextUnavailable, googleConversionActionCustomerIdsFromRows, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
+import { buildGoogleCampaignConversionActionQuery, buildGoogleCampaignConversionGoalsQuery, buildGoogleCampaignGoalConfigurationQuery, buildGoogleConversionActionMetadataQuery, buildGoogleConversionTrackingSettingQuery, createGoogleAttributionContextUnavailable, googleConversionActionCustomerIdsFromRows, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
 import { consumeDailyAiQuota } from "../utils/ai-usage-limits.js";
@@ -154,9 +154,11 @@ async function fetchGoogleRows(
   let conversionTrackingStatus: string | null = null;
   let conversionAttribution = createGoogleAttributionContextUnavailable("The conversion-action attribution lookup did not complete.");
   try {
-    const [actionResult, trackingResult] = await Promise.all([
+    const [actionResult, trackingResult, goalConfigurationResult, campaignGoalsResult] = await Promise.all([
       fetchGoogleInsightQuery(context, buildGoogleCampaignConversionActionQuery(campaignId, range)),
       fetchGoogleInsightQuery(context, buildGoogleConversionTrackingSettingQuery()),
+      fetchGoogleInsightQuery(context, buildGoogleCampaignGoalConfigurationQuery(campaignId)),
+      fetchGoogleInsightQuery(context, buildGoogleCampaignConversionGoalsQuery(campaignId)),
     ]);
     const tracking = asRecord(asRecord(trackingResult.rows[0]?.customer).conversionTrackingSetting);
     const conversionCustomerResource = stringValue(tracking.googleAdsConversionCustomer);
@@ -182,12 +184,17 @@ async function fetchGoogleRows(
     conversionAttribution = resolveGoogleCampaignAttributionContext({
       actionRows: actionResult.rows,
       metadataRows: metadataResult.rows,
+      goalConfigurationRows: goalConfigurationResult.rows,
+      campaignGoalRows: campaignGoalsResult.rows,
+      campaignId,
+      campaignCustomerId: context.customerId,
       expectedConversions: finiteNumber(totalMetrics.conversions),
       expectedConversionValue: finiteNumber(totalMetrics.conversionsValue),
       conversionCustomerId,
       conversionTrackingStatus,
       actionRowsPartial: actionResult.partial,
       metadataRowsPartial: metadataResult.partial || trackingResult.partial,
+      goalRowsPartial: goalConfigurationResult.partial || campaignGoalsResult.partial,
     });
   } catch (error) {
     conversionAttribution = createGoogleAttributionContextUnavailable(

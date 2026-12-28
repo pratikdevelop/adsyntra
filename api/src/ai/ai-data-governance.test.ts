@@ -3,7 +3,9 @@ import test from "node:test";
 import { listAiTaskDefinitions } from "./ai-task-registry.js";
 import {
   AiInputPolicyViolation,
+  AiOutputPolicyViolation,
   assertAiTaskInputCompliant,
+  assertAiTaskOutputCompliant,
 } from "./ai-data-governance.js";
 
 test("allows minimized advertiser facts and aggregated campaign metrics", () => {
@@ -93,5 +95,22 @@ test("rejects a free-text dump containing multiple contact emails", () => {
       "Contact exports: one@example.invalid, two@example.invalid, three@example.invalid",
     ),
     (error: unknown) => error instanceof AiInputPolicyViolation && error.reason === "prohibited_field",
+  );
+});
+
+test("rejects model outputs that contain credentials or raw contact-list fields", () => {
+  assert.throws(
+    () => assertAiTaskOutputCompliant("ai-creative.copy", JSON.stringify({
+      headline: "A safe headline",
+      apiKey: "example-secret",
+    })),
+    AiOutputPolicyViolation,
+  );
+  assert.throws(
+    () => assertAiTaskOutputCompliant("campaign-template.ranking", JSON.stringify({
+      ranked: [],
+      rawCustomerList: [{ id: "customer-1" }],
+    })),
+    AiOutputPolicyViolation,
   );
 });

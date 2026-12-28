@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
+import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
@@ -26,6 +27,11 @@ import {
 } from "../campaign-insights/campaign-insights.budget.js";
 
 const router = Router();
+
+const campaignInsightsAiLimiter = createPerUserAiLimiter({
+  limit: 10,
+  message: "Too many AI campaign analysis requests. Please wait before retrying.",
+});
 type JsonRecord = Record<string, unknown>;
 type DateRange = { since: string; until: string };
 
@@ -1247,7 +1253,7 @@ function parseDemoMetrics(value: unknown, fieldName: string): CampaignInsightSna
   return metrics as CampaignInsightSnapshot["metrics"];
 }
 
-router.post("/demo/analyze", async (req: Request, res: Response) => {
+router.post("/demo/analyze", campaignInsightsAiLimiter, async (req: Request, res: Response) => {
   const userId = requireUser(req, res);
   if (!userId) return;
   try {
@@ -1311,7 +1317,7 @@ router.get("/:provider/:campaignId/report", async (req: Request, res: Response) 
   }
 });
 
-router.post("/:provider/:campaignId/analyze", async (req: Request, res: Response) => {
+router.post("/:provider/:campaignId/analyze", campaignInsightsAiLimiter, async (req: Request, res: Response) => {
   const userId = requireUser(req, res);
   if (!userId) return;
   try {

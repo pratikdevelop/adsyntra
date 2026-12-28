@@ -359,7 +359,12 @@ export function resolveGoogleCampaignAttributionContext(input: {
   const actions: GoogleConversionActionAttribution[] = [];
   for (const [id, totals] of totalsByAction) {
     const action = resolvedAction(metadataById.get(id)!, totals.conversions, totals.conversionValue);
-    if (!action) return unavailable("Google Ads returned malformed conversion-action identity metadata.");
+    if (
+      !action
+      || customerIdFromActionResource(action.resourceName) !== conversionCustomerId
+    ) {
+      return unavailable("Google Ads returned malformed conversion-action identity metadata or an action owned by a different conversion customer.");
+    }
     if (
       !action.attributionModel
       || !isKnownAttributionModel(action.attributionModel)

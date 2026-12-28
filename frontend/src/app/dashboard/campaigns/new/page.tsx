@@ -3125,7 +3125,7 @@ function CampaignBuilder({
     if (!profileBusinessName) return;
 
     const purpose = objective
-      ? String(objective).toLowerCase().replace(/_/g, " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase())
+      ? String(objective).toLowerCase().replace(/_/g, " ").split(" ").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ")
       : savedBusinessProfile?.industry?.label?.trim() || "Campaign";
     const suggestion = `${profileBusinessName} - ${purpose}`.slice(0, 120);
     setCampaignName((current) => current.trim() || suggestion);

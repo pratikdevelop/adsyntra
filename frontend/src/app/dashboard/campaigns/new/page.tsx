@@ -3068,6 +3068,7 @@ function CampaignBuilder({
 
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
   const [businessProfilePrefillLoaded, setBusinessProfilePrefillLoaded] = useState(false);
+  const campaignNameTouchedRef = useRef(false);
   const businessBriefTouchedRef = useRef({ businessName: false, websiteUrl: false, description: false });
 
   useEffect(() => {
@@ -3112,6 +3113,23 @@ function CampaignBuilder({
     return () => controller.abort();
   }, []);
   const [objective, setObjective] = useState<Objective | "">(prefill.objective);
+
+  // Suggest a default after profile prefill; never replace an AI-draft name or user edit.
+  useEffect(() => {
+    if (prefill.campaignName.trim() || campaignNameTouchedRef.current) return;
+    const profileBusinessName = (
+      businessName.trim()
+      || savedBusinessProfile?.brandName?.trim()
+      || savedBusinessProfile?.businessName?.trim()
+    );
+    if (!profileBusinessName) return;
+
+    const purpose = objective
+      ? String(objective).toLowerCase().replace(/_/g, " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase())
+      : savedBusinessProfile?.industry?.label?.trim() || "Campaign";
+    const suggestion = `${profileBusinessName} - ${purpose}`.slice(0, 120);
+    setCampaignName((current) => current.trim() || suggestion);
+  }, [businessName, savedBusinessProfile, objective, prefill.campaignName]);
 
 
   // Google Ads settings.
@@ -15294,7 +15312,7 @@ function CampaignBuilder({
                 <TextField
                   label="Campaign Name *"
                   value={campaignName}
-                  onChange={(e) => setCampaignName(e.target.value)}
+                  onChange={(e) => { campaignNameTouchedRef.current = true; setCampaignName(e.target.value); }}
                   placeholder="e.g. October Product Launch"
                   size="small"
                   fullWidth

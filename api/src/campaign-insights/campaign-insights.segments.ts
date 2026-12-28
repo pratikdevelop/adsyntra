@@ -1,4 +1,4 @@
-import { buildCampaignInsightMetrics } from "./campaign-insights.metrics.js";
+import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "./campaign-insights.metrics.js";
 import type {
   CampaignInsightActionType,
   CampaignInsightMetrics,
@@ -290,12 +290,18 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     const previousGroup = previousGroups.get(id);
     const currentRows = currentGroup?.rows ?? [];
     const previousRows = previousGroup?.rows ?? [];
-    const current = currentRows.length
+    const currentRaw = currentRows.length
       ? buildCampaignInsightMetrics(currentRows, provider, provider === "metaAds" ? currentRows[0] : null)
       : emptyMetrics(provider);
-    const previous = previousRows.length
+    const previousRaw = previousRows.length
       ? buildCampaignInsightMetrics(previousRows, provider, provider === "metaAds" ? previousRows[0] : null)
       : emptyMetrics(provider);
+    const current = input.conversionMetricsComparable === false
+      ? withholdConversionEfficiency(currentRaw)
+      : currentRaw;
+    const previous = input.conversionMetricsComparable === false
+      ? withholdConversionEfficiency(previousRaw)
+      : previousRaw;
     const changes: Partial<Record<SegmentMetric, number | null>> = {};
     for (const name of METRICS) changes[name] = percentChange(readMetric(name, current), readMetric(name, previous));
 

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import { useAuth } from "@clerk/nextjs";
 import {
   CAMPAIGNS_STORAGE_KEY,
@@ -14327,6 +14328,10 @@ function CampaignBuilder({
           </p>
         </div>
       </Paper>
+
+      <div className="mt-3">
+        <AiProcessingDisclosure compact />
+      </div>
 
       {isOnboardingAiDraft && reviewableAiRecommendations.length > 0 && (
         <Alert severity="info" sx={{ mt: 2, borderRadius: 2 }}>

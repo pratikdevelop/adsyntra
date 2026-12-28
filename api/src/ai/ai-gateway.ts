@@ -13,6 +13,7 @@ import { assertAiTaskInputCompliant, AiInputPolicyViolation } from "./ai-data-go
 import {
   checkDailyAiQuota,
   consumeDailyAiQuota,
+  purgeDailyAiQuotaForUser,
   type AiUsageStore,
 } from "../utils/ai-usage-limits.js";
 
@@ -46,6 +47,7 @@ export interface AiTaskExecutionResult<T> {
 interface AiTaskCacheEntry {
   content: string;
   model: string;
+  ownerUserHash: string;
   expiresAt: number;
 }
 
@@ -78,6 +80,18 @@ export class InMemoryAiTaskCache {
 
   delete(key: string): void {
     this.entries.delete(key);
+  }
+
+  clearOwner(userId: string): number {
+    const ownerHash = hashUserId(userId);
+    let removed = 0;
+    for (const [key, entry] of this.entries) {
+      if (entry.ownerUserHash === ownerHash) {
+        this.entries.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   clear(): void {
@@ -142,6 +156,18 @@ export class AiTaskBurstLimiter {
     }
     current.used += 1;
     return { allowed: true, used: current.used, limit, retryAfterSeconds: 0 };
+  }
+
+  clearOwner(userId: string): number {
+    const prefix = hashUserId(userId) + ":";
+    let removed = 0;
+    for (const key of this.windows.keys()) {
+      if (key.startsWith(prefix)) {
+        this.windows.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   clear(): void {
@@ -264,6 +290,18 @@ export class InMemoryAiTaskUsageLedger {
     return [...this.records.values()]
       .filter((record) => record.userIdHash === userIdHash && (!taskId || record.taskId === taskId))
       .map((record) => ({ ...record }));
+  }
+
+  clearOwner(userId: string): number {
+    const ownerHash = hashUserId(userId);
+    let removed = 0;
+    for (const [key, record] of this.records) {
+      if (record.userIdHash === ownerHash) {
+        this.records.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   clear(): void {
@@ -745,6 +783,7 @@ export async function executeAiTask<T = unknown>(
           cacheStore.set(cacheKey, {
             content: lastCompletion.content,
             model: lastCompletion.model,
+            ownerUserHash: userIdHash,
             expiresAt: Date.now() + cacheTtlMs,
           });
         }
@@ -821,6 +860,21 @@ export async function executeAiTask<T = unknown>(
     }
     throw error;
   }
+}
+
+/**
+ * Purges temporary gateway metadata and cache entries for one account owner.
+ * Persistent drafts, reports and generated assets belong to their caller-owned feature stores.
+ */
+export async function purgeAiGatewayDataForUser(
+  userId: string,
+  usageStore?: AiUsageStore,
+): Promise<{ cacheEntries: number; burstWindows: number; usageRecords: number; quotaPurged: boolean }> {
+  const cacheEntries = sharedCache.clearOwner(userId);
+  const burstWindows = sharedBurstLimiter.clearOwner(userId);
+  const usageRecords = aiTaskUsageLedger.clearOwner(userId);
+  const quotaPurged = await purgeDailyAiQuotaForUser(userId, usageStore);
+  return { cacheEntries, burstWindows, usageRecords, quotaPurged };
 }
 
 export function clearAiTaskCacheForTests(): void {

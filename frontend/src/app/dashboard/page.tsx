@@ -45,6 +45,11 @@ import TrendingDownRoundedIcon from "@mui/icons-material/TrendingDownRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import ArrowOutwardRoundedIcon from "@mui/icons-material/ArrowOutwardRounded";
+import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import LightbulbOutlineRoundedIcon from "@mui/icons-material/LightbulbOutlineRounded";
+import RocketLaunchRoundedIcon from "@mui/icons-material/RocketLaunchRounded";
+import PriorityHighRoundedIcon from "@mui/icons-material/PriorityHighRounded";
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -244,7 +249,7 @@ const EMPTY_PROVIDER: ProviderReport = {
 };
 
 /* -------------------------------------------------------------------------- */
-/* Keyframes (injected once via GlobalStyles)                                 */
+/* Keyframes                                                                  */
 /* -------------------------------------------------------------------------- */
 
 const GLOBAL_ANIMATIONS = {
@@ -284,7 +289,7 @@ const reveal = (delay = 0): SxProps<Theme> => ({
 const TABULAR: SxProps<Theme> = { fontVariantNumeric: "tabular-nums" };
 
 /* -------------------------------------------------------------------------- */
-/* Demo data (unchanged)                                                      */
+/* Demo data                                                                  */
 /* -------------------------------------------------------------------------- */
 
 function demoDateKey(date: Date): string {
@@ -709,7 +714,59 @@ function ProviderStatusPill({
 }
 
 /* -------------------------------------------------------------------------- */
-/* KPI card                                                                   */
+/* Sparkline                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function Sparkline({
+  values,
+  color = "#4F46E5",
+  width = 88,
+  height = 32,
+}: {
+  values: number[];
+  color?: string;
+  width?: number;
+  height?: number;
+}) {
+  if (values.length < 2) return null;
+  const max = Math.max(...values, 1);
+  const min = Math.min(...values, 0);
+  const range = max - min || 1;
+  const points = values
+    .map((v, i) => {
+      const x = (i / (values.length - 1)) * width;
+      const y = height - ((v - min) / range) * (height - 4) - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ display: "block", overflow: "visible" }}
+      aria-hidden="true"
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke={color}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{
+          strokeDasharray: 100,
+          strokeDashoffset: 0,
+          animation: "adsyntraDrawLine 1s ease-out both",
+        }}
+      />
+    </svg>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* KPI card — improved                                                        */
 /* -------------------------------------------------------------------------- */
 
 function MetricCard({
@@ -719,46 +776,103 @@ function MetricCard({
   icon,
   tone,
   loading,
+  sparkline,
+  delta,
 }: {
   label: string;
   value: string;
   helper: string;
   icon: ReactNode;
-  tone: { bg: string; color: string };
+  tone: { bg: string; color: string; bar: string };
   loading: boolean;
+  sparkline?: number[];
+  delta?: { value: number; positive: boolean } | null;
 }) {
   return (
     <Card
       variant="outlined"
       sx={{
+        position: "relative",
         height: "100%",
         borderRadius: 2,
         borderColor: "#E2E8F0",
-        transition: "transform .2s, box-shadow .2s, border-color .2s",
+        overflow: "hidden",
+        transition: "transform .25s, box-shadow .25s, border-color .25s",
         "&:hover": {
-          transform: "translateY(-2px)",
+          transform: "translateY(-3px)",
           borderColor: "#CBD5E1",
-          boxShadow: "0 6px 20px rgba(15,23,42,.06)",
+          boxShadow: "0 12px 28px rgba(15,23,42,.08)",
+        },
+        "&::before": {
+          content: '""',
+          position: "absolute",
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 3,
+          bgcolor: tone.bar,
         },
       }}
     >
-      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+      <CardContent sx={{ p: 2, pl: 2.25, "&:last-child": { pb: 2 } }}>
         <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
-          <Typography
-            sx={{
-              fontSize: 11,
-              fontWeight: 700,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-              color: "text.secondary",
-            }}
-          >
-            {label}
-          </Typography>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography
+              sx={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: "text.secondary",
+              }}
+            >
+              {label}
+            </Typography>
+            {loading ? (
+              <Skeleton variant="text" width={96} height={32} sx={{ mt: 0.5 }} />
+            ) : (
+              <Typography
+                component="p"
+                sx={{
+                  mt: 0.5,
+                  fontSize: 24,
+                  fontWeight: 800,
+                  letterSpacing: "-0.025em",
+                  color: "text.primary",
+                  ...TABULAR,
+                  lineHeight: 1.1,
+                }}
+              >
+                {value}
+              </Typography>
+            )}
+            {delta && (
+              <Box
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  mt: 0.75,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: delta.positive ? "#059669" : "#E11D48",
+                  ...TABULAR,
+                }}
+              >
+                {delta.positive ? (
+                  <TrendingUpRoundedIcon sx={{ fontSize: 13 }} />
+                ) : (
+                  <TrendingDownRoundedIcon sx={{ fontSize: 13 }} />
+                )}
+                {delta.positive ? "+" : ""}
+                {numberText(delta.value, 1)}%
+              </Box>
+            )}
+          </Box>
           <Box
             sx={{
-              width: 32,
-              height: 32,
+              width: 36,
+              height: 36,
               borderRadius: 1.5,
               display: "flex",
               alignItems: "center",
@@ -766,44 +880,582 @@ function MetricCard({
               bgcolor: tone.bg,
               color: tone.color,
               flexShrink: 0,
+              transition: "transform .25s",
+              ".MuiCard-root:hover &": { transform: "scale(1.05)" },
             }}
           >
             {icon}
           </Box>
         </Box>
 
-        {loading ? (
-          <Skeleton variant="text" width={96} height={36} sx={{ mt: 0.5 }} />
-        ) : (
-          <Typography
-            component="p"
-            sx={{
-              mt: 0.5,
-              fontSize: 24,
-              fontWeight: 800,
-              letterSpacing: "-0.02em",
-              color: "text.primary",
-              ...TABULAR,
-            }}
-          >
-            {value}
-          </Typography>
-        )}
-
-        {loading ? (
-          <Skeleton variant="text" width={140} height={14} />
-        ) : (
-          <Typography sx={{ mt: 0.25, fontSize: 11, color: "text.secondary", lineHeight: 1.5 }}>
-            {helper}
-          </Typography>
-        )}
+        <Box sx={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 1, mt: 1 }}>
+          {loading ? (
+            <Skeleton variant="text" width={120} height={14} />
+          ) : (
+            <Typography sx={{ fontSize: 11, color: "text.secondary", lineHeight: 1.45 }}>
+              {helper}
+            </Typography>
+          )}
+          {sparkline && !loading && (
+            <Box sx={{ flexShrink: 0, opacity: 0.85 }}>
+              <Sparkline values={sparkline} color={tone.bar} />
+            </Box>
+          )}
+        </Box>
       </CardContent>
     </Card>
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* Provider card                                                              */
+/* Workspace analysis section                                                 */
+/* -------------------------------------------------------------------------- */
+
+type InsightTone = "good" | "watch" | "opportunity" | "trend" | "action";
+
+const INSIGHT_META: Record<
+  InsightTone,
+  { bg: string; color: string; border: string; icon: ReactNode; label: string }
+> = {
+  good: {
+    bg: "#ECFDF5",
+    color: "#047857",
+    border: "#A7F3D0",
+    icon: <CheckCircleRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Win",
+  },
+  watch: {
+    bg: "#FFFBEB",
+    color: "#B45309",
+    border: "#FDE68A",
+    icon: <PriorityHighRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Watch",
+  },
+  opportunity: {
+    bg: "#EEF2FF",
+    color: "#4338CA",
+    border: "#C7D2FE",
+    icon: <LightbulbOutlineRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Opportunity",
+  },
+  trend: {
+    bg: "#F5F3FF",
+    color: "#6D28D9",
+    border: "#DDD6FE",
+    icon: <TrendingUpRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Trend",
+  },
+  action: {
+    bg: "#FEF3C7",
+    color: "#92400E",
+    border: "#FCD34D",
+    icon: <RocketLaunchRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Action",
+  },
+};
+
+interface Insight {
+  tone: InsightTone;
+  title: string;
+  text: string;
+  href?: string;
+  cta?: string;
+}
+
+function InsightCard({ insight }: { insight: Insight }) {
+  const meta = INSIGHT_META[insight.tone];
+  return (
+    <Box
+      sx={{
+        position: "relative",
+        display: "flex",
+        gap: 1.5,
+        p: 2,
+        pl: 2.5,
+        borderRadius: 1.75,
+        border: `1px solid ${meta.border}`,
+        bgcolor: meta.bg,
+        transition: "transform .2s, box-shadow .2s",
+        "&:hover": {
+          transform: "translateY(-2px)",
+          boxShadow: "0 8px 20px rgba(15,23,42,.06)",
+        },
+        "&::before": {
+          content: '""',
+          position: "absolute",
+          left: 0,
+          top: 12,
+          bottom: 12,
+          width: 3,
+          bgcolor: meta.color,
+          borderRadius: 1,
+        },
+      }}
+    >
+      <Box
+        sx={{
+          flexShrink: 0,
+          width: 32,
+          height: 32,
+          borderRadius: 1.25,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: "rgba(255,255,255,.7)",
+          color: meta.color,
+        }}
+      >
+        {meta.icon}
+      </Box>
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
+          <Typography
+            sx={{
+              fontSize: 9,
+              fontWeight: 800,
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: meta.color,
+              px: 0.75,
+              py: 0.25,
+              borderRadius: 0.75,
+              bgcolor: "rgba(255,255,255,.6)",
+            }}
+          >
+            {meta.label}
+          </Typography>
+        </Box>
+        <Typography
+          sx={{
+            fontSize: 13,
+            fontWeight: 700,
+            color: "#0F172A",
+            lineHeight: 1.4,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {insight.title}
+        </Typography>
+        <Typography
+          sx={{
+            mt: 0.5,
+            fontSize: 12,
+            color: "#475569",
+            lineHeight: 1.55,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {insight.text}
+        </Typography>
+        {insight.href && (
+          <Box
+            component={Link}
+            href={insight.href}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.5,
+              mt: 1,
+              fontSize: 11,
+              fontWeight: 700,
+              color: meta.color,
+              textDecoration: "none",
+              "&:hover": { textDecoration: "underline" },
+            }}
+          >
+            {insight.cta ?? "Review"}
+            <ArrowOutwardRoundedIcon sx={{ fontSize: 12 }} />
+          </Box>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+type WorkspaceHealth = "healthy" | "mixed" | "concern";
+
+const HEALTH_BANNER: Record<
+  WorkspaceHealth,
+  { bg: string; border: string; color: string; title: string; subtitle: string }
+> = {
+  healthy: {
+    bg: "linear-gradient(135deg, #ECFDF5 0%, #F0FDFA 100%)",
+    border: "#A7F3D0",
+    color: "#047857",
+    title: "Workspace is performing well",
+    subtitle: "Strong engagement and healthy return on ad spend across connected accounts.",
+  },
+  mixed: {
+    bg: "linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%)",
+    border: "#FDE68A",
+    color: "#B45309",
+    title: "Mixed performance — some signals to watch",
+    subtitle: "A few metrics are below typical benchmarks, but there are still positive trends.",
+  },
+  concern: {
+    bg: "linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%)",
+    border: "#FECACA",
+    color: "#B91C1C",
+    title: "Performance needs attention",
+    subtitle: "Multiple metrics are below benchmark. Review the recommendations below.",
+  },
+};
+
+function buildWorkspaceInsights(
+  overview: OverviewResponse,
+  google: ProviderReport,
+  meta: ProviderReport,
+): Insight[] {
+  const insights: Insight[] = [];
+  const allCampaigns = [...google.campaigns, ...meta.campaigns];
+  const activeCampaigns = allCampaigns.filter((c) => {
+    const h = humanStatus(c.status);
+    return h === "enabled";
+  });
+
+  // Best performing campaign by ROAS
+  const bestByRoas = [...allCampaigns].sort((a, b) => b.roas - a.roas)[0];
+  if (bestByRoas && bestByRoas.roas >= 3) {
+    insights.push({
+      tone: "good",
+      title: `${bestByRoas.name} is your top performer`,
+      text: `${bestByRoas.roas.toFixed(1)}× ROAS on ${currencyNumber(bestByRoas.spend, bestByRoas.currency)} spend — well above the 2× benchmark.`,
+      href: `/dashboard/campaigns/${bestByRoas.provider}/${encodeURIComponent(bestByRoas.id)}`,
+      cta: "View campaign",
+    });
+  }
+
+  // Active campaigns below target
+  const underperforming = activeCampaigns.filter((c) => c.roas < 2);
+  if (underperforming.length > 0) {
+    const names = underperforming.slice(0, 2).map((c) => c.name).join(", ");
+    insights.push({
+      tone: "watch",
+      title: `${underperforming.length} active campaign${underperforming.length === 1 ? "" : "s"} below 2× ROAS`,
+      text: `${names}${underperforming.length > 2 ? ` and ${underperforming.length - 2} more` : ""} — review targeting, creative, or landing pages.`,
+      href: "/dashboard/campaigns",
+      cta: "Review campaigns",
+    });
+  }
+
+  // Channel comparison
+  if (google.status === "connected" && meta.status === "connected") {
+    const gRoas = google.metrics.roas;
+    const mRoas = meta.metrics.roas;
+    if (gRoas > 0 && mRoas > 0 && Math.abs(gRoas - mRoas) / Math.max(gRoas, mRoas) > 0.15) {
+      const better = gRoas > mRoas ? "Google Ads" : "Meta Ads";
+      const betterRoas = Math.max(gRoas, mRoas);
+      const worseRoas = Math.min(gRoas, mRoas);
+      const gap = ((betterRoas / worseRoas - 1) * 100).toFixed(0);
+      insights.push({
+        tone: "opportunity",
+        title: `${better} is outperforming by ${gap}% ROAS`,
+        text: `${better} returns ${betterRoas.toFixed(1)}× vs ${worseRoas.toFixed(1)}× on the other channel. Consider shifting a portion of budget to the stronger channel.`,
+        href: "/dashboard/campaigns",
+        cta: "Compare channels",
+      });
+    }
+  }
+
+  // Spend trend vs previous period
+  const currentSpend =
+    (google.status === "connected" ? google.metrics.spend : 0) +
+    (meta.status === "connected" ? meta.metrics.spend : 0);
+  const previousSpend =
+    (google.status === "connected" ? google.details.previousPeriod.spend : 0) +
+    (meta.status === "connected" ? meta.details.previousPeriod.spend : 0);
+  if (previousSpend > 0) {
+    const spendChange = ((currentSpend - previousSpend) / previousSpend) * 100;
+    if (Math.abs(spendChange) >= 5) {
+      const up = spendChange > 0;
+      insights.push({
+        tone: "trend",
+        title: `Spend is ${up ? "up" : "down"} ${Math.abs(spendChange).toFixed(0)}% vs previous period`,
+        text: up
+          ? `You've invested ${currencyNumber(currentSpend - previousSpend, overview.summary.currency)} more than the last period. Check that ROAS kept pace.`
+          : `You've reduced spend by ${currencyNumber(previousSpend - currentSpend, overview.summary.currency)}. Watch conversion volume for impact.`,
+      });
+    }
+  }
+
+  // CTR health
+  if (overview.summary.ctr > 0) {
+    const ctr = overview.summary.ctr;
+    if (ctr >= 3) {
+      insights.push({
+        tone: "good",
+        title: `Overall CTR is ${ctr.toFixed(2)}% — above benchmark`,
+        text: "Ad creatives and targeting are resonating with your audience.",
+      });
+    } else if (ctr < 1) {
+      insights.push({
+        tone: "watch",
+        title: `Overall CTR is ${ctr.toFixed(2)}% — below typical range`,
+        text: "Try refreshing creative, narrowing audiences, or testing new headlines.",
+        href: "/dashboard/ai-creation",
+        cta: "Generate new creative",
+      });
+    }
+  }
+
+  // Recommendation — action item
+  if (underperforming.length > 0 && underperforming[0]) {
+    const worst = [...underperforming].sort((a, b) => a.roas - b.roas)[0];
+    insights.push({
+      tone: "action",
+      title: `Pause or optimize: ${worst.name}`,
+      text: `Currently at ${worst.roas.toFixed(1)}× ROAS — the lowest active campaign. Consider pausing or restructuring bids, targeting, and creative.`,
+      href: `/dashboard/campaigns/${worst.provider}/${encodeURIComponent(worst.id)}`,
+      cta: "Open campaign",
+    });
+  }
+
+  // If nothing derived from data, show a neutral insight
+  if (insights.length === 0) {
+    insights.push({
+      tone: "opportunity",
+      title: "No signals yet",
+      text: "Once your campaigns start delivering, insights will appear here. Try switching to a longer date range for more data.",
+    });
+  }
+
+  return insights;
+}
+
+function calculateWorkspaceHealth(
+  overview: OverviewResponse,
+  google: ProviderReport,
+  meta: ProviderReport,
+): WorkspaceHealth {
+  const allCampaigns = [...google.campaigns, ...meta.campaigns];
+  const activeCampaigns = allCampaigns.filter(
+    (c) => humanStatus(c.status) === "enabled",
+  );
+  const underperforming = activeCampaigns.filter((c) => c.roas < 2).length;
+  const ctr = overview.summary.ctr;
+
+  if (underperforming > activeCampaigns.length / 2 || (ctr > 0 && ctr < 1.2)) {
+    return "concern";
+  }
+  if (underperforming === 0 && ctr >= 3) {
+    return "healthy";
+  }
+  return "mixed";
+}
+
+function WorkspaceAnalysis({
+  overview,
+  google,
+  meta,
+  loading,
+}: {
+  overview: OverviewResponse | null;
+  google: ProviderReport;
+  meta: ProviderReport;
+  loading: boolean;
+}) {
+  if (loading || !overview) {
+    return (
+      <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#E2E8F0" }}>
+        <CardContent sx={{ p: 2.5 }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2 }}>
+            <Skeleton variant="rounded" width={36} height={36} />
+            <Box>
+              <Skeleton variant="text" width={180} height={20} />
+              <Skeleton variant="text" width={280} height={14} />
+            </Box>
+          </Box>
+          <Skeleton variant="rounded" height={90} sx={{ mb: 1.5 }} />
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", md: "repeat(2, 1fr)", xl: "repeat(3, 1fr)" },
+              gap: 1.5,
+            }}
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} variant="rounded" height={110} />
+            ))}
+          </Box>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const health = calculateWorkspaceHealth(overview, google, meta);
+  const banner = HEALTH_BANNER[health];
+  const insights = buildWorkspaceInsights(overview, google, meta);
+  const totalActive = [...google.campaigns, ...meta.campaigns].filter(
+    (c) => humanStatus(c.status) === "enabled",
+  ).length;
+  const avgRoas =
+    [...google.campaigns, ...meta.campaigns].length > 0
+      ? [...google.campaigns, ...meta.campaigns].reduce((s, c) => s + c.roas, 0) /
+        [...google.campaigns, ...meta.campaigns].length
+      : 0;
+
+  return (
+    <Card variant="outlined" sx={{ borderRadius: 2, borderColor: "#E2E8F0" }}>
+      <CardContent sx={{ p: { xs: 2, md: 2.75 }, "&:last-child": { pb: { xs: 2, md: 2.75 } } }}>
+        {/* Header */}
+        <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 2, mb: 2.5 }}>
+          <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5, minWidth: 0 }}>
+            <Box
+              sx={{
+                width: 36,
+                height: 36,
+                borderRadius: 1.5,
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                bgcolor: "#EEF2FF",
+                color: "#4F46E5",
+              }}
+            >
+              <InsightsRoundedIcon fontSize="small" />
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                component="h2"
+                sx={{
+                  fontSize: 15,
+                  fontWeight: 700,
+                  letterSpacing: "-0.01em",
+                  color: "text.primary",
+                  lineHeight: 1.3,
+                }}
+              >
+                Workspace analysis
+              </Typography>
+              <Typography sx={{ mt: 0.25, fontSize: 13, color: "text.secondary", lineHeight: 1.5 }}>
+                What&apos;s working, what needs attention, and what to do next
+              </Typography>
+            </Box>
+          </Box>
+          <Box
+            component="span"
+            sx={{
+              px: 1,
+              py: 0.25,
+              borderRadius: 1,
+              fontSize: 11,
+              fontWeight: 700,
+              bgcolor: "#F1F5F9",
+              color: "#475569",
+              flexShrink: 0,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {insights.length} insight{insights.length === 1 ? "" : "s"}
+          </Box>
+        </Box>
+
+        {/* Health banner */}
+        <Box
+          sx={{
+            p: 2,
+            borderRadius: 1.75,
+            border: `1px solid ${banner.border}`,
+            background: banner.bg,
+            mb: 2.5,
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            flexWrap: "wrap",
+          }}
+        >
+          <Box
+            sx={{
+              width: 44,
+              height: 44,
+              borderRadius: 1.5,
+              bgcolor: "rgba(255,255,255,.7)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: banner.color,
+              flexShrink: 0,
+            }}
+          >
+            {health === "healthy" ? (
+              <CheckCircleRoundedIcon sx={{ fontSize: 24 }} />
+            ) : health === "concern" ? (
+              <WarningAmberRoundedIcon sx={{ fontSize: 24 }} />
+            ) : (
+              <InsightsRoundedIcon sx={{ fontSize: 24 }} />
+            )}
+          </Box>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography
+              sx={{
+                fontSize: 14,
+                fontWeight: 800,
+                color: banner.color,
+                lineHeight: 1.35,
+              }}
+            >
+              {banner.title}
+            </Typography>
+            <Typography sx={{ mt: 0.25, fontSize: 12, color: "#475569", lineHeight: 1.5 }}>
+              {banner.subtitle}
+            </Typography>
+          </Box>
+          <Box sx={{ display: "flex", gap: 2, flexShrink: 0 }}>
+            <Box sx={{ textAlign: "right" }}>
+              <Typography
+                sx={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "text.secondary",
+                }}
+              >
+                Active
+              </Typography>
+              <Typography sx={{ fontSize: 16, fontWeight: 800, color: "text.primary", ...TABULAR }}>
+                {totalActive}
+              </Typography>
+            </Box>
+            <Box sx={{ textAlign: "right" }}>
+              <Typography
+                sx={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "text.secondary",
+                }}
+              >
+                Avg ROAS
+              </Typography>
+              <Typography sx={{ fontSize: 16, fontWeight: 800, color: "text.primary", ...TABULAR }}>
+                {avgRoas.toFixed(1)}×
+              </Typography>
+            </Box>
+          </Box>
+        </Box>
+
+        {/* Insights grid */}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", md: "repeat(2, 1fr)", xl: "repeat(3, 1fr)" },
+            gap: 1.5,
+          }}
+        >
+          {insights.slice(0, 6).map((insight, i) => (
+            <InsightCard key={i} insight={insight} />
+          ))}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Provider card — improved                                                   */
 /* -------------------------------------------------------------------------- */
 
 function ProviderCard({
@@ -818,22 +1470,40 @@ function ProviderCard({
   const isGoogle = provider === "googleAds";
   const connected = report.status === "connected";
 
+  const previous = report.details.previousPeriod;
+  const spendChange =
+    previous.spend > 0
+      ? ((report.metrics.spend - previous.spend) / previous.spend) * 100
+      : null;
+
   return (
     <Card
       variant="outlined"
       sx={{
+        position: "relative",
         height: "100%",
         borderRadius: 2,
         borderColor: "#E2E8F0",
-        transition: "transform .2s, box-shadow .2s, border-color .2s",
+        overflow: "hidden",
+        transition: "transform .25s, box-shadow .25s, border-color .25s",
         "&:hover": {
-          transform: "translateY(-2px)",
+          transform: "translateY(-3px)",
           borderColor: "#CBD5E1",
-          boxShadow: "0 10px 28px rgba(15,23,42,.06)",
+          boxShadow: "0 12px 28px rgba(15,23,42,.08)",
+        },
+        "&::before": {
+          content: '""',
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 3,
+          bgcolor: isGoogle ? "#2563EB" : "#6366F1",
+          opacity: connected ? 1 : 0.3,
         },
       }}
     >
-      <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
+      <CardContent sx={{ p: 2.5, pt: 2.75, "&:last-child": { pb: 2.5 } }}>
         <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1.5 }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
             <Box
@@ -844,7 +1514,7 @@ function ProviderCard({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: 800,
                 flexShrink: 0,
                 bgcolor: isGoogle ? "#EFF6FF" : "#EEF2FF",
@@ -854,13 +1524,10 @@ function ProviderCard({
               {isGoogle ? "G" : "M"}
             </Box>
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 800, color: "text.primary" }}>
                 {providerName(provider)}
               </Typography>
-              <Typography
-                noWrap
-                sx={{ fontSize: 12, color: "text.secondary", maxWidth: 220 }}
-              >
+              <Typography noWrap sx={{ fontSize: 12, color: "text.secondary", maxWidth: 220 }}>
                 {report.account?.name ?? "No advertising account selected"}
               </Typography>
             </Box>
@@ -870,28 +1537,54 @@ function ProviderCard({
 
         {connected ? (
           <>
-            <Divider sx={{ my: 2 }} />
-            <Typography
-              sx={{
-                fontSize: 10,
-                fontWeight: 700,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                color: "text.secondary",
-              }}
-            >
-              Spend in selected period
-            </Typography>
-            <Typography
-              component="p"
-              sx={{ mt: 0.5, fontSize: 24, fontWeight: 800, color: "text.primary", ...TABULAR }}
-            >
-              {currencyNumber(report.metrics.spend, report.account?.currency ?? null)}
-            </Typography>
+            <Box sx={{ mt: 2.25 }}>
+              <Typography
+                sx={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  color: "text.secondary",
+                }}
+              >
+                Spend in selected period
+              </Typography>
+              <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mt: 0.5 }}>
+                <Typography
+                  component="p"
+                  sx={{ fontSize: 24, fontWeight: 800, color: "text.primary", ...TABULAR }}
+                >
+                  {currencyNumber(report.metrics.spend, report.account?.currency ?? null)}
+                </Typography>
+                {spendChange !== null && Math.abs(spendChange) >= 1 && (
+                  <Box
+                    component="span"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 0.5,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: spendChange >= 0 ? "#059669" : "#E11D48",
+                      ...TABULAR,
+                    }}
+                  >
+                    {spendChange >= 0 ? (
+                      <TrendingUpRoundedIcon sx={{ fontSize: 13 }} />
+                    ) : (
+                      <TrendingDownRoundedIcon sx={{ fontSize: 13 }} />
+                    )}
+                    {spendChange >= 0 ? "+" : ""}
+                    {numberText(spendChange, 1)}%
+                  </Box>
+                )}
+              </Box>
+            </Box>
+
+            <Divider sx={{ my: 2, borderColor: "#F1F5F9" }} />
 
             <Box
               sx={{
-                mt: 2,
                 display: "grid",
                 gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(4, 1fr)" },
                 gap: 1.5,
@@ -1008,7 +1701,7 @@ function ProviderCard({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Line chart                                                                 */
+/* Line chart — improved header with summary                                  */
 /* -------------------------------------------------------------------------- */
 
 interface ChartSeries {
@@ -1025,6 +1718,7 @@ function LineChart({
   valueFormatter,
   gradient = false,
   chartKey,
+  summaryLabel,
 }: {
   title: string;
   description: string;
@@ -1033,6 +1727,7 @@ function LineChart({
   valueFormatter: (value: number) => string;
   gradient?: boolean;
   chartKey: string;
+  summaryLabel?: string;
 }) {
   const width = 680;
   const height = 220;
@@ -1044,6 +1739,7 @@ function LineChart({
   const plotHeight = height - top - bottom;
 
   const hasData = dates.length > 0 && series.some((item) => item.values.some((v) => v > 0));
+  const totalSum = series.reduce((s, item) => s + item.values.reduce((a, b) => a + b, 0), 0);
 
   if (!hasData) {
     return (
@@ -1095,8 +1791,8 @@ function LineChart({
         borderRadius: 2,
         borderColor: "#E2E8F0",
         height: "100%",
-        transition: "box-shadow .2s",
-        "&:hover": { boxShadow: "0 6px 20px rgba(15,23,42,.05)" },
+        transition: "box-shadow .25s, border-color .25s",
+        "&:hover": { boxShadow: "0 8px 24px rgba(15,23,42,.06)", borderColor: "#CBD5E1" },
       }}
     >
       <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
@@ -1109,27 +1805,49 @@ function LineChart({
               {description}
             </Typography>
           </Box>
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
-            {series.map((item) => (
-              <Box
-                key={item.name}
-                component="span"
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 0.75,
-                  fontSize: 11,
-                  fontWeight: 500,
-                  color: "text.secondary",
-                }}
-              >
-                <Box
-                  component="span"
-                  sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: item.color }}
-                />
-                {item.name}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexShrink: 0 }}>
+            {summaryLabel && (
+              <Box sx={{ textAlign: "right" }}>
+                <Typography
+                  sx={{
+                    fontSize: 9,
+                    fontWeight: 800,
+                    letterSpacing: "0.1em",
+                    textTransform: "uppercase",
+                    color: "text.secondary",
+                  }}
+                >
+                  Total
+                </Typography>
+                <Typography
+                  sx={{ fontSize: 14, fontWeight: 800, color: "text.primary", ...TABULAR }}
+                >
+                  {summaryLabel}
+                </Typography>
               </Box>
-            ))}
+            )}
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.25 }}>
+              {series.map((item) => (
+                <Box
+                  key={item.name}
+                  component="span"
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 0.75,
+                    fontSize: 11,
+                    fontWeight: 500,
+                    color: "text.secondary",
+                  }}
+                >
+                  <Box
+                    component="span"
+                    sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: item.color }}
+                  />
+                  {item.name}
+                </Box>
+              ))}
+            </Box>
           </Box>
         </Box>
 
@@ -1143,7 +1861,7 @@ function LineChart({
             <defs>
               {series.map((item, idx) => (
                 <linearGradient key={idx} id={`${gradientId}-${idx}`} x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor={item.color} stopOpacity="0.22" />
+                  <stop offset="0%" stopColor={item.color} stopOpacity="0.25" />
                   <stop offset="100%" stopColor={item.color} stopOpacity="0" />
                 </linearGradient>
               ))}
@@ -1244,8 +1962,8 @@ function ComparisonCard({ name, report }: { name: string; report: ProviderReport
         borderRadius: 2,
         borderColor: "#E2E8F0",
         height: "100%",
-        transition: "box-shadow .2s",
-        "&:hover": { boxShadow: "0 6px 20px rgba(15,23,42,.05)" },
+        transition: "box-shadow .25s, border-color .25s",
+        "&:hover": { boxShadow: "0 8px 24px rgba(15,23,42,.06)", borderColor: "#CBD5E1" },
       }}
     >
       <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
@@ -1261,7 +1979,15 @@ function ComparisonCard({ name, report }: { name: string; report: ProviderReport
             const change = before > 0 ? ((now - before) / Math.abs(before)) * 100 : null;
             const positive = change !== null && change >= 0;
             return (
-              <Box key={label}>
+              <Box
+                key={label}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.25,
+                  bgcolor: "#F8FAFC",
+                  border: "1px solid #E2E8F0",
+                }}
+              >
                 <Typography
                   sx={{
                     fontSize: 10,
@@ -1317,7 +2043,7 @@ function ComparisonCard({ name, report }: { name: string; report: ProviderReport
 }
 
 /* -------------------------------------------------------------------------- */
-/* Report table (MUI Table with sticky header)                                */
+/* Report table                                                               */
 /* -------------------------------------------------------------------------- */
 
 function ReportTable({
@@ -1346,7 +2072,7 @@ function ReportTable({
               <TableCell
                 key={header}
                 sx={{
-                  bgcolor: "#FFFFFF",
+                  bgcolor: "#F8FAFC",
                   color: "#64748B",
                   fontSize: 11,
                   fontWeight: 700,
@@ -1411,23 +2137,83 @@ function ReportCard({
   title,
   subtitle,
   children,
+  icon,
+  count,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
+  icon?: ReactNode;
+  count?: number;
 }) {
   return (
     <Card
       variant="outlined"
-      sx={{ borderRadius: 2, borderColor: "#E2E8F0", overflow: "hidden" }}
+      sx={{
+        borderRadius: 2,
+        borderColor: "#E2E8F0",
+        overflow: "hidden",
+        transition: "box-shadow .25s, border-color .25s",
+        "&:hover": { boxShadow: "0 6px 20px rgba(15,23,42,.05)", borderColor: "#CBD5E1" },
+      }}
     >
-      <Box sx={{ px: 2.5, py: 1.75, borderBottom: "1px solid #E2E8F0" }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>
-          {title}
-        </Typography>
-        <Typography sx={{ mt: 0.25, fontSize: 12, color: "text.secondary" }}>
-          {subtitle}
-        </Typography>
+      <Box
+        sx={{
+          px: 2.5,
+          py: 1.75,
+          borderBottom: "1px solid #E2E8F0",
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 1.5,
+          bgcolor: "#FCFCFD",
+        }}
+      >
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.25, minWidth: 0 }}>
+          {icon && (
+            <Box
+              sx={{
+                width: 32,
+                height: 32,
+                borderRadius: 1.25,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                bgcolor: "#EEF2FF",
+                color: "#4F46E5",
+                flexShrink: 0,
+              }}
+            >
+              {icon}
+            </Box>
+          )}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>
+              {title}
+            </Typography>
+            <Typography sx={{ mt: 0.25, fontSize: 12, color: "text.secondary" }}>
+              {subtitle}
+            </Typography>
+          </Box>
+        </Box>
+        {count !== undefined && (
+          <Box
+            component="span"
+            sx={{
+              px: 1,
+              py: 0.25,
+              borderRadius: 1,
+              fontSize: 11,
+              fontWeight: 700,
+              bgcolor: "#F1F5F9",
+              color: "#475569",
+              flexShrink: 0,
+              ...TABULAR,
+            }}
+          >
+            {count} row{count === 1 ? "" : "s"}
+          </Box>
+        )}
       </Box>
       {children}
     </Card>
@@ -1448,20 +2234,20 @@ function ActionTypesList({ rows }: { rows: ActionTypeRow[] }) {
   }
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <Box sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
+    <Box sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 1.75 }}>
       {rows.map((row, index) => (
         <Box key={row.actionType}>
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 0.5 }}>
             <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.primary", textTransform: "capitalize" }}>
               {row.actionType.replace(/_/g, " ")}
             </Typography>
-            <Typography sx={{ fontSize: 12, color: "text.secondary", ...TABULAR }}>
+            <Typography sx={{ fontSize: 12, fontWeight: 700, color: "text.primary", ...TABULAR }}>
               {numberText(row.value)}
             </Typography>
           </Box>
           <Box
             sx={{
-              height: 6,
+              height: 8,
               width: "100%",
               borderRadius: 999,
               bgcolor: "#F1F5F9",
@@ -1579,6 +2365,52 @@ export default function DashboardPage() {
     };
   }, [google, meta, trendDates]);
 
+  // Sparkline arrays — take the last ~14 points for compactness
+  const sparks = useMemo(() => {
+    const slice = (arr: number[], n = 14) => arr.slice(-n);
+    const combined = overview?.trend ?? [];
+    const ctrPerDay = combined.map((t) =>
+      t.impressions > 0 ? (t.clicks / t.impressions) * 100 : 0,
+    );
+    return {
+      spend: slice(combined.map((t) => t.spend)),
+      impressions: slice(combined.map((t) => t.impressions)),
+      clicks: slice(combined.map((t) => t.clicks)),
+      conversions: slice(combined.map((t) => t.conversions)),
+      ctr: slice(ctrPerDay),
+    };
+  }, [overview]);
+
+  // Deltas vs previous period (sum across providers)
+  const deltas = useMemo(() => {
+    const sum = (key: keyof Metrics) => {
+      const current =
+        (google.status === "connected" ? google.metrics[key] : 0) +
+        (meta.status === "connected" ? meta.metrics[key] : 0);
+      const previous =
+        (google.status === "connected" ? google.details.previousPeriod[key] : 0) +
+        (meta.status === "connected" ? meta.details.previousPeriod[key] : 0);
+      if (previous <= 0) return null;
+      return ((Number(current) - Number(previous)) / Math.abs(Number(previous))) * 100;
+    };
+    const ctrDelta = (() => {
+      const currentCtr = google.metrics.ctr + meta.metrics.ctr;
+      const prevCtr = google.details.previousPeriod.ctr + meta.details.previousPeriod.ctr;
+      if (prevCtr <= 0) return null;
+      return ((currentCtr - prevCtr) / prevCtr) * 100;
+    })();
+    return {
+      spend: sum("spend"),
+      impressions: sum("impressions"),
+      clicks: sum("clicks"),
+      conversions: sum("conversions"),
+      ctr: ctrDelta,
+    };
+  }, [google, meta]);
+
+  const toDelta = (v: number | null) =>
+    v === null ? null : { value: v, positive: v >= 0 };
+
   if (!isLoaded) {
     return (
       <>
@@ -1628,6 +2460,11 @@ export default function DashboardPage() {
   const isConnected = (report: ProviderReport) => report.status === "connected";
   const connectedProviderCount = Number(isConnected(google)) + Number(isConnected(meta));
   const topCampaignRows = overview?.campaigns ?? [];
+  const totalImpressions = overview?.summary.impressions ?? 0;
+  const totalClicks = overview?.summary.clicks ?? 0;
+  const totalConversions = overview?.summary.conversions ?? 0;
+  const totalSpend = overview?.summary.spend ?? 0;
+  const totalCtr = overview?.summary.ctr ?? 0;
 
   return (
     <>
@@ -1850,6 +2687,16 @@ export default function DashboardPage() {
           </Alert>
         )}
 
+        {/* ── Workspace analysis (NEW) ───────────────────── */}
+        <Box sx={reveal(0)}>
+          <WorkspaceAnalysis
+            overview={overview}
+            google={google}
+            meta={meta}
+            loading={loading && !overview}
+          />
+        </Box>
+
         {/* ── KPI strip ──────────────────────────────────── */}
         <Box
           component="section"
@@ -1870,35 +2717,45 @@ export default function DashboardPage() {
               value: spendValue,
               helper: spendHelper,
               icon: <Box component="span" sx={{ fontSize: 16, fontWeight: 800 }}>¤</Box>,
-              tone: { bg: "#EFF6FF", color: "#1D4ED8" },
+              tone: { bg: "#EFF6FF", color: "#1D4ED8", bar: "#3B82F6" },
+              spark: sparks.spend,
+              delta: toDelta(deltas.spend),
             },
             {
               label: "Impressions",
-              value: overview ? compactNumber(overview.summary.impressions) : "—",
+              value: overview ? compactNumber(totalImpressions) : "—",
               helper: "Across connected ad accounts",
               icon: <Box component="span" sx={{ fontSize: 16, fontWeight: 800 }}>◉</Box>,
-              tone: { bg: "#F5F3FF", color: "#6D28D9" },
+              tone: { bg: "#F5F3FF", color: "#6D28D9", bar: "#7C3AED" },
+              spark: sparks.impressions,
+              delta: toDelta(deltas.impressions),
             },
             {
               label: "Clicks",
-              value: overview ? compactNumber(overview.summary.clicks) : "—",
+              value: overview ? compactNumber(totalClicks) : "—",
               helper: "All reported ad clicks",
               icon: <Box component="span" sx={{ fontSize: 16, fontWeight: 800 }}>↗</Box>,
-              tone: { bg: "#ECFEFF", color: "#0E7490" },
+              tone: { bg: "#ECFEFF", color: "#0E7490", bar: "#06B6D4" },
+              spark: sparks.clicks,
+              delta: toDelta(deltas.clicks),
             },
             {
               label: "Conversions",
-              value: overview ? numberText(overview.summary.conversions, 1) : "—",
+              value: overview ? numberText(totalConversions, 1) : "—",
               helper: "Platform-reported conversion actions",
               icon: <Box component="span" sx={{ fontSize: 16, fontWeight: 800 }}>✓</Box>,
-              tone: { bg: "#ECFDF5", color: "#047857" },
+              tone: { bg: "#ECFDF5", color: "#047857", bar: "#10B981" },
+              spark: sparks.conversions,
+              delta: toDelta(deltas.conversions),
             },
             {
               label: "Overall CTR",
-              value: overview ? `${numberText(overview.summary.ctr, 2)}%` : "—",
+              value: overview ? `${numberText(totalCtr, 2)}%` : "—",
               helper: "Clicks divided by impressions",
               icon: <Box component="span" sx={{ fontSize: 16, fontWeight: 800 }}>%</Box>,
-              tone: { bg: "#FFFBEB", color: "#B45309" },
+              tone: { bg: "#FFFBEB", color: "#B45309", bar: "#F59E0B" },
+              spark: sparks.ctr,
+              delta: toDelta(deltas.ctr),
             },
           ].map((kpi, index) => (
             <Box key={kpi.label} sx={reveal(60 + index * 60)}>
@@ -1909,6 +2766,8 @@ export default function DashboardPage() {
                 icon={kpi.icon}
                 tone={kpi.tone}
                 loading={loading && !overview}
+                sparkline={kpi.spark}
+                delta={kpi.delta}
               />
             </Box>
           ))}
@@ -1989,6 +2848,7 @@ export default function DashboardPage() {
                 { name: "Meta Ads", color: "#7C3AED", values: trendSeries.metaImpressions },
               ]}
               valueFormatter={compactNumber}
+              summaryLabel={compactNumber(totalImpressions)}
             />
             <LineChart
               chartKey={`clk-${range}-${trendDates.length}`}
@@ -2000,6 +2860,7 @@ export default function DashboardPage() {
                 { name: "Meta Ads", color: "#C026D3", values: trendSeries.metaClicks },
               ]}
               valueFormatter={compactNumber}
+              summaryLabel={compactNumber(totalClicks)}
             />
             <LineChart
               chartKey={`gspend-${range}`}
@@ -2009,6 +2870,7 @@ export default function DashboardPage() {
               series={[{ name: "Google Ads", color: "#2563EB", values: trendSeries.googleSpend }]}
               valueFormatter={(v) => compactNumber(v)}
               gradient
+              summaryLabel={currencyNumber(google.metrics.spend, google.account?.currency ?? null)}
             />
             <LineChart
               chartKey={`mspend-${range}`}
@@ -2018,6 +2880,7 @@ export default function DashboardPage() {
               series={[{ name: "Meta Ads", color: "#7C3AED", values: trendSeries.metaSpend }]}
               valueFormatter={(v) => compactNumber(v)}
               gradient
+              summaryLabel={currencyNumber(meta.metrics.spend, meta.account?.currency ?? null)}
             />
             <LineChart
               chartKey={`conv-${range}-${trendDates.length}`}
@@ -2029,6 +2892,7 @@ export default function DashboardPage() {
                 { name: "Meta Ads", color: "#D97706", values: trendSeries.metaConversions },
               ]}
               valueFormatter={(v) => numberText(v, 1)}
+              summaryLabel={numberText(totalConversions, 1)}
             />
           </Box>
         </Box>
@@ -2158,6 +3022,7 @@ export default function DashboardPage() {
               <ReportCard
                 title="Top search terms"
                 subtitle="Queries triggering your Search ads, ranked by spend."
+                count={google.details.searchTerms.length}
               >
                 <ReportTable
                   headers={["Search term", "Campaign", "Impressions", "Clicks", "Spend", "Conversions", "CTR"]}
@@ -2205,6 +3070,7 @@ export default function DashboardPage() {
               <ReportCard
                 title="Recommended negatives"
                 subtitle="Search terms with spend and no conversions — candidates to exclude."
+                count={google.details.negativeCandidates.length}
               >
                 <ReportTable
                   headers={["Search term", "Campaign", "Impressions", "Clicks", "Spend", "CTR"]}
@@ -2251,6 +3117,7 @@ export default function DashboardPage() {
               <ReportCard
                 title="Conversion actions"
                 subtitle="How each tracked action performed across the Google Ads account."
+                count={google.details.conversionActions.length}
               >
                 <ReportTable
                   headers={["Action", "Category", "Conversions", "Value", "Cost / conv.", "ROAS"]}
@@ -2279,6 +3146,7 @@ export default function DashboardPage() {
               <ReportCard
                 title="Ad groups"
                 subtitle="Performance by ad group within your active campaigns."
+                count={google.details.adGroups.length}
               >
                 <ReportTable
                   headers={["Ad group", "Campaign", "Status", "Spend", "Clicks", "Conversions", "CTR"]}
@@ -2336,7 +3204,7 @@ export default function DashboardPage() {
                 gridTemplateColumns: { xs: "1fr", xl: "1fr 1fr" },
               }}
             >
-              <ReportCard title="Ad sets" subtitle="Delivery and performance grouped by ad set.">
+              <ReportCard title="Ad sets" subtitle="Delivery and performance grouped by ad set." count={meta.details.adSets.length}>
                 <ReportTable
                   headers={["Ad set", "Status", "Spend", "Impressions", "Clicks", "Conversions", "CTR", "ROAS"]}
                   rows={meta.details.adSets.map((row) => {
@@ -2372,7 +3240,7 @@ export default function DashboardPage() {
                 />
               </ReportCard>
 
-              <ReportCard title="Ads" subtitle="Creative-level performance across active ad sets.">
+              <ReportCard title="Ads" subtitle="Creative-level performance across active ad sets." count={meta.details.ads.length}>
                 <ReportTable
                   headers={["Ad", "Status", "Spend", "Impressions", "Clicks", "Conversions", "CTR", "ROAS"]}
                   rows={meta.details.ads.map((row) => {
@@ -2412,7 +3280,7 @@ export default function DashboardPage() {
                 <ActionTypesList rows={meta.details.actionTypes} />
               </ReportCard>
 
-              <ReportCard title="Demographics" subtitle="Age and gender breakdown by spend and conversion.">
+              <ReportCard title="Demographics" subtitle="Age and gender breakdown by spend and conversion." count={meta.details.demographics.length}>
                 <ReportTable
                   headers={["Segment", "Spend", "Impressions", "Reach", "Clicks", "Conversions", "CTR"]}
                   rows={meta.details.demographics.map((row) => [
@@ -2430,7 +3298,7 @@ export default function DashboardPage() {
                 />
               </ReportCard>
 
-              <ReportCard title="Placements" subtitle="Where your Meta ads were delivered.">
+              <ReportCard title="Placements" subtitle="Where your Meta ads were delivered." count={meta.details.placements.length}>
                 <ReportTable
                   headers={["Placement", "Spend", "Impressions", "Reach", "Clicks", "Conversions", "CTR"]}
                   rows={meta.details.placements.map((row) => [
@@ -2448,7 +3316,7 @@ export default function DashboardPage() {
                 />
               </ReportCard>
 
-              <ReportCard title="Countries" subtitle="Country-level delivery and conversion performance.">
+              <ReportCard title="Countries" subtitle="Country-level delivery and conversion performance." count={meta.details.countries.length}>
                 <ReportTable
                   headers={["Country", "Spend", "Impressions", "Reach", "Clicks", "Conversions", "CTR"]}
                   rows={meta.details.countries.map((row) => [
@@ -2468,7 +3336,6 @@ export default function DashboardPage() {
             </Box>
           </Box>
         )}
-        
 
         {/* ── Footer note ────────────────────────────────── */}
         {overview?.reportingNote && (

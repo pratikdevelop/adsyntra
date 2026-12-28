@@ -84,8 +84,18 @@ function customerIdFromActionResource(value: unknown): string | null {
   return value.split("/")[1] ?? null;
 }
 
+const SUPPORTED_ATTRIBUTION_MODELS = new Set([
+  "EXTERNAL",
+  "GOOGLE_ADS_LAST_CLICK",
+  "GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN",
+  "GOOGLE_SEARCH_ATTRIBUTION_FIRST_CLICK",
+  "GOOGLE_SEARCH_ATTRIBUTION_LINEAR",
+  "GOOGLE_SEARCH_ATTRIBUTION_POSITION_BASED",
+  "GOOGLE_SEARCH_ATTRIBUTION_TIME_DECAY",
+]);
+
 function isKnownAttributionModel(value: string | null): boolean {
-  return Boolean(value && !["UNKNOWN", "UNSPECIFIED"].includes(value.toUpperCase()));
+  return Boolean(value && SUPPORTED_ATTRIBUTION_MODELS.has(value.toUpperCase()));
 }
 
 /** Resolves the account that owns conversion actions, including cross-account tracking. */
@@ -355,6 +365,8 @@ export function resolveGoogleCampaignAttributionContext(input: {
       || !isKnownAttributionModel(action.attributionModel)
       || action.clickThroughLookbackDays === null
       || !action.countingType
+      || !action.type
+      || ["UNKNOWN", "UNSPECIFIED"].includes(action.type)
       || action.primaryForGoal === null
     ) {
       return unavailable("A contributing conversion action has a missing or unknown attribution model, click-through lookback window, counting type, or primary-goal setting.");

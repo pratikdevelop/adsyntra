@@ -2608,16 +2608,22 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
 
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const [start, setStart] = useState<CampaignStart | null>(null);
+  const isOnboardingAiDraft = Boolean(start && isOnboardingAiDraftStart(start));
   const decisionDraftType: AiDecisionDraftType = isOnboardingAiDraft
     ? "ONBOARDING_AI"
-    : start.kind === "restored" ? "TEMPLATE_CAMPAIGN" : "MANUAL_CAMPAIGN";
+    : start?.kind === "restored" ? "TEMPLATE_CAMPAIGN" : "MANUAL_CAMPAIGN";
   const decisionSource: AiDecisionEventSource = isOnboardingAiDraft
     ? "AI"
-    : start.kind === "restored" ? "TEMPLATE" : "MANUAL";
+    : start?.kind === "restored" ? "TEMPLATE" : "MANUAL";
   const [decisionDraftId, setDecisionDraftId] = useState("");
   const builderFunnelStartedRef = useRef(false);
 
   useEffect(() => {
+    if (!start || start.kind === "invalid" || start.kind === "completed") {
+      setDecisionDraftId("");
+      return;
+    }
     try {
       const storageKey = `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`;
       const existing = window.sessionStorage.getItem(storageKey);
@@ -2627,7 +2633,7 @@ function CampaignEntry({ search }: { search: string }) {
     } catch {
       setDecisionDraftId(`campaign-builder:${Date.now().toString(36)}`);
     }
-  }, [decisionDraftType]);
+  }, [decisionDraftType, start]);
 
   const recordBuilderEvent = useCallback((
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
@@ -2647,7 +2653,15 @@ function CampaignEntry({ search }: { search: string }) {
   }, [decisionDraftId, decisionDraftType, getToken, isSignedIn]);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || !decisionDraftId || builderFunnelStartedRef.current) return;
+    if (
+      !isLoaded
+      || !isSignedIn
+      || !start
+      || start.kind === "invalid"
+      || start.kind === "completed"
+      || !decisionDraftId
+      || builderFunnelStartedRef.current
+    ) return;
     builderFunnelStartedRef.current = true;
     recordBuilderEvent({
       eventType: "FUNNEL_STEP_STARTED",
@@ -2665,7 +2679,6 @@ function CampaignEntry({ search }: { search: string }) {
       });
     }
   }, [decisionDraftId, decisionSource, isLoaded, isOnboardingAiDraft, isSignedIn, recordBuilderEvent, start]);
-  const [start, setStart] = useState<CampaignStart | null>(null);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
   const [retry, setRetry] = useState(0);

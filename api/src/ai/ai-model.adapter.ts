@@ -112,6 +112,9 @@ export interface AiModelRequest {
   feature?: string;
   userId?: string;
   requestId?: string;
+  taskId?: string;
+  promptId?: string;
+  promptVersion?: string;
 }
 
 /** Request shape accepted by generateJson(); kept as a named export for callers that inject it. */
@@ -320,6 +323,9 @@ function logModelCall(input: {
   requestId: string;
   feature: string;
   userId?: string;
+  taskId?: string;
+  promptId?: string;
+  promptVersion?: string;
   model: string;
   latencyMs: number;
   outcome: string;
@@ -332,6 +338,9 @@ function logModelCall(input: {
     event: "ai_model_call",
     requestId: input.requestId,
     feature: input.feature,
+    taskId: input.taskId ?? null,
+    promptId: input.promptId ?? null,
+    promptVersion: input.promptVersion ?? null,
     userIdHash: hashUserId(input.userId),
     model: input.model,
     latencyMs: input.latencyMs,
@@ -451,6 +460,9 @@ export async function generateChatCompletion(
       requestId,
       feature,
       userId: request.userId,
+      taskId: request.taskId,
+      promptId: request.promptId,
+      promptVersion: request.promptVersion,
       model,
       latencyMs: Date.now() - startedAt,
       outcome: "success",
@@ -479,6 +491,9 @@ export async function generateChatCompletion(
       requestId,
       feature,
       userId: request.userId,
+      taskId: request.taskId,
+      promptId: request.promptId,
+      promptVersion: request.promptVersion,
       model,
       latencyMs: Date.now() - startedAt,
       outcome,

@@ -2331,9 +2331,11 @@ export default function CampaignTemplatePickerPage() {
                   const eventType = typeof event.eventType === "string" ? event.eventType : "EVENT";
                   const fieldPath = typeof event.fieldPath === "string" ? event.fieldPath : "";
                   const stepId = typeof event.stepId === "string" ? event.stepId.replace(/_/g, " ") : "";
-                  const createdAt = typeof event.createdAt === "string" || event.createdAt instanceof Date
-                    ? new Date(event.createdAt).toLocaleString()
-                    : "";
+                  const createdAt = event.createdAt instanceof Date
+                    ? event.createdAt.toLocaleString()
+                    : typeof event.createdAt === "string"
+                      ? new Date(event.createdAt).toLocaleString()
+                      : "";
                   const labels: Record<string, string> = {
                     FUNNEL_STEP_STARTED: "Started",
                     FUNNEL_STEP_COMPLETED: "Completed",

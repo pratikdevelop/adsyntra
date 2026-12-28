@@ -1110,8 +1110,8 @@ function CampaignAnalysisSection({
   if (takeaways.length === 0) {
     takeaways.push({
       tone: "unknown",
-      title: "Not enough data yet",
-      text: "Provider metrics aren't available for this campaign yet. Data appears once it starts delivering.",
+      title: "Live provider data not available yet",
+      text: "The live campaign overview has not received delivery metrics yet. Demo preview data is shown separately in Campaign performance & AI insights and does not populate these live metrics.",
     });
   }
 
@@ -1162,8 +1162,8 @@ function CampaignAnalysisSection({
       <CardContent sx={{ p: { xs: 2, md: 2.75 }, "&:last-child": { pb: { xs: 2, md: 2.75 } } }}>
         <SectionHeader
           icon={<InsightsRoundedIcon fontSize="small" />}
-          title="Performance analysis"
-          subtitle="Plain-language takeaways and metric health, colour-coded for quick scanning"
+          title="Live campaign overview"
+          subtitle="Provider-reported delivery and conversion metrics. Illustrative demo data is shown separately below."
           end={<AnalysisLegend />}
         />
 
@@ -2022,19 +2022,19 @@ export default function CampaignDetailPage() {
         </Box>
 
         <Stack spacing={3} sx={{ mt: 3 }}>
-          {/* ── Performance analysis ─────────────────── */}
+          {/* ── Campaign insights and demo controls ───── */}
           <Box sx={reveal(0)}>
-            <CampaignAnalysisSection campaign={campaign} currency={currency} />
-          </Box>
-
-          {/* ── Insights panel (charts & tables) ──────── */}
-          <Box sx={reveal(80)}>
             <CampaignInsightsPanel
               provider={campaign.provider}
               campaignId={campaign.id}
               campaignName={campaign.name}
               backendUrl={backendUrl}
             />
+          </Box>
+
+          {/* ── Live provider campaign overview ───────── */}
+          <Box sx={reveal(80)}>
+            <CampaignAnalysisSection campaign={campaign} currency={currency} />
           </Box>
 
           {/* ── Campaign settings ─────────────────────── */}

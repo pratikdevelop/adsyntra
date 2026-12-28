@@ -17,6 +17,8 @@ export interface AiTaskDefinition {
   timeoutMs: number;
   dailyLimitEnvVar: string;
   dailyLimit: number;
+  burstLimit: number;
+  burstWindowMs: number;
   allowedOutputFields: readonly string[];
   repairPolicy: "none" | "one-validation-repair";
   cacheTtlMs: number;
@@ -34,6 +36,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 30_000,
     dailyLimitEnvVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
     dailyLimit: 30,
+    burstLimit: 12,
+    burstWindowMs: 60_000,
     allowedOutputFields: ["deepAnalysis", "recommendations"],
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 0,
@@ -49,6 +53,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 30_000,
     dailyLimitEnvVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",
     dailyLimit: 10,
+    burstLimit: 8,
+    burstWindowMs: 60_000,
     allowedOutputFields: [
       "schemaVersion", "status", "businessProfile", "research", "strategy",
       "targeting", "messaging", "campaignDefaults", "providerRecommendations",
@@ -68,6 +74,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 30_000,
     dailyLimitEnvVar: "AI_CAMPAIGN_REFINEMENT_DAILY_LIMIT",
     dailyLimit: 40,
+    burstLimit: 12,
+    burstWindowMs: 60_000,
     allowedOutputFields: ["targeting", "messaging"],
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 0,
@@ -83,6 +91,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 45_000,
     dailyLimitEnvVar: "AI_CREATIVE_COPY_DAILY_LIMIT",
     dailyLimit: 30,
+    burstLimit: 10,
+    burstWindowMs: 60_000,
     allowedOutputFields: [
       "headline", "primaryText", "longHeadline", "headlines",
       "longHeadlines", "descriptions", "primaryTexts", "callToAction",
@@ -101,6 +111,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 4_500,
     dailyLimitEnvVar: "AI_TEMPLATE_RANKING_DAILY_LIMIT",
     dailyLimit: 30,
+    burstLimit: 20,
+    burstWindowMs: 60_000,
     allowedOutputFields: ["ranked"],
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 60_000,
@@ -116,6 +128,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     timeoutMs: 18_000,
     dailyLimitEnvVar: "AI_PERSONALIZATION_DAILY_LIMIT",
     dailyLimit: 30,
+    burstLimit: 12,
+    burstWindowMs: 60_000,
     allowedOutputFields: ["suggestions"],
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 0,

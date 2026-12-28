@@ -57,6 +57,10 @@ function inspectString(value: string, taskId: AiTaskId): void {
   if (SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
     throw new AiInputPolicyViolation(taskId, "secret_like_value");
   }
+  const emailCount = value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)?.length ?? 0;
+  if (emailCount >= 3) {
+    throw new AiInputPolicyViolation(taskId, "prohibited_field");
+  }
 
   const trimmed = value.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -70,7 +74,8 @@ function inspectString(value: string, taskId: AiTaskId): void {
 }
 
 function inspectValue(value: unknown, taskId: AiTaskId, depth = 0): void {
-  if (depth > 18 || value === null || value === undefined) return;
+  if (depth > 24) throw new AiInputPolicyViolation(taskId, "prohibited_field");
+  if (value === null || value === undefined) return;
   if (typeof value === "string") {
     inspectString(value, taskId);
     return;

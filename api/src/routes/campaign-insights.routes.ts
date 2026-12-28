@@ -5,7 +5,7 @@ import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-c
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "../campaign-insights/campaign-insights.metrics.js";
-import { resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
+import { metaAttributionRowsMatchSetting, resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
 import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategory, type CampaignInsightSegmentSource } from "../campaign-insights/campaign-insights.segments.js";
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
@@ -1033,7 +1033,7 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     loadSegmentSources(userId, provider, campaignId, account, prior, current.objective).catch((error) =>
       failedSegmentSources(provider, "Comparison-period segment breakdowns could not be loaded: " + (error instanceof Error ? error.message : "provider request failed."))),
   ]);
-  const conversionMetricsComparable = Boolean(
+  let conversionMetricsComparable = Boolean(
     current.period.attributionSetting
     && previous.period.attributionSetting
     && current.period.attributionSetting === previous.period.attributionSetting
@@ -1043,6 +1043,32 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     && current.period.timezone === previous.period.timezone
     && current.period.source.attributionReportTime === previous.period.source.attributionReportTime
   );
+  if (provider === "metaAds" && conversionMetricsComparable) {
+    const detailRowsForAttribution = (
+      hierarchyRows: typeof currentHierarchy,
+      segmentSources: SegmentSourceMap,
+    ): JsonRecord[] => [
+      ...hierarchyRows.adSets,
+      ...hierarchyRows.ads,
+      ...Object.values(segmentSources).flatMap((sources) =>
+        sources.flatMap((source) => source.rows.map((row) => asRecord(row.row))),
+      ),
+    ];
+    const currentDetailAttributionMatches = metaAttributionRowsMatchSetting(
+      detailRowsForAttribution(currentHierarchy, currentSegmentResult),
+      current.period.attributionSetting,
+    );
+    const previousDetailAttributionMatches = metaAttributionRowsMatchSetting(
+      detailRowsForAttribution(previousHierarchy, previousSegmentResult),
+      previous.period.attributionSetting,
+    );
+    if (!currentDetailAttributionMatches || !previousDetailAttributionMatches) {
+      conversionMetricsComparable = false;
+      const attributionDetailLimitation = "Meta ad-set, ad or segment rows did not return the same concrete attribution setting as the campaign snapshot. CPA and ROAS are withheld.";
+      current.limitations.push(attributionDetailLimitation);
+      previous.limitations.push(attributionDetailLimitation);
+    }
+  }
   if (!conversionMetricsComparable) {
     current.metrics = withholdConversionEfficiency(current.metrics);
     previous.metrics = withholdConversionEfficiency(previous.metrics);

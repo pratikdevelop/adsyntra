@@ -347,6 +347,14 @@ export function previewCampaignBuilderPatch(
     blockers.push("The proposed campaign end date cannot be earlier than its start date.");
   }
 
+  if (
+    blockers.length === 0
+    && conflicts.length === 0
+    && !reviews.some((review) => review.status === "READY")
+  ) {
+    blockers.push("All proposed fields already match their current values; there is no change to apply.");
+  }
+
   const status = blockers.length
     ? "BLOCKED"
     : conflicts.length

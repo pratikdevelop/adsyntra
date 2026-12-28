@@ -58,11 +58,21 @@ interface GoogleConversionActionAttribution {
   conversions: number;
   conversionValue: number;
 }
+interface GoogleCampaignGoalConfiguration {
+  status: "resolved" | "unavailable";
+  goalConfigLevel: "CUSTOMER" | "CAMPAIGN" | null;
+  customGoalName: string | null;
+  customGoalStatus: string | null;
+  customGoalActionResourceNames: string[];
+  campaignGoals: Array<{ category: string; origin: string; biddable: boolean }>;
+  limitations: string[];
+}
 interface GoogleAttributionContext {
   status: "current_configuration_resolved" | "no_conversion_activity" | "unresolved" | "unavailable";
   actionCount: number;
   historicalSettingsVerified: false;
   actions: GoogleConversionActionAttribution[];
+  goalConfiguration: GoogleCampaignGoalConfiguration;
   limitations: string[];
 }
 interface Period {
@@ -1129,8 +1139,42 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         </Box>
                       ))}
                     </Stack>
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-                      Custom campaign goals can include an action independently of its standard-goal primary flag.
+                    <Box sx={{ mt: 1 }}>
+                      <Typography variant="body2" fontWeight={700}>
+                        Campaign optimization goals
+                      </Typography>
+                      {report.current.attributionContext.goalConfiguration.status === "resolved" ? (
+                        <>
+                          <Typography variant="body2" color="text.secondary">
+                            Goal source: {report.current.attributionContext.goalConfiguration.goalConfigLevel === "CAMPAIGN" ? "Campaign-specific" : "Account-default"}
+                            {report.current.attributionContext.goalConfiguration.customGoalName
+                              ? ` · Custom goal: ${report.current.attributionContext.goalConfiguration.customGoalName} (${report.current.attributionContext.goalConfiguration.customGoalStatus ?? "status unknown"})`
+                              : " · No campaign custom goal attached"}
+                          </Typography>
+                          <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap", mt: 0.5 }}>
+                            {report.current.attributionContext.goalConfiguration.campaignGoals.map((goal) => (
+                              <Chip
+                                key={goal.category + ":" + goal.origin}
+                                size="small"
+                                variant="outlined"
+                                label={`${goal.category.replace(/_/g, " ")} / ${goal.origin.replace(/_/g, " ")} · ${goal.biddable ? "Biddable" : "Not biddable"}`}
+                              />
+                            ))}
+                          </Stack>
+                          {report.current.attributionContext.goalConfiguration.customGoalActionResourceNames.length > 0 && (
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                              Custom-goal conversion actions: {report.current.attributionContext.goalConfiguration.customGoalActionResourceNames.map((resource) => resource.split("/").pop()).join(", ")}
+                            </Typography>
+                          )}
+                        </>
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          {report.current.attributionContext.goalConfiguration.limitations.join(" ")}
+                        </Typography>
+                      )}
+                    </Box>
+                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.75 }}>
+                      Standard-goal primary flags and campaign optimization goals are separate settings. Custom campaign goals can include an action independently of its standard-goal primary flag.
                     </Typography>
                   </>
                 ) : (

@@ -152,7 +152,7 @@ export async function suggestCampaignTemplatePersonalization(
     };
   }
 
-  const request: AiJsonRequest = {
+  const modelRequest: AiJsonRequest = {
     system: buildSystemPrompt(),
     user: buildUserPayload(trustedEvidence, request.businessName),
     temperature: 0,
@@ -162,14 +162,14 @@ export async function suggestCampaignTemplatePersonalization(
 
   let suggestions: CampaignTemplatePersonalizationSuggestionsResponse["suggestions"];
   if (options.generateJson) {
-    const parsed = await options.generateJson(request);
+    const parsed = await options.generateJson(modelRequest);
     suggestions = validateModelPersonalizationSuggestions(parsed, trustedEvidence);
   } else {
     const taskResult = await executeAiTask({
       taskId: "campaign-template.personalization",
       userId: options.ownerUserId ?? "",
       request: {
-        ...request,
+        ...modelRequest,
         userId: options.ownerUserId,
         feature: "campaign_template_personalization",
       },

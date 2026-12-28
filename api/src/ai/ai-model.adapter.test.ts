@@ -35,7 +35,7 @@ test("adapter reports NOT_CONFIGURED when there is no provider key", async () =>
 
 
 test("parses comma-separated Groq keys and removes duplicates", () => {
-  assert.deepEqual(parseGroqApiKeys(" key-one, key-two\\nkey-three;key-two "), [
+  assert.deepEqual(parseGroqApiKeys(" key-one, key-two\nkey-three;key-two "), [
     "key-one", "key-two", "key-three",
   ]);
 });

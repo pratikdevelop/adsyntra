@@ -2635,21 +2635,24 @@ function CampaignEntry({ search }: { search: string }) {
     }
   }, [decisionDraftType, start]);
 
-  const recordBuilderEvent = useCallback((
+  const recordBuilderEvent = useCallback(async (
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
     options: { keepalive?: boolean } = {},
-  ) => {
-    if (!decisionDraftId || !isSignedIn) return;
-    void getToken().then((token) => {
-      if (!token) return;
+  ): Promise<boolean> => {
+    if (!decisionDraftId || !isSignedIn) return false;
+    try {
+      const token = await getToken();
+      if (!token) return false;
       const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-      void recordAiDecisionEvent(token, {
+      return await recordAiDecisionEvent(token, {
         ...event,
         draftId: decisionDraftId,
         draftType: decisionDraftType,
         idempotencyKey: `campaign-builder:${decisionDraftId}:${event.eventType}:${unique}`,
       }, options);
-    }).catch(() => undefined);
+    } catch {
+      return false;
+    }
   }, [decisionDraftId, decisionDraftType, getToken, isSignedIn]);
 
   useEffect(() => {
@@ -2663,21 +2666,32 @@ function CampaignEntry({ search }: { search: string }) {
       || builderFunnelStartedRef.current
     ) return;
     builderFunnelStartedRef.current = true;
-    recordBuilderEvent({
-      eventType: "FUNNEL_STEP_STARTED",
-      source: decisionSource,
-      stepId: "campaign_builder",
-      stepIndex: 2,
-      outcome: "SUCCEEDED",
-    });
-    if (isOnboardingAiDraft || start.kind === "restored") {
-      recordBuilderEvent({
-        eventType: "DRAFT_HANDED_OFF",
+    void (async () => {
+      const correlationId = start.kind === "legacy"
+        ? start.onboardingRunId ?? null
+        : start.kind === "restored"
+          ? start.params.get("templateId")
+          : null;
+      await recordBuilderEvent({
+        eventType: "DRAFT_CREATED",
         source: decisionSource,
-        correlationId: start.kind === "legacy" ? start.onboardingRunId ?? null : null,
-        outcome: "SUCCEEDED",
+        correlationId,
       });
-    }
+      await recordBuilderEvent({
+        eventType: "FUNNEL_STEP_STARTED",
+        source: decisionSource,
+        stepId: "campaign_builder",
+        stepIndex: 2,
+      });
+      if (isOnboardingAiDraft || start.kind === "restored") {
+        await recordBuilderEvent({
+          eventType: "DRAFT_HANDED_OFF",
+          source: decisionSource,
+          correlationId,
+          outcome: "SUCCEEDED",
+        });
+      }
+    })();
   }, [decisionDraftId, decisionSource, isLoaded, isOnboardingAiDraft, isSignedIn, recordBuilderEvent, start]);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
@@ -2821,7 +2835,8 @@ function CampaignEntry({ search }: { search: string }) {
   if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
     <CampaignBuilder start={start} connections={connections} explicit={explicit}
-      onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh} />
+      onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
+      recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource} />
   );
 }
 
@@ -2888,6 +2903,7 @@ function StarterAlternatives({ start, platform }: {
 
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
+  recordBuilderEvent, decisionSource,
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>;
   connections: Connections;
@@ -2896,6 +2912,11 @@ function CampaignBuilder({
   loadingConnections: boolean;
   connectionError: string;
   refresh: () => void;
+  recordBuilderEvent: (
+    event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+    options?: { keepalive?: boolean },
+  ) => Promise<boolean>;
+  decisionSource: AiDecisionEventSource;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
   const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
@@ -4004,6 +4025,8 @@ function CampaignBuilder({
     name: string;
     savedAt: string;
     step: number;
+    objective: string;
+    platforms: string[];
   } | null>(null);
 
   const [preparedPayload, setPreparedPayload] = useState("");
@@ -8823,6 +8846,36 @@ function CampaignBuilder({
     return true;
   };
 
+  const builderFunnelStep = (stepNumber: number) => {
+    const steps = [
+      { stepId: "campaign_basics", stepIndex: 3 },
+      { stepId: "platform_settings", stepIndex: 4 },
+      { stepId: "ad_structure", stepIndex: 5 },
+      { stepId: "ad_creation_assets", stepIndex: 6 },
+      { stepId: "review_create", stepIndex: 7 },
+    ];
+    return steps[Math.min(5, Math.max(1, stepNumber)) - 1]!;
+  };
+
+  const recordBuilderStepTransition = (fromStep: number, toStep: number) => {
+    if (fromStep === toStep) return;
+    const completed = builderFunnelStep(fromStep);
+    const started = builderFunnelStep(toStep);
+    void recordBuilderEvent({
+      eventType: "FUNNEL_STEP_COMPLETED",
+      source: decisionSource,
+      stepId: completed.stepId,
+      stepIndex: completed.stepIndex,
+      outcome: "SUCCEEDED",
+    });
+    void recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: started.stepId,
+      stepIndex: started.stepIndex,
+    });
+  };
+
   const markStepReached = (targetStep: number) => {
     const nextStep = Math.min(5, Math.max(1, targetStep));
     setStep(nextStep);
@@ -8847,6 +8900,17 @@ function CampaignBuilder({
       }
     }
 
+    if (targetStep > step) {
+      recordBuilderStepTransition(targetStep - 1, targetStep);
+    } else if (targetStep < step) {
+      const started = builderFunnelStep(targetStep);
+      void recordBuilderEvent({
+        eventType: "FUNNEL_STEP_STARTED",
+        source: decisionSource,
+        stepId: started.stepId,
+        stepIndex: started.stepIndex,
+      });
+    }
     setStep(targetStep);
     setError("");
     clearPreview();
@@ -8859,13 +8923,22 @@ function CampaignBuilder({
     if (step === 4 && !validateAdCreation()) return;
     clearPreview();
     setError("");
+    recordBuilderStepTransition(step, step + 1);
     markStepReached(step + 1);
   };
 
   const goBack = () => {
     setError("");
     clearPreview();
-    setStep((current) => Math.max(current - 1, 1));
+    const previousStep = Math.max(step - 1, 1);
+    const started = builderFunnelStep(previousStep);
+    void recordBuilderEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: decisionSource,
+      stepId: started.stepId,
+      stepIndex: started.stepIndex,
+    });
+    setStep(previousStep);
   };
 
   const prepareCampaign = () => {
@@ -10109,8 +10182,7 @@ function CampaignBuilder({
       eventType: "FUNNEL_STEP_STARTED",
       source: decisionSource,
       stepId: "campaign_submit",
-      stepIndex: 3,
-      outcome: "SUCCEEDED",
+      stepIndex: 7,
     });
 
     try {
@@ -10162,7 +10234,7 @@ function CampaignBuilder({
         eventType: "FUNNEL_STEP_COMPLETED",
         source: decisionSource,
         stepId: "campaign_submit",
-        stepIndex: 3,
+        stepIndex: 7,
         outcome: "SUCCEEDED",
       });
       recordBuilderEvent({
@@ -10175,7 +10247,7 @@ function CampaignBuilder({
         eventType: "FUNNEL_STEP_ABANDONED",
         source: decisionSource,
         stepId: "campaign_submit",
-        stepIndex: 3,
+        stepIndex: 7,
         outcome: "FAILED",
       });
       setCampaignApiError(
@@ -11626,7 +11698,7 @@ function CampaignBuilder({
     };
   };
 
-  const saveCurrentDraft = () => {
+  const saveCurrentDraft = async () => {
     if (!validateBasics() || !validatePlatformSettings()) return;
     const savedAt = new Date().toLocaleString();
     const recordId = `LOCAL-DRAFT-${String(Date.now()).slice(-7)}`;
@@ -11654,10 +11726,45 @@ function CampaignBuilder({
       updatedAt: savedAt,
       source: "LOCAL",
     }));
+    const draftName = draftRecords[0]?.name ?? "Untitled campaign";
+    const draftObjective = (objective || "SALES") as Objective;
+    const draftPlatformList = [...selectedPlatforms];
+    await recordBuilderEvent({
+      eventType: "DRAFT_REVISED",
+      source: decisionSource,
+      correlationId: recordId,
+      changes: [
+        {
+          fieldPath: "campaign.name",
+          beforeValue: savedDraft?.name ?? null,
+          afterValue: draftName,
+        },
+        {
+          fieldPath: "campaign.objective",
+          beforeValue: savedDraft?.objective ?? null,
+          afterValue: draftObjective,
+        },
+        {
+          fieldPath: "campaign.platforms",
+          beforeValue: savedDraft?.platforms.join(",") ?? null,
+          afterValue: draftPlatformList.join(","),
+        },
+      ],
+    });
+    const currentFunnelStep = builderFunnelStep(step);
+    await recordBuilderEvent({
+      eventType: "FUNNEL_STEP_ABANDONED",
+      source: decisionSource,
+      stepId: currentFunnelStep.stepId,
+      stepIndex: currentFunnelStep.stepIndex,
+      outcome: "ABANDONED",
+    });
     setSavedDraft({
-      name: draftRecords[0]?.name ?? "Untitled campaign",
+      name: draftName,
       savedAt,
       step,
+      objective: draftObjective,
+      platforms: draftPlatformList,
     });
     setCampaignRecords((current) => [...draftRecords, ...current]);
     setSelectedCampaignId(draftRecords[0]?.id ?? recordId);
@@ -23764,6 +23871,13 @@ function CampaignBuilder({
           <Button
             component={Link}
             href="/dashboard"
+            onClick={() => {
+              void recordBuilderEvent({
+                eventType: "FUNNEL_ABANDONED",
+                source: decisionSource,
+                outcome: "ABANDONED",
+              }, { keepalive: true });
+            }}
             variant="outlined"
             color="inherit"
             sx={{

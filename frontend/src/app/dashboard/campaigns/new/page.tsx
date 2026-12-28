@@ -3869,6 +3869,7 @@ function CampaignBuilder({
   } | null>(null);
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
+  const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
     provider: "googleAds" | "metaAds",
     campaignType: string,
@@ -12832,14 +12833,19 @@ function CampaignBuilder({
         if (!selectedPlatforms.includes("googleAds")) return;
         const value = parts.headline || parts.raw;
         if (googleCampaignType === "SEARCH") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleSearchHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setPmaxHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DISPLAY") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleDisplayHeadlines((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "APP") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
           setGoogleAppHeadlines((current) => appendLibraryText(current, value));
         } else {
           setAssetNotice("This Google campaign format does not use a reusable headline field here.");
@@ -12866,14 +12872,19 @@ function CampaignBuilder({
         if (!selectedPlatforms.includes("googleAds")) return;
         const value = parts.body || parts.raw;
         if (googleCampaignType === "SEARCH") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleSearchDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "PERFORMANCE_MAX") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setPmaxDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DISPLAY") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleDisplayDescriptions((current) => appendLibraryText(current, value));
         } else if (googleCampaignType === "APP") {
+          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
           setGoogleAppDescriptions((current) => appendLibraryText(current, value));
         } else {
           setAssetNotice("This Google campaign format does not use a reusable description field here.");
@@ -12884,24 +12895,28 @@ function CampaignBuilder({
       }
       case "meta-primary-text": {
         if (!selectedPlatforms.includes("metaAds")) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.primaryText");
         setMetaPrimaryText(parts.body || parts.raw);
         appliedLabel = "Meta primary text";
         break;
       }
       case "meta-headline": {
         if (!selectedPlatforms.includes("metaAds")) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.headline");
         setMetaAdHeadline(parts.headline || parts.raw);
         appliedLabel = "Meta headline";
         break;
       }
       case "meta-description": {
         if (!selectedPlatforms.includes("metaAds")) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.description");
         setMetaAdDescription(parts.body || parts.raw);
         appliedLabel = "Meta description";
         break;
       }
       case "meta-cta": {
         if (!selectedPlatforms.includes("metaAds") || !parts.callToAction) return;
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(parts.callToAction.replace(/\s+/g, "_").toUpperCase());
         appliedLabel = "Meta call to action";
         break;
@@ -12934,6 +12949,10 @@ function CampaignBuilder({
     }
 
     if (!selectedPlatforms.includes("googleAds")) return null;
+    if (copy.campaignType !== googleCampaignType) return null;
+    const supportsSharedTextFields = ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(copy.campaignType)
+      || (copy.campaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET");
+    if (!supportsSharedTextFields) return null;
     if (item.field === "HEADLINE") return "Review Google headline";
     if (item.field === "DESCRIPTION") return "Review Google description";
     return null;
@@ -12980,7 +12999,14 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath,
   ): CampaignBuilderPatchContext | null => {
     const capability = campaignCapabilityForPatch(provider, campaignType);
-    if (!capability || !accountId.trim()) return null;
+    const selectedAccountId = String(connections[provider].selectedAccountId ?? "").trim();
+    if (
+      !capability
+      || !accountId.trim()
+      || selectedAccountId !== accountId.trim()
+      || !selectedPlatforms.includes(provider)
+      || (provider === "googleAds" && googleCampaignType !== campaignType)
+    ) return null;
     const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
     const lockPrefix = `${scopeKey}::`;
     const userEditedFieldPaths = [...userEditedBuilderFieldsRef.current]
@@ -13048,6 +13074,10 @@ function CampaignBuilder({
       }
       if (copy.campaignType !== googleCampaignType) {
         setAiCreativeError(`This copy was generated for Google ${copy.campaignType.replaceAll("_", " ")}. Switch the Google campaign type to match before applying it.`);
+        return;
+      }
+      if (copy.campaignType === "DEMAND_GEN" && googleDemandGenFormat !== "MULTI_ASSET") {
+        setAiCreativeError("Generated copy can only be applied through shared text fields for Demand Gen multi-asset campaigns.");
         return;
       }
       if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
@@ -13157,7 +13187,7 @@ function CampaignBuilder({
       accountId: proposal.accountId,
       copyKey,
     });
-    setAiCreativeNotice(`${label} applied after review. You can undo this change until the affected field is edited again.`);
+    setAiCreativeNotice(`${label} applied after review. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
     await recordBuilderEvent({
@@ -13385,6 +13415,18 @@ function CampaignBuilder({
 
     const headlines = pack.headlines.join("\n");
     const descriptions = pack.descriptions.join("\n");
+    if (pack.headlines.length > 0 && (
+      ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(googleCampaignType)
+      || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")
+    )) {
+      markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
+    }
+    if (pack.descriptions.length > 0 && (
+      ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(googleCampaignType)
+      || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")
+    )) {
+      markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
+    }
     if (googleCampaignType === "SEARCH") {
       setGoogleSearchHeadlines(headlines);
       setGoogleSearchDescriptions(descriptions);
@@ -14652,8 +14694,10 @@ function CampaignBuilder({
         markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(pack.callToActionType || pack.callToAction);
       }
-      else if (variation.callToAction)
+      else if (variation.callToAction) {
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(variation.callToAction);
+      }
       if (pack?.format === "CAROUSEL" && pack.carouselCards?.length) {
         setMetaCreativeFormat("CAROUSEL");
         setMetaCarouselCardAssets(
@@ -19548,7 +19592,7 @@ function CampaignBuilder({
                         return (
                           <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
                             <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                            <textarea rows={2} value={item.text} onChange={(event) => { setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} onBlur={() => { void recordBuilderEvent({ eventType: "SUGGESTION_EDITED", source: "AI", taskId: "ai-creative.copy", suggestionId: copyKey, decision: "EDITED" }); }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
+                            <textarea rows={2} value={item.text} onChange={(event) => { manuallyEditedCapabilityCopyKeysRef.current.add(copyKey); setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} onBlur={() => { if (manuallyEditedCapabilityCopyKeysRef.current.delete(copyKey)) { void recordBuilderEvent({ eventType: "SUGGESTION_EDITED", source: "AI", taskId: "ai-creative.copy", suggestionId: copyKey, decision: "EDITED" }); } }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
                               {actionLabel && (

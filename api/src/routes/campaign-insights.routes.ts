@@ -11,6 +11,7 @@ import { buildCampaignInsightSegmentAnalysis, type CampaignInsightSegmentCategor
 import { resolveCampaignInsightDateRange } from "../campaign-insights/campaign-insights.date-range.js";
 import { buildCampaignInsightTrend, getCampaignInsightDailyCoverageNote } from "../campaign-insights/campaign-insights.trends.js";
 import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries, buildGoogleEntityInsightQuery } from "../campaign-insights/campaign-insights.google-gaql.js";
+import { buildGoogleCampaignConversionActionQuery, buildGoogleConversionActionMetadataQuery, createGoogleAttributionContextUnavailable, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
 import { consumeDailyAiQuota } from "../utils/ai-usage-limits.js";
@@ -121,6 +122,7 @@ async function fetchGoogleRows(
   currency: string | null;
   timezone: string | null;
   partial: boolean;
+  conversionAttribution: GoogleCampaignAttributionContext;
 }> {
   const queries = buildGoogleCampaignInsightQueries(campaignId, range);
   const runQuery = async (query: string): Promise<{ rows: JsonRecord[]; partial: boolean }> => {
@@ -154,6 +156,31 @@ async function fetchGoogleRows(
   const [dailyResult, totalsResult] = await Promise.all([runQuery(queries.daily), runQuery(queries.totals)]);
   const rows = dailyResult.rows;
   const aggregateMetrics = totalsResult.rows[0] ?? null;
+
+  let conversionAttribution = createGoogleAttributionContextUnavailable("The conversion-action attribution lookup did not complete.");
+  try {
+    const actionResult = await fetchGoogleInsightQuery(
+      context,
+      buildGoogleCampaignConversionActionQuery(campaignId, range),
+    );
+    const actionIds = googleConversionActionIdsFromRows(actionResult.rows);
+    const metadataResult = actionIds.length
+      ? await fetchGoogleInsightQuery(context, buildGoogleConversionActionMetadataQuery(actionIds))
+      : { rows: [] as JsonRecord[], partial: false };
+    const totalMetrics = asRecord(aggregateMetrics?.metrics);
+    conversionAttribution = resolveGoogleCampaignAttributionContext({
+      actionRows: actionResult.rows,
+      metadataRows: metadataResult.rows,
+      expectedConversions: finiteNumber(totalMetrics.conversions),
+      expectedConversionValue: finiteNumber(totalMetrics.conversionsValue),
+      actionRowsPartial: actionResult.partial,
+      metadataRowsPartial: metadataResult.partial,
+    });
+  } catch (error) {
+    conversionAttribution = createGoogleAttributionContextUnavailable(
+      error instanceof Error ? error.message : "the provider request failed.",
+    );
+  }
   let campaign: JsonRecord | null = null;
   let currency: string | null = null;
   let timezone: string | null = null;
@@ -193,7 +220,15 @@ async function fetchGoogleRows(
     currency ??= stringValue(asRecord(row.customer).currencyCode);
     timezone ??= stringValue(asRecord(row.customer).timeZone);
   }
-  return { rows, aggregateMetrics, campaign, currency, timezone, partial: dailyResult.partial || totalsResult.partial };
+  return {
+    rows,
+    aggregateMetrics,
+    campaign,
+    currency,
+    timezone,
+    partial: dailyResult.partial || totalsResult.partial,
+    conversionAttribution,
+  };
 }
 async function fetchMetaRows(
   context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
@@ -279,6 +314,7 @@ async function loadSnapshot(
   let partial = false;
   let aggregate: JsonRecord | null = null;
   let googleAggregateMetrics: JsonRecord | null = null;
+  let googleAttributionContext: GoogleCampaignAttributionContext | null = null;
   let aggregateError: string | null = null;
   let attributionSetting: string | null = null;
   let source: CampaignInsightSnapshot["period"]["source"] = {
@@ -300,11 +336,13 @@ async function loadSnapshot(
     const result = await fetchGoogleRows(context, campaignId, range);
     rows = result.rows;
     googleAggregateMetrics = result.aggregateMetrics;
+    googleAttributionContext = result.conversionAttribution;
     campaign = result.campaign ?? {};
     currency = result.currency ?? currency;
     timezone = result.timezone ?? timezone;
     partial = result.partial;
-    limitations.push("Google Ads conversion attribution can vary by conversion action. CPA and ROAS are withheld until the attribution model and click/view lookback windows for the campaign's included conversion actions are verified.");
+    limitations.push(...result.conversionAttribution.limitations);
+    limitations.push("Google Ads conversion reporting is segmented by the conversion actions that actually contribute to the campaign's Conversions metric.");
     if (stringValue(campaign.status) === "PAUSED") {
       limitations.push("This Google Ads campaign is PAUSED. Zero delivery during the selected period is consistent with its campaign status; the report does not infer that pausing was the cause of any prior performance change.");
     }
@@ -397,6 +435,7 @@ async function loadSnapshot(
       fetchedAt,
     },
     partial,
+    ...(googleAttributionContext ? { attributionContext: googleAttributionContext } : {}),
     limitations: [
       ...limitations,
       ...(dailyCoverageNote ? [dailyCoverageNote] : []),

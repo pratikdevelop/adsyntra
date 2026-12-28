@@ -166,6 +166,7 @@ const TASK_WRITABLE_FIELDS: Record<CampaignBuilderPatchTask, readonly CampaignBu
     "campaign.description",
     "campaign.targetAudience",
     "campaign.locations",
+    "campaign.languages",
   ],
   "campaign-template.keyword-assistance": ["campaign.keywords"],
 };

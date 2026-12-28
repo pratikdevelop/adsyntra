@@ -246,10 +246,19 @@ export async function appendAiDecisionEvent(
   let revisionId: string | null = null;
   let revisionNumber: number | null = null;
   let parentRevisionId: string | null = null;
-  if (input.eventType === "DRAFT_CREATED" || input.eventType === "DRAFT_REVISED") {
+  const createsRevision = [
+    "DRAFT_CREATED",
+    "DRAFT_REVISED",
+    "PATCH_APPLIED",
+    "PATCH_UNDONE",
+  ].includes(input.eventType);
+  if (createsRevision) {
     const latest = await repository.findLatestRevision(ownerUserIdHash, draftId);
     if (input.eventType === "DRAFT_CREATED" && latest) {
       throw new AiDecisionEventConflictError("This draft already has an initial revision. Append a DRAFT_REVISED event instead.");
+    }
+    if (input.eventType !== "DRAFT_CREATED" && !latest) {
+      throw new AiDecisionEventConflictError("The draft has no initial revision. Append DRAFT_CREATED before revising or applying a patch.");
     }
     if (input.expectedParentRevisionId !== undefined
       && (input.expectedParentRevisionId ?? null) !== (latest?.revisionId ?? null)) {

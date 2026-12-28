@@ -2516,13 +2516,7 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
   appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
   const blueprintLocationSuggestions = resolveAiBlueprintLocationSuggestions(blueprint.targeting);
-  appendAiDraftParam(
-    params,
-    "googleLocationSuggestions",
-    blueprintLocationSuggestions.length
-      ? blueprintLocationSuggestions
-      : readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations"),
-  );
+  appendAiDraftParam(params, "googleLocationSuggestions", blueprintLocationSuggestions);
   appendAiDraftParam(params, "googleAudienceSuggestions", readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"));
   appendAiDraftParam(params, "googleLanguageSuggestions", readSavedAiReviewValues(run, "googleAds", "languages"));
   appendAiDraftParam(params, "metaLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"));
@@ -3583,6 +3577,8 @@ function CampaignBuilder({
   const [selectedAiGoogleLocationOptions, setSelectedAiGoogleLocationOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [aiGoogleLocationLoading, setAiGoogleLocationLoading] = useState(false);
   const [aiGoogleLocationError, setAiGoogleLocationError] = useState("");
+  const [aiGoogleLocationLookupAccountId, setAiGoogleLocationLookupAccountId] = useState("");
+  const [aiGoogleLocationLookupCampaignType, setAiGoogleLocationLookupCampaignType] = useState("");
 
   // Offer the first explicitly saved target preference as a search hint only.
   // It is never converted to a provider resource or selected automatically.
@@ -7463,7 +7459,10 @@ function CampaignBuilder({
     try {
       setAiGoogleLocationLoading(true);
       setAiGoogleLocationError("");
+      setAiGoogleLocationOptions([]);
       setSelectedAiGoogleLocationOptions([]);
+      setAiGoogleLocationLookupAccountId("");
+      setAiGoogleLocationLookupCampaignType("");
       const token = await getToken();
       if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
       const matches = new Map<string, GoogleAdsLookupOption>();
@@ -7484,11 +7483,17 @@ function CampaignBuilder({
       }
       const resolved = [...matches.values()];
       setAiGoogleLocationOptions(resolved);
+      if (resolved.length) {
+        setAiGoogleLocationLookupAccountId(String(connections.googleAds.selectedAccountId ?? "").trim());
+        setAiGoogleLocationLookupCampaignType(googleCampaignType);
+      }
       if (!resolved.length) {
         setAiGoogleLocationError("Google Ads did not return a matching location for the AI proposal. Use the normal location search or refine the campaign brief.");
       }
     } catch (lookupError) {
       setAiGoogleLocationOptions([]);
+      setAiGoogleLocationLookupAccountId("");
+      setAiGoogleLocationLookupCampaignType("");
       setAiGoogleLocationError(lookupError instanceof Error ? lookupError.message : "Unable to match AI location suggestions.");
     } finally {
       setAiGoogleLocationLoading(false);
@@ -7500,6 +7505,14 @@ function CampaignBuilder({
     const campaignType = googleCampaignType;
     const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
     const fieldPath: CampaignBuilderPatchFieldPath = "campaign.locations";
+    if (
+      !accountId
+      || aiGoogleLocationLookupAccountId !== accountId
+      || aiGoogleLocationLookupCampaignType !== campaignType
+    ) {
+      setAiGoogleLocationError("The Google Ads account or campaign type changed after location lookup. Find the AI matches again before reviewing them.");
+      return;
+    }
     const verifiedResources = [...new Set(resourceNames.filter((resourceName) =>
       /^geoTargetConstants\/\d+$/.test(resourceName)
       && aiGoogleLocationOptions.some((option) =>

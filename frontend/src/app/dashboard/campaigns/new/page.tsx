@@ -12929,6 +12929,9 @@ function CampaignBuilder({
     return null;
   };
 
+  const builderPatchLabel = (fieldPath: CampaignBuilderPatchFieldPath) =>
+    fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field";
+
   const builderPatchCurrentValue = (
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
@@ -13096,8 +13099,14 @@ function CampaignBuilder({
       setAiCreativeError("The provider account or campaign capability changed. Review a new patch before applying.");
       return;
     }
+    const freshPreview = previewCampaignBuilderPatch(proposal, context);
+    if (freshPreview.status !== "READY") {
+      setPendingBuilderPatch({ ...pendingBuilderPatch, preview: freshPreview });
+      setAiCreativeError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
+      return;
+    }
     const result = applyCampaignBuilderPatch({
-      preview,
+      preview: freshPreview,
       context,
       explicitlyApproved: true,
     });
@@ -13221,18 +13230,16 @@ function CampaignBuilder({
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
     item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
   ) => {
+    prepareCapabilityCopyPatch(copy, item);
+  };
+
+  const legacyCapabilityCopyApplicationDisabled = (
+    copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
+    item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+  ) => {
     const key = getCapabilityCopyKey(copy, item);
     const value = item.text.trim();
     if (!value) return;
-    if (
-      item.field === "PRIMARY_TEXT"
-      || item.field === "HEADLINE"
-      || item.field === "DESCRIPTION"
-      || item.field === "CALL_TO_ACTION"
-    ) {
-      prepareCapabilityCopyPatch(copy, item);
-      return;
-    }
 
     if (copy.platform === "metaAds") {
       if (!selectedPlatforms.includes("metaAds")) {
@@ -19646,6 +19653,7 @@ function CampaignBuilder({
                                   variant={isApplied ? "contained" : "outlined"}
                                   color={isApplied ? "success" : "primary"}
                                   onClick={() => applyCapabilitySpecificCopy(copy, item)}
+                                  disabled={isApplied}
                                 >
                                   {isApplied ? "Applied to ad" : actionLabel}
                                 </Button>

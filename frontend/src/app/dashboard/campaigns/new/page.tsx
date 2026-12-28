@@ -2663,12 +2663,13 @@ function CampaignEntry({ search }: { search: string }) {
             : event.correlationId
               ? `${event.eventType}:${event.correlationId}`
               : unique;
-      return await recordAiDecisionEvent(token, {
+      const recorded = await recordAiDecisionEvent(token, {
         ...event,
         draftId: decisionDraftId,
         draftType: decisionDraftType,
         idempotencyKey: `campaign-builder:${decisionDraftId}:${semanticKey}`,
       }, options);
+      return Boolean(recorded);
     } catch {
       return false;
     }

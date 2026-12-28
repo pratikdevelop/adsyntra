@@ -1,11 +1,11 @@
 import type {
   CampaignCapabilityDefinition,
   CampaignCapabilityProvider,
-  CampaignFeature,
   CapabilityImplementationStatus,
 } from "../../interfaces/campaign-capability.interface";
 
 export type CampaignPatchPrimitive = string | number | boolean | null;
+type CampaignFeature = keyof CampaignCapabilityDefinition["features"];
 
 export type CampaignBuilderPatchFieldPath =
   | "campaign.name"

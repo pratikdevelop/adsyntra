@@ -21196,6 +21196,7 @@ function CampaignBuilder({
                             value={googleDisplayHeadlines}
                             onChange={(e) => {
                               setGoogleDisplayHeadlines(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -21208,6 +21209,7 @@ function CampaignBuilder({
                             value={googleDisplayDescriptions}
                             onChange={(e) => {
                               setGoogleDisplayDescriptions(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -21255,6 +21257,7 @@ function CampaignBuilder({
                             value={googleDisplayHeadlines}
                             onChange={(e) => {
                               setGoogleDisplayHeadlines(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                               clearPreview();
                             }}
                             className={inputClass}
@@ -21267,6 +21270,7 @@ function CampaignBuilder({
                             value={googleDisplayDescriptions}
                             onChange={(e) => {
                               setGoogleDisplayDescriptions(e.target.value);
+                              markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                               clearPreview();
                             }}
                             className={inputClass}

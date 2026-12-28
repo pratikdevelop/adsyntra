@@ -444,7 +444,7 @@ function rowChangeForRecommendation(
 
 /** Builds campaign-local ad group/ad set and individual-ad performance rankings and recommendations. */
 export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHierarchyAnalysis {
-  const conversionMetricsComparable = input.conversionMetricsComparable !== false;
+  const conversionMetricsComparable = input.conversionMetricsComparable === true;
   const campaignMetrics = conversionMetricsComparable
     ? input.campaignMetrics
     : withholdConversionEfficiency(input.campaignMetrics);
@@ -460,7 +460,7 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
   if (adSets.length === 0) limitations.push("No ad group / ad set performance rows were returned for this campaign and reporting period.");
   if (ads.length === 0) limitations.push("No individual ad performance rows were returned for this campaign and reporting period.");
   if (assetGroups.length === 0 && input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) limitations.push("No Google Performance Max asset-group performance rows were returned for this campaign and reporting period.");
-  if (input.conversionMetricsComparable === false) limitations.push("Conversion-based ad, ad-group and asset-group recommendations are withheld because attribution settings are not verified as comparable.");
+  if (!conversionMetricsComparable) limitations.push("Conversion-based ad, ad-group and asset-group recommendations are withheld because attribution settings are not verified as comparable.");
   if (input.provider === "googleAds" && /PERFORMANCE_MAX/.test((input.objective ?? "").toUpperCase())) {
     limitations.push("Performance Max asset groups are ranked separately above; individual asset-level performance and creative asset ratings are not included in this report.");
   } else if (input.provider === "googleAds" && /DEMAND_GEN|APP|VIDEO/.test((input.objective ?? "").toUpperCase())) {
@@ -469,9 +469,9 @@ export function buildCampaignHierarchyAnalysis(input: BuildInput): CampaignHiera
 
   const partial = input.currentPartial || input.previousPartial;
   const recommendations = [
-    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
-    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
-    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: campaignMetrics, partial, conversionMetricsComparable: input.conversionMetricsComparable !== false, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: adSets, level: "adSet", campaign: campaignMetrics, partial, conversionMetricsComparable, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: ads, level: "ad", campaign: campaignMetrics, partial, conversionMetricsComparable, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
+    ...buildRecommendations({ provider: input.provider, rows: assetGroups, level: "assetGroup", campaign: campaignMetrics, partial, conversionMetricsComparable, scope: input.scope, sourceEndpoint: input.sourceEndpoint }),
   ].sort((a, b) => {
     const weight = { high: 3, medium: 2, low: 1 };
     return weight[b.priority] - weight[a.priority];

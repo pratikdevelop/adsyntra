@@ -1109,7 +1109,7 @@ export function buildCampaignInsightAiContext(
     }));
 
   const context = {
-    task: "Diagnose measured campaign performance, explain every deterministic finding, prioritize evidence-linked next steps, and identify additional research that would improve the diagnosis.",
+    task: "Diagnose measured campaign performance and produce a concise, evidence-linked assessment, key drivers, one testable hypothesis and prioritized advisory recommendations.",
     provider: analysis.campaign.provider,
     objective: analysis.campaign.objective,
     campaignName: analysis.campaign.campaignName,

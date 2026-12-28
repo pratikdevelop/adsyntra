@@ -14731,11 +14731,16 @@ function CampaignBuilder({
     let metaCopyApplied = false;
     if (selectedPlatforms.includes("metaAds")) {
       const pack = variation.metaPack;
+      markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.primaryText");
+      markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.headline");
+      markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.description");
       setMetaPrimaryText(pack?.primaryTexts?.[0] || variation.primaryText);
       setMetaAdHeadline(pack?.headlines?.[0] || variation.headline);
       setMetaAdDescription(pack?.descriptions?.[0] || "");
-      if (pack?.callToActionType || pack?.callToAction)
+      if (pack?.callToActionType || pack?.callToAction) {
+        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
         setMetaCallToAction(pack.callToActionType || pack.callToAction);
+      }
       else if (variation.callToAction)
         setMetaCallToAction(variation.callToAction);
       if (pack?.format === "CAROUSEL" && pack.carouselCards?.length) {
@@ -20615,6 +20620,7 @@ function CampaignBuilder({
                         value={googleSearchHeadlines}
                         onChange={(e) => {
                           setGoogleSearchHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         placeholder={
@@ -20641,6 +20647,7 @@ function CampaignBuilder({
                         value={googleSearchDescriptions}
                         onChange={(e) => {
                           setGoogleSearchDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         placeholder={
@@ -20739,6 +20746,7 @@ function CampaignBuilder({
                         value={pmaxHeadlines}
                         onChange={(e) => {
                           setPmaxHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         placeholder={
@@ -20772,6 +20780,7 @@ function CampaignBuilder({
                         value={pmaxDescriptions}
                         onChange={(e) => {
                           setPmaxDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         placeholder={"First description\nSecond description"}
@@ -21024,6 +21033,7 @@ function CampaignBuilder({
                         value={googleDisplayHeadlines}
                         onChange={(e) => {
                           setGoogleDisplayHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -21051,6 +21061,7 @@ function CampaignBuilder({
                         value={googleDisplayDescriptions}
                         onChange={(e) => {
                           setGoogleDisplayDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -21540,6 +21551,7 @@ function CampaignBuilder({
                         value={googleAppHeadlines}
                         onChange={(e) => {
                           setGoogleAppHeadlines(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.headline");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -21554,6 +21566,7 @@ function CampaignBuilder({
                         value={googleAppDescriptions}
                         onChange={(e) => {
                           setGoogleAppDescriptions(e.target.value);
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.messaging.description");
                           clearPreview();
                         }}
                         className={inputClass}
@@ -22132,6 +22145,7 @@ function CampaignBuilder({
                       disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaPrimaryText(e.target.value);
+                        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.primaryText");
                         clearPreview();
                       }}
                       placeholder={metaUseExistingPagePost ? "Meta will use the post's published copy." : "Write the main message users will see in the ad..."}
@@ -22145,6 +22159,7 @@ function CampaignBuilder({
                       disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdHeadline(e.target.value);
+                        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.headline");
                         clearPreview();
                       }}
                       placeholder={metaUseExistingPagePost ? "Meta will use the post's published headline." : "A short compelling headline"}
@@ -22160,6 +22175,7 @@ function CampaignBuilder({
                       disabled={metaUseExistingPagePost}
                       onChange={(e) => {
                         setMetaAdDescription(e.target.value);
+                        markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.messaging.description");
                         clearPreview();
                       }}
                       className={inputClass}
@@ -22188,6 +22204,7 @@ function CampaignBuilder({
                         value={metaCallToAction}
                         onChange={(e) => {
                           setMetaCallToAction(e.target.value);
+                          markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
                           clearPreview();
                         }}
                         className={inputClass}

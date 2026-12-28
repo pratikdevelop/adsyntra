@@ -3571,6 +3571,10 @@ function CampaignBuilder({
   const [googleLocationOptions, setGoogleLocationOptions] = useState<
     GoogleAdsLookupOption[]
   >([]);
+  const [aiGoogleLocationOptions, setAiGoogleLocationOptions] = useState<GoogleAdsLookupOption[]>([]);
+  const [selectedAiGoogleLocationOptions, setSelectedAiGoogleLocationOptions] = useState<GoogleAdsLookupOption[]>([]);
+  const [aiGoogleLocationLoading, setAiGoogleLocationLoading] = useState(false);
+  const [aiGoogleLocationError, setAiGoogleLocationError] = useState("");
 
   // Offer the first explicitly saved target preference as a search hint only.
   // It is never converted to a provider resource or selected automatically.
@@ -3758,6 +3762,12 @@ function CampaignBuilder({
     ["Meta audience proposals", prefill.metaAudienceSuggestions],
     ["Meta language proposals", prefill.metaLanguageSuggestions],
   ].filter(([, value]) => Boolean(value));
+  const googleAiLocationSuggestionValues = [...new Set(
+    prefill.googleLocationSuggestions
+      .split(/[\\r\\n,]+/)
+      .map((value) => value.trim())
+      .filter(Boolean),
+  )];
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
@@ -5328,6 +5338,7 @@ function CampaignBuilder({
   };
   const updateGoogleLocationSelection = (resourceName: string, checked: boolean) => {
     if (googleLocationTargetMode === "INCLUDE") {
+      markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.locations");
       setGoogleGeoTargetResources((current) =>
         toggleGoogleResourceName(current, resourceName, checked),
       );
@@ -7426,6 +7437,107 @@ function CampaignBuilder({
       });
     }
     clearPreview();
+  };
+
+  const findAiSuggestedGoogleLocations = async () => {
+    const suggestions = googleAiLocationSuggestionValues.slice(0, 10);
+    if (!suggestions.length) {
+      setAiGoogleLocationError("This AI campaign draft does not contain a location recommendation.");
+      return;
+    }
+    const customerId = normalizeGoogleCustomerId(connections.googleAds.selectedAccountId || "");
+    if (!/^\\d+$/.test(customerId) || !selectedPlatforms.includes("googleAds")) {
+      setAiGoogleLocationError("Connect Google Ads and select the account that will own this campaign before matching AI locations.");
+      return;
+    }
+    try {
+      setAiGoogleLocationLoading(true);
+      setAiGoogleLocationError("");
+      setSelectedAiGoogleLocationOptions([]);
+      const token = await getToken();
+      if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
+      const matches = new Map<string, GoogleAdsLookupOption>();
+      for (const suggestion of suggestions) {
+        const options = await fetchGoogleLookupOptions(
+          API_BASE_URL,
+          token,
+          customerId,
+          "locations",
+          ["locations"],
+          "geoTargetConstants",
+          { q: suggestion, locale: "en" },
+        );
+        for (const option of options) {
+          const resourceName = getGoogleLookupResourceName(option, "geoTargetConstants");
+          if (resourceName) matches.set(resourceName, option);
+        }
+      }
+      const resolved = [...matches.values()];
+      setAiGoogleLocationOptions(resolved);
+      if (!resolved.length) {
+        setAiGoogleLocationError("Google Ads did not return a matching location for the AI proposal. Use the normal location search or refine the campaign brief.");
+      }
+    } catch (lookupError) {
+      setAiGoogleLocationOptions([]);
+      setAiGoogleLocationError(lookupError instanceof Error ? lookupError.message : "Unable to match AI location suggestions.");
+    } finally {
+      setAiGoogleLocationLoading(false);
+    }
+  };
+
+  const prepareAiLocationPatch = (resourceNames: string[]) => {
+    const provider = "googleAds" as const;
+    const campaignType = googleCampaignType;
+    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.locations";
+    const verifiedResources = [...new Set(resourceNames.filter((resourceName) =>
+      /^geoTargetConstants\\/\\d+$/.test(resourceName)
+      && aiGoogleLocationOptions.some((option) =>
+        getGoogleLookupResourceName(option, "geoTargetConstants") === resourceName,
+      ),
+    ))];
+    if (!verifiedResources.length) {
+      setAiGoogleLocationError("Select at least one location returned by the selected Google Ads account.");
+      return;
+    }
+    const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, fieldPath);
+    if (!context) {
+      setAiGoogleLocationError("The selected Google Ads account or campaign capability could not be verified. Refresh the account selection and try again.");
+      return;
+    }
+    const currentValue = context.currentValues[fieldPath] ?? null;
+    const currentResources = currentValue && typeof currentValue === "object" && !Array.isArray(currentValue)
+      && Array.isArray(currentValue.values)
+      ? currentValue.values.filter((value): value is string => typeof value === "string")
+      : [];
+    const afterValue: CampaignPatchValue = {
+      source: "CAMPAIGN_INPUT",
+      mode: "ADVERTISER_DEFINED",
+      values: [...new Set([...currentResources, ...verifiedResources])],
+      recommendationOnly: true,
+    };
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? `ai-location-patch:${Date.now().toString(36)}`,
+      taskId: "campaign-setup.blueprint-generation",
+      provider,
+      campaignType,
+      accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue: currentValue, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    const copyKey = `ai-blueprint-locations:${provider}:${accountId}`;
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "AI suggested locations" });
+    setAiGoogleLocationError("");
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
   };
 
   const searchGoogleLocations = async (queryOverride?: string) => {
@@ -13096,6 +13208,19 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
   ): CampaignPatchValue | null => {
+    if (fieldPath === "campaign.locations") {
+      if (provider !== "googleAds") return null;
+      const includedResources = [...new Set(googleGeoTargetResources
+        .split(/[\\n,]+/)
+        .map((resourceName) => resourceName.trim())
+        .filter(Boolean))];
+      return includedResources.length ? {
+        source: "CAMPAIGN_INPUT",
+        mode: "ADVERTISER_DEFINED",
+        values: includedResources,
+        recommendationOnly: true,
+      } : null;
+    }
     if (fieldPath === "campaign.languages") {
       if (provider === "googleAds") {
         return googleLanguageResources
@@ -13314,6 +13439,20 @@ function CampaignBuilder({
     provider: "googleAds" | "metaAds",
     value: CampaignPatchValue,
   ): boolean => {
+    if (fieldPath === "campaign.locations") {
+      if (provider !== "googleAds") return false;
+      if (value === null) {
+        setGoogleGeoTargetResources("");
+        return true;
+      }
+      if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.values)) return false;
+      const resources = value.values;
+      if (!resources.length || !resources.every((item) =>
+        typeof item === "string" && /^geoTargetConstants\\/\\d+$/.test(item),
+      )) return false;
+      setGoogleGeoTargetResources([...new Set(resources as string[])].join("\\n"));
+      return true;
+    }
     if (fieldPath === "campaign.languages") {
       if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return false;
       if (provider === "googleAds") {
@@ -16695,6 +16834,7 @@ function CampaignBuilder({
                                         color="primary"
                                         variant="outlined"
                                         onDelete={() => {
+                                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.locations");
                                           setGoogleGeoTargetResources((current) =>
                                             toggleGoogleResourceName(current, resourceName, false)
                                           );
@@ -16765,35 +16905,84 @@ function CampaignBuilder({
                             }}
                           />
                         </Box>
-                        {savedBusinessProfile?.targetLocations?.length ? (
-                          <Box sx={{ mt: 1, p: 1.25, border: 1, borderColor: "info.light", borderRadius: 1.5, bgcolor: "info.50" }}>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                              <strong>Suggested locations from Business Profile</strong>
+                        {googleAiLocationSuggestionValues.length > 0 ? (
+                          <Box sx={{ mt: 1.5, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
+                            <Typography variant="subtitle2" fontWeight={700}>
+                              AI campaign location suggestions
                             </Typography>
-                            <Typography variant="body2" sx={{ mt: 0.35 }}>
-                              {savedBusinessProfile.targetLocations.join(", ")}
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+                              From the saved AI campaign blueprint—not copied from your Business Profile. Match them against the selected Google Ads account, choose the exact locations, then review before applying.
                             </Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                              Suggestions are not targeting yet. Search provider locations and choose the exact match before they are included or excluded.
-                            </Typography>
+                            <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                              {googleAiLocationSuggestionValues.map((value) => (
+                                <Chip key={value} size="small" variant="outlined" label={value} />
+                              ))}
+                            </Stack>
                             <Button
                               size="small"
                               variant="outlined"
-                              sx={{ mt: 1, textTransform: "none" }}
-                              disabled={googleLocationLoading || !connections.googleAds.selectedAccountId}
-                              onClick={() => {
-                                const suggestion = savedBusinessProfile.targetLocations[0];
-                                setGoogleLocationQuery(suggestion);
-                                googleLocationQueryTouchedRef.current = true;
-                                setLocationOpen(true);
-                                setGoogleLocationOptionsOpen(true);
-                                void searchGoogleLocations(suggestion);
-                              }}
+                              sx={{ mt: 1.25, textTransform: "none" }}
+                              disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId}
+                              onClick={() => void findAiSuggestedGoogleLocations()}
                             >
-                              {googleLocationLoading ? "Searching provider locations…" : "Find matching locations"}
+                              {aiGoogleLocationLoading ? "Matching AI suggestions…" : "Find matching Google Ads locations"}
                             </Button>
+                            {aiGoogleLocationError && (
+                              <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>
+                                {aiGoogleLocationError}
+                              </Typography>
+                            )}
+                            {aiGoogleLocationOptions.length > 0 && (
+                              <Box sx={{ mt: 1.25 }}>
+                                <Typography variant="caption" fontWeight={700} color="text.secondary">
+                                  Provider matches · choose the locations to include
+                                </Typography>
+                                <Stack spacing={0.25} sx={{ mt: 0.5 }}>
+                                  {aiGoogleLocationOptions.map((option) => {
+                                    const resourceName = getGoogleLookupResourceName(option, "geoTargetConstants");
+                                    if (!resourceName) return null;
+                                    const checked = selectedAiGoogleLocationOptions.some((selected) =>
+                                      getGoogleLookupResourceName(selected, "geoTargetConstants") === resourceName,
+                                    );
+                                    return (
+                                      <Box key={resourceName} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.25 }}>
+                                        <Checkbox
+                                          size="small"
+                                          checked={checked}
+                                          onChange={(event) => setSelectedAiGoogleLocationOptions((current) =>
+                                            event.target.checked
+                                              ? [...current.filter((item) => getGoogleLookupResourceName(item, "geoTargetConstants") !== resourceName), option]
+                                              : current.filter((item) => getGoogleLookupResourceName(item, "geoTargetConstants") !== resourceName),
+                                          )}
+                                        />
+                                        <Box sx={{ minWidth: 0 }}>
+                                          <Typography variant="body2">{getGoogleLookupLabel(option)}</Typography>
+                                          <Typography variant="caption" color="text.secondary">{resourceName}</Typography>
+                                        </Box>
+                                      </Box>
+                                    );
+                                  })}
+                                </Stack>
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  sx={{ mt: 1, textTransform: "none" }}
+                                  disabled={!selectedAiGoogleLocationOptions.length}
+                                  onClick={() => prepareAiLocationPatch(selectedAiGoogleLocationOptions
+                                    .map((option) => getGoogleLookupResourceName(option, "geoTargetConstants"))
+                                    .filter(Boolean))}
+                                >
+                                  Review {selectedAiGoogleLocationOptions.length} selected location{selectedAiGoogleLocationOptions.length === 1 ? "" : "s"}
+                                </Button>
+                              </Box>
+                            )}
                           </Box>
+                        ) : isOnboardingAiDraft ? (
+                          <Alert severity="info" sx={{ mt: 1.5 }}>
+                            The saved AI campaign draft did not produce a location recommendation. Business Profile locations are shown only as context; they are not presented as AI recommendations.
+                          </Alert>
                         ) : null}
+
                         {googleLocationError && (
                           <Typography
                             color="error"

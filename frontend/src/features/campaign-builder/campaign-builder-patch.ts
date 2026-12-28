@@ -4,7 +4,16 @@ import type {
   CapabilityImplementationStatus,
 } from "../../interfaces/campaign-capability.interface";
 
-export type CampaignPatchPrimitive = string | number | boolean | null;
+export type CampaignPatchValue =
+  | string
+  | number
+  | boolean
+  | null
+  | CampaignPatchValue[]
+  | { [key: string]: CampaignPatchValue };
+
+/** @deprecated Use CampaignPatchValue; retained for existing imports. */
+export type CampaignPatchPrimitive = CampaignPatchValue;
 type CampaignFeature = keyof CampaignCapabilityDefinition["features"];
 
 export type CampaignBuilderPatchFieldPath =
@@ -39,8 +48,8 @@ export type CampaignBuilderPatchPhase = "DRAFT" | "EXISTING";
 
 export interface CampaignBuilderPatchChange {
   fieldPath: CampaignBuilderPatchFieldPath;
-  beforeValue: CampaignPatchPrimitive;
-  afterValue: CampaignPatchPrimitive;
+  beforeValue: CampaignPatchValue;
+  afterValue: CampaignPatchValue;
 }
 
 export interface CampaignBuilderPatchProposal {
@@ -60,16 +69,16 @@ export interface CampaignBuilderPatchContext {
   accountId: string;
   campaignStatus?: string | null;
   revision: number;
-  currentValues: Partial<Record<CampaignBuilderPatchFieldPath, CampaignPatchPrimitive>>;
+  currentValues: Partial<Record<CampaignBuilderPatchFieldPath, CampaignPatchValue>>;
   userEditedFieldPaths: readonly CampaignBuilderPatchFieldPath[];
   capability: CampaignCapabilityDefinition;
 }
 
 export interface CampaignBuilderPatchFieldReview {
   fieldPath: CampaignBuilderPatchFieldPath;
-  currentValue: CampaignPatchPrimitive;
-  beforeValue: CampaignPatchPrimitive;
-  proposedValue: CampaignPatchPrimitive;
+  currentValue: CampaignPatchValue;
+  beforeValue: CampaignPatchValue;
+  proposedValue: CampaignPatchValue;
   status: "READY" | "UNCHANGED" | "CONFLICT" | "BLOCKED";
   reason: string | null;
 }
@@ -189,16 +198,108 @@ const BLOCKED_CAPABILITY_STATUSES = new Set<CapabilityImplementationStatus>([
   "READ_ONLY",
 ]);
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function isJsonValue(value: unknown): value is CampaignPatchValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return isPlainRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+function clonePatchValue<T extends CampaignPatchValue>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => clonePatchValue(item)) as T;
+  if (isPlainRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, clonePatchValue(item as CampaignPatchValue)]),
+    ) as T;
+  }
+  return value;
+}
+
+function patchValuesEqual(left: CampaignPatchValue, right: CampaignPatchValue): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left)
+      && Array.isArray(right)
+      && left.length === right.length
+      && left.every((item, index) => patchValuesEqual(item, right[index]));
+  }
+  if (isPlainRecord(left) || isPlainRecord(right)) {
+    if (!isPlainRecord(left) || !isPlainRecord(right)) return false;
+    const leftKeys = Object.keys(left).sort();
+    const rightKeys = Object.keys(right).sort();
+    return leftKeys.length === rightKeys.length
+      && leftKeys.every((key, index) => key === rightKeys[index]
+        && isJsonValue(left[key])
+        && isJsonValue(right[key])
+        && patchValuesEqual(left[key] as CampaignPatchValue, right[key] as CampaignPatchValue));
+  }
+  return false;
+}
+
+function isNonEmptyStringArray(value: unknown, maxLength = 120): value is string[] {
+  return Array.isArray(value)
+    && value.length > 0
+    && value.every((item) => typeof item === "string"
+      && item.trim().length > 0
+      && item.length <= maxLength);
+}
+
+function validStructuredFieldValue(
+  fieldPath: CampaignBuilderPatchFieldPath,
+  value: CampaignPatchValue,
+): boolean {
+  if (fieldPath === "campaign.locations") {
+    if (!isPlainRecord(value)) return false;
+    const source = value.source;
+    const mode = value.mode;
+    const values = value.values;
+    // A saved business address/service area is profile context, not advertiser-approved ad targeting.
+    return (source === "CAMPAIGN_INPUT" || source === "NEEDS_ADVERTISER_INPUT")
+      && ["BUSINESS_LOCATION", "SERVICE_AREAS", "CAMPAIGN_OVERRIDE", "ADVERTISER_DEFINED"].includes(String(mode))
+      && isNonEmptyStringArray(values, 160)
+      && value.recommendationOnly === true;
+  }
+  if (fieldPath === "campaign.languages") {
+    return isNonEmptyStringArray(value, 64);
+  }
+  if (fieldPath === "campaign.targetAudience") {
+    if (typeof value === "string") return value.trim().length > 0 && value.length <= 2_000;
+    return Array.isArray(value)
+      && value.length > 0
+      && value.every((item) => isPlainRecord(item)
+        && typeof item.id === "string" && item.id.trim().length > 0
+        && typeof item.title === "string" && item.title.trim().length > 0
+        && typeof item.persona === "string" && item.persona.trim().length > 0
+        && typeof item.rationale === "string"
+        && Array.isArray(item.interestThemes)
+        && item.interestThemes.every((theme) => typeof theme === "string" && theme.trim().length > 0));
+  }
+  if (fieldPath === "campaign.keywords") {
+    return Array.isArray(value)
+      && value.length > 0
+      && value.every((keyword) => typeof keyword === "string"
+        && keyword.trim().length > 0
+        && keyword.length <= 80);
+  }
+  return false;
+}
+
 function validPrimitiveForField(
   fieldPath: CampaignBuilderPatchFieldPath,
-  value: CampaignPatchPrimitive,
+  value: CampaignPatchValue,
 ): boolean {
-  if (value === null) return true;
+  if (!isJsonValue(value)) return false;\n  if (value === null) return true;\n  if ([\"campaign.locations\", \"campaign.languages\", \"campaign.targetAudience\", \"campaign.keywords\"].includes(fieldPath)) {\n    // Keep legacy free-text audience values readable while validating all structured targeting values.\n    if (fieldPath === \"campaign.targetAudience\" && typeof value === \"string\") return value.trim().length > 0 && value.length <= 2_000;\n    return validStructuredFieldValue(fieldPath, value);\n  }
   if (fieldPath === "campaign.dailyBudget") {
     return typeof value === "number" && Number.isFinite(value) && value > 0;
   }
   if (fieldPath === "campaign.startDate" || fieldPath === "campaign.endDate") {
-    if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const parsed = new Date(value + "T00:00:00.000Z");
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   }
@@ -321,11 +422,11 @@ export function previewCampaignBuilderPatch(
         status = "CONFLICT";
         reason = "You edited this field manually. The AI suggestion cannot overwrite your value.";
         conflicts.push(fieldPath + " was edited manually.");
-      } else if (!Object.is(currentValue, change.beforeValue)) {
+      } else if (!patchValuesEqual(currentValue, change.beforeValue)) {
         status = "CONFLICT";
         reason = "The field changed after the AI suggestion was generated.";
         conflicts.push(fieldPath + " no longer matches the value used to generate this patch.");
-      } else if (Object.is(currentValue, change.afterValue)) {
+      } else if (patchValuesEqual(currentValue, change.afterValue)) {
         status = "UNCHANGED";
         reason = "The current field already matches the proposed value.";
       }
@@ -421,7 +522,7 @@ export function applyCampaignBuilderPatch(input: {
     if (context.userEditedFieldPaths.includes(change.fieldPath)) {
       return [change.fieldPath + " was edited manually after preview."];
     }
-    if (!Object.is(context.currentValues[change.fieldPath] ?? null, change.beforeValue)) {
+    if (!patchValuesEqual(context.currentValues[change.fieldPath] ?? null, change.beforeValue)) {
       return [change.fieldPath + " changed after preview."];
     }
     return [];
@@ -434,7 +535,7 @@ export function applyCampaignBuilderPatch(input: {
     };
   }
 
-  const values = { ...context.currentValues };
+  const values = Object.fromEntries(\n    Object.entries(context.currentValues).map(([key, value]) => [key, value === undefined ? null : clonePatchValue(value)]),\n  ) as Partial<Record<CampaignBuilderPatchFieldPath, CampaignPatchValue>>;
   const changes = preview.changes
     .filter((change) => change.status === "READY")
     .map((change) => ({
@@ -449,7 +550,7 @@ export function applyCampaignBuilderPatch(input: {
       conflicts: [],
     };
   }
-  for (const change of changes) values[change.fieldPath] = change.afterValue;
+  for (const change of changes) values[change.fieldPath] = clonePatchValue(change.afterValue);
   const revisionAfter = context.revision + 1;
   return {
     status: "APPLIED",
@@ -494,7 +595,7 @@ export function undoCampaignBuilderPatch(
     };
   }
   const conflicts = receipt.changes.flatMap((change) => {
-    if (!Object.is(context.currentValues[change.fieldPath] ?? null, change.afterValue)) {
+    if (!patchValuesEqual(context.currentValues[change.fieldPath] ?? null, change.afterValue)) {
       return [change.fieldPath + " changed after the patch was applied."];
     }
     return [];
@@ -507,6 +608,6 @@ export function undoCampaignBuilderPatch(
     };
   }
   const values = { ...context.currentValues };
-  for (const change of receipt.changes) values[change.fieldPath] = change.beforeValue;
+  for (const change of receipt.changes) values[change.fieldPath] = clonePatchValue(change.beforeValue);
   return { status: "UNDONE", values, revision: context.revision + 1 };
 }

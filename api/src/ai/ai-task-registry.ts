@@ -7,8 +7,34 @@ export type AiTaskId =
   | "campaign-template.personalization"
   | "campaign-template.keyword-assistance";
 
+export interface AiTaskDataContract {
+  allowedInputData: readonly string[];
+  excludedInputData: readonly string[];
+  inputRetention: "ephemeral_in_gateway";
+  outputRetention: "caller_managed";
+  gatewayUsageMetadataRetentionDays: 30;
+}
+
+const EXCLUDED_AI_INPUT_DATA = [
+  "OAuth access tokens and refresh tokens",
+  "Provider credentials, API keys, client secrets and private keys",
+  "Passwords, authorization headers and bearer tokens",
+  "Raw customer, user, audience-member, recipient or contact lists",
+] as const;
+
+function taskDataContract(allowedInputData: readonly string[]): AiTaskDataContract {
+  return {
+    allowedInputData,
+    excludedInputData: EXCLUDED_AI_INPUT_DATA,
+    inputRetention: "ephemeral_in_gateway",
+    outputRetention: "caller_managed",
+    gatewayUsageMetadataRetentionDays: 30,
+  };
+}
+
 export interface AiTaskDefinition {
   id: AiTaskId;
+  dataContract: AiTaskDataContract;
   promptId: string;
   promptVersion: string;
   modelEnvVar: "AI_TEXT_MODEL";
@@ -28,6 +54,13 @@ export interface AiTaskDefinition {
 const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   "campaign-insights.deep-analysis": {
     id: "campaign-insights.deep-analysis",
+    dataContract: taskDataContract([
+      "Selected campaign performance aggregates and period-over-period metrics",
+      "Provider attribution/report-time metadata and currency/timezone",
+      "Aggregated ad/ad-group/ad-set/asset-group and audience/placement/device/keyword breakdowns",
+      "Evidence-backed deterministic findings and advisory recommendations",
+      "Verified provider-native campaign budget guidance when available",
+    ]),
     promptId: "campaign-insights.deep-analysis",
     promptVersion: "v1",
     modelEnvVar: "AI_TEXT_MODEL",
@@ -45,6 +78,12 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   },
   "campaign-setup.blueprint-generation": {
     id: "campaign-setup.blueprint-generation",
+    dataContract: taskDataContract([
+      "Advertiser-entered campaign intake, goals and selected providers",
+      "Business Profile fields required for campaign planning (business name, industry, model, product/service, differentiator, workflow)",
+      "User-selected campaign markets, planning budget and currency",
+      "Limited public website evidence excerpts and source metadata",
+    ]),
     promptId: "ai-campaign-setup.blueprint",
     promptVersion: "2.0.0",
     modelEnvVar: "AI_TEXT_MODEL",
@@ -66,6 +105,12 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   },
   "campaign-setup.section-refinement": {
     id: "campaign-setup.section-refinement",
+    dataContract: taskDataContract([
+      "Advertiser-entered refinement instruction and the requested saved blueprint section",
+      "Business Profile campaign-planning context",
+      "Only the active, limited website/profile evidence sources needed for the requested section",
+      "Campaign planning defaults and user-confirmed markets relevant to the section",
+    ]),
     promptId: "ai-campaign-setup.section-refinement",
     promptVersion: "1.1.0",
     modelEnvVar: "AI_TEXT_MODEL",
@@ -83,6 +128,12 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   },
   "ai-creative.copy": {
     id: "ai-creative.copy",
+    dataContract: taskDataContract([
+      "Advertiser-entered creative brief and brand/product description",
+      "Public destination URL supplied for the creative",
+      "Selected provider, objective, campaign type, ad format and capability requirements",
+      "Selected template ad message/seed copy and approved creative instructions",
+    ]),
     promptId: "ai-creative.copy-generation",
     promptVersion: "v1",
     modelEnvVar: "AI_TEXT_MODEL",
@@ -103,6 +154,10 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   },
   "campaign-template.ranking": {
     id: "campaign-template.ranking",
+    dataContract: taskDataContract([
+      "Minimized advertiser business facts needed to rank eligible template candidates",
+      "Reviewed campaign-template catalog metadata and eligible candidate identifiers",
+    ]),
     promptId: "campaign-template.ranking",
     promptVersion: "v1",
     modelEnvVar: "AI_TEXT_MODEL",
@@ -120,6 +175,11 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   },
   "campaign-template.personalization": {
     id: "campaign-template.personalization",
+    dataContract: taskDataContract([
+      "Business Profile evidence summaries and the advertiser-supplied business name",
+      "Limited public website evidence excerpts, source IDs and source metadata",
+      "The six Template Finder fields requested for evidence-backed personalization",
+    ]),
     promptId: "campaign-template.personalization",
     promptVersion: "v1",
     modelEnvVar: "AI_TEXT_MODEL",
@@ -137,6 +197,12 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
   },
   "campaign-template.keyword-assistance": {
     id: "campaign-template.keyword-assistance",
+    dataContract: taskDataContract([
+      "Advertiser-provided business and campaign context",
+      "Reviewed campaign-template keyword themes",
+      "The advertiser-entered positive keywords needed to avoid duplicate suggestions",
+      "Google Ads keyword syntax and length constraints",
+    ]),
     promptId: "campaign-template.keyword-assistance",
     promptVersion: "v1",
     modelEnvVar: "AI_TEXT_MODEL",

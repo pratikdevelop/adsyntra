@@ -15,6 +15,7 @@ import AiDecisionEventModel, {
   type AiDecisionActorType,
 } from "../models/ai-decision-event.model.js";
 import { getAiTaskDefinition, type AiTaskId } from "../ai/ai-task-registry.js";
+import { getAiTextModel } from "../ai/ai-model.adapter.js";
 import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
 
 type PrimitiveRevisionValue = string | number | boolean | null;
@@ -221,9 +222,10 @@ export async function appendAiDecisionEvent(
   if (!AI_DECISION_EVENT_TYPES.includes(input.eventType)) throw new AiDecisionEventValidationError("Unsupported decision event type.");
   if (!AI_DECISION_EVENT_SOURCES.includes(input.source)) throw new AiDecisionEventValidationError("Unsupported event source.");
   if (!["USER", "AI", "SYSTEM"].includes(input.actorType)) throw new AiDecisionEventValidationError("Unsupported event actor.");
+  let taskDefinition: ReturnType<typeof getAiTaskDefinition> | null = null;
   if (input.taskId) {
     try {
-      getAiTaskDefinition(input.taskId);
+      taskDefinition = getAiTaskDefinition(input.taskId);
     } catch {
       throw new AiDecisionEventValidationError("Unknown AI task metadata.");
     }
@@ -272,11 +274,12 @@ export async function appendAiDecisionEvent(
     requestId: boundedText(input.requestId, 160, "requestId"),
     correlationId: boundedText(input.correlationId, 160, "correlationId"),
     taskId: input.taskId ?? null,
-    promptId: boundedText(input.promptId, 120, "promptId"),
-    promptVersion: boundedText(input.promptVersion, 40, "promptVersion"),
-    inputSchemaId: boundedText(input.inputSchemaId, 120, "inputSchemaId"),
-    outputSchemaId: boundedText(input.outputSchemaId, 120, "outputSchemaId"),
-    model: boundedText(input.model, 120, "model"),
+    // Prompt/schema/model provenance comes from the server registry, never from browser-supplied metadata.
+    promptId: taskDefinition?.promptId ?? null,
+    promptVersion: taskDefinition?.promptVersion ?? null,
+    inputSchemaId: taskDefinition?.inputSchemaId ?? null,
+    outputSchemaId: taskDefinition?.outputSchemaId ?? null,
+    model: taskDefinition ? getAiTextModel() : null,
     suggestionId: boundedText(input.suggestionId, 128, "suggestionId"),
     fieldPath: input.fieldPath ?? null,
     decision: input.decision ?? null,

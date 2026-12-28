@@ -3764,7 +3764,7 @@ function CampaignBuilder({
   ].filter(([, value]) => Boolean(value));
   const googleAiLocationSuggestionValues = [...new Set(
     prefill.googleLocationSuggestions
-      .split(/[\r\n,]+/)
+      .split(/[\r\n]+/)
       .map((value) => value.trim())
       .filter(Boolean),
   )];

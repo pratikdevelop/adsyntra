@@ -179,9 +179,15 @@ function sanitizeEvidenceRefs(value: string[] | undefined): string[] {
   return refs;
 }
 
+function publicRecord(value: unknown): AiDecisionEventRecord {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const { ownerUserIdHash: _ownerHash, actorUserIdHash: _actorHash, ...safe } = record;
+  return safe as unknown as AiDecisionEventRecord;
+}
+
 function validateEventKinds(input: AiDecisionEventInput, changes: AiDecisionFieldChange[]): void {
-  if (input.eventType === "DRAFT_REVISED" && changes.length === 0) {
-    throw new AiDecisionEventValidationError("A draft revision must include at least one allowlisted field change.");
+  if ((input.eventType === "DRAFT_REVISED" || input.eventType.startsWith("PATCH_")) && changes.length === 0) {
+    throw new AiDecisionEventValidationError("Draft revision and patch events must include at least one allowlisted field change.");
   }
   if (input.eventType.startsWith("SUGGESTION_") && !input.suggestionId?.trim()) {
     throw new AiDecisionEventValidationError("Suggestion events require a suggestion ID.");
@@ -232,7 +238,7 @@ export async function appendAiDecisionEvent(
   const ownerUserIdHash = hashAiEventOwnerId(ownerUserId);
   const idempotencyKey = boundedText(input.idempotencyKey, 160, "idempotencyKey") ?? createId();
   const duplicate = await repository.findByIdempotencyKey(ownerUserIdHash, idempotencyKey);
-  if (duplicate) return duplicate as AiDecisionEventRecord;
+  if (duplicate) return publicRecord(duplicate);
 
   const createdAt = now();
   let revisionId: string | null = null;
@@ -292,30 +298,33 @@ export async function appendAiDecisionEvent(
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === 11000) {
       const existing = await repository.findByIdempotencyKey(ownerUserIdHash, idempotencyKey);
-      if (existing) return existing as AiDecisionEventRecord;
+      if (existing) return publicRecord(existing);
       throw new AiDecisionEventConflictError("A conflicting draft revision was recorded. Reload the latest revision.");
     }
     throw error;
   }
-  const { ownerUserIdHash: _ownerHash, actorUserIdHash: _actorHash, ...safeRecord } = event;
-  return safeRecord;
+  return publicRecord(event);
 }
 
-export async function listAiDecisionEventsForDraft(input: {
-  ownerUserId: string;
-  draftId: string;
-  draftType: AiDecisionDraftType;
-  limit?: number;
-}): Promise<AiDecisionEventRecord[]> {
+export async function listAiDecisionEventsForDraft(
+  input: {
+    ownerUserId: string;
+    draftId: string;
+    draftType: AiDecisionDraftType;
+    limit?: number;
+  },
+  dependencies: { repository?: AiDecisionEventRepository } = {},
+): Promise<AiDecisionEventRecord[]> {
   const ownerUserId = boundedText(input.ownerUserId, 128, "ownerUserId");
   const draftId = boundedText(input.draftId, 128, "draftId");
   if (!ownerUserId || !draftId) throw new AiDecisionEventValidationError("An authenticated owner and draft ID are required.");
   if (!AI_DECISION_DRAFT_TYPES.includes(input.draftType)) throw new AiDecisionEventValidationError("Unsupported draft type.");
   const limit = Math.min(100, Math.max(1, Math.floor(input.limit ?? 50)));
-  const rows = await defaultRepository.list(hashAiEventOwnerId(ownerUserId), draftId, input.draftType, limit);
-  return rows.map((row) => {
-    const value = row as Record<string, unknown>;
-    const { ownerUserIdHash: _ownerHash, actorUserIdHash: _actorHash, ...safe } = value;
-    return safe as unknown as AiDecisionEventRecord;
-  });
+  const rows = await (dependencies.repository ?? defaultRepository).list(
+    hashAiEventOwnerId(ownerUserId),
+    draftId,
+    input.draftType,
+    limit,
+  );
+  return rows.map(publicRecord);
 }

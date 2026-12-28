@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
@@ -1021,6 +1021,9 @@ const TEMPLATE_SEARCH_TEXT_DEBOUNCE_MS = 700;
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const [eventDraftId, setEventDraftId] = useState("");
+  const templateFinderStartedRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -1034,7 +1037,7 @@ export default function CampaignTemplatePickerPage() {
     }
   }, []);
 
-  const recordTemplateEvent = (
+  const recordTemplateEvent = useCallback((
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
   ) => {
     if (!eventDraftId || !isSignedIn) return;
@@ -1048,7 +1051,7 @@ export default function CampaignTemplatePickerPage() {
         idempotencyKey: `template-finder:${eventDraftId}:${event.eventType}:${unique}`,
       });
     }).catch(() => undefined);
-  };
+  }, [eventDraftId, getToken, isSignedIn]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !eventDraftId || templateFinderStartedRef.current) return;
@@ -1060,10 +1063,7 @@ export default function CampaignTemplatePickerPage() {
       stepIndex: 1,
       outcome: "SUCCEEDED",
     });
-  }, [eventDraftId, isLoaded, isSignedIn]);
-  const { isLoaded, isSignedIn, getToken } = useAuth();
-  const [eventDraftId, setEventDraftId] = useState("");
-  const templateFinderStartedRef = useRef(false);
+  }, [eventDraftId, isLoaded, isSignedIn, recordTemplateEvent]);
   const theme = useTheme();
   const templatePickerTheme = useMemo(
     () => createTheme(theme, {

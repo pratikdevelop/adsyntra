@@ -365,27 +365,34 @@ export function resolveGoogleCampaignAttributionContext(input: {
     ) {
       return unavailable("Google Ads returned malformed conversion-action identity metadata or an action owned by a different conversion customer.");
     }
+    const callAction = isCallConversionAction(action.type);
+    const maxClickLookbackDays = callAction ? 60 : 90;
     if (
       !action.attributionModel
       || !isKnownAttributionModel(action.attributionModel)
       || action.clickThroughLookbackDays === null
+      || action.clickThroughLookbackDays > maxClickLookbackDays
       || !action.countingType
+      || !["ONE_PER_CLICK", "MANY_PER_CLICK"].includes(action.countingType)
       || !action.type
       || ["UNKNOWN", "UNSPECIFIED"].includes(action.type)
       || action.primaryForGoal === null
     ) {
-      return unavailable("A contributing conversion action has a missing or unknown attribution model, click-through lookback window, counting type, or primary-goal setting.");
+      return unavailable("A contributing conversion action has a missing, unknown or out-of-range attribution model, click-through lookback window, counting type, or primary-goal setting.");
     }
     if (action.attributionModel === "GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN"
       && action.dataDrivenModelStatus !== "AVAILABLE") {
       return unavailable("A contributing conversion action uses data-driven attribution, but its data-driven model status is not AVAILABLE.");
     }
-    if (isCallConversionAction(action.type)) {
+    if (callAction) {
       if (action.viewThroughLookbackDays !== null) {
         return unavailable("A call conversion action returned an unexpected view-through lookback window.");
       }
-    } else if (action.viewThroughLookbackDays === null) {
-      return unavailable("A contributing non-call conversion action did not return its view-through lookback window.");
+    } else if (
+      action.viewThroughLookbackDays === null
+      || action.viewThroughLookbackDays > 30
+    ) {
+      return unavailable("A contributing non-call conversion action returned a missing or out-of-range view-through lookback window.");
     }
     actions.push(action);
   }

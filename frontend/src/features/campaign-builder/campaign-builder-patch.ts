@@ -465,6 +465,19 @@ export function undoCampaignBuilderPatch(
   receipt: CampaignBuilderPatchReceipt,
   context: CampaignBuilderPatchContext,
 ): CampaignBuilderPatchUndoResult {
+  if (
+    context.provider !== receipt.provider
+    || context.accountId !== receipt.accountId
+    || context.campaignType.trim().toUpperCase() !== receipt.campaignType.trim().toUpperCase()
+    || context.capability.provider !== receipt.provider
+    || context.capability.builderCampaignType.trim().toUpperCase() !== receipt.campaignType.trim().toUpperCase()
+  ) {
+    return {
+      status: "CONFLICT",
+      reason: "The selected provider, campaign type or account changed after the patch was applied; undo was withheld.",
+      conflicts: ["Campaign context changed."],
+    };
+  }
   if (context.revision !== receipt.revisionAfter) {
     return {
       status: "CONFLICT",

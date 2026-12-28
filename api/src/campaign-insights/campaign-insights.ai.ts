@@ -642,7 +642,7 @@ function safeEvidenceBackedCopy(
 }
 
 function evidenceMetric(reference: CampaignInsightEvidenceReference): CampaignInsightMetricName | null {
-  const tail = reference.id.split(":").at(-1);
+  const tail = reference.id.split(":").slice(-1)[0];
   if (tail && EVIDENCE_METRICS.includes(tail as CampaignInsightMetricName)) return tail as CampaignInsightMetricName;
   for (const metric of EVIDENCE_METRICS) {
     if (new RegExp("-" + metric + "-\\d{4}-\\d{2}-\\d{2}").test(reference.id)) return metric;
@@ -696,7 +696,10 @@ function recommendationEvidenceMatchesCategory(
     case "device": return evidence.some((item) => item.id.startsWith("segment:device:"));
     case "keyword": return evidence.some((item) => item.id.startsWith("segment:keyword:"));
     case "budget": return evidence.some((item) => item.id === "budget:provider_native");
-    case "creative": return hasMetric("ctr") || evidence.some((item) => item.id.startsWith("entity:ad:") || item.id.startsWith("outlier:"));
+    case "creative": return evidence.some((item) => {
+      const metric = evidenceMetric(item);
+      return metric === "ctr" || (item.id.startsWith("entity:ad:") && ["cpc", "impressions", "clicks"].includes(metric ?? ""));
+    });
     case "measurement": return hasMetric("conversions", "conversionValue", "cpa", "roas") || evidence.some((item) => item.id.startsWith("finding:") && /measurement|conversion|attribution/i.test(item.label));
     case "landing_page": return hasMetric("clicks", "linkClicks", "conversions", "conversionValue", "cpa", "roas");
     case "delivery": return hasMetric("spend", "impressions", "clicks", "linkClicks", "frequency", "ctr", "cpc");

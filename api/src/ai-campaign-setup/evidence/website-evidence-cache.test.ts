@@ -4,6 +4,7 @@ import {
   InMemoryWebsiteEvidenceCache,
   isCacheableWebsiteResearch,
   websiteEvidenceCacheKey,
+  purgeWebsiteEvidenceCacheForUser,
 } from "./website-evidence-cache.js";
 import type { WebsiteResearchResult } from "../website-research/website-research.types.js";
 
@@ -49,6 +50,18 @@ test("only complete or partial research with evidence is cacheable", () => {
   assert.equal(isCacheableWebsiteResearch(result("NOT_PROVIDED")), false);
 });
 
+test("owner-scoped deletion purges one user's extracted website evidence only", () => {
+  const cache = new InMemoryWebsiteEvidenceCache({ ttlMs: 60_000 });
+  cache.set(websiteEvidenceCacheKey("owner-a", "https://example.com"), result("COMPLETE"));
+  cache.set(websiteEvidenceCacheKey("owner-a", "https://other.example"), result("PARTIAL"));
+  cache.set(websiteEvidenceCacheKey("owner-b", "https://example.com"), result("COMPLETE"));
+
+  const removed = purgeWebsiteEvidenceCacheForUser("owner-a", cache);
+  assert.equal(removed, 2);
+  assert.equal(cache.get(websiteEvidenceCacheKey("owner-a", "https://example.com")), null);
+  assert.ok(cache.get(websiteEvidenceCacheKey("owner-b", "https://example.com")));
+});
+
 test("cache keys are scoped per user and normalise host case, hash and trailing slash", () => {
   assert.equal(
     websiteEvidenceCacheKey("u1", "https://Example.com/#top"),
@@ -57,6 +70,6 @@ test("cache keys are scoped per user and normalise host case, hash and trailing 
   const ownerScopedKey = websiteEvidenceCacheKey("u1", "https://example.com");
   assert.notEqual(ownerScopedKey, websiteEvidenceCacheKey("u2", "https://example.com"));
   assert.notEqual(websiteEvidenceCacheKey("u1", "https://example.com/a"), websiteEvidenceCacheKey("u1", "https://example.com/b"));
-  assert.match(ownerScopedKey, /^[a-f0-9]{64}$/);
+  assert.match(ownerScopedKey, /^[a-f0-9]{16}:[a-f0-9]{64}$/);
   assert.equal(ownerScopedKey.includes("u1"), false);
 });

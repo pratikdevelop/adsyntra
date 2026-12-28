@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import test, { afterEach } from "node:test";
+import {
+  AiModelError,
+  type AiModelTransport,
+} from "./ai-model.adapter.js";
+import {
+  AiProviderCircuitBreaker,
+  InMemoryAiTaskCache,
+  aiTaskUsageLedger,
+  checkAiTaskQuota,
+  clearAiGatewayStateForTests,
+  estimateAiTaskCostUsd,
+  executeAiTask,
+} from "./ai-gateway.js";
+import { InMemoryAiUsageStore } from "../utils/ai-usage-limits.js";
+
+const originalGlobalLimit = process.env.AI_GLOBAL_DAILY_LIMIT;
+const originalRankingLimit = process.env.AI_TEMPLATE_RANKING_DAILY_LIMIT;
+const originalCreativeLimit = process.env.AI_CREATIVE_COPY_DAILY_LIMIT;
+const originalInputRate = process.env.AI_INPUT_COST_PER_MILLION_TOKENS_USD;
+const originalOutputRate = process.env.AI_OUTPUT_COST_PER_MILLION_TOKENS_USD;
+
+afterEach(() => {
+  clearAiGatewayStateForTests();
+  restoreEnv("AI_GLOBAL_DAILY_LIMIT", originalGlobalLimit);
+  restoreEnv("AI_TEMPLATE_RANKING_DAILY_LIMIT", originalRankingLimit);
+  restoreEnv("AI_CREATIVE_COPY_DAILY_LIMIT", originalCreativeLimit);
+  restoreEnv("AI_INPUT_COST_PER_MILLION_TOKENS_USD", originalInputRate);
+  restoreEnv("AI_OUTPUT_COST_PER_MILLION_TOKENS_USD", originalOutputRate);
+});
+
+function restoreEnv(key: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+function completion(content: string, promptTokens = 10, completionTokens = 5) {
+  return {
+    choices: [{ finish_reason: "stop", message: { content } }],
+    usage: {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: promptTokens + completionTokens,
+    },
+  };
+}
+
+function rankingRequest(userId: string, requestId = "gateway-test") {
+  return {
+    taskId: "campaign-template.ranking" as const,
+    userId,
+    request: {
+      system: "Return a ranking object.",
+      user: { advertiserFact: "A supplied and verified fact." },
+      maxTokens: 100,
+      timeoutMs: 1_000,
+      userId,
+      requestId,
+    },
+  };
+}
+
+test("registered task limits reject oversized model requests before quota or provider use", async () => {
+  const usageStore = new InMemoryAiUsageStore();
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return completion(JSON.stringify({ ranked: [] }));
+  };
+
+  await assert.rejects(
+    executeAiTask({
+      ...rankingRequest("user-limits"),
+      request: { ...rankingRequest("user-limits").request, maxTokens: 701 },
+      usageStore,
+      transport,
+    }),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 400,
+  );
+  assert.equal(calls, 0);
+  const quota = await checkAiTaskQuota("campaign-template.ranking", "user-limits", { usageStore });
+  assert.equal(quota.global.used, 0);
+  assert.equal(quota.task.used, 0);
+});
+
+test("global and task quotas are user-scoped and enforced consistently", async () => {
+  process.env.AI_GLOBAL_DAILY_LIMIT = "20";
+  process.env.AI_TEMPLATE_RANKING_DAILY_LIMIT = "1";
+  const usageStore = new InMemoryAiUsageStore();
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return completion(JSON.stringify({ ranked: [] }));
+  };
+  const run = (userId: string, suffix: string) => executeAiTask({
+    ...rankingRequest(userId, suffix),
+    request: { ...rankingRequest(userId, suffix).request, user: { unique: suffix } },
+    usageStore,
+    transport,
+  });
+
+  await run("user-a", "one");
+  await assert.rejects(
+    run("user-a", "two"),
+    (error: unknown) => error instanceof AiModelError && error.code === "RATE_LIMITED",
+  );
+  await run("user-b", "one");
+  assert.equal(calls, 2);
+
+  const userA = await checkAiTaskQuota("campaign-template.ranking", "user-a", { usageStore });
+  const userB = await checkAiTaskQuota("campaign-template.ranking", "user-b", { usageStore });
+  assert.equal(userA.allowed, false);
+  assert.equal(userA.task.used, 1);
+  assert.equal(userB.allowed, false);
+  assert.equal(userB.task.used, 1);
+  assert.equal(userB.global.used, 1);
+});
+
+test("one invalid structured response receives one repair attempt and aggregates both attempts' token usage", async () => {
+  process.env.AI_GLOBAL_DAILY_LIMIT = "10";
+  process.env.AI_CREATIVE_COPY_DAILY_LIMIT = "10";
+  const usageStore = new InMemoryAiUsageStore();
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return calls === 1
+      ? completion(JSON.stringify({ headline: null }), 10, 3)
+      : completion(JSON.stringify({ headline: "A valid headline" }), 20, 7);
+  };
+
+  const result = await executeAiTask<{ headline: string }>({
+    taskId: "ai-creative.copy",
+    userId: "creative-user",
+    request: {
+      system: "Return a creative copy pack.",
+      user: { brief: "A safe and factual campaign brief." },
+      maxTokens: 100,
+      timeoutMs: 1_000,
+      userId: "creative-user",
+    },
+    usageStore,
+    transport,
+    validate: (content) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        return { valid: false, reason: "Expected JSON." };
+      }
+      const headline = parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>).headline
+        : null;
+      return typeof headline === "string" && headline.trim()
+        ? { valid: true, value: { headline } }
+        : { valid: false, reason: "A non-empty headline is required." };
+    },
+  });
+
+  assert.equal(calls, 2);
+  assert.equal(result.attempts, 2);
+  assert.equal(result.cacheHit, false);
+  assert.equal(result.value.headline, "A valid headline");
+  assert.deepEqual(result.completion.usage, {
+    promptTokens: 30,
+    completionTokens: 10,
+    totalTokens: 40,
+  });
+
+  const records = aiTaskUsageLedger.snapshot("creative-user", "ai-creative.copy");
+  assert.equal(records.length, 1);
+  assert.equal(records[0]?.requestCount, 2);
+  assert.equal(records[0]?.retries, 1);
+  assert.equal(records[0]?.promptTokens, 30);
+  assert.equal(records[0]?.completionTokens, 10);
+  assert.equal(records[0]?.totalTokens, 40);
+});
+
+test("a second invalid response fails safely after exactly one repair attempt", async () => {
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return completion(JSON.stringify({ headline: "" }));
+  };
+  await assert.rejects(
+    executeAiTask<{ headline: string }>({
+      taskId: "ai-creative.copy",
+      userId: "invalid-user",
+      request: {
+        system: "Return a creative copy pack.",
+        user: { brief: "A factual brief." },
+        maxTokens: 100,
+        timeoutMs: 1_000,
+      },
+      transport,
+      validate: () => ({ valid: false, reason: "The headline was invalid." }),
+    }),
+    (error: unknown) => error instanceof AiModelError && error.code === "INVALID_JSON",
+  );
+  assert.equal(calls, 2);
+});
+
+test("top-level task allowlists reject unexpected response fields and repair once", async () => {
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return calls === 1
+      ? completion(JSON.stringify({ ranked: [], budget: 100 }))
+      : completion(JSON.stringify({ ranked: [] }));
+  };
+  const result = await executeAiTask<{ ranked: unknown[] }>({
+    ...rankingRequest("allowlist-user"),
+    transport,
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(result.value, { ranked: [] });
+});
+
+test("cache entries are bounded, model/task/schema/user scoped and cache hits do not consume quota", async () => {
+  process.env.AI_GLOBAL_DAILY_LIMIT = "1";
+  process.env.AI_TEMPLATE_RANKING_DAILY_LIMIT = "1";
+  const usageStore = new InMemoryAiUsageStore();
+  const cacheStore = new InMemoryAiTaskCache(2);
+  let calls = 0;
+  const transport: AiModelTransport = async () => {
+    calls += 1;
+    return completion(JSON.stringify({ ranked: [{ templateId: "template-1" }] }));
+  };
+  const makeInput = (userId: string, cacheKey: string) => ({
+    ...rankingRequest(userId, "cache-" + cacheKey),
+    request: { ...rankingRequest(userId).request, user: { cacheKey } },
+    cache: { key: cacheKey, ttlMs: 60_000 },
+    cacheStore,
+    usageStore,
+    transport,
+  });
+
+  const first = await executeAiTask(makeInput("cache-user-a", "same"));
+  const second = await executeAiTask(makeInput("cache-user-a", "same"));
+  assert.equal(first.cacheHit, false);
+  assert.equal(second.cacheHit, true);
+  assert.equal(calls, 1);
+
+  await assert.rejects(
+    executeAiTask(makeInput("cache-user-a", "different")),
+    (error: unknown) => error instanceof AiModelError && error.code === "RATE_LIMITED",
+  );
+  const otherUser = await executeAiTask(makeInput("cache-user-b", "same"));
+  assert.equal(otherUser.cacheHit, false);
+  assert.equal(calls, 2);
+  assert.ok(cacheStore.size <= 2);
+});
+
+test("an open provider circuit breaker rejects before charging another quota unit", async () => {
+  process.env.AI_GLOBAL_DAILY_LIMIT = "10";
+  const usageStore = new InMemoryAiUsageStore();
+  const breaker = new AiProviderCircuitBreaker(1, 60_000);
+  const failingTransport: AiModelTransport = async () => {
+    throw new Error("upstream unavailable");
+  };
+  await assert.rejects(
+    executeAiTask({
+      ...rankingRequest("circuit-user", "first"),
+      usageStore,
+      circuitBreaker: breaker,
+      transport: failingTransport,
+    }),
+  );
+  const before = await checkAiTaskQuota("campaign-template.ranking", "circuit-user", { usageStore });
+  assert.equal(before.global.used, 1);
+
+  await assert.rejects(
+    executeAiTask({
+      ...rankingRequest("circuit-user", "second"),
+      usageStore,
+      circuitBreaker: breaker,
+      transport: failingTransport,
+    }),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 503,
+  );
+  const after = await checkAiTaskQuota("campaign-template.ranking", "circuit-user", { usageStore });
+  assert.equal(after.global.used, before.global.used);
+  assert.equal(after.task.used, before.task.used);
+});
+
+test("usage cost estimates require configured per-million token rates", () => {
+  process.env.AI_INPUT_COST_PER_MILLION_TOKENS_USD = "2";
+  process.env.AI_OUTPUT_COST_PER_MILLION_TOKENS_USD = "3";
+  assert.equal(estimateAiTaskCostUsd("configured-model", 1_000_000, 1_000_000), 5);
+  assert.equal(estimateAiTaskCostUsd("configured-model", null, 1_000_000), null);
+});
+
+test("gateway telemetry does not log prompt or customer input content", async () => {
+  const output: string[] = [];
+  const originalInfo = console.info;
+  console.info = (...args: unknown[]) => output.push(args.map(String).join(" "));
+  try {
+    await executeAiTask({
+      ...rankingRequest("redaction-user"),
+      request: {
+        ...rankingRequest("redaction-user").request,
+        system: "Never log CUSTOMER_SECRET_SYSTEM_PROMPT",
+        user: { customerText: "CUSTOMER_PRIVATE_CAMPAIGN_FACT" },
+      },
+      transport: async () => completion(JSON.stringify({ ranked: [] })),
+    });
+  } finally {
+    console.info = originalInfo;
+  }
+  const joined = output.join("\n");
+  assert.equal(joined.includes("CUSTOMER_SECRET_SYSTEM_PROMPT"), false);
+  assert.equal(joined.includes("CUSTOMER_PRIVATE_CAMPAIGN_FACT"), false);
+  assert.match(joined, /userIdHash/);
+});

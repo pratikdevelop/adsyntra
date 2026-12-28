@@ -3566,9 +3566,24 @@ function CampaignBuilder({
   const [campaignListError, setCampaignListError] = useState("");
   const [campaignListRefresh, setCampaignListRefresh] = useState(0);
   const [googleLocationQuery, setGoogleLocationQuery] = useState("");
+  const googleLocationQueryTouchedRef = useRef(false);
   const [googleLocationOptions, setGoogleLocationOptions] = useState<
     GoogleAdsLookupOption[]
   >([]);
+
+  // Offer the first explicitly saved target preference as a search hint only.
+  // It is never converted to a provider resource or selected automatically.
+  useEffect(() => {
+    if (
+      !savedBusinessProfile?.targetLocations?.length
+      || !selectedPlatforms.includes("googleAds")
+      || googleLocationQueryTouchedRef.current
+      || googleLocationQuery.trim()
+      || geoResources.length > 0
+      || excludedGeoResources.length > 0
+    ) return;
+    setGoogleLocationQuery(savedBusinessProfile.targetLocations[0]);
+  }, [savedBusinessProfile, selectedPlatforms, googleLocationQuery, geoResources.length, excludedGeoResources.length]);
   const [googleLocationLoading, setGoogleLocationLoading] = useState(false);
   const [googleLocationError, setGoogleLocationError] = useState("");
 
@@ -16581,6 +16596,7 @@ function CampaignBuilder({
                             size="small"
                             value={googleLocationQuery}
                             onChange={(e) => {
+                              googleLocationQueryTouchedRef.current = true;
                               setGoogleLocationQuery(e.target.value);
                               setLocationOpen(true);
                               setGoogleLocationOptionsOpen(true);
@@ -16643,7 +16659,12 @@ function CampaignBuilder({
                                       />
                                     );
                                   })}
-                                </Box>
+                                {savedBusinessProfile?.targetLocations?.length ? (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+                            Business Profile suggestion: {savedBusinessProfile.targetLocations.join(", ")}. Search results must be reviewed and selected; no location is applied automatically.
+                          </Typography>
+                        ) : null}
+                        </Box>
                               ) : null,
                               endAdornment: (
                                 <InputAdornment position="end">

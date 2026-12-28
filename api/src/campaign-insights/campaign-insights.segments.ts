@@ -299,10 +299,10 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
     const previousRaw = previousRows.length
       ? buildCampaignInsightMetrics(previousRows, provider, provider === "metaAds" ? previousRows[0] : null)
       : emptyMetrics(provider);
-    const current = input.conversionMetricsComparable === false
+    const current = input.conversionMetricsComparable !== true
       ? withholdConversionEfficiency(currentRaw)
       : currentRaw;
-    const previous = input.conversionMetricsComparable === false
+    const previous = input.conversionMetricsComparable !== true
       ? withholdConversionEfficiency(previousRaw)
       : previousRaw;
     const changes: Partial<Record<SegmentMetric, number | null>> = {};
@@ -441,7 +441,7 @@ export function buildCampaignInsightSegmentAnalysis(input: {
     conversionMetricsComparable: input.conversionMetricsComparable,
     limitations: [
       ...(input.limitations ?? []),
-      ...(input.conversionMetricsComparable === false
+      ...(input.conversionMetricsComparable !== true
         ? ["Conversion-based segment outliers are withheld because attribution settings are not verified as comparable."]
         : []),
     ],

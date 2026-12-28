@@ -5,6 +5,7 @@ import {
   getAiTextModel,
   type AiModelCompletion,
   type AiModelRequest,
+  type AiModelUsage,
   type AiModelTransport,
 } from "./ai-model.adapter.js";
 import { getAiTaskDefinition, type AiTaskId } from "./ai-task-registry.js";
@@ -253,11 +254,15 @@ function validateJson<T = unknown>(content: string): AiTaskValidation<T> {
   }
 }
 
-function makeCacheKey(input: AiTaskExecutionInput<unknown>, promptVersion: string): string | null {
+function makeCacheKey(
+  input: { userId: string; taskId: AiTaskId; cache?: { key: string } },
+  promptVersion: string,
+  model: string,
+): string | null {
   if (!input.cache?.key?.trim()) return null;
   const userHash = hashUserId(input.userId);
   return createHash("sha256")
-    .update([userHash, input.taskId, promptVersion, input.cache.key].join("|"))
+    .update([userHash, input.taskId, promptVersion, model, input.cache.key].join("|"))
     .digest("hex");
 }
 
@@ -273,11 +278,17 @@ function logTaskOutcome(input: {
   cacheHit: boolean;
   outcome: string;
   completion?: AiModelCompletion;
+  usage?: AiModelUsage;
   errorCode?: string;
 }): void {
-  const promptTokens = input.completion?.usage.promptTokens ?? null;
-  const completionTokens = input.completion?.usage.completionTokens ?? null;
-  const totalTokens = input.completion?.usage.totalTokens ?? null;
+  const usage = input.usage ?? input.completion?.usage ?? {
+    promptTokens: null,
+    completionTokens: null,
+    totalTokens: null,
+  };
+  const promptTokens = usage.promptTokens;
+  const completionTokens = usage.completionTokens;
+  const totalTokens = usage.totalTokens;
   const cost = estimateAiTaskCostUsd(input.model, promptTokens, completionTokens);
   const latencyMs = Date.now() - input.startedAt;
   const recordDate = new Date().toISOString().slice(0, 10);
@@ -408,12 +419,12 @@ export async function executeAiTask<T = unknown>(
 
   const validator = input.validate ?? validateJson<T>;
   const cacheStore = input.cacheStore ?? sharedCache;
-  const cacheKey = definition.cacheTtlMs > 0 ? makeCacheKey(input, definition.promptVersion) : null;
   const startedAt = Date.now();
   const userIdHash = hashUserId(userId);
   const requestId = input.request.requestId?.trim() || randomUUID();
   const model = getAiTextModel();
   const promptVersion = input.request.promptVersion ?? definition.promptVersion;
+  const cacheKey = definition.cacheTtlMs > 0 ? makeCacheKey(input, promptVersion, model) : null;
   const cacheTtlMs = Math.max(1, Math.min(input.cache?.ttlMs ?? definition.cacheTtlMs, definition.cacheTtlMs || 1));
 
   if (cacheKey) {
@@ -447,7 +458,6 @@ export async function executeAiTask<T = unknown>(
     }
   }
 
-  await enforceTaskQuotas(userId, input.taskId, input.usageStore, input.now);
   const breaker = input.circuitBreaker ?? sharedCircuitBreaker;
   if (!breaker.canRequest()) {
     const error = new AiModelError(
@@ -471,9 +481,30 @@ export async function executeAiTask<T = unknown>(
     throw error;
   }
 
+  await enforceTaskQuotas(userId, input.taskId, input.usageStore, input.now);
+
   let attempts = 0;
   let latestError = "The response did not pass the task output validation.";
   let lastCompletion: AiModelCompletion | undefined;
+  let promptTokensTotal = 0;
+  let completionTokensTotal = 0;
+  let totalTokensTotal = 0;
+  let promptTokensKnown = true;
+  let completionTokensKnown = true;
+  let totalTokensKnown = true;
+  const addUsage = (usage: AiModelUsage) => {
+    if (usage.promptTokens === null) promptTokensKnown = false;
+    else promptTokensTotal += usage.promptTokens;
+    if (usage.completionTokens === null) completionTokensKnown = false;
+    else completionTokensTotal += usage.completionTokens;
+    if (usage.totalTokens === null) totalTokensKnown = false;
+    else totalTokensTotal += usage.totalTokens;
+  };
+  const aggregateUsage = (): AiModelUsage => ({
+    promptTokens: attempts > 0 && promptTokensKnown ? promptTokensTotal : null,
+    completionTokens: attempts > 0 && completionTokensKnown ? completionTokensTotal : null,
+    totalTokens: attempts > 0 && totalTokensKnown ? totalTokensTotal : null,
+  });
   const maxAttempts = definition.repairPolicy === "one-validation-repair" ? 2 : 1;
 
   try {
@@ -505,6 +536,7 @@ export async function executeAiTask<T = unknown>(
         promptVersion,
       };
       lastCompletion = await generateChatCompletion(request, input.transport);
+      addUsage(lastCompletion.usage);
       breaker.recordSuccess();
       const validation = validator(lastCompletion.content);
       if (validation.valid) {
@@ -515,6 +547,7 @@ export async function executeAiTask<T = unknown>(
             expiresAt: Date.now() + cacheTtlMs,
           });
         }
+        const completion = { ...lastCompletion, usage: aggregateUsage() };
         logTaskOutcome({
           taskId: input.taskId,
           promptId: definition.promptId,
@@ -526,9 +559,10 @@ export async function executeAiTask<T = unknown>(
           attempts,
           cacheHit: false,
           outcome: "success",
-          completion: lastCompletion,
+          completion,
+          usage: aggregateUsage(),
         });
-        return { value: validation.value, completion: lastCompletion, attempts, cacheHit: false };
+        return { value: validation.value, completion, attempts, cacheHit: false };
       }
       latestError = validation.reason || latestError;
     }
@@ -550,6 +584,7 @@ export async function executeAiTask<T = unknown>(
       cacheHit: false,
       outcome: "invalid_output",
       completion: lastCompletion,
+      usage: aggregateUsage(),
       errorCode: error.code,
     });
     throw error;
@@ -573,6 +608,7 @@ export async function executeAiTask<T = unknown>(
         cacheHit: false,
         outcome: "failed",
         completion: lastCompletion,
+        usage: aggregateUsage(),
         errorCode: error instanceof AiModelError ? error.code : "UNKNOWN",
       });
     }

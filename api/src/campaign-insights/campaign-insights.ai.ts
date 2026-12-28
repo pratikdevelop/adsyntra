@@ -1029,7 +1029,9 @@ export function buildCampaignInsightAiContext(
         currentPeriod: { since: item.currentPeriod.since, until: item.currentPeriod.until },
         previousPeriod: { since: item.previousPeriod.since, until: item.previousPeriod.until },
       })),
-      limitation: finding.limitation?.slice(0, 180) ?? null,
+      limitation: finding.limitation && (!concealDataOrigin || !isInternalDataOriginNote(finding.limitation))
+        ? finding.limitation.slice(0, 180)
+        : null,
     };
   });
 
@@ -1174,7 +1176,7 @@ export function buildCampaignInsightAiContext(
         description: item.proposedAction.description.slice(0, 160),
       },
       confidence: item.confidence,
-      limitations: item.limitations.slice(0, 2),
+      limitations: cleanNotes(item.limitations, 2, 160),
     })),
     hierarchy: analysis.hierarchy ? {
       rankingMetric: analysis.hierarchy.rankingMetric,
@@ -1196,12 +1198,16 @@ export function buildCampaignInsightAiContext(
     providerNativeBudgetGuidance: budget ? {
       status: budget.status,
       source: budget.source,
-      sourceEndpoint: budget.sourceEndpoint?.slice(0, 100) ?? null,
+      sourceEndpoint: concealDataOrigin
+        ? (budget.sourceEndpoint ? "Campaign performance dataset" : null)
+        : budget.sourceEndpoint?.slice(0, 100) ?? null,
       currency: budget.currency,
       currentDailyAmount: budget.currentDailyAmount,
       recommendedDailyAmount: budget.recommendedDailyAmount,
       range: budget.range,
-      reason: budget.reason?.slice(0, 180),
+      reason: concealDataOrigin && budget.reason && isInternalDataOriginNote(budget.reason)
+        ? null
+        : budget.reason?.slice(0, 180),
     } : null,
     evidenceCatalog,
   };

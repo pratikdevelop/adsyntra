@@ -153,6 +153,29 @@ const API_BASE_URL =
 
 const GOOGLE_ADS_IMAGE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
+type SavedBusinessProfile = {
+  businessName?: string;
+  industry?: { code?: string; label?: string };
+  businessModel?: string;
+  brandName?: string;
+  websiteUrl?: string;
+  productPriceRange?: string;
+  monthlyAdBudget?: number;
+  targetLocations?: string[];
+  preferredLanguages?: string[];
+  landingPageUrl?: string;
+  competitorWebsites?: string[];
+  businessEmail?: string;
+  phoneE164?: string;
+  countryCode?: string;
+  address?: { line1?: string; line2?: string; locality?: string; administrativeArea?: string; postalCode?: string; countryCode?: string };
+  serviceAreas?: string[];
+  timezone?: string;
+  currency?: string;
+  description?: string;
+  marketingContext?: { productOrService?: string; targetCustomer?: string; differentiator?: string; workflow?: string };
+};
+
 type NormalizedGoogleImage = {
   blob: Blob;
   mimeType: "image/jpeg" | "image/png";
@@ -3042,6 +3065,52 @@ function CampaignBuilder({
   const [businessName, setBusinessName] = useState(prefill.businessName);
   const [websiteUrl, setWebsiteUrl] = useState(prefill.websiteUrl);
   const [description, setDescription] = useState(prefill.templateName);
+
+  const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
+  const [businessProfilePrefillLoaded, setBusinessProfilePrefillLoaded] = useState(false);
+  const businessBriefTouchedRef = useRef({ businessName: false, websiteUrl: false, description: false });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadSavedBusinessProfile() {
+      try {
+        const response = await fetch("/api/onboarding/business-profile", {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) return;
+        const payload = await response.json().catch(() => null);
+        const profile = payload?.success === true && payload.profile && typeof payload.profile === "object"
+          ? payload.profile as SavedBusinessProfile
+          : null;
+        if (!profile || controller.signal.aborted) return;
+
+        setSavedBusinessProfile(profile);
+        if (typeof profile.businessName === "string" && profile.businessName.trim()) {
+          setBusinessName(current => current.trim() || businessBriefTouchedRef.current.businessName
+            ? current
+            : profile.businessName!.trim());
+        }
+        if (typeof profile.websiteUrl === "string" && profile.websiteUrl.trim()) {
+          setWebsiteUrl(current => current.trim() || businessBriefTouchedRef.current.websiteUrl
+            ? current
+            : profile.websiteUrl!.trim());
+        }
+        if (typeof profile.description === "string" && profile.description.trim()) {
+          setDescription(current => current.trim() || businessBriefTouchedRef.current.description
+            ? current
+            : profile.description!.trim());
+        }
+        setBusinessProfilePrefillLoaded(true);
+      } catch {
+        // Business-profile prefill is best-effort; campaign creation remains usable.
+      }
+    }
+    void loadSavedBusinessProfile();
+    return () => controller.abort();
+  }, []);
   const [objective, setObjective] = useState<Objective | "">(prefill.objective);
 
 
@@ -15178,6 +15247,20 @@ function CampaignBuilder({
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-lg font-bold">2. Shared campaign brief</h2>
+            {businessProfilePrefillLoaded && (
+              <p className="mt-2 text-xs text-emerald-700">
+                Saved Business Profile details loaded. Existing campaign values and fields you edit are preserved.
+              </p>
+            )}
+            {savedBusinessProfile && (
+              <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-600">
+                {savedBusinessProfile.industry?.label && <span>Industry: {savedBusinessProfile.industry.label}</span>}
+                {savedBusinessProfile.businessModel && <span>· Model: {savedBusinessProfile.businessModel.replace(/_/g, " ").toLowerCase()}</span>}
+                {savedBusinessProfile.marketingContext?.productOrService && <span>· Product/service: {savedBusinessProfile.marketingContext.productOrService}</span>}
+                {savedBusinessProfile.marketingContext?.targetCustomer && <span>· Customer: {savedBusinessProfile.marketingContext.targetCustomer}</span>}
+              </div>
+            )}
+
             <p className="mt-1 text-sm text-slate-500">
               These details are reused across the platforms you selected.
             </p>
@@ -15186,7 +15269,7 @@ function CampaignBuilder({
                 <TextField
                   label="Business Name *"
                   value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
+                  onChange={(e) => { businessBriefTouchedRef.current.businessName = true; setBusinessName(e.target.value); }}
                   placeholder="e.g. ABC Technologies"
                   size="small"
                   fullWidth
@@ -15209,7 +15292,7 @@ function CampaignBuilder({
                   type="url"
                   label="Website URL"
                   value={websiteUrl}
-                  onChange={(e) => setWebsiteUrl(e.target.value)}
+                  onChange={(e) => { businessBriefTouchedRef.current.websiteUrl = true; setWebsiteUrl(e.target.value); }}
                   placeholder="https://www.example.com"
                   size="small"
                   fullWidth
@@ -15220,7 +15303,7 @@ function CampaignBuilder({
                 <TextField
                   label="Campaign Description"
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => { businessBriefTouchedRef.current.description = true; setDescription(e.target.value); }}
                   placeholder="Describe your product, offer or campaign..."
                   multiline
                   minRows={3}

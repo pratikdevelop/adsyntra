@@ -133,6 +133,7 @@ import {
   type CampaignBuilderPatchPreview,
   type CampaignBuilderPatchProposal,
   type CampaignBuilderPatchReceipt,
+  type CampaignPatchValue,
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
@@ -13094,7 +13095,15 @@ function CampaignBuilder({
   const builderPatchCurrentValue = (
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
-  ): string | null => {
+  ): CampaignPatchValue | null => {
+    if (fieldPath === "campaign.languages") {
+      if (provider === "googleAds") {
+        return googleLanguageResources
+          .map((option) => getGoogleLookupResourceName(option, "languageConstants"))
+          .filter(Boolean);
+      }
+      return [...new Set(metaLocaleResourceIds.split(/[\\s,;]+/).map((id) => id.trim()).filter((id) => /^\\d+$/.test(id)))];
+    }
     if (fieldPath === "campaign.messaging.primaryText") return provider === "metaAds" ? metaPrimaryText : null;
     if (fieldPath === "campaign.messaging.headline") {
       if (provider === "metaAds") return metaAdHeadline;
@@ -13155,6 +13164,50 @@ function CampaignBuilder({
       userEditedFieldPaths,
       capability,
     };
+  };
+
+  const prepareProfileLanguagePatch = (
+    provider: "googleAds" | "metaAds",
+    proposedResourceIds: string[],
+  ) => {
+    const campaignType = provider === "googleAds" ? googleCampaignType : "CAMPAIGN";
+    const accountId = String(connections[provider].selectedAccountId ?? "").trim();
+    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.languages";
+    const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, fieldPath);
+    if (!context) {
+      setAiCreativeError("Connect and select the intended provider account before reviewing language suggestions.");
+      return;
+    }
+    const current = Array.isArray(context.currentValues[fieldPath])
+      ? context.currentValues[fieldPath] as string[]
+      : [];
+    const afterValue = [...new Set([...current, ...proposedResourceIds])];
+    if (!afterValue.length || afterValue.some((value) => typeof value !== "string" || !value.trim())) {
+      setAiCreativeError("No valid provider language resources are available to review.");
+      return;
+    }
+    const copyKey = `profile-languages:${provider}:${accountId}`;
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? `profile-language-patch:${Date.now().toString(36)}`,
+      taskId: "campaign-template.personalization",
+      provider,
+      campaignType,
+      accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue: current, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "preferred languages" });
+    setAiCreativeError("");
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
   };
 
   const prepareCapabilityCopyPatch = (

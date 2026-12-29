@@ -1525,6 +1525,29 @@ export default function CampaignInsightsPanel({
               <Tab value="analysis" label="Performance analysis" />
               <Tab value="recommendations" label={recommendationCount > 0 ? "Recommendations (" + recommendationCount + ")" : "Recommendations"} />
             </Tabs>
+                {!isDemoMode && provider === "googleAds" && campaignStatus?.toUpperCase() === "PAUSED" && (
+                  <Alert severity="warning" variant="outlined">
+                    <Typography variant="subtitle2" fontWeight={800}>Campaign is paused — no delivery can occur</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      This explains the zero-impression period. You can validate and review enabling the campaign without changing its budget, targeting, bidding or creative settings.
+                    </Typography>
+                    {campaignDailyBudgetAmount !== null && campaignDailyBudgetPeriod?.toUpperCase() === "DAILY" && (
+                      <Typography variant="body2" sx={{ mt: 0.5 }}>
+                        Existing daily budget: <strong>{formatMoney(campaignDailyBudgetAmount, currency)}</strong>. Enabling may start delivery and spend against this existing budget.
+                      </Typography>
+                    )}
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="warning"
+                      disableElevation
+                      sx={{ mt: 1, textTransform: "none" }}
+                      onClick={openEnableCampaignDialog}
+                    >
+                      Review &amp; enable campaign
+                    </Button>
+                  </Alert>
+                )}
             {activeReportTab === "analysis" && (
               <>
             <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, fontWeight: 800 }}>All metrics</Typography>
@@ -1720,29 +1743,6 @@ export default function CampaignInsightsPanel({
                     {isDemoMode ? " Demo recommendations are illustrative and cannot be applied to a live account." : " A live Apply action is shown only when a recommendation contains a concrete provider-supported change and passes fresh provider validation. Text-only creative, audience and placement advice remains review-only."}
                   </Typography>
                 </Box>
-                {!isDemoMode && provider === "googleAds" && campaignStatus?.toUpperCase() === "PAUSED" && (
-                  <Alert severity="warning" variant="outlined">
-                    <Typography variant="subtitle2" fontWeight={800}>Campaign is paused — no delivery can occur</Typography>
-                    <Typography variant="body2" sx={{ mt: 0.5 }}>
-                      This explains the zero-impression period. You can validate and review enabling the campaign without changing its budget, targeting, bidding or creative settings.
-                    </Typography>
-                    {campaignDailyBudgetAmount !== null && campaignDailyBudgetPeriod?.toUpperCase() === "DAILY" && (
-                      <Typography variant="body2" sx={{ mt: 0.5 }}>
-                        Existing daily budget: <strong>{formatMoney(campaignDailyBudgetAmount, currency)}</strong>. Enabling may start delivery and spend against this existing budget.
-                      </Typography>
-                    )}
-                    <Button
-                      size="small"
-                      variant="contained"
-                      color="warning"
-                      disableElevation
-                      sx={{ mt: 1, textTransform: "none" }}
-                      onClick={openEnableCampaignDialog}
-                    >
-                      Review &amp; enable campaign
-                    </Button>
-                  </Alert>
-                )}
                 {recommendationCount === 0 ? (
                   <Alert severity="info">No actionable recommendation is supported by the current evidence. Review additional research needed before deciding what to investigate next.</Alert>
                 ) : (

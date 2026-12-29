@@ -4122,6 +4122,7 @@ function CampaignBuilder({
   const [metaLocationOptions, setMetaLocationOptions] = useState<MetaCampaignLookupOption[]>([]);
   const [metaLocationLoading, setMetaLocationLoading] = useState(false);
   const [metaLocationError, setMetaLocationError] = useState("");
+  const [metaLocationNotice, setMetaLocationNotice] = useState("");
   const [metaSelectedLocationOptions, setMetaSelectedLocationOptions] = useState<MetaCampaignLookupOption[]>([]);
   const [metaAiLocationMatches, setMetaAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
   const [metaSelectedAiLocationMatches, setMetaSelectedAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
@@ -7991,9 +7992,15 @@ function CampaignBuilder({
         return String(option.key ?? option.id ?? "").trim();
       })
       .filter(Boolean);
-    if (!values.length) return;
+    if (!values.length) {
+      setMetaLocationError("Select at least one verified Meta location before adding it to targeting.");
+      return;
+    }
 
     const excluded = metaLocationTargetMode === "EXCLUDE";
+    markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+    setMetaLocationError("");
+    setMetaLocationNotice(`${values.length} ${metaLocationKind} location${values.length === 1 ? "" : "s"} added to ${excluded ? "Excluded" : "Included"} Meta targeting.`);
     if (metaLocationKind === "country") {
       (excluded ? setMetaExcludedCountries : setMetaCountries)(
         (current) => appendUniqueValues(current, values, ", "),
@@ -8153,6 +8160,11 @@ function CampaignBuilder({
     if (!afterValue) {
       setMetaAiLocationError("The selected Meta location results could not be converted into a safe targeting patch.");
       return false;
+    }
+    if (current && JSON.stringify(current) === JSON.stringify(afterValue)) {
+      setMetaAiLocationApplied(true);
+      setMetaAiLocationError("");
+      return true;
     }
     const proposal: CampaignBuilderPatchProposal = {
       patchId: window.crypto?.randomUUID?.() ?? `meta-ai-location-patch:${Date.now().toString(36)}`,
@@ -15389,12 +15401,20 @@ function CampaignBuilder({
       reportPatchError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category. The AI audience patch was not applied.");
       return false;
     }
-    const context = buildCapabilityCopyPatchContext(
+    const baseContext = buildCapabilityCopyPatchContext(
       proposal.provider,
       proposal.campaignType,
       proposal.accountId,
       fieldPath,
     );
+    const context = baseContext && proposal.provider === "metaAds" && fieldPath === "campaign.locations"
+      ? {
+          ...baseContext,
+          // Meta location patches are additive merges based on the latest current values.
+          // Allow the advertiser to add a verified match after editing other location fields.
+          userEditedFieldPaths: baseContext.userEditedFieldPaths.filter((editedPath) => editedPath !== "campaign.locations"),
+        }
+      : baseContext;
     if (!context) {
       reportPatchError("The provider account or campaign capability changed. Review a new patch before applying.");
       return false;
@@ -20526,6 +20546,8 @@ function CampaignBuilder({
                                     !metaSelectedAiLocationMatches.length ||
                                     metaAiLocationApplying ||
                                     metaAiLocationApplied ||
+                                    campaignCapabilityRegistryLoading ||
+                                    !campaignCapabilityRegistry ||
                                     metaAiLocationLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()
                                   }
                                   onClick={() => void prepareMetaAiLocationPatch()}
@@ -20544,9 +20566,24 @@ function CampaignBuilder({
                                       : `Apply ${metaSelectedAiLocationMatches.length} selected location${metaSelectedAiLocationMatches.length === 1 ? "" : "s"}`}
                                 </Button>
                                 {metaAiLocationApplied && (
-                                  <Typography color="success.main" variant="caption" sx={{ display: "block", mt: 1, fontWeight: 600 }}>
-                                    Selected Meta locations are now in the editable Included / Excluded targeting fields.
-                                  </Typography>
+                                  <Box sx={{ mt: 1.25, p: 1.25, borderRadius: 2, bgcolor: "success.50", border: 1, borderColor: "success.200" }}>
+                                    <Typography color="success.dark" variant="caption" sx={{ display: "block", fontWeight: 700 }}>
+                                      {metaSelectedAiLocationMatches.length
+                                        ? `${metaSelectedAiLocationMatches.length} location${metaSelectedAiLocationMatches.length === 1 ? "" : "s"} applied to ${metaAiLocationTargetMode === "EXCLUDE" ? "excluded" : "included"} Meta targeting.`
+                                        : "These Meta locations are already selected in the editable targeting fields."}
+                                    </Typography>
+                                    <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
+                                      {metaSelectedAiLocationMatches.map((entry) => (
+                                        <Chip
+                                          key={entry.kind + ":" + getMetaLookupId(entry.option)}
+                                          size="small"
+                                          color="success"
+                                          variant="outlined"
+                                          label={getMetaLookupLabel(entry.option)}
+                                        />
+                                      ))}
+                                    </Stack>
+                                  </Box>
                                 )}
                               </Box>
                             )}
@@ -20696,6 +20733,16 @@ function CampaignBuilder({
                                 {metaLocationTargetMode === "EXCLUDE" ? "Add Exclusions" : "Add Included"}
                               </Button>
                             </Stack>
+                            {metaLocationNotice && (
+                              <Typography color="success.main" variant="caption" sx={{ display: "block", mt: 1, fontWeight: 600 }}>
+                                {metaLocationNotice}
+                              </Typography>
+                            )}
+                            {metaLocationError && (
+                              <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>
+                                {metaLocationError}
+                              </Typography>
+                            )}
                           </Box>
                         )}
                       </Box>

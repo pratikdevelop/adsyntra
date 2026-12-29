@@ -1497,4 +1497,6 @@ test("Meta draft exposes the objective and conversion focus mapped from the shar
   assert.match(objective.note ?? "", /direct lead capture form and service enquiry path/);
   assert.equal(objective.requiresConfirmation, true);
   assert.equal(optimization.value, "LEAD_GENERATION");
+  assert.equal(optimization.requiresConfirmation, true);
+  assert.match(optimization.note ?? "", /separate from the Meta campaign objective/);
 });

@@ -855,3 +855,22 @@ test("rejects AI objective guesses based only on business name or industry label
     hasSubstantiveBusinessContext: false,
   }), AiCampaignSetupValidationError);
 });
+
+test("keeps advertiser-selected objectives distinct from AI-inferred recommendations", () => {
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.strategy.primaryGoalRationale = "The advertiser-selected Sales goal is preserved for review.";
+  blueprint.strategy.primaryGoalEvidenceIds = ["user-1"];
+
+  assert.throws(
+    () => validateAiCampaignBlueprint(blueprint, {
+      intake,
+      trustedEvidenceSources: trustedEvidence,
+    }),
+    (error: unknown) => error instanceof AiCampaignSetupValidationError
+      && error.issues.some((issue) =>
+        issue.path === "$.strategy.primaryGoalEvidenceIds"
+        && issue.message.includes("advertiser-selected objective"),
+      ),
+  );
+});

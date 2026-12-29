@@ -4156,6 +4156,7 @@ function CampaignBuilder({
     campaignType: string;
     accountId: string;
     copyKey: string;
+    objectiveProviderScopes?: Array<{ provider: "googleAds" | "metaAds"; campaignType: string; accountId: string }>;
   } | null>(null);
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
@@ -14625,6 +14626,13 @@ function CampaignBuilder({
       campaignType: proposal.campaignType,
       accountId: proposal.accountId,
       copyKey,
+      ...(fieldPath === "campaign.objective" ? {
+        objectiveProviderScopes: selectedPlatforms.map((provider) => ({
+          provider,
+          campaignType: provider === "googleAds" ? googleCampaignType : "CAMPAIGN",
+          accountId: String(connections[provider].selectedAccountId ?? "").trim(),
+        })),
+      } : {}),
     };
     setAppliedBuilderPatch(appliedReceipt);
     if (appliedBuilderPatchStorageKey) {
@@ -14691,6 +14699,24 @@ function CampaignBuilder({
   const undoCapabilityCopyPatch = async () => {
     if (!appliedBuilderPatch) return;
     const { receipt, fieldPath, provider, campaignType, accountId, copyKey } = appliedBuilderPatch;
+    if (fieldPath === "campaign.objective" && appliedBuilderPatch.objectiveProviderScopes) {
+      const expectedScopes = appliedBuilderPatch.objectiveProviderScopes;
+      const currentScopes = selectedPlatforms.map((selectedProvider) => ({
+        provider: selectedProvider,
+        campaignType: selectedProvider === "googleAds" ? googleCampaignType : "CAMPAIGN",
+        accountId: String(connections[selectedProvider].selectedAccountId ?? "").trim(),
+      }));
+      const scopesMatch = currentScopes.length === expectedScopes.length
+        && currentScopes.every((current) => expectedScopes.some((expected) =>
+          expected.provider === current.provider
+          && expected.campaignType === current.campaignType
+          && expected.accountId === current.accountId,
+        ));
+      if (!scopesMatch) {
+        setAiCreativeError("The selected provider or account changed after this objective was applied. Undo is blocked until the original provider/account scope is restored; no other account will receive this undo.");
+        return;
+      }
+    }
     const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, fieldPath);
     if (!context) {
       setAiCreativeError("The provider account or campaign capability changed. Undo is withheld.");

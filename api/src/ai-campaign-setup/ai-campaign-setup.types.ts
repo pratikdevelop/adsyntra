@@ -88,7 +88,7 @@ export interface AiCampaignPlanningForecast {
 }
 
 export interface AiCampaignBlueprint {
-  schemaVersion: "1.1.0";
+  schemaVersion: "1.2.0";
   status: "READY_FOR_REVIEW" | "NEEDS_USER_INPUT" | "INSUFFICIENT_EVIDENCE";
   businessProfile: {
     businessName: string;
@@ -122,6 +122,8 @@ export interface AiCampaignBlueprint {
   };
   strategy: {
     primaryGoal: AiCampaignSetupGoal | "UNKNOWN";
+    primaryGoalRationale: string;
+    primaryGoalEvidenceIds: string[];
     conversionEvent: string;
     funnelStage: string;
     summary: string;

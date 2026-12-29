@@ -20650,17 +20650,23 @@ function CampaignBuilder({
                                 multiple
                                 size="small"
                                 fullWidth
+                                ref={bindFieldRef(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations")}
+                                {...nativeFieldProps(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations")}
                                 options={metaLocationOptions}
                                 value={metaSelectedLocationOptions}
                                 getOptionLabel={getMetaLookupLabel}
                                 isOptionEqualToValue={(option, value) =>
                                   getMetaLookupId(option) === getMetaLookupId(value)
                                 }
-                                onChange={(_, values) => setMetaSelectedLocationOptions(values)}
+                                onChange={(_, values) => {
+                                  setMetaSelectedLocationOptions(values);
+                                  clearFieldError(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations");
+                                }}
                                 renderInput={(params) => (
                                   <TextField
                                     {...params}
                                     placeholder="Select matching locations..."
+                                    {...muiFieldProps(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations")}
                                     sx={{
                                       "& .MuiOutlinedInput-root": {
                                         backgroundColor: "background.paper",
@@ -24040,6 +24046,8 @@ function CampaignBuilder({
                         </label>
                         <Autocomplete
                           multiple
+                          ref={bindFieldRef("googleAudienceSignals")}
+                          {...nativeFieldProps("googleAudienceSignals")}
                           onOpen={() => { void loadGoogleAccountLookup("audiences"); }}
                           options={googleAudienceOptions}
                           value={googleAudienceOptions.filter((option) => pmaxAudienceResourceNames.split(/[\n,]+/).map((value) => value.trim()).includes(getGoogleLookupResourceName(option)))}
@@ -24051,8 +24059,9 @@ function CampaignBuilder({
                             setPmaxAudienceResourceNames(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean).join("\n"));
                             clearPreview();
                           }}
-                          renderInput={(params) => <TextField {...params} size="small" placeholder="Search customer Audiences" />}
+                          renderInput={(params) => <TextField {...params} size="small" placeholder="Search customer Audiences" {...muiFieldProps("googleAudienceSignals")} />}
                         />
+                        {fieldError("googleAudienceSignals")}
                         {googleAudienceError && <p className="mt-2 text-xs text-red-600">{googleAudienceError}</p>}
                         {googleAudienceLoading && <p className="mt-2 text-xs text-slate-500">Loading Google Audiences...</p>}
                         <p className="mt-1 text-xs text-slate-500">
@@ -24750,9 +24759,10 @@ function CampaignBuilder({
                             isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
                             onChange={(_, option) => {
                               setGoogleAppEngagementAudienceResource(option ? getGoogleLookupResourceName(option) : "");
+                              clearFieldError("googleAppEngagementAudienceResource");
                               clearPreview();
                             }}
-                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select an eligible Google Audience" />}
+                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select an eligible Google Audience" {...muiFieldProps("googleAppEngagementAudienceResource")} />}
                           />
                           {googleAudienceError && <p className="mt-2 text-xs text-red-600">{googleAudienceError}</p>}
                         </div>
@@ -24771,9 +24781,10 @@ function CampaignBuilder({
                             isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
                             onChange={(_, options) => {
                               setGoogleAppSelectiveConversionActions(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean).join("\n"));
+                              clearFieldError("googleAppSelectiveConversionActions");
                               clearPreview();
                             }}
-                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select conversion actions" />}
+                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select conversion actions" {...muiFieldProps("googleAppSelectiveConversionActions")} />}
                           />
                           {googleConversionActionLoading && <p className="mt-2 text-xs text-slate-500">Loading conversion actions...</p>}
                           {googleConversionActionError && <p className="mt-2 text-xs text-red-600">{googleConversionActionError}</p>}

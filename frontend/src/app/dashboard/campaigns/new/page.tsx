@@ -2906,6 +2906,7 @@ function CampaignEntry({ search }: { search: string }) {
   const muiFieldProps = (
     key: CampaignFieldKey,
     existingInputProps?: Record<string, unknown>,
+    renderHelperText = true,
   ) =>
     campaignFieldInputProps(
       key,
@@ -2913,6 +2914,7 @@ function CampaignEntry({ search }: { search: string }) {
       submitAttemptCount,
       lastInvalidField === key,
       existingInputProps,
+      renderHelperText,
     );
 
   const failField = (keys: CampaignFieldKey | CampaignFieldKey[], message: string) => {
@@ -17913,7 +17915,7 @@ function CampaignBuilder({
                               clearFieldError("googlePortfolioStrategyResourceName");
                               clearPreview();
                             }}
-                            renderInput={(params) => <TextField {...params} size="small" placeholder="Search account portfolio strategies" {...muiFieldProps("googlePortfolioStrategyResourceName", params.inputProps)} />}
+                            renderInput={(params) => <TextField {...params} size="small" placeholder="Search account portfolio strategies" {...muiFieldProps("googlePortfolioStrategyResourceName", params.inputProps, false)} />}
                           />
                           {googlePortfolioStrategyLoading && <p className="mt-2 text-xs text-slate-500">Loading portfolio strategies for the selected Google account...</p>}
                           {googlePortfolioStrategyError && <p className="mt-2 text-xs text-red-600">{googlePortfolioStrategyError}</p>}
@@ -20724,7 +20726,7 @@ function CampaignBuilder({
                                   <TextField
                                     {...params}
                                     placeholder="Select matching locations..."
-                                    {...muiFieldProps(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations", params.inputProps)}
+                                    {...muiFieldProps(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations", params.inputProps, false)}
                                     sx={{
                                       "& .MuiOutlinedInput-root": {
                                         backgroundColor: "background.paper",
@@ -24145,7 +24147,7 @@ function CampaignBuilder({
                             clearFieldError("googleAudienceSignals");
                             clearPreview();
                           }}
-                          renderInput={(params) => <TextField {...params} size="small" placeholder="Search customer Audiences" {...muiFieldProps("googleAudienceSignals", params.inputProps)} />}
+                          renderInput={(params) => <TextField {...params} size="small" placeholder="Search customer Audiences" {...muiFieldProps("googleAudienceSignals", params.inputProps, false)} />}
                         />
                         {fieldError("googleAudienceSignals")}
                         {googleAudienceError && <p className="mt-2 text-xs text-red-600">{googleAudienceError}</p>}
@@ -24865,7 +24867,7 @@ function CampaignBuilder({
                               clearFieldError("googleAppEngagementAudienceResource");
                               clearPreview();
                             }}
-                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select an eligible Google Audience" {...muiFieldProps("googleAppEngagementAudienceResource", params.inputProps)} />}
+                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select an eligible Google Audience" {...muiFieldProps("googleAppEngagementAudienceResource", params.inputProps, false)} />}
                           />
                           {fieldError("googleAppEngagementAudienceResource")}
                           {googleAudienceError && <p className="mt-2 text-xs text-red-600">{googleAudienceError}</p>}
@@ -24891,7 +24893,7 @@ function CampaignBuilder({
                               clearFieldError("googleAppSelectiveConversionActions");
                               clearPreview();
                             }}
-                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select conversion actions" {...muiFieldProps("googleAppSelectiveConversionActions", params.inputProps)} />}
+                            renderInput={(params) => <TextField {...params} size="small" placeholder="Select conversion actions" {...muiFieldProps("googleAppSelectiveConversionActions", params.inputProps, false)} />}
                           />
                           {googleConversionActionLoading && <p className="mt-2 text-xs text-slate-500">Loading conversion actions...</p>}
                           {fieldError("googleAppSelectiveConversionActions")}

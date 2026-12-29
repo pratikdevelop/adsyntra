@@ -6788,18 +6788,21 @@ function CampaignBuilder({
           }
           case "user-lists": {
             setGoogleUserListOptions(options);
-            const confirmed = new Set(
-              prefill.googleAdGroupUserLists
-                .split(/[\n,]+/)
-                .map((value) => value.trim())
-                .filter(Boolean),
-            );
-            setGoogleAdGroupUserLists(options
-              .map((option) => getGoogleLookupResourceName(option))
-              .filter((resourceName): resourceName is string =>
-                Boolean(resourceName && confirmed.has(resourceName)),
-              )
-              .join("\n"));
+            setGoogleAdGroupUserLists((current) => {
+              const confirmed = new Set([
+                ...prefill.googleAdGroupUserLists
+                  .split(/[\n,]+/)
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+                ...current.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+              ]);
+              return options
+                .map((option) => getGoogleLookupResourceName(option))
+                .filter((resourceName): resourceName is string =>
+                  Boolean(resourceName && confirmed.has(resourceName)),
+                )
+                .join("\n");
+            });
             break;
           }
           case "conversion-goals":
@@ -6807,18 +6810,21 @@ function CampaignBuilder({
             break;
           case "audiences": {
             setGoogleAudienceOptions(options);
-            const confirmed = new Set(
-              prefill.googlePmaxAudienceResourceNames
-                .split(/[\n,]+/)
-                .map((value) => value.trim())
-                .filter(Boolean),
-            );
-            setPmaxAudienceResourceNames(options
-              .map((option) => getGoogleLookupResourceName(option))
-              .filter((resourceName): resourceName is string =>
-                Boolean(resourceName && confirmed.has(resourceName)),
-              )
-              .join("\n"));
+            setPmaxAudienceResourceNames((current) => {
+              const confirmed = new Set([
+                ...prefill.googlePmaxAudienceResourceNames
+                  .split(/[\n,]+/)
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+                ...current.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+              ]);
+              return options
+                .map((option) => getGoogleLookupResourceName(option))
+                .filter((resourceName): resourceName is string =>
+                  Boolean(resourceName && confirmed.has(resourceName)),
+                )
+                .join("\n");
+            });
             break;
           }
           case "conversion-actions":
@@ -6907,6 +6913,32 @@ function CampaignBuilder({
 
     if (!/^\d+$/.test(customerId)) {
       const message = "Invalid selected Google Ads customer ID.";
+      googleLookupAccountRef.current = "";
+      googleLookupLoadedRef.current.clear();
+      googleLookupValuesRef.current.clear();
+      googleLookupPendingRef.current.clear();
+      setGoogleLanguageResources([]);
+      setGoogleLanguageOptions([]);
+      setGoogleUserListOptions([]);
+      setGoogleConversionGoalOptions([]);
+      setGoogleAudienceOptions([]);
+      setGoogleConversionActionOptions([]);
+      setGooglePortfolioStrategyOptions([]);
+      setGoogleMerchantCenterOptions([]);
+      setGoogleAdGroupUserLists("");
+      setGoogleCustomConversionGoalResourceName("");
+      setGooglePortfolioStrategyResourceName("");
+      setGoogleAppEngagementAudienceResource("");
+      setGoogleAppSelectiveConversionActions("");
+      setGoogleDemandGenAudienceResources("");
+      setPmaxAudienceResourceNames("");
+      setGoogleLanguageLoading(false);
+      setGoogleUserListLoading(false);
+      setGoogleConversionGoalLoading(false);
+      setGoogleAudienceLoading(false);
+      setGoogleConversionActionLoading(false);
+      setGooglePortfolioStrategyLoading(false);
+      setGoogleMerchantCenterLoading(false);
       setGoogleLanguageError(message);
       setGoogleUserListError(message);
       setGoogleConversionGoalError(message);

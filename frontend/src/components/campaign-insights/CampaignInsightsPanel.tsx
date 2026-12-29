@@ -840,6 +840,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     const requestId = ++requestSequence.current;
     setAnalyzing(true);
     setError(null);
+    setNarrative(null);
     try {
       const tokenResponse = await axios.get("/api/token");
       const token = tokenResponse.data?.token;

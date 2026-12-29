@@ -3474,7 +3474,7 @@ function CampaignBuilder({
   useEffect(() => {
     if (
       selectedPlatforms.includes("googleAds") &&
-      effectiveGoogleBudgetMode === "DAILY" &&
+      googleBudgetMode === "DAILY" &&
       googleProfileDailyBudgetSuggestion
     ) {
       if (
@@ -3520,7 +3520,7 @@ function CampaignBuilder({
     googleAccountCurrency,
     metaAccountCurrency,
     selectedProviderCount,
-    effectiveGoogleBudgetMode,
+    googleBudgetMode,
     metaBudgetMode,
     googleProfileDailyBudgetSuggestion,
     metaProfileDailyBudgetSuggestion,
@@ -15242,11 +15242,11 @@ function CampaignBuilder({
   const commitCapabilityCopyPatchNow = async (preparedPatch?: NonNullable<typeof pendingBuilderPatch>) => {
     await Promise.resolve();
     const activePatch = preparedPatch ?? pendingBuilderPatch;
-    if (!activePatch) return;
+    if (!activePatch) return false;
     const { proposal, fieldPath, copyKey, label } = activePatch;
     const eventSource = activePatch.source ?? "AI";
     const reportPatchError = (message: string) => {
-      reportPatchError(message);
+      setAiCreativeError(message);
       if (proposal.provider === "metaAds" && fieldPath === "campaign.locations") {
         setMetaAiLocationError(message);
       }
@@ -15263,20 +15263,20 @@ function CampaignBuilder({
     );
     if (!context) {
       reportPatchError("The provider account or campaign capability changed. Review a new patch before applying.");
-      return;
+      return false;
     }
     const rebasedProposal = { ...proposal, expectedRevision: context.revision };
     const freshPreview = previewCampaignBuilderPatch(rebasedProposal, context);
     if (freshPreview.status !== "READY") {
       setPendingBuilderPatch({ ...activePatch, preview: freshPreview });
       reportPatchError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
-      return;
+      return false;
     }
     if (fieldPath === "campaign.objective") {
       const objectiveChange = proposal.changes.find((change) => change.fieldPath === "campaign.objective");
       if (!objectiveChange || !isSharedBusinessObjective(objectiveChange.afterValue)) {
         reportPatchError("The proposed business objective is no longer valid. Nothing was applied.");
-        return;
+        return false;
       }
       const crossProviderIssues: string[] = [];
       for (const otherProvider of selectedPlatforms) {
@@ -15318,7 +15318,7 @@ function CampaignBuilder({
           crossProviderIssues.join(" ")
             + " The objective was not applied to either provider. Review the account and capability selections, then prepare a new suggestion preview.",
         );
-        return;
+        return false;
       }
     }
     const result = applyCampaignBuilderPatch({
@@ -15328,12 +15328,12 @@ function CampaignBuilder({
     });
     if (result.status !== "APPLIED") {
       reportPatchError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
-      return;
+      return false;
     }
     const nextValue = result.values[fieldPath];
     if (nextValue === undefined || !applyBuilderPatchFieldValue(fieldPath, proposal.provider, nextValue)) {
       reportPatchError("The reviewed value could not be mapped safely to the current provider form fields.");
-      return;
+      return false;
     }
     builderPatchRevisionsRef.current.set(
       builderPatchScopeKey(proposal.provider, proposal.campaignType, proposal.accountId),

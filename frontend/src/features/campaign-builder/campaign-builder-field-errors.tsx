@@ -174,6 +174,7 @@ export function campaignFieldInputProps(
   animationKey = 0,
   shake = false,
   existingInputProps: Record<string, any> = {},
+  renderHelperText = true,
 ) {
   const existingDescription = existingInputProps["aria-describedby"];
   const describedBy = [
@@ -183,7 +184,7 @@ export function campaignFieldInputProps(
 
   return {
     error: Boolean(error),
-    helperText: error ? (
+    helperText: error && renderHelperText ? (
       <InlineFieldError
         fieldKey={fieldKey}
         error={error}

@@ -82,6 +82,7 @@ function resolveGoogle(
 
   const reasons: string[] = [];
   const expectedBusinessObjective = mapPrimaryGoalToGoogleObjective(blueprint.strategy.primaryGoal);
+  const allowedObjectives = toOptionList(capability.options?.businessObjectives);
   const allowedOptimizationOptions = toOptionList(capability.options?.performanceGoals);
   const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
   const objectiveSupported = Boolean(capability.options?.businessObjectives?.some((option) => option.value === expectedBusinessObjective));

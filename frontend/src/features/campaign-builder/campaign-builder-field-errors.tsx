@@ -1,4 +1,4 @@
-import { Box, Typography } from "@mui/material";
+import { Typography } from "@mui/material";
 
 export type CampaignFieldKey =
   | "platforms"
@@ -173,7 +173,7 @@ export function campaignFieldInputProps(
   error?: string,
   animationKey = 0,
   shake = false,
-  existingInputProps: Record<string, unknown> = {},
+  existingInputProps: Record<string, any> = {},
 ) {
   const existingDescription = existingInputProps["aria-describedby"];
   const describedBy = [

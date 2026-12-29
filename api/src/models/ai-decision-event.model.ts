@@ -130,13 +130,13 @@ const changeSchema = new Schema<AiDecisionFieldChange>(
     beforeValueJson: {
       type: String,
       default: null,
-      maxlength: 1_200,
+      maxlength: 16_000,
       immutable: true,
     },
     afterValueJson: {
       type: String,
       default: null,
-      maxlength: 1_200,
+      maxlength: 16_000,
       immutable: true,
     },
   },

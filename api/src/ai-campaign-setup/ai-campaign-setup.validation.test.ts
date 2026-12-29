@@ -837,6 +837,34 @@ test("accepts an AI-recommended business objective only when a trusted website o
   assert.deepEqual(validated.strategy.primaryGoalEvidenceIds, ["website-product-1"]);
 });
 
+test("does not accept a low-trust website source as sole evidence for an AI objective", () => {
+  const noGoalIntake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: "https://example.com",
+    industry: "Online retail",
+  });
+  const userSource = createUserInputEvidenceSource(noGoalIntake, new Date("2026-11-30T00:00:00.000Z"));
+  const lowTrustWebsiteSource = {
+    id: "website-unverified-1",
+    kind: "WEBSITE_PRODUCT" as const,
+    url: "https://example.com/products",
+    title: "Unverified product listing",
+    retrievedAt: "2026-11-30T00:00:00.000Z",
+    summary: "A low-trust scraped listing with no verified purchase path.",
+    trustLevel: "LOW" as const,
+  };
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.strategy.primaryGoalRationale = "The website seems to list a product, so Sales may be an appropriate objective.";
+  blueprint.strategy.primaryGoalEvidenceIds = [lowTrustWebsiteSource.id];
+
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake: noGoalIntake,
+    trustedEvidenceSources: [userSource, lowTrustWebsiteSource],
+    hasSubstantiveBusinessContext: false,
+  }), AiCampaignSetupValidationError);
+});
+
 test("rejects AI objective guesses based only on business name or industry labels", () => {
   const noGoalIntake = validateAiCampaignSetupIntake({
     businessName: "Acme Demo Store",

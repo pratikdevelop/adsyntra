@@ -5,6 +5,7 @@ import {
   inspectSharedObjectiveSupport,
   isSharedBusinessObjective,
   mapSharedBusinessObjective,
+  mapSharedGoogleMarketingObjective,
 } from "./objective-mapping.ts";
 
 const implemented = { status: "IMPLEMENTED_IN_SOURCE", summary: "Implemented." };
@@ -32,6 +33,13 @@ test("maps the shared objective to separate Google and Meta provider objectives"
   assert.equal(mapSharedBusinessObjective("metaAds", "ENGAGEMENT"), "OUTCOME_ENGAGEMENT");
   assert.equal(mapSharedBusinessObjective("googleAds", "LEADS"), "LEADS");
   assert.equal(mapSharedBusinessObjective("metaAds", "LEADS"), "OUTCOME_LEADS");
+});
+
+test("keeps Google capability objective values separate from the Builder marketing-intent enum", () => {
+  assert.equal(mapSharedBusinessObjective("googleAds", "LEADS"), "LEADS");
+  assert.equal(mapSharedGoogleMarketingObjective("LEADS"), "LEAD");
+  assert.equal(mapSharedBusinessObjective("googleAds", "ENGAGEMENT"), "CONSIDERATION");
+  assert.equal(mapSharedGoogleMarketingObjective("ENGAGEMENT"), "CONSIDERATION");
 });
 
 test("rejects unknown shared objective values", () => {

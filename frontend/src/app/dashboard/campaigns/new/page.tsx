@@ -1675,6 +1675,22 @@ function getMetaLookupLabel(option: MetaCampaignLookupOption): string {
   return String(label || getMetaLookupId(option));
 }
 
+function getMetaLocationMatchLabels(option: MetaCampaignLookupOption): string[] {
+  const name = String(option.name ?? option.label ?? "").trim();
+  const region = String(option.region_name ?? option.region ?? "").trim();
+  const country = String(option.country_name ?? "").trim();
+  const path = Array.isArray(option.path) ? option.path.map((part) => String(part).trim()).filter(Boolean) : [];
+  return [...new Set([
+    name,
+    String(option.label ?? "").trim(),
+    path.join(" / "),
+    [name, region].filter(Boolean).join(", "),
+    [name, country].filter(Boolean).join(", "),
+    [name, region, country].filter(Boolean).join(", "),
+    path.join(", "),
+  ].filter(Boolean))];
+}
+
 function appendUniqueValues(current: string, values: string[], separator = "\n") {
   const existing = current
     .split(/[\n,]/)
@@ -8039,8 +8055,11 @@ function CampaignBuilder({
       setMetaAiLocationLookupAccountId(accountId);
       const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
       const exactUniqueMatches = suggestions.flatMap((suggestion) => {
+        const normalizedSuggestion = normalizeSuggestionLabel(suggestion);
         const exact = resolved.filter((entry) =>
-          normalizeSuggestionLabel(getMetaLookupLabel(entry.option)) === normalizeSuggestionLabel(suggestion),
+          getMetaLocationMatchLabels(entry.option).some((label) =>
+            normalizeSuggestionLabel(label) === normalizedSuggestion,
+          ),
         );
         return exact.length === 1 ? exact : [];
       });

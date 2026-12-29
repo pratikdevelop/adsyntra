@@ -610,3 +610,147 @@ test("Meta location patches are blocked when a user manually edited targeting", 
   const preview = previewCampaignBuilderPatch(patch, draft);
   assert.equal(preview.status, "CONFLICT");
 });
+
+
+test("Google account User List audience resources apply and undo only the audience field", () => {
+  const base = context();
+  const accountId = "1234567890";
+  const resource = "customers/1234567890/userLists/42";
+  const draft = context({
+    provider: "googleAds",
+    campaignType: "SEARCH",
+    accountId,
+    capability: capability("googleAds", "SEARCH"),
+    currentValues: { ...base.currentValues, "campaign.targetAudience": null },
+  });
+  const accountAudience = {
+    source: "ACCOUNT_LOOKUP",
+    provider: "googleAds",
+    resourceKind: "GOOGLE_USER_LIST",
+    values: [resource],
+    recommendationOnly: true,
+  };
+  const patch = proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: accountAudience },
+  ], { provider: "googleAds", campaignType: "SEARCH", accountId });
+  const preview = previewCampaignBuilderPatch(patch, draft);
+  assert.equal(preview.status, "READY");
+  const applied = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: true });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.deepEqual(applied.values["campaign.targetAudience"], accountAudience);
+  assert.equal(applied.values["campaign.dailyBudget"], 40);
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.equal(undone.values["campaign.targetAudience"], null);
+  assert.equal(undone.values["campaign.dailyBudget"], 40);
+});
+
+test("Google Performance Max reusable Audience resources use the correct typed audience kind", () => {
+  const base = context();
+  const accountId = "1234567890";
+  const accountAudience = {
+    source: "ACCOUNT_LOOKUP",
+    provider: "googleAds",
+    resourceKind: "GOOGLE_AUDIENCE",
+    values: ["customers/1234567890/audiences/17"],
+    recommendationOnly: true,
+  };
+  const draft = context({
+    provider: "googleAds",
+    campaignType: "PERFORMANCE_MAX",
+    accountId,
+    capability: capability("googleAds", "PERFORMANCE_MAX"),
+    currentValues: { ...base.currentValues, "campaign.targetAudience": null },
+  });
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: accountAudience },
+  ], { provider: "googleAds", campaignType: "PERFORMANCE_MAX", accountId }), draft);
+  assert.equal(preview.status, "READY");
+  assert.ok(preview.warnings.length > 0);
+});
+
+test("Meta detailed-targeting interest IDs apply and undo as provider resources", () => {
+  const base = context();
+  const accountId = "act_123456789";
+  const accountAudience = {
+    source: "ACCOUNT_LOOKUP",
+    provider: "metaAds",
+    resourceKind: "META_INTEREST",
+    values: ["600123", "600456"],
+    recommendationOnly: true,
+  };
+  const draft = context({
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    accountId,
+    capability: capability("metaAds", "CAMPAIGN"),
+    currentValues: { ...base.currentValues, "campaign.targetAudience": null },
+  });
+  const patch = proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: accountAudience },
+  ], { provider: "metaAds", campaignType: "CAMPAIGN", accountId });
+  const preview = previewCampaignBuilderPatch(patch, draft);
+  assert.equal(preview.status, "READY");
+  const applied = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: true });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.deepEqual(applied.values["campaign.targetAudience"], accountAudience);
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.equal(undone.values["campaign.targetAudience"], null);
+});
+
+test("account audience patches block provider mismatches, malformed resources and manual-edit conflicts", () => {
+  const base = context();
+  const googleAccountAudience = {
+    source: "ACCOUNT_LOOKUP",
+    provider: "googleAds",
+    resourceKind: "GOOGLE_USER_LIST",
+    values: ["customers/1234567890/userLists/42"],
+    recommendationOnly: true,
+  };
+  const googleDraft = context({
+    provider: "googleAds",
+    campaignType: "SEARCH",
+    accountId: "1234567890",
+    capability: capability("googleAds", "SEARCH"),
+    currentValues: { ...base.currentValues, "campaign.targetAudience": null },
+  });
+  const providerMismatch = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: {
+      ...googleAccountAudience, provider: "metaAds", resourceKind: "META_INTEREST", values: ["123"],
+    } },
+  ], { provider: "googleAds", campaignType: "SEARCH", accountId: "1234567890" }), googleDraft);
+  assert.equal(providerMismatch.status, "BLOCKED");
+
+  const malformed = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: {
+      ...googleAccountAudience, values: ["Home decor shoppers"],
+    } },
+  ], { provider: "googleAds", campaignType: "SEARCH", accountId: "1234567890" }), googleDraft);
+  assert.equal(malformed.status, "BLOCKED");
+
+  const manuallyEdited = context({
+    provider: "googleAds",
+    campaignType: "SEARCH",
+    accountId: "1234567890",
+    capability: capability("googleAds", "SEARCH"),
+    userEditedFieldPaths: ["campaign.targetAudience"],
+    currentValues: { ...base.currentValues, "campaign.targetAudience": null },
+  });
+  const conflict = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: googleAccountAudience },
+  ], { provider: "googleAds", campaignType: "SEARCH", accountId: "1234567890" }), manuallyEdited);
+  assert.equal(conflict.status, "CONFLICT");
+});

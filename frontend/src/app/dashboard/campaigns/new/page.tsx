@@ -24814,7 +24814,10 @@ function CampaignBuilder({
                     </p>
                     {googleAppSubtype === "APP_CAMPAIGN_FOR_ENGAGEMENT" && (
                       <>
-                        <div>
+                        <div
+                          ref={bindFieldRef("googleAppEngagementAudienceResource")}
+                          {...nativeFieldProps("googleAppEngagementAudienceResource")}
+                        >
                           <label className={labelClass}>
                             Eligible App-User Audience Resource *
                           </label>
@@ -24832,9 +24835,13 @@ function CampaignBuilder({
                             }}
                             renderInput={(params) => <TextField {...params} size="small" placeholder="Select an eligible Google Audience" {...muiFieldProps("googleAppEngagementAudienceResource")} />}
                           />
+                          {fieldError("googleAppEngagementAudienceResource")}
                           {googleAudienceError && <p className="mt-2 text-xs text-red-600">{googleAudienceError}</p>}
                         </div>
-                        <div>
+                        <div
+                          ref={bindFieldRef("googleAppSelectiveConversionActions")}
+                          {...nativeFieldProps("googleAppSelectiveConversionActions")}
+                        >
                           <label className={labelClass}>
                             Selective Conversion Action Resources * (one per
                             line)
@@ -24855,6 +24862,7 @@ function CampaignBuilder({
                             renderInput={(params) => <TextField {...params} size="small" placeholder="Select conversion actions" {...muiFieldProps("googleAppSelectiveConversionActions")} />}
                           />
                           {googleConversionActionLoading && <p className="mt-2 text-xs text-slate-500">Loading conversion actions...</p>}
+                          {fieldError("googleAppSelectiveConversionActions")}
                           {googleConversionActionError && <p className="mt-2 text-xs text-red-600">{googleConversionActionError}</p>}
                         </div>
                       </>
@@ -24930,7 +24938,11 @@ function CampaignBuilder({
                     }
                   />
                 </div>
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div
+                  className="mt-5 grid gap-4 sm:grid-cols-2"
+                  ref={bindFieldRef("metaTemplateConfiguration")}
+                  {...nativeFieldProps("metaTemplateConfiguration")}
+                >
                   <div>
                     <label className={labelClass}>Creative Format *</label>
                     {metaCatalogCreativeEnabled ? (
@@ -25021,6 +25033,7 @@ function CampaignBuilder({
                       </p>
                     )}
                   </div>
+                  {fieldError("metaTemplateConfiguration")}
                   {metaCreativeFormat === "CAROUSEL" && (
                     <p className="sm:col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
                       Add 2–5 private JPEG or PNG images from the Asset Library. Use the arrows to set exact card order. Each card keeps its own image and headline; all cards use the Website destination below.

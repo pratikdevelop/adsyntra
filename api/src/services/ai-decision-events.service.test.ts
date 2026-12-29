@@ -193,7 +193,7 @@ test("manual and AI funnel steps share the same comparable event definitions", a
   assert.equal(store.events[0]?.stepId, store.events[1]?.stepId);
 });
 
-test("field-level revisions reject unapproved paths, nested values, secrets and contact lists", async () => {
+test("field-level revisions persist bounded structured targeting values and reject unsafe data", async () => {
   const store = createRepository();
   const base = {
     ownerUserId: "safe-owner",
@@ -210,13 +210,34 @@ test("field-level revisions reject unapproved paths, nested values, secrets and 
     } as never, { repository: store.repository, now, createId: ids() }),
     AiDecisionEventValidationError,
   );
-  await assert.rejects(
-    appendAiDecisionEvent({
-      ...base,
-      changes: [{ fieldPath: "campaign.description", beforeValue: null, afterValue: { raw: "object" } as never }],
-    }, { repository: store.repository, now, createId: ids() }),
-    AiDecisionEventValidationError,
-  );
+  const initial = await appendAiDecisionEvent({
+    ...base,
+    changes: [{
+      fieldPath: "campaign.locations",
+      beforeValue: null,
+      afterValue: {
+        source: "CAMPAIGN_INPUT",
+        mode: "ADVERTISER_DEFINED",
+        included: {
+          countries: ["IN"],
+          regionKeys: ["3041"],
+          cityKeys: [],
+          zipKeys: [],
+        },
+        excluded: {
+          countries: [],
+          regionKeys: [],
+          cityKeys: ["city:123"],
+          zipKeys: [],
+        },
+        recommendationOnly: true,
+      },
+    }],
+  }, { repository: store.repository, now, createId: ids() });
+  const structuredValue = JSON.parse(initial.changes[0]?.afterValueJson ?? "null");
+  assert.equal(structuredValue.included.countries[0], "IN");
+  assert.equal(structuredValue.excluded.cityKeys[0], "city:123");
+  assert.equal(initial.revisionNumber, 1);
   await assert.rejects(
     appendAiDecisionEvent({
       ...base,
@@ -228,7 +249,29 @@ test("field-level revisions reject unapproved paths, nested values, secrets and 
     }, { repository: store.repository, now, createId: ids() }),
     AiDecisionEventValidationError,
   );
-  assert.equal(store.events.length, 0);
+  await assert.rejects(
+    appendAiDecisionEvent({
+      ...base,
+      changes: [{
+        fieldPath: "campaign.locations",
+        beforeValue: null,
+        afterValue: { included: ["someone@example.com"], excluded: [] },
+      }],
+    }, { repository: store.repository, now, createId: ids() }),
+    AiDecisionEventValidationError,
+  );
+  await assert.rejects(
+    appendAiDecisionEvent({
+      ...base,
+      changes: [{
+        fieldPath: "campaign.locations",
+        beforeValue: null,
+        afterValue: { included: ["x".repeat(16_001)], excluded: [] },
+      }],
+    }, { repository: store.repository, now, createId: ids() }),
+    AiDecisionEventValidationError,
+  );
+  assert.equal(store.events.length, 1);
 });
 
 test("event retention expiry is explicit and owner isolation uses hashed identifiers", async () => {

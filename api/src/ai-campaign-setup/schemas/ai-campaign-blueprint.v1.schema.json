@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://adsyntra.app/schemas/ai-campaign-blueprint.v1.schema.json",
-  "title": "AdSyntra AI Campaign Blueprint v1.1",
+  "title": "AdSyntra AI Campaign Blueprint v1.2",
   "description": "Business-level campaign recommendations. This is not a provider API request and must be resolved and validated by AdSyntra before it can populate a campaign draft.",
   "type": "object",
   "additionalProperties": false,
@@ -9,7 +9,7 @@
     "schemaVersion": {
       "type": "string",
       "enum": [
-        "1.1.0"
+        "1.2.0"
       ]
     },
     "status": {
@@ -469,10 +469,21 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "primaryGoalRationale": {
+          "type": "string"
+        },
+        "primaryGoalEvidenceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "primaryGoal",
+        "primaryGoalRationale",
+        "primaryGoalEvidenceIds",
         "conversionEvent",
         "funnelStage",
         "summary",

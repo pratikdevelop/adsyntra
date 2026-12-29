@@ -46,6 +46,9 @@ export interface AiDecisionEventPayload {
   idempotencyKey: string;
   requestId?: string;
   correlationId?: string;
+  provider?: "googleAds" | "metaAds";
+  providerAccountId?: string;
+  campaignType?: string;
   taskId?: string;
   promptId?: string;
   promptVersion?: string;

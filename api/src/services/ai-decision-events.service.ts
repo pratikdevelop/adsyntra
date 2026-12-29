@@ -38,6 +38,9 @@ export interface AiDecisionEventInput {
   eventType: AiDecisionEventType;
   source: AiDecisionEventSource;
   actorType: AiDecisionActorType;
+  provider?: "googleAds" | "metaAds" | null;
+  providerAccountId?: string | null;
+  campaignType?: string | null;
   idempotencyKey?: string;
   workspaceId?: string | null;
   requestId?: string | null;
@@ -326,6 +329,9 @@ export async function appendAiDecisionEvent(
     eventType: input.eventType,
     source: input.source,
     actorType: input.actorType,
+    provider: input.provider ?? null,
+    providerAccountId: boundedText(input.providerAccountId, 80, "providerAccountId"),
+    campaignType: boundedText(input.campaignType, 80, "campaignType"),
     actorUserIdHash: input.actorType === "USER" ? ownerUserIdHash : null,
     requestId: boundedText(input.requestId, 160, "requestId"),
     correlationId: boundedText(input.correlationId, 160, "correlationId"),

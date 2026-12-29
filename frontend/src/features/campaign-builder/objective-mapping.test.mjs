@@ -75,5 +75,8 @@ test("Campaign Builder keeps the AI objective suggestion review-first and shows 
   assert.match(source, /taskId: "campaign-setup\.blueprint-generation"/);
   assert.match(source, /Provider-specific mapping from the shared business goal/);
   assert.match(source, /explicitlyApproved: true/);
+  assert.match(source, /const blocked = candidates\.filter/);
+  assert.match(source, /No alternate objective will be selected automatically/);
+  assert.match(source, /choose a campaign type\/objective supported by each selected provider/);
   assert.match(source, /markSharedBuilderFieldEdited\("campaign\.objective"\)/);
 });

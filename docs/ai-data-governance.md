@@ -70,25 +70,25 @@ Future approval/decision metadata should be modelled separately from raw prompt/
 
 This is data-model preparation only. Append-only AI decision events and draft revisions belong to PRA-53; typed Builder Patch preview, conflict review and undo belong to PRA-54. No roles UI, shared workspace UI or live apply flow is part of PRA-52.
 
-## 5. Access control and isolation
+## 6. Access control and isolation
 
 All AI execution must receive the authenticated user ID from the route/service boundary; the browser must never choose another user's quota, cache or usage scope. Provider reporting must continue to use the authenticated user's currently selected active account. The template ranking cache is user/task/prompt/schema/model scoped. Website evidence cache keys include the owner and normalized website URL. The usage ledger exposes snapshots only for the matching user hash.
 
 Future shared quota, cache and audit-event stores must use atomic owner-scoped operations and retain explicit owner/workspace identifiers. This issue does not introduce multi-workspace or roles UI.
 
-## 6. User disclosure
+## 7. User disclosure
 
 AI-enabled surfaces display the shared AI processing notice and link to the Privacy Policy. The notice explains that the configured AI provider processes the feature-specific business, campaign, website-evidence or aggregate performance context; it tells users not to submit passwords, provider credentials or customer/contact lists; and it tells users to review output before use. Generating a suggestion does not publish a campaign or change an ad.
 
 The Privacy Policy describes model-provider processing and application retention. Do not state that all provider inputs are immediately deleted by the model provider or that all model providers have identical retention/training settings.
 
-## 7. Known implementation limitations
+## 8. Known implementation limitations
 
 - The shared gateway's daily quota, burst limiter, ranking cache, circuit breaker and usage ledger are currently in-process memory. They are suitable only for a single API instance and are not globally consistent across multiple instances. A callable owner-scoped purge now exists for the temporary AI runtime state; it must be integrated into the future account-deletion workflow and a shared store must implement an atomic owner delete/purge operation before multi-instance deployment.
 - The input/output guard catches known secret field names and common credential/token formats, but cannot identify every secret pasted into arbitrary prose. Feature-specific input minimization remains mandatory.
 - Operational log retention is governed by deployment infrastructure, not by the in-memory 30-day usage-ledger expiry.
 - Provider-side prompt retention and deletion must be verified against the exact configured provider and model before stronger public claims are made.
 
-## 8. Verification
+## 9. Verification
 
 Focused tests cover the registered text-task and image-task data contracts, prohibited credential/list input shapes, gateway rejection before provider/quota use, image-prompt screening, website evidence cache ownership/TTL, blueprint evidence validation, template personalization evidence quotes and AI evidence-reference/numeric-claim validation. Build, type-check and test commands have not been run as part of this documentation/code change.

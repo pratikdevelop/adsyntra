@@ -16865,7 +16865,7 @@ function CampaignBuilder({
               Choose the business outcome. The selected objective is mapped to
               each provider's own campaign model.
             </p>
-            {!isOnboardingAiDraft && start.kind === "manual" && !aiObjectiveSuggestion && !freshAiObjectiveRecommendation && (
+            {!isOnboardingAiDraft && start.kind === "manual" && !aiObjectiveSuggestion && !freshAiObjectiveRecommendation && !objectiveRecommendationError && (
               <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 <CircularProgress size={18} />
                 <div className="min-w-0">

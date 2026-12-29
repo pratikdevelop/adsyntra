@@ -4209,6 +4209,9 @@ function CampaignBuilder({
   const builderPatchApplyQueueRef = useRef<Promise<void>>(Promise.resolve());
   const verifiedGoogleAiAudienceResourcesRef = useRef(new Map<string, Map<string, GoogleAdsLookupOption>>());
   const verifiedMetaAiAudienceResourcesRef = useRef(new Map<string, Map<string, MetaCampaignLookupOption>>());
+  const verifiedGoogleLanguageOptionsRef = useRef(new Map<string, Map<string, GoogleAdsLookupOption>>());
+  const verifiedMetaLocaleOptionsRef = useRef(new Map<string, Map<string, MetaCampaignLookupOption>>());
+  const metaLocaleLookupAccountRef = useRef("");
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
   const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
@@ -6872,6 +6875,12 @@ function CampaignBuilder({
 
         switch (endpoint) {
           case "languages": {
+            const verifiedOptions = new Map<string, GoogleAdsLookupOption>();
+            for (const option of options) {
+              const resourceName = getGoogleLookupResourceName(option, "languageConstants");
+              if (resourceName) verifiedOptions.set(resourceName, option);
+            }
+            verifiedGoogleLanguageOptionsRef.current.set(accountId, verifiedOptions);
             setGoogleLanguageOptions(options);
             const confirmed = new Set(
               prefill.googleLanguageResourceNames
@@ -7115,11 +7124,13 @@ function CampaignBuilder({
   ]);
 
   useEffect(() => {
-    const selectedAccountId = connections.metaAds.selectedAccountId;
+    const selectedAccountId = String(connections.metaAds.selectedAccountId ?? "").trim();
     if (!isLoaded || !isSignedIn || !selectedAccountId) {
+      metaLocaleLookupAccountRef.current = "";
       setMetaLocaleOptions([]);
       return;
     }
+    metaLocaleLookupAccountRef.current = selectedAccountId;
     let cancelled = false;
     const loadMetaLocales = async () => {
       try {
@@ -7131,9 +7142,17 @@ function CampaignBuilder({
           "meta/targeting/locales",
           { limit: "100" },
         );
-        if (!cancelled) setMetaLocaleOptions(options);
+        if (!cancelled && metaLocaleLookupAccountRef.current === selectedAccountId) {
+          const verifiedOptions = new Map<string, MetaCampaignLookupOption>();
+          for (const option of options) {
+            const id = getMetaLookupId(option);
+            if (/^\\d+$/.test(id)) verifiedOptions.set(id, option);
+          }
+          verifiedMetaLocaleOptionsRef.current.set(selectedAccountId, verifiedOptions);
+          setMetaLocaleOptions(options);
+        }
       } catch {
-        if (!cancelled) setMetaLocaleOptions([]);
+        if (!cancelled && metaLocaleLookupAccountRef.current === selectedAccountId) setMetaLocaleOptions([]);
       }
     };
     void loadMetaLocales();
@@ -8374,6 +8393,11 @@ function CampaignBuilder({
       return true;
     };
 
+    const splitLanguageSuggestions = (value: string) => [...new Set(
+      value.split(/[\\r\\n,;]+/).map((item) => item.trim()).filter(Boolean),
+    )];
+    const normalizeLanguageLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+
     const googleTasks: Array<() => Promise<void>> = [];
     if (selectedGoogleAccount && googleAccountLookupReady && selectedPlatforms.includes("googleAds")) {
       if (googleAiLocationSuggestionValues.length) {
@@ -8396,6 +8420,27 @@ function CampaignBuilder({
               setGoogleAiAudienceError(
                 lookupError instanceof Error ? lookupError.message : "Unable to match Google AI audience suggestions.",
               );
+            }
+          });
+        }
+      }
+      const googleLanguageSuggestions = splitLanguageSuggestions(prefill.googleLanguageSuggestions);
+      if (googleLanguageSuggestions.length) {
+        const key = ["google-languages", selectedGoogleAccount, googleLanguageSuggestions.join("|")].join(":");
+        if (markOnce(key)) {
+          googleTasks.push(async () => {
+            const options = await loadGoogleAccountLookup("languages");
+            const exactUniqueMatches = googleLanguageSuggestions.flatMap((suggestion) => {
+              const exact = options.filter((option) =>
+                normalizeLanguageLabel(getGoogleLookupLabel(option)) === normalizeLanguageLabel(suggestion),
+              );
+              return exact.length === 1 ? exact : [];
+            });
+            const resourceNames = exactUniqueMatches
+              .map((option) => getGoogleLookupResourceName(option, "languageConstants"))
+              .filter((value): value is string => Boolean(value));
+            if (resourceNames.length) {
+              prepareProfileLanguagePatch("googleAds", resourceNames);
             }
           });
         }
@@ -8424,6 +8469,27 @@ function CampaignBuilder({
         const key = ["meta-audiences", selectedMetaAccount, metaAiAudienceSuggestionValues.join("|")].join(":");
         if (markOnce(key)) metaTasks.push(() => findAiSuggestedMetaAudiences());
       }
+      const metaLanguageSuggestions = splitLanguageSuggestions(prefill.metaLanguageSuggestions);
+      if (
+        metaLanguageSuggestions.length &&
+        metaLocaleOptions.length > 0 &&
+        metaLocaleLookupAccountRef.current === selectedMetaAccount
+      ) {
+        const key = ["meta-languages", selectedMetaAccount, metaLanguageSuggestions.join("|")].join(":");
+        if (markOnce(key)) {
+          metaTasks.push(async () => {
+            const exactUniqueMatches = metaLanguageSuggestions.flatMap((suggestion) => {
+              const exact = metaLocaleOptions.filter((option) =>
+                normalizeLanguageLabel(getMetaLookupLabel(option)) === normalizeLanguageLabel(suggestion)
+                && /^\\d+$/.test(getMetaLookupId(option)),
+              );
+              return exact.length === 1 ? exact : [];
+            });
+            const ids = exactUniqueMatches.map(getMetaLookupId);
+            if (ids.length) prepareProfileLanguagePatch("metaAds", ids);
+          });
+        }
+      }
     }
     if (metaTasks.length) {
       void (async () => {
@@ -8445,6 +8511,8 @@ function CampaignBuilder({
     googleAiAudienceSuggestionValues.join("|"),
     prefill.metaLocationSuggestions,
     prefill.metaExcludedLocationSuggestions,
+    prefill.metaLanguageSuggestions,
+    metaLocaleOptions,
     metaAiAudienceSuggestionValues.join("|"),
     metaHasRestrictedAudienceSpecialCategory,
   ]);
@@ -14704,8 +14772,15 @@ function CampaignBuilder({
     if (fieldPath === "campaign.languages") {
       if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return false;
       if (provider === "googleAds") {
+        const selectedGoogleAccountId = normalizeGoogleCustomerId(
+          String(connections.googleAds.selectedAccountId ?? ""),
+        );
+        const verifiedGoogleOptions = [
+          ...googleLanguageOptions,
+          ...(verifiedGoogleLanguageOptionsRef.current.get(selectedGoogleAccountId)?.values() ?? []),
+        ];
         const selectedOptions = value.map((resourceName) =>
-          googleLanguageOptions.find((option) =>
+          verifiedGoogleOptions.find((option) =>
             getGoogleLookupResourceName(option, "languageConstants") === resourceName,
           ),
         );
@@ -19646,7 +19721,7 @@ function CampaignBuilder({
                           className={inputClass}
                         />
                         <p className="mt-1 text-xs text-slate-500">
-                          AI language proposals are shown separately and are not activated here until their numeric provider locale IDs are confirmed.
+                          Unique exact AI language matches from the selected Meta account are added automatically. Ambiguous or unmatched language names are left unchanged.
                         </p>
                         {metaLocaleOptions.length > 0 && metaLocaleResourceIds.trim() && (
                           <p className="mt-2 text-xs text-slate-600">

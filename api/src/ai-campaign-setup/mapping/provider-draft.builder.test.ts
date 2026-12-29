@@ -56,6 +56,15 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.deepEqual(search.resourceHierarchy, [
     "Google Ads Customer", "Campaign", "Ad Group", "Ad / Criteria",
   ]);
+  const sharedObjective = fieldByPath(search, "adSyntra.businessObjective");
+  assert.equal(sharedObjective.value, "SALES");
+  assert.equal(sharedObjective.requiresConfirmation, true);
+  assert.deepEqual(sharedObjective.evidenceIds, []);
+  assert.match(sharedObjective.note ?? "", /AdSyntra shared business outcome/);
+  const googleObjective = fieldByPath(search, "adSyntra.providerObjective");
+  assert.equal(googleObjective.value, "SALES");
+  assert.equal(googleObjective.requiresConfirmation, true);
+  assert.match(googleObjective.note ?? "", /Google Ads does not expose one universal Campaign objective field/);
   assert.equal(fieldByPath(search, "budget.amount").requirement, "ADVERTISER_REQUIRED");
   assert.equal(fieldByPath(search, "budget.amount").value, null);
   assert.equal(fieldByPath(search, "budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
@@ -1462,4 +1471,30 @@ test("does not create provider draft fields for a provider the user did not sele
   assert.equal(result.providers.metaAds.status, "NOT_SELECTED");
   assert.equal(result.providers.metaAds.fields.length, 5);
   assert.equal(result.providers.googleAds.status, "NOT_RECOMMENDED");
+});
+
+test("Meta draft exposes the objective and conversion focus mapped from the shared business objective", () => {
+  const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "LEADS";
+  blueprint.strategy.primaryGoalRationale = "The website offers a direct lead capture form and service enquiry path.";
+  blueprint.strategy.primaryGoalEvidenceIds = ["user-1"];
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_SALES",
+    destination: "INSTANT_FORM",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "The shared business goal is lead generation.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const meta = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const objective = fieldByPath(meta, "campaign.objective");
+  const optimization = fieldByPath(meta, "adSets[0].optimizationGoal");
+  assert.equal(objective.value, "OUTCOME_LEADS");
+  assert.deepEqual(objective.evidenceIds, ["user-1"]);
+  assert.match(objective.note ?? "", /direct lead capture form and service enquiry path/);
+  assert.equal(objective.requiresConfirmation, true);
+  assert.equal(optimization.value, "LEAD_GENERATION");
 });

@@ -427,6 +427,7 @@ test("section recommendations preserve advertiser copy, account binding, and unr
 
 test("Search keyword recommendations use Phrase match and preserve advertiser-entered keywords", () => {
   const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "WEBSITE_TRAFFIC";
   blueprint.providerRecommendations.googleAds = {
     ...blueprint.providerRecommendations.googleAds,
     recommended: true,

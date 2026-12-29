@@ -3287,6 +3287,7 @@ function CampaignBuilder({
     return () => controller.abort();
   }, []);
   const [objective, setObjective] = useState<Objective | "">(prefill.objective);
+  const objectiveTouchedRef = useRef(false);
 
   // Suggest a default after profile prefill; never replace an AI-draft name or user edit.
   useEffect(() => {
@@ -3310,6 +3311,12 @@ function CampaignBuilder({
   const [googleCampaignType, setGoogleCampaignType] = useState<string>(prefill.googleCampaignType);
   const [googleMarketingObjective, setGoogleMarketingObjective] =
     useState<GoogleMarketingObjective>(prefill.googleObjective ? googleObjectiveFromShared[prefill.googleObjective] : "SALES");
+
+  useEffect(() => {
+    if (!aiObjectiveSuggestion || objective || objectiveTouchedRef.current) return;
+    setObjective(aiObjectiveSuggestion);
+    setGoogleMarketingObjective(googleObjectiveFromShared[aiObjectiveSuggestion]);
+  }, [aiObjectiveSuggestion, objective]);
   const [googleEuPoliticalStatus, setGoogleEuPoliticalStatus] =
     useState<GoogleEuPoliticalStatus>("");
   const [googleBiddingMode, setGoogleBiddingMode] =
@@ -14201,102 +14208,6 @@ function CampaignBuilder({
     requestFreshAiObjectiveRecommendation,
   ]);
 
-  const prepareBusinessObjectivePatch = (suggestedObjective: SharedBusinessObjective) => {
-    if (!isSharedBusinessObjective(suggestedObjective)) {
-      setAiCreativeError("The AI business objective is not a supported AdSyntra objective.");
-      return;
-    }
-    if (pendingBuilderPatch) {
-      setAiCreativeError("Finish the current suggestion review before preparing another patch.");
-      return;
-    }
-    if (!selectedPlatforms.length) {
-      setAiCreativeError("Select and connect at least one provider before reviewing the business objective.");
-      return;
-    }
-
-    const candidates = selectedPlatforms.map((provider) => {
-      const campaignType = provider === "googleAds" ? googleCampaignType : "CAMPAIGN";
-      const accountId = String(connections[provider].selectedAccountId ?? "").trim();
-      const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, "campaign.objective");
-      if (!context) {
-        return { provider, context: null, proposal: null, preview: null };
-      }
-      const proposal: CampaignBuilderPatchProposal = {
-        patchId: window.crypto?.randomUUID?.() ?? `business-objective-patch:${Date.now().toString(36)}`,
-        taskId: "campaign-setup.blueprint-generation",
-        provider,
-        campaignType,
-        accountId,
-        expectedRevision: context.revision,
-        changes: [{
-          fieldPath: "campaign.objective",
-          beforeValue: context.currentValues["campaign.objective"] ?? null,
-          afterValue: suggestedObjective,
-        }],
-      };
-      return { provider, context, proposal, preview: previewCampaignBuilderPatch(proposal, context) };
-    });
-
-    const unavailable = candidates.find((item) => !item.context || !item.proposal || !item.preview);
-    if (unavailable) {
-      setAiCreativeError(`Connect and select the intended ${unavailable.provider === "googleAds" ? "Google Ads" : "Meta Ads"} account before reviewing this objective.`);
-      return;
-    }
-    const blocked = candidates.filter((item) => item.preview?.status !== "READY");
-    if (blocked.length) {
-      const explanations = blocked.map((item) => {
-        const providerLabel = item.provider === "googleAds" ? "Google Ads" : "Meta Ads";
-        const providerObjective = mapSharedBusinessObjective(item.provider, suggestedObjective);
-        const details = [
-          ...(item.preview?.blockers ?? []),
-          ...(item.preview?.conflicts ?? []),
-        ].filter(Boolean);
-        const capabilityExplanation = details.length
-          ? details.join(" ")
-          : "The selected provider capability could not verify this objective mapping.";
-        return providerLabel + " maps " + suggestedObjective.replaceAll("_", " ")
-          + " to " + providerObjective.replaceAll("_", " ")
-          + " but cannot safely apply it: " + capabilityExplanation;
-      });
-      setAiCreativeError(
-        explanations.join(" ")
-          + " No alternate objective will be selected automatically. Keep the current objective unchanged or choose a campaign type/objective supported by each selected provider. No Builder values have been changed.",
-      );
-      return;
-    }
-
-    const primary = candidates.find((item) => item.provider === "googleAds") ?? candidates[0];
-    if (!primary?.proposal || !primary.preview) return;
-    const copyKey = `business-objective:${primary.proposal.accountId}:${primary.proposal.patchId}`;
-    setPendingBuilderPatch({
-      proposal: primary.proposal,
-      preview: primary.preview,
-      fieldPath: "campaign.objective",
-      copyKey,
-      label: "business objective",
-      objectiveMappings: candidates.map((item) => ({
-        provider: item.provider,
-        label: item.context?.capability.label ?? (item.provider === "googleAds" ? "Google Ads" : "Meta Ads"),
-        objective: mapSharedBusinessObjective(item.provider, suggestedObjective),
-      })),
-    });
-    setAiCreativeError("");
-    setAiCreativeNotice("Review the suggested objective and provider mapping. Nothing changes until you explicitly apply it.");
-    void recordBuilderEvent({
-      eventType: "PATCH_PROPOSED",
-      source: "AI",
-      taskId: primary.proposal.taskId,
-      suggestionId: copyKey,
-      fieldPath: "campaign.objective",
-      provider: primary.proposal.provider,
-      providerAccountId: primary.proposal.accountId,
-      campaignType: primary.proposal.campaignType,
-      changes: primary.proposal.changes,
-      correlationId: primary.proposal.patchId,
-    });
-  };
-
   const prepareGoogleKeywordPatch = (keywords: string[]) => {
     const provider = "googleAds" as const;
     if (!selectedPlatforms.includes(provider) || googleCampaignType !== "SEARCH") {
@@ -16904,23 +16815,22 @@ function CampaignBuilder({
                     {objectives.find((item) => item.value === aiObjectiveSuggestion)?.label ?? aiObjectiveSuggestion}
                   </p>
                   <p className="mt-2 text-sm leading-6 text-slate-700">
-                    {aiObjectiveReason || "Review this objective against your business goals before applying it."}
+                    {aiObjectiveReason || "This is the suggested starting objective for your campaign."}
                   </p>
                   {aiObjectiveEvidence.length > 0 && (
                     <p className="mt-2 text-xs text-slate-500">Evidence used: {aiObjectiveEvidence.join(" · ")}</p>
                   )}
-                  <p className="mt-2 text-sm font-semibold text-slate-900">Would you like to use this campaign objective?</p>
-                  <p className="mt-1 text-xs leading-5 text-slate-600">Review how it maps to your selected ad platforms. The Builder will change only after you confirm the proposed values.</p>
+                  {objective === aiObjectiveSuggestion ? (
+                    <p className="mt-2 text-sm font-semibold text-emerald-700">
+                      <Chip label="Selected by AI" color="success" size="small" sx={{ mr: 1 }} />
+                      This objective is already selected below. Continue with it or choose a different objective.
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
+                      Your current objective selection is preserved. Choose the AI-recommended card below to switch to this suggestion.
+                    </p>
+                  )}
                 </div>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  disabled={Boolean(pendingBuilderPatch) || !selectedPlatforms.length}
-                  onClick={() => prepareBusinessObjectivePatch(aiObjectiveSuggestion)}
-                  sx={{ mt: { xs: 2, sm: 0 }, flexShrink: 0, whiteSpace: "nowrap" }}
-                >
-                  Review & confirm objective
-                </Button>
               </div>
             )}
             {!aiObjectiveSuggestion && (
@@ -16951,6 +16861,7 @@ function CampaignBuilder({
                   disabled={templateMetaLaunchEnabled}
                   onClick={() => {
                     if (templateMetaLaunchEnabled) return;
+                    objectiveTouchedRef.current = true;
                     markSharedBuilderFieldEdited("campaign.objective");
                     setObjective(item.value);
                     setGoogleMarketingObjective(
@@ -16960,7 +16871,12 @@ function CampaignBuilder({
                   }}
                   className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${templateMetaLaunchEnabled ? "cursor-not-allowed opacity-70" : ""}`}
                 >
-                  <span className="block text-sm font-bold">{item.label}</span>
+                  <span className="flex items-center justify-between gap-2 text-sm font-bold">
+                    {item.label}
+                    {aiObjectiveSuggestion === item.value && (
+                      <Chip label="AI recommended" color="info" size="small" />
+                    )}
+                  </span>
                   <span className="mt-2 block text-xs leading-5 text-slate-500">
                     {item.description}
                   </span>

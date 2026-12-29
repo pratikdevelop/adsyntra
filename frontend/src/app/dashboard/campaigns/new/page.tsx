@@ -2962,7 +2962,8 @@ function CampaignEntry({ search }: { search: string }) {
   return (
     <CampaignBuilder start={start} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
-      recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource} />
+      recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
+      decisionDraftId={decisionDraftId} />
   );
 }
 
@@ -3029,9 +3030,10 @@ function StarterAlternatives({ start, platform }: {
 
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
-  recordBuilderEvent, decisionSource,
+  recordBuilderEvent, decisionSource, decisionDraftId,
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>;
+  decisionDraftId: string;
   connections: Connections;
   explicit: CampaignTemplateProvider[] | null;
   onSelect: (providers: CampaignTemplateProvider[]) => void;

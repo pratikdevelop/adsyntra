@@ -13677,6 +13677,7 @@ function CampaignBuilder({
         }
         setMetaCreativeImageAssetId(asset.id);
         setMetaCreativeImageUrl("");
+        clearFieldError("metaCreativeImage");
       }
       setAttachedCreativeAssetIds((current) =>
         current.includes(asset.id) ? current : [...current, asset.id],
@@ -13887,6 +13888,7 @@ function CampaignBuilder({
     }
 
     setMetaCreativeVideoAssetId(asset.id);
+    clearFieldError("metaCreativeVideo");
     setAttachedCreativeAssetIds((current) =>
       current.includes(asset.id) ? current : [...current, asset.id],
     );
@@ -13934,6 +13936,7 @@ function CampaignBuilder({
       assetId: asset.id,
       headline: asset.name.slice(0, 100),
     }]);
+    clearFieldError("metaCarouselCards");
     setAttachedCreativeAssetIds((current) => current.includes(asset.id) ? current : [...current, asset.id]);
     setAssetNotice(`${asset.name} was added as Meta Carousel card ${metaCarouselCardAssets.length + 1}. Card order is preserved.`);
     setAssetLibraryOpen(false);
@@ -13951,6 +13954,7 @@ function CampaignBuilder({
       [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
       return next;
     });
+    clearFieldError("metaCarouselCards");
     clearPreview();
   };
 
@@ -13959,6 +13963,7 @@ function CampaignBuilder({
     // be assigned to Google. getCampaignAssetIntendedPlatforms removes Meta
     // automatically when this ID is no longer in the Carousel card list.
     setMetaCarouselCardAssets((current) => current.filter((card) => card.assetId !== assetId));
+    clearFieldError("metaCarouselCards");
     clearPreview();
   };
 
@@ -13966,6 +13971,7 @@ function CampaignBuilder({
     setMetaCarouselCardAssets((current) => current.map((card) =>
       card.assetId === assetId ? { ...card, headline } : card,
     ));
+    clearFieldError("metaCarouselCards");
     clearPreview();
   };
   
@@ -23860,8 +23866,15 @@ function CampaignBuilder({
                   {fieldError("pmaxDescriptions")}
                 
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
+                    <div
+                      className="grid gap-4 sm:grid-cols-2"
+                      ref={bindFieldRef("pmaxAssetSlots")}
+                      {...nativeFieldProps("pmaxAssetSlots")}
+                    >
+                      <div
+                        ref={bindFieldRef("pmaxLogoAssets")}
+                        {...nativeFieldProps("pmaxLogoAssets")}
+                      >
                         <label className={labelClass}>
                           {pmaxBrandGuidelinesEnabled
                             ? "Campaign Logo *"
@@ -23892,8 +23905,12 @@ function CampaignBuilder({
                           Use an approved brand logo; AI image generation must
                           not invent your logo.
                         </p>
+                        {fieldError("pmaxLogoAssets")}
                       </div>
-                      <div>
+                      <div
+                        ref={bindFieldRef("pmaxLandscapeAssets")}
+                        {...nativeFieldProps("pmaxLandscapeAssets")}
+                      >
                         <label className={labelClass}>Landscape Image *</label>
                         <button
                           type="button"
@@ -23915,8 +23932,12 @@ function CampaignBuilder({
                           }{" "}
                           landscape image(s) attached. Target ratio: 1.91:1.
                         </p>
+                        {fieldError("pmaxLandscapeAssets")}
                       </div>
-                      <div>
+                      <div
+                        ref={bindFieldRef("pmaxSquareAssets")}
+                        {...nativeFieldProps("pmaxSquareAssets")}
+                      >
                         <label className={labelClass}>Square Image *</label>
                         <button
                           type="button"
@@ -23938,6 +23959,7 @@ function CampaignBuilder({
                           }{" "}
                           square image(s) attached. Target ratio: 1:1.
                         </p>
+                        {fieldError("pmaxSquareAssets")}
                       </div>
                       <div>
                         <label className={labelClass}>
@@ -24017,6 +24039,7 @@ function CampaignBuilder({
                         </p>
                       </div>
                     </div>
+                    {fieldError("pmaxAssetSlots")}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <label className={labelClass}>
@@ -25482,7 +25505,11 @@ function CampaignBuilder({
                     </div>
                   )}
                   {!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_VIDEO" && (
-                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div
+                      className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4"
+                      ref={bindFieldRef("metaCreativeVideo")}
+                      {...nativeFieldProps("metaCreativeVideo")}
+                    >
                       <label className={labelClass}>AdSyntra Video Asset *</label>
                       <p className="mt-1 text-xs leading-5 text-slate-600">
                         Select one private MP4, MOV or WebM video from the Asset Library. AdSyntra uploads the file to the selected Meta Ad Account, waits for Meta processing, and uses the returned video ID and preferred thumbnail. This supports Website, Page-owned Instant Form, connected Messenger/Instagram Direct/WhatsApp destinations, and App Install. Do not paste a provider video ID or private storage URL here.
@@ -25502,10 +25529,15 @@ function CampaignBuilder({
                           ? `Selected video: ${selectedMetaPrivateVideoAsset.name}`
                           : "No video selected. Choose one private video from the Asset Library."}
                       </p>
+                      {fieldError("metaCreativeVideo")}
                     </div>
                   )}
                   {!metaCatalogCreativeEnabled && metaCreativeFormat === "CAROUSEL" && (
-                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div
+                      className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4"
+                      ref={bindFieldRef("metaCarouselCards")}
+                      {...nativeFieldProps("metaCarouselCards")}
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <h4 className="text-sm font-semibold text-slate-900">Ordered Carousel Cards</h4>
@@ -25542,6 +25574,7 @@ function CampaignBuilder({
                         </ol>
                       )}
                       <p className="mt-3 text-[11px] text-slate-500">{metaCarouselCardAssets.length}/5 cards · Card order is sent to Meta without automatic reorder.</p>
+                      {fieldError("metaCarouselCards")}
                     </div>
                   )}
                   {metaDestinationType === "WEBSITE" && (

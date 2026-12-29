@@ -21,11 +21,10 @@ import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-
 import {
   buildGoogleCampaignBudgetGuidance,
   buildGoogleCampaignBudgetLookupQuery,
-  buildGoogleCampaignBudgetRecommendationQuery,
+  buildGoogleCampaignBudgetResourceQuery,
   buildWithheldCampaignBudgetGuidance,
   type CampaignBudgetGuidanceScope,
   type GoogleCampaignBudgetContext,
-  type GoogleCampaignBudgetRecommendation,
 } from "../campaign-insights/campaign-insights.budget.js";
 
 const router = Router();
@@ -981,9 +980,9 @@ async function loadCampaignBudgetGuidance(
 
   try {
     const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
-    const lookupRows = await runGoogleInsightQuery(context, buildGoogleCampaignBudgetLookupQuery(campaignId));
-    const lookup = lookupRows[0];
-    if (!lookup) {
+    const campaignRows = await runGoogleInsightQuery(context, buildGoogleCampaignBudgetLookupQuery(campaignId));
+    const campaignRow = campaignRows[0];
+    if (!campaignRow) {
       return buildWithheldCampaignBudgetGuidance(
         "googleAds",
         currency,
@@ -993,52 +992,60 @@ async function loadCampaignBudgetGuidance(
       );
     }
 
-    const campaign = asRecord(lookup.campaign);
-    const providerBudget = asRecord(lookup.campaignBudget);
+    const campaign = asRecord(campaignRow.campaign);
+    const budgetResourceName = stringValue(campaign.campaignBudget);
+    if (!budgetResourceName) {
+      return buildWithheldCampaignBudgetGuidance(
+        "googleAds",
+        currency,
+        fetchedAt,
+        "Google Ads did not expose a campaign-specific budget resource. No budget recommendation can be applied safely.",
+        scope,
+      );
+    }
+
+    const budgetRows = await runGoogleInsightQuery(
+      context,
+      buildGoogleCampaignBudgetResourceQuery(budgetResourceName),
+    );
+    const budgetRow = budgetRows[0];
+    if (!budgetRow) {
+      return buildWithheldCampaignBudgetGuidance(
+        "googleAds",
+        currency,
+        fetchedAt,
+        "Google Ads did not return the campaign budget resource for verification.",
+        scope,
+      );
+    }
+
+    const providerBudget = asRecord(budgetRow.campaignBudget);
+    const returnedBudgetResourceName = stringValue(providerBudget.resourceName);
+    if (returnedBudgetResourceName !== budgetResourceName) {
+      return buildWithheldCampaignBudgetGuidance(
+        "googleAds",
+        currency,
+        fetchedAt,
+        "The Google Ads budget resource did not match the selected campaign. No budget recommendation can be applied safely.",
+        scope,
+      );
+    }
+
     const budget: GoogleCampaignBudgetContext = {
-      resourceName: stringValue(campaign.campaignBudget),
+      resourceName: returnedBudgetResourceName,
       period: stringValue(providerBudget.period),
       amountMicros: finiteNumber(providerBudget.amountMicros),
       explicitlyShared: typeof providerBudget.explicitlyShared === "boolean" ? providerBudget.explicitlyShared : null,
       referenceCount: finiteNumber(providerBudget.referenceCount),
+      hasRecommendedBudget: typeof providerBudget.hasRecommendedBudget === "boolean" ? providerBudget.hasRecommendedBudget : null,
+      recommendedBudgetAmountMicros: finiteNumber(providerBudget.recommendedBudgetAmountMicros),
     };
-    const resolvedCurrency = stringValue(asRecord(lookup.customer).currencyCode) ?? currency;
-    if (!budget.resourceName) {
-      return buildGoogleCampaignBudgetGuidance({
-        budget,
-        currency: resolvedCurrency,
-        recommendations: [],
-        fetchedAt,
-        scope,
-      });
-    }
-
-    const recommendationRows = await runGoogleInsightQuery(
-      context,
-      buildGoogleCampaignBudgetRecommendationQuery(budget.resourceName),
-    );
-    const recommendations: GoogleCampaignBudgetRecommendation[] = recommendationRows.flatMap((row) => {
-      const recommendation = asRecord(row.recommendation);
-      const details = asRecord(recommendation.campaignBudgetRecommendation);
-      if (
-        stringValue(recommendation.campaignBudget) !== budget.resourceName
-        || recommendation.dismissed === true
-      ) return [];
-      const options = Array.isArray(details.budgetOptions)
-        ? details.budgetOptions.map((item) => ({ budgetAmountMicros: finiteNumber(asRecord(item).budgetAmountMicros) ?? 0 }))
-        : [];
-      return [{
-        type: stringValue(recommendation.type) ?? "",
-        currentBudgetAmountMicros: finiteNumber(details.currentBudgetAmountMicros) ?? 0,
-        recommendedBudgetAmountMicros: finiteNumber(details.recommendedBudgetAmountMicros) ?? 0,
-        budgetOptions: options,
-      }];
-    });
+    const resolvedCurrency = stringValue(asRecord(budgetRow.customer).currencyCode) ?? currency;
 
     return buildGoogleCampaignBudgetGuidance({
       budget,
       currency: resolvedCurrency,
-      recommendations,
+      recommendations: [],
       fetchedAt,
       scope,
     });

@@ -133,6 +133,7 @@ import {
   type MetaLocationTargetMode,
 } from "@/features/campaign-builder/meta-location-patch";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
+import { isSharedBusinessObjective, type SharedBusinessObjective } from "@/features/campaign-builder/objective-mapping";
 import {
   applyCampaignBuilderField,
   readCampaignBuilderField,
@@ -2535,7 +2536,25 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
   appendAiDraftParam(params, "websiteUrl", blueprint.businessProfile?.websiteUrl);
   appendAiDraftParam(params, "businessDescription",
     blueprint.businessProfile?.businessDescription ?? blueprint.businessProfile?.description ?? blueprint.businessProfile?.valueProposition);
-  appendAiDraftParam(params, "objective", blueprint.strategy?.primaryGoal);
+  const primaryGoal = blueprint.strategy?.primaryGoal === "APP_INSTALLS"
+    ? "APP_PROMOTION"
+    : blueprint.strategy?.primaryGoal;
+  const primaryGoalEvidenceIds = Array.isArray(blueprint.strategy?.primaryGoalEvidenceIds)
+    ? blueprint.strategy.primaryGoalEvidenceIds.filter((id: unknown): id is string => typeof id === "string")
+    : [];
+  if (isSharedBusinessObjective(primaryGoal) && primaryGoalEvidenceIds.length > 0) {
+    appendAiDraftParam(params, "aiObjectiveSuggestion", primaryGoal);
+    appendAiDraftParam(params, "aiObjectiveReason", blueprint.strategy?.primaryGoalRationale);
+    const evidenceLabels = primaryGoalEvidenceIds.slice(0, 3).map((id: string) => {
+      const source = blueprint.research?.sources?.find((item: any) => item?.id === id);
+      return typeof source?.title === "string" && source.title.trim()
+        ? source.title.trim()
+        : typeof source?.kind === "string" ? source.kind.replaceAll("_", " ").toLowerCase() : "";
+    }).filter(Boolean);
+    appendAiDraftParam(params, "aiObjectiveEvidence", evidenceLabels);
+  } else {
+    appendAiDraftParam(params, "objective", primaryGoal);
+  }
   appendAiDraftParam(params, "creativePrompt", blueprint.messaging?.primaryTexts?.[0] ?? blueprint.messaging?.angles?.[0]);
 
   const requestedProviders = (run.selectedProviders ?? []).map((provider) =>
@@ -3079,6 +3098,18 @@ function CampaignBuilder({
   decisionSource: AiDecisionEventSource;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const aiObjectiveSuggestionValue = start.kind === "legacy"
+    ? start.params.get("aiObjectiveSuggestion")
+    : null;
+  const aiObjectiveSuggestion = isSharedBusinessObjective(aiObjectiveSuggestionValue)
+    ? aiObjectiveSuggestionValue
+    : null;
+  const aiObjectiveReason = start.kind === "legacy"
+    ? start.params.get("aiObjectiveReason")?.trim() ?? ""
+    : "";
+  const aiObjectiveEvidence = start.kind === "legacy"
+    ? (start.params.get("aiObjectiveEvidence") ?? "").split(/[\r\n]+/).map((item) => item.trim()).filter(Boolean)
+    : [];
   const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
   const [aiDraftConsumption, setAiDraftConsumption] = useState(
     () => start.kind === "legacy" ? start.aiCampaignDraftConsumption : undefined,
@@ -13866,6 +13897,7 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
   ): CampaignPatchValue | null => {
+    if (fieldPath === "campaign.objective") return objective || null;
     if (fieldPath === "campaign.targetAudience") {
       if (provider === "googleAds") {
         const resourceKind: AccountAudienceResourceKind | null =
@@ -13919,6 +13951,7 @@ function CampaignBuilder({
       return [...new Set(metaLocaleResourceIds.split(/[\s,;]+/).map((id) => id.trim()).filter((id) => /^\d+$/.test(id)))];
     }
     const fieldSnapshot: CampaignBuilderFieldSnapshot = {
+      objective: objective || "",
       campaignName,
       websiteUrl,
       description,
@@ -14044,6 +14077,81 @@ function CampaignBuilder({
       campaignType: proposal.campaignType,
       changes: proposal.changes,
       correlationId: proposal.patchId,
+    });
+  };
+
+  const prepareBusinessObjectivePatch = (suggestedObjective: SharedBusinessObjective) => {
+    if (!isSharedBusinessObjective(suggestedObjective)) {
+      setAiCreativeError("The AI business objective is not a supported AdSyntra objective.");
+      return;
+    }
+    if (pendingBuilderPatch) {
+      setAiCreativeError("Finish the current suggestion review before preparing another patch.");
+      return;
+    }
+    if (!selectedPlatforms.length) {
+      setAiCreativeError("Select and connect at least one provider before reviewing the business objective.");
+      return;
+    }
+
+    const candidates = selectedPlatforms.map((provider) => {
+      const campaignType = provider === "googleAds" ? googleCampaignType : "CAMPAIGN";
+      const accountId = String(connections[provider].selectedAccountId ?? "").trim();
+      const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, "campaign.objective");
+      if (!context) {
+        return { provider, context: null, proposal: null, preview: null };
+      }
+      const proposal: CampaignBuilderPatchProposal = {
+        patchId: window.crypto?.randomUUID?.() ?? `business-objective-patch:${Date.now().toString(36)}`,
+        taskId: "campaign-setup.blueprint-generation",
+        provider,
+        campaignType,
+        accountId,
+        expectedRevision: context.revision,
+        changes: [{
+          fieldPath: "campaign.objective",
+          beforeValue: context.currentValues["campaign.objective"] ?? null,
+          afterValue: suggestedObjective,
+        }],
+      };
+      return { provider, context, proposal, preview: previewCampaignBuilderPatch(proposal, context) };
+    });
+
+    const unavailable = candidates.find((item) => !item.context || !item.proposal || !item.preview);
+    if (unavailable) {
+      setAiCreativeError(`Connect and select the intended ${unavailable.provider === "googleAds" ? "Google Ads" : "Meta Ads"} account before reviewing this objective.`);
+      return;
+    }
+    const blocked = candidates.find((item) => item.preview?.status !== "READY");
+    if (blocked) {
+      const reasons = [...(blocked.preview?.blockers ?? []), ...(blocked.preview?.conflicts ?? [])];
+      setAiCreativeError(`${blocked.provider === "googleAds" ? "Google Ads" : "Meta Ads"} cannot safely use this shared objective: ${reasons.join(" ")}`);
+      return;
+    }
+
+    const primary = candidates.find((item) => item.provider === "googleAds") ?? candidates[0];
+    if (!primary?.proposal || !primary.preview) return;
+    const copyKey = `business-objective:${primary.proposal.accountId}:${primary.proposal.patchId}`;
+    setPendingBuilderPatch({
+      proposal: primary.proposal,
+      preview: primary.preview,
+      fieldPath: "campaign.objective",
+      copyKey,
+      label: "business objective",
+    });
+    setAiCreativeError("");
+    setAiCreativeNotice("Review the suggested objective and provider mapping. Nothing changes until you explicitly apply it.");
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: primary.proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath: "campaign.objective",
+      provider: primary.proposal.provider,
+      providerAccountId: primary.proposal.accountId,
+      campaignType: primary.proposal.campaignType,
+      changes: primary.proposal.changes,
+      correlationId: primary.proposal.patchId,
     });
   };
 
@@ -14241,6 +14349,12 @@ function CampaignBuilder({
     );
     if (adaptedField.supported) {
       const updates = adaptedField.updates;
+      if (updates.objective !== undefined) {
+        setObjective(updates.objective as Objective);
+      }
+      if (updates.googleMarketingObjective !== undefined) {
+        setGoogleMarketingObjective(updates.googleMarketingObjective as GoogleMarketingObjective);
+      }
       if (updates.campaignName !== undefined) {
         campaignNameTouchedRef.current = true;
         setCampaignName(updates.campaignName);
@@ -14421,6 +14535,16 @@ function CampaignBuilder({
       builderPatchScopeKey(proposal.provider, proposal.campaignType, proposal.accountId),
       result.revision,
     );
+    if (fieldPath === "campaign.objective") {
+      for (const otherProvider of selectedPlatforms) {
+        if (otherProvider === proposal.provider) continue;
+        const otherAccountId = String(connections[otherProvider].selectedAccountId ?? "").trim();
+        if (!otherAccountId) continue;
+        const otherCampaignType = otherProvider === "googleAds" ? googleCampaignType : "CAMPAIGN";
+        const otherScopeKey = builderPatchScopeKey(otherProvider, otherCampaignType, otherAccountId);
+        builderPatchRevisionsRef.current.set(otherScopeKey, currentBuilderPatchRevision(otherScopeKey) + 1);
+      }
+    }
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: true }));
     const appliedReceipt = {
       receipt: result.receipt,
@@ -14515,6 +14639,16 @@ function CampaignBuilder({
       builderPatchScopeKey(provider, campaignType, accountId),
       result.revision,
     );
+    if (fieldPath === "campaign.objective") {
+      for (const otherProvider of selectedPlatforms) {
+        if (otherProvider === provider) continue;
+        const otherAccountId = String(connections[otherProvider].selectedAccountId ?? "").trim();
+        if (!otherAccountId) continue;
+        const otherCampaignType = otherProvider === "googleAds" ? googleCampaignType : "CAMPAIGN";
+        const otherScopeKey = builderPatchScopeKey(otherProvider, otherCampaignType, otherAccountId);
+        builderPatchRevisionsRef.current.set(otherScopeKey, currentBuilderPatchRevision(otherScopeKey) + 1);
+      }
+    }
     userEditedBuilderFieldsRef.current.delete(
       `${builderPatchScopeKey(provider, campaignType, accountId)}::${fieldPath}`,
     );
@@ -16514,6 +16648,32 @@ function CampaignBuilder({
               Choose the business outcome. The selected objective is mapped to
               each provider's own campaign model.
             </p>
+            {aiObjectiveSuggestion && (
+              <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 sm:flex sm:items-start sm:justify-between sm:gap-5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">AI business objective recommendation</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900">
+                    {objectives.find((item) => item.value === aiObjectiveSuggestion)?.label ?? aiObjectiveSuggestion}
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-slate-700">
+                    {aiObjectiveReason || "Review this objective against your business goals before applying it."}
+                  </p>
+                  {aiObjectiveEvidence.length > 0 && (
+                    <p className="mt-2 text-xs text-slate-500">Evidence used: {aiObjectiveEvidence.join(" · ")}</p>
+                  )}
+                  <p className="mt-2 text-xs text-slate-500">Suggestion only. It will not change the Builder until you review and apply it.</p>
+                </div>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={Boolean(pendingBuilderPatch) || !selectedPlatforms.length}
+                  onClick={() => prepareBusinessObjectivePatch(aiObjectiveSuggestion)}
+                  sx={{ mt: { xs: 2, sm: 0 }, flexShrink: 0, whiteSpace: "nowrap" }}
+                >
+                  Review AI suggestion
+                </Button>
+              </div>
+            )}
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {templateMetaLaunchEnabled && (
                 <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800 sm:col-span-2 lg:col-span-3">
@@ -16527,6 +16687,7 @@ function CampaignBuilder({
                   disabled={templateMetaLaunchEnabled}
                   onClick={() => {
                     if (templateMetaLaunchEnabled) return;
+                    markSharedBuilderFieldEdited("campaign.objective");
                     setObjective(item.value);
                     setGoogleMarketingObjective(
                       googleObjectiveFromShared[item.value],

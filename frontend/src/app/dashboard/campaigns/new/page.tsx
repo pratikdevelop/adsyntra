@@ -7561,6 +7561,227 @@ function CampaignBuilder({
     });
   };
 
+  const findAiSuggestedGoogleAudiences = () => {
+    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+    if (!selectedPlatforms.includes("googleAds") || !accountId) {
+      setGoogleAiAudienceError("Connect Google Ads and select the account that will own this campaign.");
+      return;
+    }
+    if (!googleAiAudienceSuggestionValues.length) {
+      setGoogleAiAudienceError("The saved AI campaign draft contains no Google audience themes.");
+      return;
+    }
+    let options: GoogleAdsLookupOption[];
+    let resourceKind: AccountAudienceResourceKind;
+    if (["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType)) {
+      options = googleUserListOptions;
+      resourceKind = "GOOGLE_USER_LIST";
+    } else if (["PERFORMANCE_MAX", "DEMAND_GEN"].includes(googleCampaignType)) {
+      options = googleAudienceOptions;
+      resourceKind = "GOOGLE_AUDIENCE";
+    } else {
+      setGoogleAiAudienceError("This Google campaign type has no supported audience-resource adapter in the current Builder.");
+      return;
+    }
+    if (!options.length) {
+      setGoogleAiAudienceMatches([]);
+      setGoogleSelectedAiAudienceMatches([]);
+      setGoogleAiAudienceLookupAccountId("");
+      setGoogleAiAudienceError(resourceKind === "GOOGLE_USER_LIST"
+        ? (googleUserListError || "No account user lists are available to match. No Google audience IDs were guessed.")
+        : (googleAudienceError || "No reusable Google Audiences were returned for this account. No resource IDs were guessed."));
+      return;
+    }
+    const matches = exactAudienceLabelMatches(googleAiAudienceSuggestionValues, options, getGoogleLookupLabel)
+      .filter((option) => Boolean(getGoogleLookupResourceName(option)));
+    setGoogleAiAudienceMatches(matches);
+    setGoogleSelectedAiAudienceMatches([]);
+    setGoogleAiAudienceLookupAccountId(accountId);
+    setGoogleAiAudienceLookupCampaignType(googleCampaignType);
+    setGoogleAiAudienceResourceKind(resourceKind);
+    setGoogleAiAudienceError(matches.length ? "" : "No exact label match was found in this account's provider resources. Nothing was selected; use the existing account resource picker below to choose a verified audience.");
+  };
+
+  const prepareGoogleAiAudiencePatch = () => {
+    const provider = "googleAds" as const;
+    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+    const campaignType = googleCampaignType;
+    if (!accountId || accountId !== googleAiAudienceLookupAccountId || campaignType !== googleAiAudienceLookupCampaignType || !selectedPlatforms.includes(provider)) {
+      setGoogleAiAudienceError("The Google account or campaign type changed after lookup. Match the AI suggestions again.");
+      return;
+    }
+    const expectedKind: AccountAudienceResourceKind | null =
+      ["SEARCH", "DISPLAY", "SHOPPING"].includes(campaignType) ? "GOOGLE_USER_LIST"
+        : ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(campaignType) ? "GOOGLE_AUDIENCE" : null;
+    if (!expectedKind || expectedKind !== googleAiAudienceResourceKind) {
+      setGoogleAiAudienceError("The selected Google campaign type does not support this audience resource.");
+      return;
+    }
+    const selectedResources = googleSelectedAiAudienceMatches.flatMap((option) => {
+      const resourceName = getGoogleLookupResourceName(option);
+      return resourceName && googleAiAudienceMatches.some((candidate) => getGoogleLookupResourceName(candidate) === resourceName)
+        ? [resourceName] : [];
+    });
+    if (!selectedResources.length) {
+      setGoogleAiAudienceError("Select at least one exact audience resource returned by the selected Google Ads account.");
+      return;
+    }
+    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.targetAudience";
+    const context = buildCapabilityCopyPatchContext(provider, campaignType, accountId, fieldPath);
+    if (!context) {
+      setGoogleAiAudienceError("The selected Google Ads account or campaign capability could not be verified.");
+      return;
+    }
+    const current = context.currentValues[fieldPath];
+    const currentValues = current && typeof current === "object" && !Array.isArray(current) && "values" in current && Array.isArray(current.values)
+      ? current.values.filter((item): item is string => typeof item === "string") : [];
+    const afterValue: AccountAudiencePatchValue = {
+      source: "ACCOUNT_LOOKUP", provider, resourceKind: expectedKind,
+      values: mergeAccountAudienceResources(currentValues, selectedResources), recommendationOnly: true,
+    };
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? ("google-ai-audience-patch:" + Date.now().toString(36)),
+      taskId: "campaign-setup.blueprint-generation", provider, campaignType, accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue: current ?? null, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    const copyKey = "google-ai-audience-suggestions:" + accountId + ":" + proposal.patchId;
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Google AI audience resources" });
+    setGoogleAiAudienceError("");
+    void recordBuilderEvent({ eventType: "PATCH_PROPOSED", source: "AI", taskId: proposal.taskId, suggestionId: copyKey, fieldPath, changes: proposal.changes, correlationId: proposal.patchId });
+  };
+
+  const findAiSuggestedMetaAudiences = async () => {
+    if (!selectedPlatforms.includes("metaAds")) {
+      setMetaAiAudienceError("Select Meta Ads before matching AI audience recommendations.");
+      return;
+    }
+    if (metaHasRestrictedAudienceSpecialCategory) {
+      setMetaAiAudienceError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category.");
+      return;
+    }
+    const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+    if (!accountId) {
+      setMetaAiAudienceError("Connect Meta Ads and select the account that will own this campaign.");
+      return;
+    }
+    if (!metaAiAudienceSuggestionValues.length) {
+      setMetaAiAudienceError("The saved AI campaign draft contains no Meta audience themes.");
+      return;
+    }
+    try {
+      setMetaAiAudienceLoading(true);
+      setMetaAiAudienceError("");
+      setMetaAiAudienceMatches([]);
+      setMetaSelectedAiAudienceMatches([]);
+      setMetaAiAudienceLookupAccountId("");
+      const token = await getToken();
+      if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
+      const results = await Promise.all(metaAiAudienceSuggestionValues.map((query) =>
+        fetchMetaCampaignLookupOptions(API_BASE_URL, token, "meta/targeting/detailed", { kind: "interest", query, limit: "25" }),
+      ));
+      if (String(connections.metaAds.selectedAccountId ?? "").trim() !== accountId) {
+        setMetaAiAudienceError("The selected Meta account changed during lookup. Run the search again for the intended account.");
+        return;
+      }
+      const matches = new Map<string, MetaCampaignLookupOption>();
+      for (const options of results) for (const option of options) {
+        const id = getMetaLookupId(option);
+        if (/^\d+$/.test(id) && option.targetable !== false) matches.set(id, option);
+      }
+      const resolved = [...matches.values()];
+      setMetaAiAudienceMatches(resolved);
+      setMetaAiAudienceLookupAccountId(accountId);
+      if (!resolved.length) setMetaAiAudienceError("Meta returned no usable interest resources for these AI themes. No audience values were changed.");
+    } catch (lookupError) {
+      setMetaAiAudienceMatches([]);
+      setMetaAiAudienceLookupAccountId("");
+      setMetaAiAudienceError(lookupError instanceof Error ? lookupError.message : "Unable to search Meta detailed-targeting interests.");
+    } finally {
+      setMetaAiAudienceLoading(false);
+    }
+  };
+
+  const prepareMetaAiAudiencePatch = () => {
+    const provider = "metaAds" as const;
+    const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+    if (!accountId || accountId !== metaAiAudienceLookupAccountId || !selectedPlatforms.includes(provider)) {
+      setMetaAiAudienceError("The Meta account changed after lookup. Find the AI audience matches again.");
+      return;
+    }
+    if (metaHasRestrictedAudienceSpecialCategory) {
+      setMetaAiAudienceError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category.");
+      return;
+    }
+    const selectedIds = metaSelectedAiAudienceMatches.flatMap((option) => {
+      const id = getMetaLookupId(option);
+      return /^\d+$/.test(id) && metaAiAudienceMatches.some((candidate) => getMetaLookupId(candidate) === id) ? [id] : [];
+    });
+    if (!selectedIds.length) {
+      setMetaAiAudienceError("Select at least one Meta interest returned by the authenticated lookup.");
+      return;
+    }
+    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.targetAudience";
+    const context = buildCapabilityCopyPatchContext(provider, "CAMPAIGN", accountId, fieldPath);
+    if (!context) {
+      setMetaAiAudienceError("The selected Meta account or campaign capability could not be verified.");
+      return;
+    }
+    const current = context.currentValues[fieldPath];
+    const currentValues = current && typeof current === "object" && !Array.isArray(current) && "values" in current && Array.isArray(current.values)
+      ? current.values.filter((item): item is string => typeof item === "string") : [];
+    const afterValue: AccountAudiencePatchValue = {
+      source: "ACCOUNT_LOOKUP", provider, resourceKind: "META_INTEREST",
+      values: mergeAccountAudienceResources(currentValues, selectedIds), recommendationOnly: true,
+    };
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? ("meta-ai-audience-patch:" + Date.now().toString(36)),
+      taskId: "campaign-setup.blueprint-generation", provider, campaignType: "CAMPAIGN", accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue: current ?? null, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    const copyKey = "meta-ai-audience-suggestions:" + accountId + ":" + proposal.patchId;
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Meta AI interest suggestions" });
+    setMetaAiAudienceError("");
+    void recordBuilderEvent({ eventType: "PATCH_PROPOSED", source: "AI", taskId: proposal.taskId, suggestionId: copyKey, fieldPath, changes: proposal.changes, correlationId: proposal.patchId });
+  };
+
+  const renderGoogleAiAudienceSuggestionPanel = () => {
+    if (!googleAiAudienceSuggestionValues.length) return null;
+    return (
+      <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
+        <Typography variant="subtitle2" fontWeight={700}>AI audience suggestions</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+          From the saved AI campaign blueprint. AdSyntra matches only exact labels in this selected account's existing provider resources; free-text personas are never converted into resource IDs.
+        </Typography>
+        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+          {googleAiAudienceSuggestionValues.map((item) => <Chip key={item} size="small" variant="outlined" label={item} />)}
+        </Stack>
+        <Button size="small" variant="outlined" sx={{ mt: 1.25, textTransform: "none" }}
+          disabled={!connections.googleAds.selectedAccountId}
+          onClick={findAiSuggestedGoogleAudiences}>Find exact account audience matches</Button>
+        {googleAiAudienceError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>{googleAiAudienceError}</Typography>}
+        {googleAiAudienceMatches.length > 0 && (
+          <Box sx={{ mt: 1.25 }}>
+            <Typography variant="caption" fontWeight={700}>Provider resources · select exact matches to review</Typography>
+            <Autocomplete multiple size="small" options={googleAiAudienceMatches} value={googleSelectedAiAudienceMatches}
+              getOptionLabel={(option) => getGoogleLookupLabel(option)}
+              isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
+              onChange={(_, options) => setGoogleSelectedAiAudienceMatches(options)}
+              renderInput={(params) => <TextField {...params} placeholder="Select matching Google audience resources…" />} sx={{ mt: 1 }} />
+            <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
+              disabled={!googleSelectedAiAudienceMatches.length || googleAiAudienceLookupAccountId !== String(connections.googleAds.selectedAccountId ?? "").trim() || googleAiAudienceLookupCampaignType !== googleCampaignType}
+              onClick={prepareGoogleAiAudiencePatch}>
+              Review {googleSelectedAiAudienceMatches.length} selected resource{googleSelectedAiAudienceMatches.length === 1 ? "" : "s"}
+            </Button>
+          </Box>
+        )}
+      </Box>
+    );
+  };
+
   const applyMetaSavedAudience = (option: MetaCampaignLookupOption | null) => {
     if (!option) return;
     const rawTargeting = option.targeting ?? option.targeting_spec;

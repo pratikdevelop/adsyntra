@@ -59,6 +59,107 @@ export interface ActionCandidate {
   priority: "low" | "medium" | "high";
 }
 
+export type DemoReviewScenario = "performance" | "zeroDelivery";
+
+export interface DemoReviewRecommendation {
+  id: string;
+  title: string;
+  rationale: string;
+  priority: "low" | "medium" | "high";
+  proposedAction: {
+    type: "review_campaign" | "review_creative";
+    description: string;
+  };
+  limitations: string[];
+  advisoryOnly: true;
+  demoOnly: true;
+}
+
+/**
+ * Provides deterministic review cards for the synthetic preview before AI
+ * narration is requested. These are UI-verification fixtures, not provider
+ * findings, and deliberately contain no provider mutation action.
+ */
+export function buildDemoReviewRecommendations(input: {
+  provider: "googleAds" | "metaAds";
+  scenario: DemoReviewScenario;
+  currentMetrics: SummaryMetrics;
+  previousMetrics: SummaryMetrics;
+}): DemoReviewRecommendation[] {
+  const providerLabel = input.provider === "googleAds" ? "Google Ads" : "Meta Ads";
+  const sampleOnly = "Illustrative demo fixture only; this is not provider-reported evidence and cannot be applied to a live campaign.";
+
+  if (input.scenario === "zeroDelivery") {
+    return [{
+      id: "demo-" + input.provider + "-zero-delivery-check",
+      title: "Verify delivery prerequisites",
+      rationale:
+        "This synthetic " + providerLabel + " scenario intentionally shows no spend, impressions or clicks. "
+        + "For a real campaign, check its status, schedule, budget, billing and policy eligibility before interpreting performance.",
+      priority: "medium",
+      proposedAction: {
+        type: "review_campaign",
+        description: "Use the live provider account to verify delivery configuration; do not change settings based on this demo.",
+      },
+      limitations: [
+        sampleOnly,
+        "The zero-delivery scenario is designed to test the no-delivery empty state, not diagnose an actual campaign.",
+      ],
+      advisoryOnly: true,
+      demoOnly: true,
+    }];
+  }
+
+  const currentCtr = input.currentMetrics.ctr;
+  const previousCtr = input.previousMetrics.ctr;
+  const ctrComparison = typeof currentCtr === "number"
+    && Number.isFinite(currentCtr)
+    && typeof previousCtr === "number"
+    && Number.isFinite(previousCtr)
+    ? " In this synthetic comparison, CTR moved from "
+      + previousCtr.toFixed(2) + "% to " + currentCtr.toFixed(2) + "%."
+    : "";
+
+  return [
+    {
+      id: "demo-" + input.provider + "-creative-review",
+      title: "Review creative engagement",
+      rationale:
+        "Use the illustrative period comparison to inspect how the creative-engagement story is presented."
+        + ctrComparison
+        + " Compare the delivered message and call to action before considering any creative edit.",
+      priority: "medium",
+      proposedAction: {
+        type: "review_creative",
+        description: "Inspect the sample creative and compare its message with the intended landing-page experience.",
+      },
+      limitations: [
+        sampleOnly,
+        "The demo does not identify a real cause or predict the result of a creative change.",
+      ],
+      advisoryOnly: true,
+      demoOnly: true,
+    },
+    {
+      id: "demo-" + input.provider + "-segment-review",
+      title: "Compare placement and device mix",
+      rationale:
+        "The performance demo includes illustrative placement and device rows. Compare their sample click contribution and CTR to verify the segment-review experience before considering a targeting change.",
+      priority: "low",
+      proposedAction: {
+        type: "review_campaign",
+        description: "Inspect the sample placement and device breakdowns; do not apply targeting changes from demo data.",
+      },
+      limitations: [
+        sampleOnly,
+        "Segment rows are synthetic examples and are not independently measured provider breakdowns.",
+      ],
+      advisoryOnly: true,
+      demoOnly: true,
+    },
+  ];
+}
+
 const MEASUREMENT_QUALITY_CATEGORY = "measurement_quality";
 const PRIORITY_RANK: Record<ActionCandidate["priority"], number> = { high: 0, medium: 1, low: 2 };
 

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     createGoogleAdsLookupCacheKey,
+    GoogleAdsQuotaCooldownError,
     memoizeGoogleAdsLookup,
     parseGoogleAdsRetryDelayMs,
+    runGoogleAdsApiRequest,
 } from "./google-ads-api-request-guard.js";
 
 test("parses the nested Google Ads quota retryDelay", () => {
@@ -89,4 +91,39 @@ test("does not cache failed lookups", async () => {
     });
     assert.equal(result, "recovered");
     assert.equal(calls, 2);
+});
+
+test("opens a shared cooldown after a Google Ads 429 response", async () => {
+    let followUpRequestCalls = 0;
+    const response = new Response(JSON.stringify({
+        error: {
+            details: [{
+                errors: [{
+                    details: {
+                        quotaErrorDetails: { retryDelay: "5s" },
+                    },
+                }],
+            }],
+        },
+    }), {
+        status: 429,
+        headers: { "content-type": "application/json" },
+    });
+
+    const firstResponse = await runGoogleAdsApiRequest(async () => response);
+    assert.equal(firstResponse.status, 429);
+
+    await assert.rejects(
+        () => runGoogleAdsApiRequest(async () => {
+            followUpRequestCalls += 1;
+            return new Response("should not be requested");
+        }),
+        (error: unknown) => {
+            assert.ok(error instanceof GoogleAdsQuotaCooldownError);
+            assert.equal(error.statusCode, 429);
+            assert.equal(error.details.retryAfterSeconds, 5);
+            return true;
+        },
+    );
+    assert.equal(followUpRequestCalls, 0);
 });

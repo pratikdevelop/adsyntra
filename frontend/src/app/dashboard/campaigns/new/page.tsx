@@ -14354,7 +14354,7 @@ function CampaignBuilder({
     setAiCreativeNotice(`${label} applied after review. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
-    await recordBuilderEvent({
+    const patchEventRecorded = await recordBuilderEvent({
       eventType: "PATCH_APPLIED",
       source: "AI",
       taskId: proposal.taskId,
@@ -14366,6 +14366,9 @@ function CampaignBuilder({
       changes: result.receipt.changes,
       correlationId: proposal.patchId,
     });
+    if (!patchEventRecorded) {
+      setAiCreativeError("The patch was applied to this Builder draft, but its revision event could not be saved. Undo remains available in this tab; the audit history may be incomplete.");
+    }
     await recordBuilderEvent({
       eventType: "SUGGESTION_ACCEPTED",
       source: "AI",
@@ -14435,7 +14438,7 @@ function CampaignBuilder({
     }
     setAiCreativeNotice(`${fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field"} restored to its previous value.`);
     clearPreview();
-    await recordBuilderEvent({
+    const undoEventRecorded = await recordBuilderEvent({
       eventType: "PATCH_UNDONE",
       source: "AI",
       taskId: receipt.taskId,
@@ -14451,6 +14454,9 @@ function CampaignBuilder({
       })),
       correlationId: receipt.patchId,
     });
+    if (!undoEventRecorded) {
+      setAiCreativeError("The Builder field was restored, but the undo event could not be saved. Review the patch history before continuing.");
+    }
   };
 
   const applyCapabilitySpecificCopy = (

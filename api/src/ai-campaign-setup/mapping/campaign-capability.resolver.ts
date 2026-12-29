@@ -2,8 +2,8 @@ import {
   CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
   getCampaignCapabilityRegistry,
 } from "../../campaign-capabilities/campaign-capability.registry.js";
-import type {
 import { mapPrimaryGoalToGoogleObjective, mapPrimaryGoalToMetaObjective } from "./business-objective.mapping.js";
+import type {
   CampaignCapabilityDefinition,
   CampaignProvider,
   CapabilityOption,

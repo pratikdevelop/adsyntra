@@ -798,7 +798,7 @@ async function loadSegmentSources(
   } catch (error) {
     const message = "Meta Ads segment reports unavailable: " + (error instanceof Error ? error.message : "account authorization failed.");
     for (const category of ["placement", "audience", "device", "keyword"] as CampaignInsightSegmentCategory[]) {
-      sources[category].push({ dimension: category, endpoint: "Meta Marketing API Insights", status: category === "keyword" ? "unsupported" : "error", rows: [], limitation: message });
+      sources[category].push({ dimension: category, endpoint: "Meta Marketing API Insights", status: category === "keyword" ? "unsupported" : "unavailable", rows: [], limitation: message });
     }
     return sources;
   }

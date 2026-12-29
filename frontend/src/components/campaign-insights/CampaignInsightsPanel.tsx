@@ -2269,9 +2269,20 @@ export default function CampaignInsightsPanel({
           <Stack spacing={1.5}>
             {selectedProviderRecommendation && (
               <>
-                <Alert severity="warning">
-                  This action asks Google Ads to apply its own provider-native recommendation. It may change campaign bidding, keyword matching, ads or assets depending on the recommendation type.
-                </Alert>
+                {selectedProviderRecommendation.type === "RAISE_BUDGET_PERFORMANCE_TOO_LOW"
+                  || selectedProviderRecommendation.type === "MAXIMIZE_CLICKS_OPT_IN"
+                  || selectedProviderRecommendation.type === "MAXIMIZE_CONVERSIONS_OPT_IN"
+                  || selectedProviderRecommendation.type === "MAXIMIZE_CONVERSION_VALUE_OPT_IN"
+                  || (selectedProviderRecommendation.type === "USE_BROAD_MATCH_KEYWORD"
+                    && selectedProviderRecommendation.details.some((detail) => /budget/i.test(detail))) ? (
+                  <Alert severity="warning">
+                    This recommendation may change the campaign's budget and increase or otherwise change spend. Review the current and recommended budget amounts below before confirming.
+                  </Alert>
+                ) : (
+                  <Alert severity="warning">
+                    This action asks Google Ads to apply its own provider-native recommendation. It may change campaign bidding, keyword matching, ads or assets depending on the recommendation type.
+                  </Alert>
+                )}
                 <Box>
                   <Typography variant="caption" color="text.secondary">Recommendation</Typography>
                   <Typography fontWeight={800}>{selectedProviderRecommendation.title}</Typography>

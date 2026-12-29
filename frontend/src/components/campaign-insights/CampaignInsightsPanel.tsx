@@ -1641,7 +1641,7 @@ export default function CampaignInsightsPanel({
             )}
           </>
         )}
-        {!narrative && topActions.length > 0 && (
+        {isDemoMode && !narrative && topActions.length > 0 && (
           <Box sx={{ mt: 1.5, border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
             <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
               <Typography variant="subtitle2" fontWeight={800}>Sample next steps</Typography>

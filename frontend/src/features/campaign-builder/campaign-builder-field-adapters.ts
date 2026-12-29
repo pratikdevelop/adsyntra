@@ -1,3 +1,4 @@
+import { isSharedBusinessObjective, mapSharedBusinessObjective } from "./objective-mapping";
 import type {
   CampaignBuilderPatchFieldPath,
   CampaignPatchValue,
@@ -6,6 +7,7 @@ import type {
 export type CampaignBuilderFieldProvider = "googleAds" | "metaAds";
 
 export interface CampaignBuilderFieldSnapshot {
+  objective: string;
   campaignName: string;
   websiteUrl: string;
   description: string;
@@ -24,6 +26,8 @@ export type CampaignBuilderFieldRead =
   | { supported: false };
 
 export type CampaignBuilderFieldUpdate = Partial<{
+  objective: string;
+  googleMarketingObjective: string;
   campaignName: string;
   websiteUrl: string;
   description: string;
@@ -58,6 +62,9 @@ export function readCampaignBuilderField(
   campaignType: string,
   snapshot: CampaignBuilderFieldSnapshot,
 ): CampaignBuilderFieldRead {
+  if (fieldPath === "campaign.objective") {
+    return { supported: true, value: isSharedBusinessObjective(snapshot.objective) ? snapshot.objective : null };
+  }
   if (fieldPath === "campaign.name") {
     return { supported: true, value: emptyToNull(snapshot.campaignName) };
   }
@@ -113,6 +120,16 @@ export function applyCampaignBuilderField(
   value: CampaignPatchValue,
   snapshot: CampaignBuilderFieldSnapshot,
 ): CampaignBuilderFieldApply {
+  if (fieldPath === "campaign.objective") {
+    if (!isSharedBusinessObjective(value)) return { supported: false };
+    return {
+      supported: true,
+      updates: {
+        objective: value,
+        googleMarketingObjective: mapSharedBusinessObjective("googleAds", value),
+      },
+    };
+  }
   if (fieldPath === "campaign.name") {
     return typeof value === "string" || value === null
       ? { supported: true, updates: { campaignName: value ?? "" } }

@@ -1979,6 +1979,10 @@ async function fetchGoogleLookupOptions(
           return null;
         }
         for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+          if (key.toLowerCase() === "retryafterseconds") {
+            const seconds = Number(nested);
+            if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+          }
           if (key.toLowerCase() === "retrydelay" && typeof nested === "string") {
             const match = nested.match(/^(\d+(?:\.\d+)?)s$/i);
             if (match) return Math.ceil(Number(match[1]));

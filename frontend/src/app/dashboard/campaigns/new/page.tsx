@@ -9344,33 +9344,40 @@ function CampaignBuilder({
     ) {
       return failField("googleDateRange", "Google campaign end date must be later than its start date.");
     }
+    const hasInvalidGoogleLocationTargets =
+      googleLocationTargets.length + googleProximityTargets.length > 1000 ||
+      googleProximityTargets.some((target) =>
+        !target.address.cityName.trim() ||
+        !/^[A-Z]{2}$/.test(target.address.countryCode) ||
+        (!target.address.streetAddress?.trim() && !target.address.postalCode?.trim()) ||
+        !Number.isFinite(target.radius) ||
+        target.radius <= 0 ||
+        (target.radiusUnits === "KILOMETERS"
+          ? target.radius < 1
+          : target.radius < 1 / 1.609344)
+      ) ||
+      geoResources.some((v) => !/^geoTargetConstants\/\d+$/.test(v)) ||
+      excludedGeoResources.some((v) => !/^geoTargetConstants\/\d+$/.test(v)) ||
+      geoResources.some((resourceName) => excludedGeoResources.includes(resourceName));
+    const hasInvalidGoogleLanguageTargets =
+      languageResources.some((v) => !/^languageConstants\/\d+$/.test(v)) ||
+      languageResources.length !== googleLanguageResources.length ||
+      new Set(languageResources).size !== languageResources.length ||
+      languageResources.some((resourceName) =>
+        !googleLanguageOptions.some(
+          (option) =>
+            getGoogleLookupResourceName(option, "languageConstants") === resourceName,
+        ),
+      );
+
     if (
       selectedPlatforms.includes("googleAds") &&
-      (googleLocationTargets.length + googleProximityTargets.length > 1000 ||
-        googleProximityTargets.some((target) =>
-          !target.address.cityName.trim() ||
-          !/^[A-Z]{2}$/.test(target.address.countryCode) ||
-          (!target.address.streetAddress?.trim() && !target.address.postalCode?.trim()) ||
-          !Number.isFinite(target.radius) ||
-          target.radius <= 0 ||
-          (target.radiusUnits === "KILOMETERS"
-            ? target.radius < 1
-            : target.radius < 1 / 1.609344)
-        ) ||
-        geoResources.some((v) => !/^geoTargetConstants\/\d+$/.test(v)) ||
-        excludedGeoResources.some((v) => !/^geoTargetConstants\/\d+$/.test(v)) ||
-        geoResources.some((resourceName) => excludedGeoResources.includes(resourceName)) ||
-        languageResources.some((v) => !/^languageConstants\/\d+$/.test(v)) ||
-        languageResources.length !== googleLanguageResources.length ||
-        new Set(languageResources).size !== languageResources.length ||
-        languageResources.some((resourceName) =>
-          !googleLanguageOptions.some(
-            (option) =>
-              getGoogleLookupResourceName(option, "languageConstants") === resourceName,
-          ),
-        ))
+      (hasInvalidGoogleLocationTargets || hasInvalidGoogleLanguageTargets)
     ) {
-      return failField(["googleLocationTargets", "googleLanguageTargets"], "One or more Google location or language selections are invalid or no longer belong to the selected Google Ads account. Reload the lookup results and select the resources again.");
+      return failField([
+        ...(hasInvalidGoogleLocationTargets ? ["googleLocationTargets" as const] : []),
+        ...(hasInvalidGoogleLanguageTargets ? ["googleLanguageTargets" as const] : []),
+      ], "One or more Google location or language selections are invalid or no longer belong to the selected Google Ads account. Reload the lookup results and select the resources again.");
     }
     const adGroupUserLists = googleAdGroupUserLists
       .split(/[\n,]+/)
@@ -9446,7 +9453,10 @@ function CampaignBuilder({
         return failField("googleHotelAdGroupName", "Enter a Hotel Ad Group name.");
       }
       if (!googleHotelTargetCountry.trim() || !googleHotelLanguage.trim()) {
-        return failField(["googleHotelTargetCountry", "googleHotelLanguage"], "Choose a target country and language for the Hotel campaign.");
+        return failField([
+          ...(!googleHotelTargetCountry.trim() ? ["googleHotelTargetCountry" as const] : []),
+          ...(!googleHotelLanguage.trim() ? ["googleHotelLanguage" as const] : []),
+        ], "Choose a target country and language for the Hotel campaign.");
       }
       if (
         googleHotelListingMode === "SELECTED_HOTELS" &&
@@ -9521,13 +9531,13 @@ function CampaignBuilder({
       effectiveGoogleBiddingMode === "AUTOMATED"
     ) {
       const share = Number(googleImpressionSharePercent);
-      if (
-        !Number.isFinite(share) ||
-        share < 1 ||
-        share > 100 ||
-        !isPositiveAmount(googleImpressionShareMaxCpc)
-      ) {
-        return failField(["googleImpressionSharePercent", "googleImpressionShareMaxCpc"], "For Target Impression Share, enter a target between 1 and 100 and a positive maximum CPC bid ceiling.");
+      const hasInvalidImpressionShareTarget = !Number.isFinite(share) || share < 1 || share > 100;
+      const hasInvalidImpressionShareMaxCpc = !isPositiveAmount(googleImpressionShareMaxCpc);
+      if (hasInvalidImpressionShareTarget || hasInvalidImpressionShareMaxCpc) {
+        return failField([
+          ...(hasInvalidImpressionShareTarget ? ["googleImpressionSharePercent" as const] : []),
+          ...(hasInvalidImpressionShareMaxCpc ? ["googleImpressionShareMaxCpc" as const] : []),
+        ], "For Target Impression Share, enter a target between 1 and 100 and a positive maximum CPC bid ceiling.");
       }
     }
     if (
@@ -9643,7 +9653,10 @@ function CampaignBuilder({
         !metaHasRestrictedAudienceSpecialCategory &&
         (!Number.isFinite(minAge) || !Number.isFinite(maxAge) || minAge > maxAge)
       ) {
-        return failField(["metaAgeMin", "metaAgeMax"], "Enter a valid Meta age range, with minimum age no greater than maximum age.");
+        return failField([
+          ...(!Number.isFinite(minAge) || minAge > maxAge ? ["metaAgeMin" as const] : []),
+          ...(!Number.isFinite(maxAge) || minAge > maxAge ? ["metaAgeMax" as const] : []),
+        ], "Enter a valid Meta age range, with minimum age no greater than maximum age.");
       }
 
       const locationError = getMetaLocationTargetingError(
@@ -9668,11 +9681,13 @@ function CampaignBuilder({
       if (locationError) {
         return failField(locationError.startsWith("Excluded locations:") ? "metaExcludedLocations" : "metaIncludedLocations", locationError);
       }
-      if (
-        (cityKeys.length > 0 && (!Number.isFinite(Number(metaCityRadius)) || Number(metaCityRadius) <= 0)) ||
-        (excludedCityKeys.length > 0 && (!Number.isFinite(Number(metaExcludedCityRadius)) || Number(metaExcludedCityRadius) <= 0))
-      ) {
-        return failField(["metaCityRadius", "metaExcludedCityRadius"], "Included and excluded city radius values must be greater than zero.");
+      const hasInvalidIncludedCityRadius = cityKeys.length > 0 && (!Number.isFinite(Number(metaCityRadius)) || Number(metaCityRadius) <= 0);
+      const hasInvalidExcludedCityRadius = excludedCityKeys.length > 0 && (!Number.isFinite(Number(metaExcludedCityRadius)) || Number(metaExcludedCityRadius) <= 0);
+      if (hasInvalidIncludedCityRadius || hasInvalidExcludedCityRadius) {
+        return failField([
+          ...(hasInvalidIncludedCityRadius ? ["metaCityRadius" as const] : []),
+          ...(hasInvalidExcludedCityRadius ? ["metaExcludedCityRadius" as const] : []),
+        ], "Included and excluded city radius values must be greater than zero.");
       }
       // Account currency belongs to Platform Settings (Step 2).
       // Meta Pixel / conversion validation is handled in Ad Set setup (Step 3).
@@ -9724,7 +9739,10 @@ function CampaignBuilder({
         effectiveMetaOptimizationGoal !== "VALUE" ||
         !isPositiveAmount(metaMinimumRoas)
       ) {
-        return failField(["metaMinimumRoas", "metaOptimizationGoal"], "Meta Minimum ROAS requires the VALUE optimization goal and a positive ROAS floor.");
+        return failField([
+          ...(effectiveMetaOptimizationGoal !== "VALUE" ? ["metaOptimizationGoal" as const] : []),
+          ...(!isPositiveAmount(metaMinimumRoas) ? ["metaMinimumRoas" as const] : []),
+        ], "Meta Minimum ROAS requires the VALUE optimization goal and a positive ROAS floor.");
       }
     }
     clearFieldErrors(["googleDailyBudget","googleCampaignTotalBudget","googleDateRange","googleBiddingMode","googlePortfolioStrategyResourceName","googleEuPoliticalStatus","googleCustomConversionGoalResourceName","googleLocationTargets","googleLanguageTargets","googleAdGroupUserLists","googleAudienceSignals","googleCampaignType","googleMerchantCenterId","googleDemandGenChannels","googleHotelCenterId","googleHotelBidCeiling","googleHotelAdGroupName","googleHotelTargetCountry","googleHotelLanguage","googleHotelPropertyIds","googleAppIdentity","googleAppStore","googleAppEngagementAudienceResource","googleAppSelectiveConversionActions","googleAppTargetCost","googleAppTargetRoas","googlePerformanceGoal","googleImpressionSharePercent","googleImpressionShareMaxCpc","googleTargetCpa","googleTargetRoas","metaDailyBudget","metaLifetimeBudget","metaSchedule","metaBuyingType","metaPlacementPositions","metaOptimizationGoal","metaBillingEvent","metaAgeMin","metaAgeMax","metaIncludedLocations","metaExcludedLocations","metaCityRadius","metaExcludedCityRadius","metaBidStrategy","metaBidAmount","metaMinimumRoas"]); setError("");
@@ -9815,7 +9833,10 @@ function CampaignBuilder({
         !hasValidMetaCustomConversion &&
         (!isRealMetaId(metaPixel) || !metaConversionEventValue)
       ) {
-        return failField(["metaPixelId", "metaConversionEvent", "metaCustomConversionId"], "Website conversion optimization requires either a valid Pixel with a standard conversion event or an available Custom Conversion.");
+        return failField([
+          ...(!isRealMetaId(metaPixel) ? ["metaPixelId" as const] : []),
+          ...(!metaConversionEventValue ? ["metaConversionEvent" as const] : []),
+        ], "Website conversion optimization requires either a valid Pixel with a standard conversion event or an available Custom Conversion.");
       }
     }
 
@@ -10150,7 +10171,10 @@ function CampaignBuilder({
           .map((item) => item.trim())
           .filter(Boolean);
         if (headlines.length < 2 || !descriptions.length) {
-          return failField(["googleAppHeadlines", "googleAppDescriptions"], "App campaigns need at least two text headlines and one description for the selected App Ad draft.");
+          return failField([
+            ...(headlines.length < 2 ? ["googleAppHeadlines" as const] : []),
+            ...(!descriptions.length ? ["googleAppDescriptions" as const] : []),
+          ], "App campaigns need at least two text headlines and one description for the selected App Ad draft.");
         }
       }
     }
@@ -10205,7 +10229,10 @@ function CampaignBuilder({
         const selectedCatalog = metaCatalogOptions.find((catalog) => catalog.id === metaCatalogId);
         const selectedProductSet = metaProductSetOptions.find((productSet) => productSet.id === metaProductSetId);
         if (objective !== "SALES" || metaDestinationType !== "WEBSITE") {
-          return failField(["objective", "metaDestinationType"], "Meta Catalog Dynamic Product Ads require the Sales objective and Website destination.");
+          return failField([
+            ...(objective !== "SALES" ? ["objective" as const] : []),
+            ...(metaDestinationType !== "WEBSITE" ? ["metaDestinationType" as const] : []),
+          ], "Meta Catalog Dynamic Product Ads require the Sales objective and Website destination.");
         }
         if (!selectedCatalog || selectedCatalog.isCatalogSegment === true || selectedCatalog.isLocalCatalog === true || !/^\d+$/.test(selectedCatalog.id)) {
           return failField("metaCatalogId", "Select an accessible Meta Product Catalog that is not a catalog segment.");
@@ -10220,14 +10247,20 @@ function CampaignBuilder({
           return failField("metaProductSetId", "The selected Meta Product Set is empty. Choose a Product Set containing products.");
         }
         if (effectiveMetaOptimizationGoal !== "LINK_CLICKS" || effectiveMetaBillingEvent !== "LINK_CLICKS") {
-          return failField(["metaOptimizationGoal", "metaBillingEvent"], "Meta Catalog Dynamic Product Ads require Link Clicks optimization and Link Clicks billing.");
+          return failField([
+            ...(effectiveMetaOptimizationGoal !== "LINK_CLICKS" ? ["metaOptimizationGoal" as const] : []),
+            ...(effectiveMetaBillingEvent !== "LINK_CLICKS" ? ["metaBillingEvent" as const] : []),
+          ], "Meta Catalog Dynamic Product Ads require Link Clicks optimization and Link Clicks billing.");
         }
         if (metaPlacementMode !== "AUTOMATIC") {
           return failField("metaPlacementMode", "The initial Meta Catalog Dynamic Product Ad workflow requires Automatic placements.");
         }
       }
       if (!metaUseExistingPagePost && (!metaPrimaryText.trim() || !metaAdHeadline.trim())) {
-        return failField(["metaPrimaryText", "metaAdHeadline"], "Enter the Meta ad primary text and headline.");
+        return failField([
+          ...(!metaPrimaryText.trim() ? ["metaPrimaryText" as const] : []),
+          ...(!metaAdHeadline.trim() ? ["metaAdHeadline" as const] : []),
+        ], "Enter the Meta ad primary text and headline.");
       }
       if (metaUseExistingPagePost) {
         const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);

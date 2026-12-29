@@ -384,7 +384,15 @@ function baseFields(
     }),
     field("adSyntra.businessObjective", "Business objective", "CAMPAIGN", "AI_PROPOSABLE", blueprint.strategy.primaryGoal === "UNKNOWN" ? null : blueprint.strategy.primaryGoal, {
       required: true,
-      note: "AdSyntra planning intent only. Provider-native objectives and goals are resolved separately.",
+      evidenceIds: blueprint.strategy.primaryGoalEvidenceIds,
+      note: [
+        "AdSyntra shared business outcome; not a provider API field by itself.",
+        blueprint.strategy.primaryGoalRationale,
+        blueprint.strategy.primaryGoalEvidenceIds.length
+          ? "AI recommendation grounded in the cited Business Profile / website evidence; advertiser confirmation is required."
+          : "Preserved advertiser-selected objective; review and confirm before provider setup.",
+      ].filter(Boolean).join(" "),
+      requiresConfirmation: true,
     }),
     field("campaign.status", "Initial campaign status", "CAMPAIGN", "SYSTEM_DERIVED", "PAUSED", {
       required: true,
@@ -486,6 +494,12 @@ function googleFields(
 ): ProviderDraftField[] {
   const campaignType = capability.builderCampaignType ?? "";
   const fields: ProviderDraftField[] = [
+    field("adSyntra.providerObjective", "Google Ads business objective mapping", "CAMPAIGN", "AI_PROPOSABLE", capability.selectedObjective, {
+      evidenceIds: blueprint.strategy.primaryGoalEvidenceIds,
+      constraints: { acceptedValues: capability.allowedObjectives.map((item) => item.value) },
+      note: "AdSyntra maps the shared business outcome to this Google campaign-type-specific registry value. Google Ads does not expose one universal Campaign objective field; the selected campaign type and optimization intent carry the provider configuration. " + blueprint.strategy.primaryGoalRationale,
+      requiresConfirmation: true,
+    }),
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
     field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
@@ -925,7 +939,10 @@ function metaFields(
   return [
     field("campaign.objective", "Meta campaign objective", "CAMPAIGN", "AI_PROPOSABLE", resolution.selectedObjective, {
       required: true,
+      evidenceIds: blueprint.strategy.primaryGoalEvidenceIds,
       constraints: { acceptedValues: resolution.allowedObjectives.map((item) => item.value) },
+      note: "Mapped from AdSyntra business objective " + blueprint.strategy.primaryGoal + ". " + blueprint.strategy.primaryGoalRationale + " Confirm the Meta optimization goal and destination separately.",
+      requiresConfirmation: true,
     }),
     field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Audience set", 255), {
       source: "AI_BLUEPRINT",

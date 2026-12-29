@@ -8349,52 +8349,64 @@ function CampaignBuilder({
 
     const selectedGoogleAccount = String(connections.googleAds.selectedAccountId ?? "").trim();
     const selectedMetaAccount = String(connections.metaAds.selectedAccountId ?? "").trim();
-    const selectedProviderKey = selectedPlatforms.join(",");
     const markOnce = (key: string) => {
       if (autoMatchedAiBlueprintResourcesRef.current.has(key)) return false;
       autoMatchedAiBlueprintResourcesRef.current.add(key);
       return true;
     };
 
-    if (
-      selectedGoogleAccount &&
-      selectedPlatforms.includes("googleAds") &&
-      googleAiLocationSuggestionValues.length
-    ) {
-      const key = [
-        "google-locations", selectedGoogleAccount, googleCampaignType,
-        googleAiLocationSuggestionValues.join("|"),
-      ].join(":");
-      if (markOnce(key)) void findAiSuggestedGoogleLocations();
-    }
-
-    if (selectedGoogleAccount && selectedPlatforms.includes("googleAds") && googleAiAudienceSuggestionValues.length) {
-      const key = [
-        "google-audiences", selectedGoogleAccount, googleCampaignType,
-        googleAiAudienceSuggestionValues.join("|"),
-      ].join(":");
-      if (markOnce(key)) {
-        void findAiSuggestedGoogleAudiences().catch((lookupError) => {
-          setGoogleAiAudienceError(
-            lookupError instanceof Error ? lookupError.message : "Unable to match Google AI audience suggestions.",
-          );
-        });
+    const googleTasks: Array<() => Promise<void>> = [];
+    if (selectedGoogleAccount && selectedPlatforms.includes("googleAds")) {
+      if (googleAiLocationSuggestionValues.length) {
+        const key = [
+          "google-locations", selectedGoogleAccount, googleCampaignType,
+          googleAiLocationSuggestionValues.join("|"),
+        ].join(":");
+        if (markOnce(key)) googleTasks.push(() => findAiSuggestedGoogleLocations());
+      }
+      if (googleAiAudienceSuggestionValues.length) {
+        const key = [
+          "google-audiences", selectedGoogleAccount, googleCampaignType,
+          googleAiAudienceSuggestionValues.join("|"),
+        ].join(":");
+        if (markOnce(key)) {
+          googleTasks.push(async () => {
+            try {
+              await findAiSuggestedGoogleAudiences();
+            } catch (lookupError) {
+              setGoogleAiAudienceError(
+                lookupError instanceof Error ? lookupError.message : "Unable to match Google AI audience suggestions.",
+              );
+            }
+          });
+        }
       }
     }
+    if (googleTasks.length) {
+      void (async () => {
+        for (const task of googleTasks) await task();
+      })();
+    }
 
+    const metaTasks: Array<() => Promise<void>> = [];
     if (selectedMetaAccount && selectedPlatforms.includes("metaAds")) {
       if (prefill.metaLocationSuggestions.trim()) {
         const key = ["meta-included-locations", selectedMetaAccount, prefill.metaLocationSuggestions].join(":");
-        if (markOnce(key)) void findAiSuggestedMetaLocations("INCLUDE");
+        if (markOnce(key)) metaTasks.push(() => findAiSuggestedMetaLocations("INCLUDE"));
       }
       if (prefill.metaExcludedLocationSuggestions.trim()) {
         const key = ["meta-excluded-locations", selectedMetaAccount, prefill.metaExcludedLocationSuggestions].join(":");
-        if (markOnce(key)) void findAiSuggestedMetaLocations("EXCLUDE");
+        if (markOnce(key)) metaTasks.push(() => findAiSuggestedMetaLocations("EXCLUDE"));
       }
       if (metaAiAudienceSuggestionValues.length && !metaHasRestrictedAudienceSpecialCategory) {
         const key = ["meta-audiences", selectedMetaAccount, metaAiAudienceSuggestionValues.join("|")].join(":");
-        if (markOnce(key)) void findAiSuggestedMetaAudiences();
+        if (markOnce(key)) metaTasks.push(() => findAiSuggestedMetaAudiences());
       }
+    }
+    if (metaTasks.length) {
+      void (async () => {
+        for (const task of metaTasks) await task();
+      })();
     }
   }, [
     isOnboardingAiDraft,

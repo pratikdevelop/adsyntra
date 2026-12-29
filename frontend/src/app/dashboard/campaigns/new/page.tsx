@@ -19714,6 +19714,7 @@ function CampaignBuilder({
                   )}
                   {googleCampaignType === "DEMAND_GEN" && (
                     <div className="sm:col-span-2">
+                      {renderGoogleAiAudienceSuggestionPanel()}
                       <label className={labelClass}>
                         Demand Gen Audience Resource Names (optional; one per
                         line)

@@ -24,6 +24,7 @@ import { ClickAwayListener, Collapse } from "@mui/material";
 import { InputAdornment } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import CloseIcon from "@mui/icons-material/Close";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import {
   googlePerformanceGoalsByType,
   googleAppGoalOptionsBySubtype,
@@ -8001,13 +8002,13 @@ function CampaignBuilder({
     });
     if (!matches.length) {
       setMetaAiLocationError("Select at least one location returned by the selected Meta account.");
-      return;
+      return false;
     }
     const fieldPath: CampaignBuilderPatchFieldPath = "campaign.locations";
     const context = buildCapabilityCopyPatchContext(provider, "CAMPAIGN", accountId, fieldPath);
     if (!context) {
       setMetaAiLocationError("The selected Meta account or campaign capability could not be verified.");
-      return;
+      return false;
     }
     const rawLocationInputs = [
       metaCountries, metaRegionKeys, metaCityKeys, metaZipKeys,
@@ -8016,7 +8017,7 @@ function CampaignBuilder({
     const currentValue = context.currentValues[fieldPath];
     if (currentValue === null && rawLocationInputs.some((value) => value.trim())) {
       setMetaAiLocationError("Your current Meta location fields contain values that could not be safely normalized. Review or correct them manually before applying AI location suggestions.");
-      return;
+      return false;
     }
     const current = currentValue && typeof currentValue === "object" && !Array.isArray(currentValue)
       && "included" in currentValue && "excluded" in currentValue
@@ -8025,7 +8026,7 @@ function CampaignBuilder({
     const afterValue = mergeMetaCampaignLocationMatches(current, matches, targetMode);
     if (!afterValue) {
       setMetaAiLocationError("The selected Meta location results could not be converted into a safe targeting patch.");
-      return;
+      return false;
     }
     const proposal: CampaignBuilderPatchProposal = {
       patchId: window.crypto?.randomUUID?.() ?? `meta-ai-location-patch:${Date.now().toString(36)}`,
@@ -8067,6 +8068,13 @@ function CampaignBuilder({
         setMetaAiLocationError((current) => current || "Meta location changes were not applied. Review the account, campaign capability and any targeting conflicts, then try again.");
       }
       return applied;
+    } catch (applyError) {
+      setMetaAiLocationError(
+        applyError instanceof Error
+          ? applyError.message
+          : "Unable to apply the selected Meta locations.",
+      );
+      return false;
     } finally {
       setMetaAiLocationApplying(false);
     }

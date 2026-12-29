@@ -3103,6 +3103,7 @@ function CampaignBuilder({
   };
   const availableDraftPlatforms = selection.available.filter(canUseAiDraftProvider);
   const selectedPlatforms: ProviderName[] = selection.selected.filter(canUseAiDraftProvider);
+  const isGoogleAdsSelected = selectedPlatforms.includes("googleAds");
 
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [campaignCapabilityRegistry, setCampaignCapabilityRegistry] =
@@ -4917,7 +4918,7 @@ function CampaignBuilder({
     if (
       !isSignedIn ||
       !connections.googleAds.connected ||
-      !selectedPlatforms.includes("googleAds") ||
+      !isGoogleAdsSelected ||
       !selectedAccountId ||
       googleCampaignType !== "HOTEL"
     ) {
@@ -5005,7 +5006,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
-    selectedPlatforms,
+    isGoogleAdsSelected,
     googleCampaignType,
   ]);
 
@@ -5039,7 +5040,7 @@ function CampaignBuilder({
     if (
       !isSignedIn ||
       !connections.googleAds.connected ||
-      !selectedPlatforms.includes("googleAds") ||
+      !isGoogleAdsSelected ||
       !selectedAccountId ||
       !needsMerchantCenter
     ) {
@@ -5135,7 +5136,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
-    selectedPlatforms,
+    isGoogleAdsSelected,
   ]);
 
 
@@ -5144,7 +5145,7 @@ function CampaignBuilder({
       !isLoaded ||
       !isSignedIn ||
       !connections.googleAds.connected ||
-      !selectedPlatforms.includes("googleAds") ||
+      !isGoogleAdsSelected ||
       !connections.googleAds.selectedAccountId ||
       googleCampaignType !== "SHOPPING"
     ) {
@@ -5198,7 +5199,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
-    selectedPlatforms,
+    isGoogleAdsSelected,
     googleCampaignType,
     googleMerchantCenterId,
   ]);
@@ -5213,7 +5214,7 @@ function CampaignBuilder({
     if (
       !isLoaded ||
       !isSignedIn ||
-      !selectedPlatforms.includes("googleAds") ||
+      !isGoogleAdsSelected ||
       !connections.googleAds.selectedAccountId ||
       !googleMerchantCenterId ||
       !needsMerchantCenter
@@ -5381,7 +5382,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     connections.googleAds.selectedAccountId,
-    selectedPlatforms,
+    isGoogleAdsSelected,
     googleMerchantCenterId,
   ]);
 
@@ -5397,7 +5398,7 @@ function CampaignBuilder({
     if (
       !isLoaded ||
       !isSignedIn ||
-      !selectedPlatforms.includes("googleAds") ||
+      !isGoogleAdsSelected ||
       !connections.googleAds.selectedAccountId ||
       !needsMerchantProducts ||
       !googleMerchantCenterId ||
@@ -5470,7 +5471,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     connections.googleAds.selectedAccountId,
-    selectedPlatforms,
+    isGoogleAdsSelected,
     googleCampaignType,
     googleDemandGenFormat,
     googleMerchantCenterId,
@@ -6714,7 +6715,7 @@ function CampaignBuilder({
       !isLoaded ||
       !isSignedIn ||
       !connections.googleAds.connected ||
-      !selectedPlatforms.includes("googleAds") ||
+      !isGoogleAdsSelected ||
       !/^\d+$/.test(accountId) ||
       googleLookupAccountRef.current !== accountId
     ) return [];
@@ -6876,7 +6877,7 @@ function CampaignBuilder({
       isLoaded &&
       isSignedIn &&
       connections.googleAds.connected &&
-      selectedPlatforms.includes("googleAds") &&
+      isGoogleAdsSelected &&
       selectedAccountId,
     );
 
@@ -7014,7 +7015,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
-    selectedPlatforms,
+    isGoogleAdsSelected,
     prefill.googleLanguageResourceNames,
   ]);
 

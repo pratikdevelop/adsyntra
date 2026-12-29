@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -709,6 +710,8 @@ function Page() {
             be connected after this standalone workspace is complete.
           </p>
         </header>
+
+        <AiProcessingDisclosure compact />
 
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
           <strong>Standalone mode:</strong> Generated media is currently a temporary preview.

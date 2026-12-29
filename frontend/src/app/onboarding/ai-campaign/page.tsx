@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -52,9 +53,12 @@ interface Blueprint {
   research: {
     status: "COMPLETE" | "PARTIAL" | "UNAVAILABLE";
     limitations?: string[];
+    sources?: Array<{ id: string; kind: string; title: string | null }>;
   };
   strategy: {
     primaryGoal: string;
+    primaryGoalRationale?: string;
+    primaryGoalEvidenceIds?: string[];
     funnelStage?: string;
     summary: string;
     recommendedChannels?: Array<{ provider: string; priority: number; rationale: string }>;
@@ -72,9 +76,25 @@ interface Blueprint {
     tone?: string;
     angles?: string[];
     headlines?: string[];
+    longHeadlines?: string[];
     primaryTexts?: string[];
     descriptions?: string[];
     callToActionSuggestions?: string[];
+  };
+  planningForecast?: {
+    periodDays: number;
+    monthlyBudgetAmount: number | null;
+    currencyCode: string | null;
+    providerEstimates: Record<"googleAds" | "metaAds", {
+      status: string;
+      budgetSharePercent: number;
+      impressions: { minimum: number | null; maximum: number | null };
+      reach: { minimum: number | null; maximum: number | null };
+      frequency: { minimum: number | null; maximum: number | null };
+      confidence: number;
+      assumptions: string[];
+      limitations: string[];
+    }>;
   };
   campaignDefaults: {
     campaignName: string;
@@ -106,7 +126,7 @@ interface ProviderDraftFieldView {
   required: boolean;
   blocking: boolean;
   editable: boolean;
-  source?: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "NONE";
+  source?: "AI_BLUEPRINT" | "BUSINESS_PROFILE" | "USER_INPUT" | "PROVIDER_REGISTRY" | "ACCOUNT_LOOKUP" | "SYSTEM_DEFAULT" | "NONE";
   evidenceIds?: string[];
   options?: Array<{ value: string; label: string }>;
   constraints?: { minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; minValue?: number; maxValue?: number; acceptedValues?: string[]; note?: string };
@@ -187,6 +207,34 @@ function labelProvider(provider: string): string {
 }
 function statusLabel(status?: string): string {
   return (status ?? "UNKNOWN").replaceAll("_", " ").toLowerCase().replace(/^./, (value) => value.toUpperCase());
+}
+function formatEstimateRange(range: { minimum: number | null; maximum: number | null }, suffix = ""): string {
+  if (range.minimum === null || range.maximum === null) return "Not estimated";
+  const formatter = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
+  return formatter.format(range.minimum) + suffix + " – " + formatter.format(range.maximum) + suffix;
+}
+
+function formatPlanningBudget(amount: number | null, currency: string | null): string {
+  if (amount === null) return "Not supplied";
+  if (!currency || !/^[A-Z]{3}$/.test(currency)) {
+    return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount);
+  }
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+  } catch {
+    return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount) + " " + currency;
+  }
+}
+function providerFieldSourceLabel(source?: ProviderDraftFieldView["source"]): string {
+  switch (source) {
+    case "AI_BLUEPRINT": return "AI recommendation";
+    case "BUSINESS_PROFILE": return "Business Profile";
+    case "USER_INPUT": return "Your input";
+    case "PROVIDER_REGISTRY": return "Provider rules";
+    case "ACCOUNT_LOOKUP": return "Connected account data";
+    case "SYSTEM_DEFAULT": return "AdSyntra default";
+    default: return "Needs input";
+  }
 }
 function providerFieldValueLabel(field: ProviderDraftFieldView, accountCurrency?: string): string {
   if (field.value === null) {
@@ -851,6 +899,10 @@ export default function OnboardingAiCampaignPage() {
           </p>
         </header>
 
+        <div className="mb-6">
+          <AiProcessingDisclosure compact />
+        </div>
+
         {pageError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{pageError}</div>}
 
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
@@ -883,6 +935,38 @@ export default function OnboardingAiCampaignPage() {
                 <div className="rounded-xl border border-slate-200 p-4">
                   <h3 className="text-sm font-bold text-slate-900">Campaign strategy</h3>
                   <p className="mt-2 text-sm leading-6 text-slate-700">{blueprint.strategy.summary}</p>
+                  <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
+                      {blueprint.strategy.primaryGoalEvidenceIds?.length
+                        ? "AI-recommended business objective"
+                        : blueprint.strategy.primaryGoal === "UNKNOWN"
+                          ? "Business objective needs your input"
+                          : "Advertiser-selected business objective"}
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-slate-900">{goal}</p>
+                    <p className="mt-2 text-xs leading-5 text-slate-700">
+                      {blueprint.strategy.primaryGoalRationale
+                        || "Review this business objective against your intended outcome before continuing."}
+                    </p>
+                    {blueprint.strategy.primaryGoalEvidenceIds?.length ? (
+                      <div className="mt-2">
+                        <p className="text-[10px] font-semibold text-slate-600">Evidence used</p>
+                        <ul className="mt-1 space-y-1">
+                          {blueprint.strategy.primaryGoalEvidenceIds.slice(0, 4).map((id) => {
+                            const source = blueprint.research.sources?.find((item) => item.id === id);
+                            return (
+                              <li key={id} className="text-[11px] leading-4 text-slate-600">
+                                {source?.title || source?.kind.replaceAll("_", " ") || id}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ) : null}
+                    <p className="mt-2 text-[10px] leading-4 text-slate-500">
+                      Suggestion only. AdSyntra does not publish or force this objective; you can review and change it in Campaign Builder.
+                    </p>
+                  </div>
                   {blueprint.strategy.funnelStage && <p className="mt-2 text-xs text-slate-500">Funnel stage: {statusLabel(blueprint.strategy.funnelStage)}</p>}
                   <p className="mt-1 text-xs text-slate-500">Research: {statusLabel(blueprint.research.status)} · Targeting: {statusLabel(blueprint.targeting.geoStatus)}</p>
                   {profile?.monthlyAdBudget !== undefined && (
@@ -892,7 +976,10 @@ export default function OnboardingAiCampaignPage() {
                   )}
                 </div>
                 <div className="rounded-xl border border-slate-200 p-4">
-                  <h3 className="text-sm font-bold text-slate-900">Business understanding</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">Business understanding</h3>
+                    <span className="text-[10px] font-semibold text-blue-700">AI interpretation of Business Profile and website evidence</span>
+                  </div>
                   <p className="mt-2 text-sm leading-6 text-slate-700">{blueprint.businessProfile.valueProposition || "Value proposition needs more business evidence."}</p>
                   {blueprint.businessProfile.offerings?.length ? (
                     <ul className="mt-3 space-y-2">
@@ -1020,10 +1107,13 @@ export default function OnboardingAiCampaignPage() {
                                     <div className="grid gap-2 border-t border-slate-100 p-3 md:grid-cols-2">
                                       {fields.map((field) => (
                                         <article key={field.path} className="min-w-0 rounded-lg border border-slate-100 bg-white p-3">
-                                          <h5 className="text-[11px] font-semibold leading-4 text-slate-800">
-                                            {field.label}
-                                          </h5>
-                                          <p className="mt-2 break-words text-xs leading-5 text-slate-900">{providerFieldValueLabel(field, currencyCode)}</p>
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <h5 className="text-[11px] font-semibold leading-4 text-slate-800">{field.label}</h5>
+                                            <span className={field.source === "AI_BLUEPRINT" ? "text-[9px] font-semibold text-blue-700" : "text-[9px] font-medium text-slate-400"}>
+                                              {providerFieldSourceLabel(field.source)}
+                                            </span>
+                                          </div>
+                                          <p className={field.source === "AI_BLUEPRINT" ? "mt-2 rounded-md bg-blue-50/70 px-2 py-1.5 text-xs leading-5 text-slate-900" : "mt-2 break-words text-xs leading-5 text-slate-900"}>{providerFieldValueLabel(field, currencyCode)}</p>
                                           {field.validationMessages?.map((message, index) => (
                                             <p key={index} className="mt-2 text-[10px] leading-4 text-rose-700">{message}</p>
                                           ))}
@@ -1083,12 +1173,76 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
+              {blueprint.planningForecast && (
+                <section className="rounded-xl border border-blue-100 bg-blue-50/40 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Reach &amp; frequency planning estimates</h3>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">
+                        AI-generated {blueprint.planningForecast.periodDays}-day scenario ranges. These are planning assumptions, not actual delivery metrics or provider forecasts.
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-semibold text-blue-700">AI estimate · Not account data</span>
+                  </div>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    {(["googleAds", "metaAds"] as const).map((provider) => {
+                      const estimate = blueprint.planningForecast?.providerEstimates?.[provider];
+                      if (!estimate) return null;
+                      return (
+                        <div key={provider} className="rounded-lg border border-slate-200 bg-white p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900">{labelProvider(provider)}</p>
+                            <span className="text-[10px] font-medium text-slate-500">{statusLabel(estimate.status)}</span>
+                          </div>
+                          {estimate.status === "DIRECTIONAL" ? (
+                            <>
+                              <div className="mt-3 grid grid-cols-3 gap-2">
+                                <div>
+                                  <p className="text-[10px] text-slate-500">Reach</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-900">{formatEstimateRange(estimate.reach)}</p>
+                                </div>
+                                <div>
+                                  <p className="text-[10px] text-slate-500">Frequency</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-900">{formatEstimateRange(estimate.frequency, "x")}</p>
+                                </div>
+                                <div>
+                                  <p className="text-[10px] text-slate-500">Impressions</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-900">{formatEstimateRange(estimate.impressions)}</p>
+                                </div>
+                              </div>
+                              <p className="mt-2 text-[10px] text-slate-500">
+                                Planning budget share: {estimate.budgetSharePercent.toFixed(1)}% · Confidence: {Math.round(estimate.confidence * 100)}%
+                              </p>
+                            </>
+                          ) : (
+                            <p className="mt-2 text-xs leading-5 text-slate-600">
+                              {estimate.limitations[0] || "A reach/frequency scenario is not available from the current inputs."}
+                            </p>
+                          )}
+                          {estimate.assumptions.length > 0 && (
+                            <p className="mt-2 text-[10px] leading-4 text-slate-500">Assumptions: {estimate.assumptions.join(" ")}</p>
+                          )}
+                          {estimate.limitations.length > 1 && (
+                            <p className="mt-2 text-[10px] leading-4 text-slate-500">{estimate.limitations.slice(1).join(" ")}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-[10px] leading-4 text-slate-500">
+                    Planning budget: {formatPlanningBudget(blueprint.planningForecast.monthlyBudgetAmount, blueprint.planningForecast.currencyCode)}
+                    {" "}· Only explicitly selected Business Profile target markets are used. Actual reach and frequency vary with auction conditions, inventory, targeting, creative, account eligibility and measurement.
+                  </p>
+                </section>
+              )}
+
               <div className="rounded-xl border border-slate-200 p-4">
                 <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
-                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
+                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">AI headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                  {(blueprint.messaging.longHeadlines ?? []).slice(0, 3).map((headline, index) => <div key={`long-${index}`} className="rounded-lg bg-blue-50/60 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI long headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
                 </div>
               </div>
 

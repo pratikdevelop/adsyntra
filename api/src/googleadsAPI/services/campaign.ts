@@ -320,7 +320,7 @@ export async function updateGoogleAdsCampaignConfiguration(
     userId: string,
     campaignId: string,
     customerId: string,
-    input: { name?: string; budgetAmount?: number; startDateTime?: string; endDateTime?: string; idempotencyKey?: string },
+    input: { name?: string; budgetAmount?: number; expectedCurrentBudgetAmount?: number; startDateTime?: string; endDateTime?: string; idempotencyKey?: string },
     validateOnly = true,
 ): Promise<{ validateOnly: boolean; googleResponse: unknown }> {
     if (!/^\d+$/.test(campaignId) || !/^\d+$/.test(customerId)) {
@@ -338,12 +338,12 @@ export async function updateGoogleAdsCampaignConfiguration(
 
     const lookupResponse = await requestProviderResponse(
         "googleAds",
-        `${baseUrl}/googleAds:search`,
+        baseUrl + "/googleAds:search",
         {
             method: "POST",
             headers,
             body: JSON.stringify({
-                query: `SELECT campaign.id, campaign.status, campaign.campaign_budget, campaign_budget.period, campaign_budget.explicitly_shared FROM campaign WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+                query: "SELECT campaign.id, campaign.status, campaign.campaign_budget FROM campaign WHERE campaign.id = " + campaignId + " AND campaign.status != 'REMOVED'",
             }),
             signal: AbortSignal.timeout(30_000),
         },
@@ -359,18 +359,71 @@ export async function updateGoogleAdsCampaignConfiguration(
     const campaignRow = lookupResults?.[0];
     if (!campaignRow) throw new Error("Google Ads campaign was not found in the selected account.");
     const campaign = campaignRow.campaign ?? {};
-    const budget = campaignRow.campaignBudget ?? {};
     const campaignBudgetResourceName = campaign.campaignBudget;
-    const expectedBudgetPattern = new RegExp(
-        `^${customerResourceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/campaignBudgets/\\d+$`,
-    );
+    const expectedBudgetPattern = new RegExp("^" + customerResourceName + "/campaignBudgets/\\d+$");
     if (typeof campaignBudgetResourceName !== "string" || !expectedBudgetPattern.test(campaignBudgetResourceName)) {
         throw new Error("The Google Ads campaign budget does not belong to its selected account.");
     }
-    if (input.budgetAmount !== undefined
-        && budget.explicitlyShared !== false
-        && String(budget.explicitlyShared).toLowerCase() !== "false") {
-        throw new Error("Shared Google Ads budgets cannot be edited through this endpoint.");
+
+    const budgetLookupResponse = await requestProviderResponse(
+        "googleAds",
+        baseUrl + "/googleAds:search",
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                query: "SELECT campaign_budget.resource_name, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count, campaign_budget.has_recommended_budget, campaign_budget.recommended_budget_amount_micros FROM campaign_budget WHERE campaign_budget.resource_name = '" + campaignBudgetResourceName + "' LIMIT 1",
+            }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const budgetLookupData: unknown = await budgetLookupResponse.json().catch(() => null);
+    if (!budgetLookupResponse.ok) {
+        throw new Error(getGoogleApiErrorMessage(budgetLookupData, budgetLookupResponse.status));
+    }
+    const budgetLookupResults = budgetLookupData && typeof budgetLookupData === "object" && "results" in budgetLookupData
+        ? (budgetLookupData as { results?: Array<Record<string, any>> }).results
+        : undefined;
+    const budgetRow = budgetLookupResults?.[0];
+    const budget = budgetRow?.campaignBudget ?? {};
+    if (budget.resourceName !== campaignBudgetResourceName) {
+        throw new Error("Google Ads did not return the exact campaign budget resource for verification.");
+    }
+
+    if (input.expectedCurrentBudgetAmount !== undefined && String(campaign.status ?? "").toUpperCase() !== "PAUSED") {
+        throw new Error("Budget recommendation changes require the Google Ads campaign to remain PAUSED.");
+    }
+    if (input.expectedCurrentBudgetAmount !== undefined) {
+        if (input.budgetAmount === undefined) {
+            throw new Error("An expected current budget amount must accompany the proposed budget amount.");
+        }
+        if (String(budget.period ?? "").toUpperCase() !== "DAILY") {
+            throw new Error("Only a verified daily Google Ads campaign budget can be changed from this recommendation.");
+        }
+        if (budget.explicitlyShared !== false && String(budget.explicitlyShared).toLowerCase() !== "false") {
+            throw new Error("Shared Google Ads budgets cannot be edited through this endpoint.");
+        }
+        if (Number(budget.referenceCount) !== 1) {
+            throw new Error("The Google Ads budget must belong to exactly one campaign before it can be changed.");
+        }
+        const currentMicros = numberOrNull(budget.amountMicros);
+        if (currentMicros === null || currentMicros <= 0) {
+            throw new Error("The current Google Ads daily budget could not be verified.");
+        }
+        if (Math.abs(currentMicros / 1_000_000 - input.expectedCurrentBudgetAmount) > 0.000001) {
+            throw new Error("The campaign budget changed after the recommendation was generated. Refresh before applying it.");
+        }
+        if (budget.hasRecommendedBudget !== true) {
+            throw new Error("Google Ads no longer reports an active recommendation for this budget. Refresh before applying it.");
+        }
+        const latestRecommendedMicros = numberOrNull(budget.recommendedBudgetAmountMicros);
+        if (
+            latestRecommendedMicros === null
+            || Math.abs(latestRecommendedMicros / 1_000_000 - input.budgetAmount) > 0.000001
+        ) {
+            throw new Error("Google Ads' recommended budget amount changed after preview. Refresh and review the new amount before applying it.");
+        }
     }
     if (input.budgetAmount !== undefined
         && (typeof input.budgetAmount !== "number" || !Number.isFinite(input.budgetAmount) || input.budgetAmount <= 0)) {

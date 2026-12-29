@@ -1,4 +1,9 @@
 import type { GoogleAdsCreationContext } from "../iterface/campaign-creation.js";
+import {
+    createGoogleAdsLookupCacheKey,
+    memoizeGoogleAdsLookup,
+    runGoogleAdsApiRequest,
+} from "../../utils/google-ads-api-request-guard.js";
 
 /**
  * Account-scoped, read-only Google Ads resource discovery used by the
@@ -25,68 +30,82 @@ async function searchGoogleAdsRows(
     context: GoogleAdsCreationContext,
     query: string,
 ): Promise<Array<Record<string, any>>> {
-    const endpoint =
-        `https://googleads.googleapis.com/${context.apiVersion}` +
-        `/customers/${context.customerId}/googleAds:search`;
+    const cacheKey = createGoogleAdsLookupCacheKey(
+        context,
+        `resource-gaql:${query}`,
+    );
 
-    const rows: Array<Record<string, any>> = [];
-    let pageToken: string | undefined;
-    let pageCount = 0;
+    return memoizeGoogleAdsLookup(cacheKey, async () => {
+        const endpoint =
+            `https://googleads.googleapis.com/${context.apiVersion}` +
+            `/customers/${context.customerId}/googleAds:search`;
 
-    do {
-        const body: Record<string, unknown> = {
-            query,
-        };
-        if (pageToken) body.pageToken = pageToken;
+        const rows: Array<Record<string, any>> = [];
+        let pageToken: string | undefined;
+        let pageCount = 0;
 
-        let response: Response;
-        try {
-            response = await fetch(endpoint, {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${context.accessToken}`,
-                    "Content-Type": "application/json",
-                    Accept: "application/json",
-                },
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(30_000),
-            });
-        } catch (error) {
-            throw new GoogleAdsResourceLookupError(
-                error instanceof Error
-                    ? error.message
-                    : "Unable to reach the Google Ads API.",
-                502,
-            );
-        }
+        do {
+            const body: Record<string, unknown> = { query };
+            if (pageToken) body.pageToken = pageToken;
 
-        const payload = (await response.json().catch(() => null)) as
-            | GoogleAdsSearchResponse
-            | null;
+            let response: Response;
+            try {
+                response = await runGoogleAdsApiRequest(() => fetch(endpoint, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${context.accessToken}`,
+                        "Content-Type": "application/json",
+                        Accept: "application/json",
+                    },
+                    body: JSON.stringify(body),
+                    signal: AbortSignal.timeout(30_000),
+                }));
+            } catch (error) {
+                const statusCode =
+                    error && typeof error === "object" &&
+                    "statusCode" in error &&
+                    (error as { statusCode?: unknown }).statusCode === 429
+                        ? 429
+                        : 502;
+                throw new GoogleAdsResourceLookupError(
+                    error instanceof Error
+                        ? error.message
+                        : "Unable to reach the Google Ads API.",
+                    statusCode,
+                    error && typeof error === "object" && "details" in error
+                        ? (error as { details?: unknown }).details
+                        : undefined,
+                );
+            }
 
-        if (!response.ok || payload?.error) {
-            const message =
-                payload?.error?.message ||
-                `Google Ads resource lookup failed (${response.status}).`;
-            throw new GoogleAdsResourceLookupError(
-                message,
-                response.status >= 400 && response.status < 500
-                    ? response.status
-                    : 502,
-                payload,
-            );
-        }
+            const payload = (await response.json().catch(() => null)) as
+                | GoogleAdsSearchResponse
+                | null;
 
-        rows.push(...(payload?.results ?? []));
-        pageToken = payload?.nextPageToken;
-        pageCount += 1;
+            if (!response.ok || payload?.error) {
+                const message =
+                    payload?.error?.message ||
+                    `Google Ads resource lookup failed (${response.status}).`;
+                throw new GoogleAdsResourceLookupError(
+                    message,
+                    response.status >= 400 && response.status < 500
+                        ? response.status
+                        : 502,
+                    payload,
+                );
+            }
 
-        // Bound a lookup response even if the provider returns many pages.
-        // The frontend can refresh/search again when account resource counts
-        // exceed this safety cap.
-    } while (pageToken && pageCount < 10);
+            rows.push(...(payload?.results ?? []));
+            pageToken = payload?.nextPageToken;
+            pageCount += 1;
 
-    return rows;
+            // Bound a lookup response even if the provider returns many pages.
+            // The frontend can refresh/search again when account resource counts
+            // exceed this safety cap.
+        } while (pageToken && pageCount < 10);
+
+        return rows;
+    });
 }
 
 export async function getGoogleAdsAudiences(

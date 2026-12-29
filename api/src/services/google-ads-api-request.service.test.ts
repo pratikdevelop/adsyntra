@@ -130,3 +130,61 @@ test("Google Ads REST helper omits the sunset developer-token header", async () 
   assert.equal(capturedHeaders?.get("developer-token"), null);
   assert.deepEqual(result.resourceNames, ["customers/1234567890"]);
 });
+
+test("Google Ads REST helper shares quota cooldown without retrying too soon", async () => {
+  let networkCalls = 0;
+  const quotaResponse = () => new Response(JSON.stringify({
+    error: {
+      code: 429,
+      status: "RESOURCE_EXHAUSTED",
+      message: "Resource has been exhausted (e.g. check quota).",
+      details: [{
+        errors: [{
+          details: {
+            quotaErrorDetails: { retryDelay: "6s" },
+          },
+        }],
+      }],
+    },
+  }), {
+    status: 429,
+    headers: { "content-type": "application/json" },
+  });
+
+  await assert.rejects(
+    () => requestGoogleAdsJson({
+      url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",
+      accessToken: "test-access-token",
+    }, async () => {
+      networkCalls += 1;
+      return quotaResponse();
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof GoogleAdsApiRequestError);
+      assert.equal(error.httpStatus, 429);
+      assert.equal(error.statusCode, 429);
+      assert.equal(error.retryAfterSeconds, 6);
+      assert.match(error.message, /Resource has been exhausted/i);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () => requestGoogleAdsJson({
+      url: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers",
+      accessToken: "test-access-token",
+    }, async () => {
+      networkCalls += 1;
+      return new Response(JSON.stringify({ resourceNames: [] }), { status: 200 });
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof GoogleAdsApiRequestError);
+      assert.equal(error.httpStatus, 429);
+      assert.equal(error.retryAfterSeconds, 6);
+      assert.match(error.message, /approximately 6 seconds/i);
+      return true;
+    },
+  );
+
+  assert.equal(networkCalls, 1);
+});

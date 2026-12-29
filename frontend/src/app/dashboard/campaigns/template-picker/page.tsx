@@ -1,8 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
+import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import {
+  loadAiDecisionEvents,
+  recordAiDecisionEvent,
+  type AiDecisionEventPayload,
+} from "@/lib/ai-decision-events";
 import {
   Alert,
   Box,
@@ -358,215 +364,10 @@ function TemplateCreativeArtwork({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Ad previews
-// ---------------------------------------------------------------------------
-
-function MetaFeedAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
-  return (
-    <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_22px_60px_-30px_rgba(15,23,42,.38)]">
-      <Box sx={{ p: 2 }}>
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-black text-white" style={{ background: template.creative?.accentColor ?? "#4f46e5" }}>
-            {(businessName?.trim() || "B").slice(0, 1).toUpperCase()}
-          </div>
-          <div className="min-w-0 flex-1">
-            <Typography variant="body2" fontWeight={850} noWrap>{businessName?.trim() || "[Brand Name]"}</Typography>
-            <Typography variant="caption" color="text.secondary">Sponsored · Meta Feed</Typography>
-          </div>
-          <span className="text-xs font-bold text-slate-400">•••</span>
-        </div>
-        <Typography variant="body2" sx={{ mt: 1.5, lineHeight: 1.6 }}>
-          {personalizeTemplateCopy(template.metaPrimaryText, businessName)}
-        </Typography>
-      </Box>
-      <Box sx={{ px: 1.5 }}>
-        <TemplateCreativeArtwork template={template} businessName={businessName} compact />
-      </Box>
-      <Box sx={{ p: 2 }}>
-        <Typography variant="caption" color="text.secondary">{personalizeTemplateCopy(template.metaDescription, businessName)}</Typography>
-        <div className="mt-1 flex items-center justify-between gap-3">
-          <Typography variant="body2" fontWeight={900} sx={{ lineHeight: 1.3 }}>{personalizeTemplateCopy(template.metaHeadline, businessName)}</Typography>
-          <span className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-extrabold text-white" style={{ background: template.creative?.accentColor ?? "#4f46e5" }}>
-            {template.creative?.cta ?? "Learn more"}
-          </span>
-        </div>
-      </Box>
-      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 text-[10px] font-semibold text-slate-500">
-        <span>Illustrative feed preview</span><span>Not a live placement render</span>
-      </div>
-    </div>
-  );
-}
-
-function GoogleVisualAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
-  const isApp = template.googleCampaignType === "APP";
-  const eyebrow = isApp ? "Google App campaign" : template.googleCampaignType === "DEMAND_GEN" ? "Google Demand Gen" : "Google Display";
-  return (
-    <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_22px_60px_-30px_rgba(15,23,42,.38)]">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-sm font-black text-blue-600">G</span>
-          <div><Typography variant="body2" fontWeight={850}>Google Ads</Typography><Typography variant="caption" color="text.secondary">{eyebrow}</Typography></div>
-        </div>
-        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700">Ad preview</span>
-      </div>
-      <Box sx={{ p: 1.5 }}><TemplateCreativeArtwork template={template} businessName={businessName} compact /></Box>
-      <Box sx={{ px: 2, pb: 2 }}>
-        <Typography variant="body2" fontWeight={850} sx={{ lineHeight: 1.35 }}>
-          {personalizeTemplateCopy(safeArray(template.googleHeadlines)[0] ?? template.name, businessName)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.6, lineHeight: 1.55 }}>
-          {personalizeTemplateCopy(safeArray(template.googleDescriptions)[0] ?? template.description, businessName)}
-        </Typography>
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="truncate text-[10px] font-semibold text-slate-500">{businessName?.trim() || "[Brand Name]"}</span>
-          <span className="rounded-lg bg-blue-600 px-3 py-2 text-[11px] font-extrabold text-white">Learn more</span>
-        </div>
-      </Box>
-      <div className="border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 text-[10px] font-semibold text-slate-500">
-        Illustrative creative layout · provider requirements shown separately
-      </div>
-    </div>
-  );
-}
-
-function GoogleSearchAdPreview({ template, businessName }: { template: CampaignStarterTemplate; businessName?: string }) {
-  const headlines = safeArray(template.googleHeadlines).slice(0, 3);
-  const descriptions = safeArray(template.googleDescriptions);
-  if (headlines.length === 0 && descriptions.length === 0) return null;
-
-  return (
-    <div className="rounded-3xl p-4 border border-solid border-[color:var(--mui-palette-divider)]">
-      <Typography variant="caption" color="text.secondary" fontWeight={800}>
-        Google search ad preview
-      </Typography>
-      <Typography variant="caption" display="block" sx={{ mt: 1, color: "success.dark", fontWeight: 800 }}>
-        Ad · {(template.googleCampaignType ?? "").replace(/_/g, " ")}
-      </Typography>
-      {headlines.length > 0 && (
-        <Typography sx={{ mt: 0.5, color: "primary.main", fontWeight: 700, fontSize: 17 }}>
-          {headlines.map((h) => personalizeTemplateCopy(h, businessName)).join(" | ")}
-        </Typography>
-      )}
-      {descriptions.length > 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
-          {descriptions.map((d) => personalizeTemplateCopy(d, businessName)).join(" ")}
-        </Typography>
-      )}
-      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-        Destination URL will be added in the campaign builder.
-      </Typography>
-    </div>
-  );
-}
-
-function getTemplateCreativeFormats(
-  template: CampaignStarterTemplate,
-): CampaignCreativeFormatTemplate[] {
-  const campaign = template.hierarchy?.campaign;
-  const google = campaign?.googleAds?.adGroups.flatMap((group) =>
-    group.ads.flatMap((ad) => ad.creativeFormats ?? []),
-  ) ?? [];
-  const meta = campaign?.metaAds?.adSets.flatMap((adSet) =>
-    adSet.ads.flatMap((ad) => ad.creativeFormats ?? []),
-  ) ?? [];
-  const unique = new Map<string, CampaignCreativeFormatTemplate>();
-  for (const format of [...google, ...meta]) {
-    const key = `${format.provider}:${format.format}:${format.placements.join(",")}`;
-    if (!unique.has(key)) unique.set(key, format);
-  }
-  return [...unique.values()];
-}
-
-function getCreativeFormatSummaries(
-  template: CampaignStarterTemplate,
-): CampaignCreativeFormatSummary[] {
-  return getTemplateCreativeFormats(template).map((format) => ({
-    provider: format.provider,
-    format: format.format,
-    placements: format.placements,
-    placementRequirements: format.placementRequirements,
-    copyRequirements: format.copyRequirements,
-    deliveryModel: format.deliveryModel,
-    aspectRatios: format.format === "CAROUSEL"
-      ? [...new Set(format.media.cards.flatMap((card) => card.media.aspectRatios))]
-      : format.media.aspectRatios,
-    ...(format.format === "SINGLE_VIDEO" && format.media.recommendedDurationSeconds
-      ? { recommendedDurationSeconds: format.media.recommendedDurationSeconds }
-      : {}),
-    ...(format.format === "CAROUSEL"
-      ? {
-          carouselCards: {
-            min: format.media.minCards,
-            max: format.media.maxCards,
-            ...(format.media.maxCardsWithMultiShareOptimization
-              ? { maxWithMultiShareOptimization: format.media.maxCardsWithMultiShareOptimization }
-              : {}),
-          },
-        }
-      : {}),
-  }));
-}
-
-function getProviderCreativeFormatGroups(template: CampaignStarterTemplate) {
-  const grouped = new Map<string, { formats: Set<string>; placements: Set<string> }>();
-  for (const provider of template.providers ?? []) {
-    grouped.set(provider, { formats: new Set<string>(), placements: new Set<string>() });
-  }
-  for (const format of getTemplateCreativeFormats(template)) {
-    const current = grouped.get(format.provider) ?? { formats: new Set<string>(), placements: new Set<string>() };
-    current.formats.add(format.format.replace(/_/g, " ").replace("SINGLE ", ""));
-    for (const placement of format.placements) current.placements.add(placement.replace(/_/g, " "));
-    grouped.set(format.provider, current);
-  }
-  return [...grouped.entries()].map(([provider, values]) => ({
-    provider,
-    formats: values.formats.size > 0
-      ? [...values.formats]
-      : provider === "googleAds" && template.googleCampaignType === "SEARCH"
-        ? ["Text-only search"]
-        : ["Campaign setup"],
-    placements: [...values.placements],
-  }));
-}
-
-function TemplateFlowProgress({ activeStep }: { activeStep: 1 | 2 }) {
-  return (
-    <nav className="template-flow-progress" aria-label="Campaign template steps">
-      <div
-        className={`template-flow-step ${activeStep === 1 ? "is-active" : "is-complete"}`}
-        aria-current={activeStep === 1 ? "step" : undefined}
-      >
-        <span className="template-flow-step-number">{activeStep === 1 ? "01" : "✓"}</span>
-        <span className="template-flow-step-copy">
-          <strong>Business details</strong>
-          <small>Tell us what you offer</small>
-        </span>
-      </div>
-      <span className={`template-flow-connector ${activeStep === 2 ? "is-complete" : ""}`} aria-hidden="true" />
-      <div
-        className={`template-flow-step ${activeStep === 2 ? "is-active" : "is-upcoming"}`}
-        aria-current={activeStep === 2 ? "step" : undefined}
-      >
-        <span className="template-flow-step-number">02</span>
-        <span className="template-flow-step-copy">
-          <strong>Choose a template</strong>
-          <small>Explore campaign starters</small>
-        </span>
-      </div>
-    </nav>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Skeleton
-// ---------------------------------------------------------------------------
-
 function TemplateCardSkeleton() {
   return (
     <Card variant="outlined" sx={{ borderRadius: 3, height: "100%" }}>
-      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, height: 210, minHeight: 210 }} />
+      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, aspectRatio: "4/5", height: "auto" }} />
       <CardContent sx={{ p: 2.5 }}>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
           <Skeleton variant="rounded" width={60} height={24} />
@@ -1224,7 +1025,91 @@ const TEMPLATE_SEARCH_TEXT_DEBOUNCE_MS = 700;
 
 export default function CampaignTemplatePickerPage() {
   const router = useRouter();
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const [eventDraftId, setEventDraftId] = useState("");
+  const [decisionHistory, setDecisionHistory] = useState<Record<string, unknown>[]>([]);
+  const templateFinderStartedRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const storageKey = "adsyntra:template-finder:draft-id";
+      const existing = window.sessionStorage.getItem(storageKey);
+      const id = existing || `template-finder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+      if (!existing) window.sessionStorage.setItem(storageKey, id);
+      setEventDraftId(id);
+    } catch {
+      setEventDraftId(`template-finder:${Date.now().toString(36)}`);
+    }
+  }, []);
+
+  const refreshDecisionHistory = useCallback(async (token?: string | null) => {
+    if (!eventDraftId || !isSignedIn) return;
+    const sessionToken = token ?? await getToken();
+    if (!sessionToken) return;
+    const history = await loadAiDecisionEvents(sessionToken, {
+      draftId: eventDraftId,
+      draftType: "TEMPLATE_CAMPAIGN",
+      limit: 40,
+    });
+    setDecisionHistory(history);
+  }, [eventDraftId, getToken, isSignedIn]);
+
+  const recordTemplateEvent = useCallback(async (
+    event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
+    options: { keepalive?: boolean } = {},
+  ): Promise<boolean> => {
+    if (!eventDraftId || !isSignedIn) return false;
+    try {
+      const token = await getToken();
+      if (!token) return false;
+      const unique = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+      const semanticKey = event.eventType === "DRAFT_CREATED"
+        ? "initial"
+        : event.eventType.startsWith("FUNNEL_STEP_")
+          ? `${event.eventType}:${event.stepId ?? "step"}`
+          : event.eventType.startsWith("SUGGESTION_")
+            ? `${event.eventType}:${event.suggestionId ?? "suggestion"}`
+            : event.correlationId
+              ? `${event.eventType}:${event.correlationId}`
+              : unique;
+      const recorded = await recordAiDecisionEvent(token, {
+        ...event,
+        draftId: eventDraftId,
+        draftType: "TEMPLATE_CAMPAIGN",
+        idempotencyKey: `template-finder:${eventDraftId}:${semanticKey}`,
+      }, options);
+      if (recorded && !options.keepalive) await refreshDecisionHistory(token);
+      return Boolean(recorded);
+    } catch {
+      return false;
+    }
+  }, [eventDraftId, getToken, isSignedIn, refreshDecisionHistory]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isLoaded || !isSignedIn || !eventDraftId) return;
+    void getToken().then(async (token) => {
+      if (!token) return;
+      const history = await loadAiDecisionEvents(token, {
+        draftId: eventDraftId,
+        draftType: "TEMPLATE_CAMPAIGN",
+        limit: 40,
+      });
+      if (!cancelled) setDecisionHistory(history);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [eventDraftId, getToken, isLoaded, isSignedIn]);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !eventDraftId || templateFinderStartedRef.current) return;
+    templateFinderStartedRef.current = true;
+    recordTemplateEvent({
+      eventType: "FUNNEL_STEP_STARTED",
+      source: "TEMPLATE",
+      stepId: "template_finder",
+      stepIndex: 1,
+    });
+  }, [eventDraftId, isLoaded, isSignedIn, recordTemplateEvent]);
   const theme = useTheme();
   const templatePickerTheme = useMemo(
     () => createTheme(theme, {
@@ -1411,6 +1296,22 @@ export default function CampaignTemplatePickerPage() {
         throw new Error(payload?.message || `Personalization analysis failed (${response.status}).`);
       }
       setPersonalizationSuggestions(payload.data);
+      for (const suggestion of payload.data.suggestions) {
+        const fieldPath = suggestion.field === "targetCustomer"
+          ? "campaign.targetAudience"
+          : suggestion.field === "locationOverride"
+            ? "campaign.locations"
+            : "campaign.description";
+        recordTemplateEvent({
+          eventType: "SUGGESTION_SHOWN",
+          source: "AI",
+          taskId: "campaign-template.personalization",
+          promptId: "campaign-template.personalization",
+          promptVersion: "v1",
+          suggestionId: "template-personalization:" + suggestion.field,
+          fieldPath,
+        });
+      }
       setDismissedSuggestionFields(new Set());
       setAppliedSuggestionFields(new Set());
       setEditingSuggestionFields(new Set());
@@ -1470,6 +1371,16 @@ export default function CampaignTemplatePickerPage() {
       case "locationOverride": setLocationOverride(suggestion.suggestedValue); break;
     }
     manuallyEditedPersonalizationFields.current[suggestion.field] = true;
+    recordTemplateEvent({
+      eventType: "SUGGESTION_ACCEPTED",
+      source: "AI",
+      taskId: "campaign-template.personalization",
+      promptId: "campaign-template.personalization",
+      promptVersion: "v1",
+      suggestionId: "template-personalization:" + suggestion.field,
+      fieldPath: suggestion.field === "targetCustomer" ? "campaign.targetAudience" : suggestion.field === "locationOverride" ? "campaign.locations" : "campaign.description",
+      decision: "ACCEPTED",
+    });
     setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
     setDismissedSuggestionFields((current) => {
       const next = new Set(current);
@@ -1507,11 +1418,31 @@ export default function CampaignTemplatePickerPage() {
       case "locationOverride": setLocationOverride(value); break;
     }
     manuallyEditedPersonalizationFields.current[suggestion.field] = true;
+    recordTemplateEvent({
+      eventType: "SUGGESTION_EDITED",
+      source: "AI",
+      taskId: "campaign-template.personalization",
+      promptId: "campaign-template.personalization",
+      promptVersion: "v1",
+      suggestionId: "template-personalization:" + suggestion.field,
+      fieldPath: suggestion.field === "targetCustomer" ? "campaign.targetAudience" : suggestion.field === "locationOverride" ? "campaign.locations" : "campaign.description",
+      decision: "EDITED",
+    });
     setAppliedSuggestionFields((current) => new Set(current).add(suggestion.field));
     cancelEditingPersonalizationSuggestion(suggestion.field);
   };
 
   const dismissPersonalizationSuggestion = (field: CampaignTemplatePersonalizationField) => {
+    recordTemplateEvent({
+      eventType: "SUGGESTION_DISMISSED",
+      source: "AI",
+      taskId: "campaign-template.personalization",
+      promptId: "campaign-template.personalization",
+      promptVersion: "v1",
+      suggestionId: "template-personalization:" + field,
+      fieldPath: field === "targetCustomer" ? "campaign.targetAudience" : field === "locationOverride" ? "campaign.locations" : "campaign.description",
+      decision: "DISMISSED",
+    });
     setDismissedSuggestionFields((current) => new Set(current).add(field));
     cancelEditingPersonalizationSuggestion(field);
   };
@@ -1807,7 +1738,7 @@ export default function CampaignTemplatePickerPage() {
     };
   }, [industry, businessName, businessDescription, productOrService, targetCustomer, differentiator, workflow, offer, objectiveFilter, providerFilter, query, savedBusinessProfile?.industry?.code, savedBusinessProfile?.industry?.label, savedBusinessProfile?.businessModel]);
 
-  const openTemplate = (item: CampaignStarterTemplate) => {
+  const openTemplate = async (item: CampaignStarterTemplate) => {
     if (navigating) return;
 
     const missing: string[] = [];
@@ -1824,6 +1755,7 @@ export default function CampaignTemplatePickerPage() {
     }
 
     setNavigating(true);
+    const handoffEventId = window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
     trackEvent("template_use_clicked", { templateId: item.id, objective: item.objective, industry: item.industry });
 
     const handoff = prepareTemplateHandoff(item, currentPersonalization, {
@@ -1842,6 +1774,65 @@ export default function CampaignTemplatePickerPage() {
       return;
     }
 
+    const priorRevisionEvents = decisionHistory
+      .filter((event) =>
+        (event.eventType === "DRAFT_CREATED" || event.eventType === "DRAFT_REVISED")
+        && typeof event.revisionId === "string"
+        && typeof event.revisionNumber === "number")
+      .sort((a, b) => Number(a.revisionNumber) - Number(b.revisionNumber));
+    const latestRevision = priorRevisionEvents[priorRevisionEvents.length - 1] ?? null;
+    const previousValueFor = (fieldPath: string): string | number | boolean | null => {
+      for (const revision of [...priorRevisionEvents].reverse()) {
+        if (!Array.isArray(revision.changes)) continue;
+        const change = revision.changes.find((entry) =>
+          Boolean(entry) && typeof entry === "object"
+          && (entry as Record<string, unknown>).fieldPath === fieldPath) as Record<string, unknown> | undefined;
+        if (!change || typeof change.afterValueJson !== "string") continue;
+        try {
+          const parsed: unknown = JSON.parse(change.afterValueJson);
+          if (parsed === null || typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean") return parsed;
+        } catch {
+          continue;
+        }
+      }
+      return null;
+    };
+
+    await recordTemplateEvent({
+      eventType: latestRevision ? "DRAFT_REVISED" : "DRAFT_CREATED",
+      source: "TEMPLATE",
+      correlationId: handoffEventId,
+      expectedParentRevisionId: typeof latestRevision?.revisionId === "string" ? latestRevision.revisionId : null,
+      changes: [
+        { fieldPath: "campaign.name", beforeValue: previousValueFor("campaign.name"), afterValue: item.name },
+        { fieldPath: "campaign.objective", beforeValue: previousValueFor("campaign.objective"), afterValue: item.objective },
+        { fieldPath: "campaign.platforms", beforeValue: previousValueFor("campaign.platforms"), afterValue: item.providers.join(",") },
+      ],
+    });
+
+    await recordTemplateEvent({
+      eventType: "FUNNEL_STEP_COMPLETED",
+      source: "TEMPLATE",
+      stepId: "template_selection",
+      stepIndex: 2,
+      correlationId: handoffEventId,
+      outcome: "SUCCEEDED",
+    });
+    await recordTemplateEvent({
+      eventType: "FUNNEL_STEP_COMPLETED",
+      source: "TEMPLATE",
+      stepId: "template_finder",
+      stepIndex: 1,
+      correlationId: handoffEventId,
+      outcome: "SUCCEEDED",
+    });
+    await recordTemplateEvent({
+      eventType: "DRAFT_HANDED_OFF",
+      source: "TEMPLATE",
+      correlationId: handoffEventId,
+      outcome: "SUCCEEDED",
+    });
+
     try {
       // Keep bulky prefill fields in session storage and navigate with a short URL.
       // A same-tab document navigation preserves access to the handoff.
@@ -1854,9 +1845,9 @@ export default function CampaignTemplatePickerPage() {
     }
   };
 
-  const handleUseTemplate = (item: CampaignStarterTemplate) => {
+  const handleUseTemplate = async (item: CampaignStarterTemplate) => {
     try {
-      openTemplate(item);
+      await openTemplate(item);
     } catch (error) {
       setNavigating(false);
       setToast({
@@ -1865,6 +1856,17 @@ export default function CampaignTemplatePickerPage() {
       });
       trackEvent("template_use_failed", { templateId: item.id, reason: "template_handoff_preparation_failed" });
     }
+  };
+
+  const handleReturnToCampaigns = async () => {
+    await recordTemplateEvent({
+      eventType: "FUNNEL_STEP_ABANDONED",
+      source: "TEMPLATE",
+      stepId: industry ? "template_selection" : "template_finder",
+      stepIndex: industry ? 2 : 1,
+      outcome: "ABANDONED",
+    }, { keepalive: true });
+    router.push("/dashboard/campaigns");
   };
 
   const retryCatalog = () => {
@@ -1890,15 +1892,13 @@ export default function CampaignTemplatePickerPage() {
       >
         <Container maxWidth="lg" sx={{ py: { xs: 2.5, sm: 4, md: 6 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
           <Button
-            onClick={() => router.push("/dashboard/campaigns")}
+            onClick={() => { void handleReturnToCampaigns(); }}
             color="inherit"
             startIcon={<ArrowBackRoundedIcon />}
             sx={{ mb: 2, textTransform: "none" }}
           >
             Back to campaigns
           </Button>
-
-          <TemplateFlowProgress activeStep={1} />
 
           <Card
             variant="outlined"
@@ -2313,7 +2313,6 @@ export default function CampaignTemplatePickerPage() {
         }}
       >
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
-        <TemplateFlowProgress activeStep={2} />
         <Stack spacing={{ xs: 2, md: 3 }}>
           <Box
             className="template-finder-hero"
@@ -2376,9 +2375,74 @@ export default function CampaignTemplatePickerPage() {
             </Stack>
           </Box>
 
+          <AiProcessingDisclosure compact />
+
+          {decisionHistory.length > 0 && (
+            <Box
+              sx={{
+                mt: 1.25,
+                p: 1.5,
+                borderRadius: 2.5,
+                border: "1px solid",
+                borderColor: "divider",
+                bgcolor: "background.paper",
+              }}
+            >
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1 }}>
+                <Typography variant="subtitle2" fontWeight={850}>
+                  Recent activity
+                </Typography>
+                <Chip size="small" variant="outlined" label={`${decisionHistory.length} events`} />
+              </Stack>
+              <Stack spacing={0.75}>
+                {decisionHistory.slice(-5).reverse().map((event, index) => {
+                  const eventType = typeof event.eventType === "string" ? event.eventType : "EVENT";
+                  const fieldPath = typeof event.fieldPath === "string" ? event.fieldPath : "";
+                  const stepId = typeof event.stepId === "string" ? event.stepId.replace(/_/g, " ") : "";
+                  const createdAt = event.createdAt instanceof Date
+                    ? event.createdAt.toLocaleString()
+                    : typeof event.createdAt === "string"
+                      ? new Date(event.createdAt).toLocaleString()
+                      : "";
+                  const labels: Record<string, string> = {
+                    FUNNEL_STEP_STARTED: "Started",
+                    FUNNEL_STEP_COMPLETED: "Completed",
+                    FUNNEL_STEP_ABANDONED: "Step abandoned",
+                    SUGGESTION_SHOWN: "AI suggestion shown",
+                    SUGGESTION_ACCEPTED: "Suggestion accepted",
+                    SUGGESTION_EDITED: "Suggestion edited",
+                    SUGGESTION_REJECTED: "Suggestion rejected",
+                    SUGGESTION_DISMISSED: "Suggestion dismissed",
+                    DRAFT_CREATED: "Template draft created",
+                    DRAFT_REVISED: "Template draft revised",
+                    DRAFT_HANDED_OFF: "Template handed to Campaign Builder",
+                  };
+                  return (
+                    <Box key={String(event.eventId ?? index)} sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={700}>
+                          {labels[eventType] ?? eventType.replace(/_/g, " ")}
+                          {stepId ? ` · ${stepId}` : ""}
+                        </Typography>
+                        {fieldPath && (
+                          <Typography variant="caption" color="text.secondary">
+                            {fieldPath}
+                          </Typography>
+                        )}
+                      </Box>
+                      {createdAt && (
+                        <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                          {createdAt}
+                        </Typography>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
+          )}
 
           <Box
-            className="template-filter-panel"
             sx={{
               position: { md: "sticky" },
               top: { md: 72 },
@@ -2550,7 +2614,6 @@ export default function CampaignTemplatePickerPage() {
               : templates.map((item) => (
                   <Card
                     key={item.id}
-                    className="template-result-card"
                     variant="outlined"
                     sx={{
                       minWidth: 0,

@@ -56,14 +56,14 @@ import {
     type ResolvedAiCreativeInstructionBundle,
 } from "./ai-creative-instruction.service.js";
 import {
-    executeGroqRequestWithRetry,
     GroqRateLimitError,
 } from "./groq-rate-limit.js";
 import {
     AiModelError,
-    generateChatCompletion,
     getAiTextModel,
 } from "../ai/ai-model.adapter.js";
+import { executeAiTask } from "../ai/ai-gateway.js";
+import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
 
 import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
@@ -1469,6 +1469,11 @@ async function generateCopyVariation(
     dynamicInstructions?: string,
     modelContext?: { userId: string; requestId: string },
 ): Promise<GeneratedCopy> {
+    const modelUserId = modelContext?.userId.trim();
+    if (!modelUserId) {
+        throw new AiModelError("PROVIDER_ERROR", "Authenticated user ID is required for AI creative generation.", { statusCode: 401 });
+    }
+    const modelRequestId = modelContext?.requestId;
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
         "Generate original, truthful and platform-appropriate advertising copy.",
@@ -1589,9 +1594,12 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
     }
 
     try {
-        const completion = await executeGroqRequestWithRetry(async () => {
-            try {
-                return await generateChatCompletion({
+        let completion;
+        try {
+            const taskResult = await executeAiTask({
+                taskId: "ai-creative.copy",
+                userId: modelUserId,
+                request: {
                     system: systemPrompt,
                     user: userPrompt,
                     maxTokens: target ? 1600 : 1400,
@@ -1600,26 +1608,54 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                     responseFormat: { type: "json_object" },
                     reasoning: { effort: "low", include: false },
                     feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
-                    userId: modelContext?.userId,
-                    requestId: modelContext?.requestId,
+                    userId: modelUserId,
+                    requestId: modelRequestId,
+                },
+                validate: (content) => {
+                    let parsed: Record<string, unknown>;
+                    try {
+                        parsed = parseGroqJson(content);
+                    } catch {
+                        return { valid: false, reason: "The creative response was not valid JSON." };
+                    }
+
+                    if (target?.platform === "metaAds") {
+                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                            return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                        }
+                    }
+
+                    const normalized = normalizeGeneratedCopy(parsed, Boolean(target));
+                    if (target?.platform === "googleAds") {
+                        if (normalized.headlines.length < 3 || normalized.descriptions.length < 2) {
+                            return { valid: false, reason: "Google creative copy requires at least three headlines and two descriptions." };
+                        }
+                        if (target.adFormat !== "RESPONSIVE_SEARCH" && normalized.longHeadlines.length < 1) {
+                            return { valid: false, reason: "This Google ad format requires at least one long headline." };
+                        }
+                    }
+                    if (target?.platform === "metaAds" && (
+                        normalized.primaryTexts.length < 1
+                        || normalized.headlines.length < 1
+                        || normalized.descriptions.length < 1
+                    )) {
+                        return { valid: false, reason: "Meta creative copy requires primary text, a headline and a description." };
+                    }
+                    return { valid: true, value: parsed };
+                },
+            });
+            completion = taskResult.completion;
+        } catch (error) {
+            if (error instanceof AiModelBusyError) {
+                throw new AiModelError("BUSY", error.message, {
+                    cause: error,
+                    statusCode: 503,
+                    retryAfterSeconds: error.retryAfterSeconds,
                 });
-            } catch (error) {
-                if (error instanceof AiModelBusyError) {
-                    throw new AiModelError("BUSY", error.message, {
-                        cause: error,
-                        statusCode: 503,
-                        retryAfterSeconds: error.retryAfterSeconds,
-                    });
-                }
-                if (error instanceof AiModelError && error.code === "RATE_LIMITED") {
-                    throw new GroqRateLimitError(
-                        error.message,
-                        error.retryAfterSeconds,
-                    );
-                }
-                throw error;
             }
-        });
+            throw error;
+        }
 
         const raw = completion.content;
 
@@ -1950,6 +1986,14 @@ async function generateImage(
             "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
+
+    assertAiTaskInputCompliant("ai-creative.image", {
+        prompt,
+        model: POLLINATIONS_MODEL,
+        aspectRatio,
+        width,
+        height,
+    });
 
     const apiKey = requirePollinationsKey();
 

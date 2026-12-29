@@ -7,6 +7,7 @@ import {
     generateCreativeVariations,
 } from "../services/ai-creative.service.js";
 import { AiModelError } from "../ai/ai-model.adapter.js";
+import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 
 import type {
     GenerateCreativeBody,
@@ -376,12 +377,18 @@ function hasValidVariations(
 
 const router = Router();
 
+const aiCreativeGenerationLimiter = createPerUserAiLimiter({
+    limit: 6,
+    message: "Too many AI creative generation requests. Please wait before retrying.",
+});
+
 /* -------------------------------------------------------------------------- */
 /* POST /api/ai-creative/generate                                             */
 /* -------------------------------------------------------------------------- */
 
 router.post(
     "/generate",
+    aiCreativeGenerationLimiter,
     async (
         req: Request,
         res: Response,

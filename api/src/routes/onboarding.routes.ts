@@ -7,7 +7,6 @@ import { rateLimit } from "express-rate-limit";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import {
   checkAiDraftDailyQuota,
-  recordAiDraftDailyQuotaUsage,
 } from "../ai-campaign-setup/ai-draft-quota.js";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
@@ -38,6 +37,7 @@ import {
 } from "../services/onboarding/onboarding-run.validation.js";
 import onboardingProviderRoutes from "./onboarding-provider.routes.js";
 import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibility.routes.js";
+import { upgradeAiCampaignBlueprint } from "../ai-campaign-setup/ai-campaign-setup.validation.js";
 import onboardingProvisioningRoutes from "./onboarding-provisioning.routes.js";
 import {
   aiCampaignSectionContextFingerprint,
@@ -1053,6 +1053,86 @@ router.get("/business-profile", async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Fresh Campaign Builder entry point: return only the evidence-backed business
+ * objective from the existing AI blueprint pipeline. This does not create an
+ * onboarding run or persist the generated blueprint.
+ */
+router.post(
+  "/business-profile/ai-objective-recommendation",
+  aiCampaignDraftLimiter,
+  async (req: Request, res: Response) => {
+    const clerkUserId = getAuthenticatedUserId(req);
+    if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+      if (!profile) {
+        return sendError(res, 409, "Complete and save your Business Profile before requesting an AI objective recommendation.");
+      }
+
+      await checkAiDraftDailyQuota("generation", clerkUserId);
+      const generated = await generateOnboardingAiCampaignDraft({
+        profile: profile as BusinessProfile,
+        requestId: new Types.ObjectId().toString(),
+      });
+      const strategy = generated.blueprint.strategy;
+      const objective = strategy.primaryGoal === "APP_INSTALLS"
+        ? "APP_PROMOTION"
+        : strategy.primaryGoal;
+      const evidenceIds = Array.isArray(strategy.primaryGoalEvidenceIds)
+        ? strategy.primaryGoalEvidenceIds.filter((id): id is string => typeof id === "string")
+        : [];
+      const evidence = evidenceIds.slice(0, 3).map((id) => {
+        const source = generated.blueprint.research.sources?.find((item) => item.id === id);
+        if (typeof source?.title === "string" && source.title.trim()) return source.title.trim();
+        return typeof source?.kind === "string"
+          ? source.kind.replaceAll("_", " ").toLowerCase()
+          : "";
+      }).filter(Boolean);
+      const supportedObjectives = new Set([
+        "SALES",
+        "LEADS",
+        "WEBSITE_TRAFFIC",
+        "BRAND_AWARENESS",
+        "ENGAGEMENT",
+        "APP_PROMOTION",
+      ]);
+      const recommended = supportedObjectives.has(objective) && evidenceIds.length > 0;
+
+      return res.status(200).json({
+        success: true,
+        recommendation: {
+          status: recommended ? "RECOMMENDED" : "NEEDS_MORE_INFORMATION",
+          objective: recommended ? objective : null,
+          rationale: strategy.primaryGoalRationale || "",
+          evidence,
+          unavailableReason: recommended
+            ? null
+            : strategy.primaryGoalRationale ||
+              "The available Business Profile and website evidence did not support a specific campaign objective. Add your product or service, target customer, and purchase or enquiry workflow, then try again.",
+        },
+        metadata: {
+          model: generated.metadata.model,
+          promptVersion: generated.metadata.promptVersion,
+          generatedAt: generated.metadata.generatedAt,
+          researchStatus: generated.metadata.researchStatus,
+        },
+      });
+    } catch (error) {
+      if (error instanceof AiCampaignDraftGenerationError) {
+        if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
+          res.setHeader("Retry-After", String(Math.ceil(error.retryAfterSeconds)));
+        }
+        return sendError(res, error.statusCode, error.message, error.code);
+      }
+      console.error("Failed to generate a Campaign Builder objective recommendation:", error);
+      return sendError(res, 500, "Unable to generate an AI objective recommendation right now.");
+    }
+  },
+);
+
 async function saveBusinessProfile(req: Request, res: Response) {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
@@ -1278,20 +1358,26 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       }
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
 
+      const upgradedBlueprint = savedDraft.blueprint
+        ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+        : undefined;
       const recoveredProviderDrafts = recoverSavedProviderDrafts({
         ...savedDraft,
+        ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
         providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts | undefined,
       }, profile as BusinessProfile | null);
-      const recoveredDraft = recoveredProviderDrafts
-        ? {
-            ...savedDraft,
-            providerDrafts: recoveredProviderDrafts,
-            metadata: {
-              ...(savedDraft.metadata ?? {}),
-              generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
-            },
-          }
-        : savedDraft;
+      const recoveredDraft = {
+        ...savedDraft,
+        ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
+        ...(recoveredProviderDrafts ? { providerDrafts: recoveredProviderDrafts } : {}),
+        ...(upgradedBlueprint ? {
+          metadata: {
+            ...(savedDraft.metadata ?? {}),
+            schemaVersion: "1.1.0",
+            generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
+          },
+        } : {}),
+      };
       const changed = JSON.stringify(recoveredDraft) !== JSON.stringify(run.aiCampaignDraft);
       if (changed) {
         const savedRun = await OnboardingRunModel.findOneAndUpdate(
@@ -1431,7 +1517,6 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "This AI campaign generation lease expired or was replaced. Reload the onboarding session before trying again.");
     }
 
-    await recordAiDraftDailyQuotaUsage("generation", clerkUserId);
     return res.status(200).json({ success: true, draft: savedRun.aiCampaignDraft, reused: false });
   } catch (error) {
     const safeMessage = error instanceof AiCampaignDraftGenerationError
@@ -1638,7 +1723,12 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
         409,
       );
     }
-    const startingBlueprint = savedDraft.blueprint;
+    const startingBlueprint = upgradeAiCampaignBlueprint(savedDraft.blueprint);
+    const upgradedSavedDraft = {
+      ...savedDraft,
+      blueprint: startingBlueprint,
+      metadata: { ...(savedDraft.metadata ?? {}), schemaVersion: "1.1.0" },
+    };
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) {
       throw new AiCampaignDraftGenerationError(
@@ -1675,14 +1765,13 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
           409,
         );
       }
-      await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
       return generated;
     };
 
     const targeting = await generateSection("targeting", startingBlueprint);
     const messaging = await generateSection("messaging", targeting.blueprint);
     const retriedAt = new Date().toISOString();
-    const updatedDraft = mergeAiCampaignDraftRetry(savedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
+    const updatedDraft = mergeAiCampaignDraftRetry(upgradedSavedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
     const completedAt = new Date();
     const savedRun = await OnboardingRunModel.findOneAndUpdate(
       {
@@ -1906,7 +1995,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       refinement: {
         section,
         instruction,
-        existingBlueprint: savedDraft.blueprint,
+        existingBlueprint: upgradeAiCampaignBlueprint(savedDraft.blueprint),
       },
     }, section === "targeting" ? {
       resolveTargetingLocations: (names) =>
@@ -2060,7 +2149,6 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
     }
 
-    await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({
       success: true,
@@ -2128,11 +2216,15 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
     }
 
     const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
       providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
-    const savedBlueprint = savedDraft?.blueprint as AiCampaignBlueprint | undefined;
+    const savedBlueprint = savedDraft?.blueprint
+      ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+      : undefined;
     if (!savedBlueprint || !providerDrafts?.providers) {
       return sendError(res, 409, "Generate the AI campaign draft before resolving connected accounts.");
     }
@@ -2174,7 +2266,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         currency: account.currency,
         timezone: account.timezone,
       });
-      const blueprint = savedDraft.blueprint as AiCampaignBlueprint;
+      const blueprint = savedBlueprint;
       const selectedProviderList = run.selectedProviders ?? [provider];
       const accountDailyBudget = recommendDailyBudget(
         profile as BusinessProfile | null,
@@ -2218,6 +2310,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
 
     const updatedDraft = {
       ...savedDraft,
+      blueprint: savedBlueprint,
+      metadata: { ...(savedDraft?.metadata ?? {}), schemaVersion: "1.1.0" },
       providerDrafts: {
         ...providerDrafts,
         providers: nextProviders,
@@ -2286,10 +2380,15 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
     }
 
     const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
       providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
+    const savedBlueprint = savedDraft?.blueprint
+      ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+      : undefined;
     if (!providerDrafts?.providers) {
       return sendError(res, 409, "The provider draft is not available yet. Generate or reload the AI campaign draft first.");
     }
@@ -2330,6 +2429,9 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
         "adSets[0].targeting.audienceThemes",
       ].includes(fieldPath));
     if (shouldRefreshAccountResources) {
+      if (!savedBlueprint) {
+        throw new ProviderDraftFieldUpdateError("The saved AI campaign blueprint is missing. Reload the campaign draft before refreshing account resources.", 409);
+      }
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
       updatedProviderDraft = await enrichSelectedAccountDraft(
         clerkUserId,
@@ -2342,13 +2444,15 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
           providerData: selectedAccount.providerData as Record<string, unknown> | undefined,
         },
         updatedProviderDraft,
-        (savedDraft as { blueprint: AiCampaignBlueprint }).blueprint,
+        savedBlueprint,
         run.selectedProviders ?? [provider],
         profile as BusinessProfile | null,
       );
     }
     const updatedDraft = {
       ...savedDraft,
+      ...(savedBlueprint ? { blueprint: savedBlueprint } : {}),
+      metadata: { ...(savedDraft?.metadata ?? {}), ...(savedBlueprint ? { schemaVersion: "1.1.0" } : {}) },
       providerDrafts: {
         ...providerDrafts,
         providers: {
@@ -2681,7 +2785,7 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       }
     }
     const validationRequest = buildProviderDraftValidationRequest({
-      blueprint: savedDraft.blueprint,
+      blueprint: upgradeAiCampaignBlueprint(savedDraft.blueprint),
       providerDrafts: savedDraft.providerDrafts,
       providers,
     });

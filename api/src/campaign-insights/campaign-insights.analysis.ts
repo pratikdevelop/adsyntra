@@ -1,3 +1,5 @@
+import type { GoogleCampaignAttributionContext } from "./campaign-insights.google-attribution.js";
+
 export type CampaignInsightProvider = "googleAds" | "metaAds";
 export type CampaignInsightMetricName =
   | "spend"
@@ -32,6 +34,11 @@ export interface CampaignInsightMetrics {
   roas: number | null;
 }
 
+export interface CampaignInsightTrendPoint {
+  date: string;
+  metrics: CampaignInsightMetrics;
+}
+
 export interface CampaignInsightPeriod {
   since: string;
   until: string;
@@ -55,7 +62,11 @@ export interface CampaignInsightSnapshot {
   campaignName: string;
   objective: string | null;
   metrics: CampaignInsightMetrics;
+  /** Daily provider values; missing provider days stay null rather than becoming zero. */
+  trend?: CampaignInsightTrendPoint[];
   period: CampaignInsightPeriod;
+  /** Current conversion-action settings and evidence collected for Google Ads attribution. */
+  attributionContext?: GoogleCampaignAttributionContext;
   /** True when the provider response was truncated, delayed, or incomplete. */
   partial: boolean;
   limitations: string[];
@@ -262,6 +273,19 @@ export function analyzeCampaignPerformance(
     evidenceByMetric.set(metric, makeEvidence(current, previous, metric, currentValue, previousValue));
   }
 
+  const missingCoreMetrics = [
+    ["spend", finiteOrNull(current.metrics.spend), finiteOrNull(previous.metrics.spend)],
+    ["impressions", finiteOrNull(current.metrics.impressions), finiteOrNull(previous.metrics.impressions)],
+    ["clicks", finiteOrNull(current.metrics.clicks), finiteOrNull(previous.metrics.clicks)],
+  ].filter(([, currentValue, previousValue]) => currentValue === null || previousValue === null);
+  if (missingCoreMetrics.length > 0) {
+    reasons.push(
+      "Core campaign metrics are unavailable for one or both periods: "
+      + missingCoreMetrics.map(([metric]) => metric).join(", ")
+      + ". Missing values were not interpreted as zero.",
+    );
+  }
+
   const currentImpressions = finiteOrNull(current.metrics.impressions);
   const previousImpressions = finiteOrNull(previous.metrics.impressions);
   const currentClicks = finiteOrNull(current.metrics.clicks);
@@ -273,7 +297,8 @@ export function analyzeCampaignPerformance(
   const comparableConversionContext = comparableDateContext
     && Boolean(current.period.currency && previous.period.currency)
     && Boolean(current.period.attributionSetting && previous.period.attributionSetting)
-    && current.period.attributionSetting === previous.period.attributionSetting;
+    && current.period.attributionSetting === previous.period.attributionSetting
+    && current.period.source.attributionReportTime === previous.period.source.attributionReportTime;
 
   const ctrEvidence = evidenceByMetric.get("ctr");
   if (
@@ -391,6 +416,9 @@ export function analyzeCampaignPerformance(
   if (current.period.attributionSetting === null || previous.period.attributionSetting === null) {
     reasons.push("Attribution configuration is not fully resolved; conversion-efficiency comparisons are withheld.");
   }
+  if (current.period.source.attributionReportTime !== previous.period.source.attributionReportTime) {
+    reasons.push("Attribution report-time modes differ; conversion-efficiency comparisons are withheld.");
+  }
 
   const coverageReasons = [...new Set([
     ...reasons,
@@ -398,6 +426,17 @@ export function analyzeCampaignPerformance(
     ...previous.limitations,
   ])];
   const complete = reasons.length === 0 && !current.partial && !previous.partial;
+  const snapshotForOutput = (snapshot: CampaignInsightSnapshot): CampaignInsightSnapshot => {
+    if (comparableConversionContext) return snapshot;
+    return {
+      ...snapshot,
+      metrics: { ...snapshot.metrics, cpa: null, roas: null },
+      trend: snapshot.trend?.map((point) => ({
+        ...point,
+        metrics: { ...point.metrics, cpa: null, roas: null },
+      })),
+    };
+  };
   return {
     campaign: {
       provider: current.provider,
@@ -406,8 +445,8 @@ export function analyzeCampaignPerformance(
       campaignName: current.campaignName,
       objective: current.objective,
     },
-    current,
-    previous,
+    current: snapshotForOutput(current),
+    previous: snapshotForOutput(previous),
     findings,
     recommendations,
     coverage: { complete, reasons: coverageReasons },

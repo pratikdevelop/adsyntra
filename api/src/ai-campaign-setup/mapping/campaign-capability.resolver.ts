@@ -2,6 +2,7 @@ import {
   CAMPAIGN_CAPABILITY_REGISTRY_VERSION,
   getCampaignCapabilityRegistry,
 } from "../../campaign-capabilities/campaign-capability.registry.js";
+import { isGoogleOptimizationIntentCompatible, mapPrimaryGoalToGoogleObjective, mapPrimaryGoalToMetaObjective } from "./business-objective.mapping.js";
 import type {
   CampaignCapabilityDefinition,
   CampaignProvider,
@@ -59,6 +60,9 @@ function resolveGoogle(
   });
 
   if (!selectedProvidersFor(intake).has(provider)) return empty("NOT_SELECTED", ["Google Ads was not selected for this setup."]);
+  if (blueprint.strategy.primaryGoal === "UNKNOWN") {
+    return empty("NEEDS_USER_INPUT", ["Confirm a business objective before mapping this draft to a Google Ads campaign type or optimization intent."]);
+  }
   if (!recommendation.recommended || ["UNKNOWN", "NOT_RECOMMENDED"].includes(recommendation.campaignType)) {
     return empty("NOT_RECOMMENDED", [recommendation.rationale || "The blueprint does not recommend Google Ads for this business."]);
   }
@@ -77,15 +81,23 @@ function resolveGoogle(
   }
 
   const reasons: string[] = [];
+  const expectedBusinessObjective = mapPrimaryGoalToGoogleObjective(blueprint.strategy.primaryGoal);
   const allowedObjectives = toOptionList(capability.options?.businessObjectives);
   const allowedOptimizationOptions = toOptionList(capability.options?.performanceGoals);
   const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
-  const objectiveSupported = !capability.options?.businessObjectives || capability.options.businessObjectives.some((option) => option.value === recommendation.businessObjective);
-  const optimizationSupported = allowedOptimizationOptions.some((option) => option.value === recommendation.optimizationIntent);
-  if (!objectiveSupported) reasons.push(`Business objective '${recommendation.businessObjective}' is not listed for ${capability.label}.`);
-  if (!optimizationSupported) reasons.push(recommendation.optimizationIntent === "UNKNOWN"
-    ? `The AI did not identify a supported optimization intent for ${capability.label}; choose one of the registry options during review.`
-    : `Optimization intent '${recommendation.optimizationIntent}' is not an exact option for ${capability.label}; choose from the registry options during review.`);
+  const objectiveSupported = Boolean(capability.options?.businessObjectives?.some((option) => option.value === expectedBusinessObjective));
+  const optimizationIntentAvailable = allowedOptimizationOptions.some((option) => option.value === recommendation.optimizationIntent);
+  const optimizationGoalMatchesBusinessObjective = isGoogleOptimizationIntentCompatible(blueprint.strategy.primaryGoal, recommendation.optimizationIntent);
+  const optimizationSupported = optimizationIntentAvailable && optimizationGoalMatchesBusinessObjective;
+  if (recommendation.businessObjective !== expectedBusinessObjective) {
+    reasons.push(`Shared business goal ${blueprint.strategy.primaryGoal} maps to Google Ads objective ${expectedBusinessObjective}; the separate AI candidate ${recommendation.businessObjective} was not used.`);
+  }
+  if (!objectiveSupported) reasons.push(`Shared business goal ${blueprint.strategy.primaryGoal} maps to ${expectedBusinessObjective}, which is not listed for ${capability.label}.`);
+  if (!optimizationSupported) reasons.push(!optimizationGoalMatchesBusinessObjective
+    ? `Google optimization intent '${recommendation.optimizationIntent}' conflicts with the shared business goal ${blueprint.strategy.primaryGoal}; choose a compatible goal for ${capability.label} during review.`
+    : recommendation.optimizationIntent === "UNKNOWN"
+      ? `The AI did not identify a supported optimization intent for ${capability.label}; choose one of the registry options during review.`
+      : `Optimization intent '${recommendation.optimizationIntent}' is not an exact option for ${capability.label}; choose from the registry options during review.`);
   if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") reasons.push(capability.operations.create.summary);
 
   let status: CampaignCapabilityResolutionStatus = "READY";
@@ -103,7 +115,7 @@ function resolveGoogle(
     label: capability.label,
     builderCampaignType: capability.builderCampaignType,
     providerCampaignType: capability.providerCampaignType,
-    selectedObjective: objectiveSupported ? recommendation.businessObjective : null,
+    selectedObjective: objectiveSupported ? expectedBusinessObjective : null,
     selectedOptimizationIntent: optimizationSupported ? recommendation.optimizationIntent : null,
     allowedObjectives,
     allowedOptimizationOptions,
@@ -163,6 +175,9 @@ function resolveMeta(
   });
 
   if (!selectedProvidersFor(intake).has(provider)) return empty("NOT_SELECTED", ["Meta Ads was not selected for this setup."]);
+  if (blueprint.strategy.primaryGoal === "UNKNOWN") {
+    return empty("NEEDS_USER_INPUT", ["Confirm a business objective before mapping this draft to a Meta campaign objective or conversion focus."]);
+  }
   if (!recommendation.recommended || ["UNKNOWN", "NOT_RECOMMENDED"].includes(recommendation.objective)) {
     return empty("NOT_RECOMMENDED", [recommendation.rationale || "The blueprint does not recommend Meta Ads for this business."]);
   }
@@ -170,24 +185,28 @@ function resolveMeta(
   const capability = capabilities.find((item) => item.builderCampaignType === "CAMPAIGN");
   if (!capability) return empty("UNSUPPORTED", ["The Meta Campaign capability is missing from the current registry."]);
 
+  const expectedMetaObjective = mapPrimaryGoalToMetaObjective(blueprint.strategy.primaryGoal);
   const allowedObjectives = toOptionList(capability.options?.providerObjectives);
-  const allowedOptimizationOptions = toOptionList(capability.options?.optimizationGoalsByObjective?.[recommendation.objective]);
+  const allowedOptimizationOptions = toOptionList(capability.options?.optimizationGoalsByObjective?.[expectedMetaObjective]);
   const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
-  const objectiveSupported = allowedObjectives.some((option) => option.value === recommendation.objective);
+  const objectiveSupported = allowedObjectives.some((option) => option.value === expectedMetaObjective);
   const selectedOptimizationIntent = recommendMetaOptimizationGoal({
-    objective: recommendation.objective,
+    objective: expectedMetaObjective,
     destination: recommendation.destination,
     modelIntent: recommendation.optimizationIntent,
     allowed: allowedOptimizationOptions.map((option) => option.value),
   });
   const optimizationSupported = Boolean(selectedOptimizationIntent);
   const reasons: string[] = [];
-  if (!objectiveSupported) reasons.push(`Objective '${recommendation.objective}' is not listed in the current Meta capability registry.`);
+  if (recommendation.objective !== expectedMetaObjective) {
+    reasons.push(`Shared business goal ${blueprint.strategy.primaryGoal} maps to Meta objective ${expectedMetaObjective}; the separate AI candidate ${recommendation.objective} was not used.`);
+  }
+  if (!objectiveSupported) reasons.push(`Shared business goal ${blueprint.strategy.primaryGoal} maps to ${expectedMetaObjective}, which is not listed in the current Meta capability registry.`);
   if (!optimizationSupported) reasons.push(recommendation.optimizationIntent === "UNKNOWN"
-    ? `The AI did not identify a compatible v${apiVersion} optimization goal for ${recommendation.objective}; no safe registry default was available.`
-    : `No compatible v${apiVersion} optimization goal could be resolved from intent '${recommendation.optimizationIntent}' for ${recommendation.objective} and destination ${recommendation.destination}.`);
+    ? `The AI did not identify a compatible v${apiVersion} optimization goal for ${expectedMetaObjective}; no safe registry default was available.`
+    : `No compatible v${apiVersion} optimization goal could be resolved from intent '${recommendation.optimizationIntent}' for ${expectedMetaObjective} and destination ${recommendation.destination}.`);
   else if (selectedOptimizationIntent !== recommendation.optimizationIntent) {
-    reasons.push(`AI intent '${recommendation.optimizationIntent}' was mapped to provider-supported Meta goal '${selectedOptimizationIntent}' for ${recommendation.objective} / ${recommendation.destination}.`);
+    reasons.push(`AI intent '${recommendation.optimizationIntent}' was mapped to provider-supported Meta conversion focus '${selectedOptimizationIntent}' for ${expectedMetaObjective} / ${recommendation.destination}.`);
   }
   if (capability.operations.create.status !== "IMPLEMENTED_IN_SOURCE") reasons.push(capability.operations.create.summary);
 
@@ -206,7 +225,7 @@ function resolveMeta(
     label: capability.label,
     builderCampaignType: capability.builderCampaignType,
     providerCampaignType: capability.providerCampaignType,
-    selectedObjective: objectiveSupported ? recommendation.objective : null,
+    selectedObjective: objectiveSupported ? expectedMetaObjective : null,
     selectedOptimizationIntent: objectiveSupported ? selectedOptimizationIntent : null,
     allowedObjectives,
     allowedOptimizationOptions,

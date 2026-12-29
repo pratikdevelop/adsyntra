@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { WebsiteResearchResult } from "../website-research/website-research.types.js";
 
 /**
@@ -8,6 +9,7 @@ import type { WebsiteResearchResult } from "../website-research/website-research
 export interface WebsiteEvidenceCache {
   get(key: string): WebsiteResearchResult | null;
   set(key: string, value: WebsiteResearchResult): void;
+  deleteOwner?(ownerHash: string): number;
 }
 
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
@@ -42,6 +44,18 @@ export class InMemoryWebsiteEvidenceCache implements WebsiteEvidenceCache {
     return entry.value;
   }
 
+  deleteOwner(ownerHash: string): number {
+    const prefix = ownerHash + ":";
+    let removed = 0;
+    for (const key of this.entries.keys()) {
+      if (key.startsWith(prefix)) {
+        this.entries.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   set(key: string, value: WebsiteResearchResult): void {
     const ttl = this.ttlMs();
     if (ttl <= 0) return;
@@ -61,6 +75,10 @@ export function isCacheableWebsiteResearch(result: WebsiteResearchResult): boole
   return (result.status === "COMPLETE" || result.status === "PARTIAL") && result.evidenceSources.length > 0;
 }
 
+function websiteEvidenceOwnerHash(ownerUserId: string): string {
+  return createHash("sha256").update(ownerUserId).digest("hex").slice(0, 16);
+}
+
 export function websiteEvidenceCacheKey(ownerUserId: string, websiteUrl: string): string {
   let normalized = websiteUrl.trim();
   try {
@@ -71,7 +89,17 @@ export function websiteEvidenceCacheKey(ownerUserId: string, websiteUrl: string)
   } catch {
     normalized = normalized.toLowerCase();
   }
-  return `${ownerUserId}::${normalized}`;
+  const ownerHash = websiteEvidenceOwnerHash(ownerUserId);
+  const websiteHash = createHash("sha256").update(normalized).digest("hex");
+  return ownerHash + ":" + websiteHash;
 }
 
 export const sharedWebsiteEvidenceCache: WebsiteEvidenceCache = new InMemoryWebsiteEvidenceCache();
+
+/** Purges extracted website evidence cache entries for one authenticated owner. */
+export function purgeWebsiteEvidenceCacheForUser(
+  ownerUserId: string,
+  cache: WebsiteEvidenceCache = sharedWebsiteEvidenceCache,
+): number {
+  return cache.deleteOwner?.(websiteEvidenceOwnerHash(ownerUserId)) ?? 0;
+}

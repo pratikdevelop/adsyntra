@@ -123,13 +123,14 @@ export function applyCampaignBuilderField(
 ): CampaignBuilderFieldApply {
   if (fieldPath === "campaign.objective") {
     if (!isSharedBusinessObjective(value)) return { supported: false };
-    return {
-      supported: true,
-      updates: {
-        objective: value,
-        googleMarketingObjective: mapSharedGoogleMarketingObjective(value),
-      },
-    };
+    const updates: CampaignBuilderFieldUpdate = { objective: value };
+    // Meta's native campaign objective is derived from the shared objective
+    // in Meta's own form mapping. Never mutate the Google-specific marketing
+    // objective when the patch is scoped to Meta.
+    if (provider === "googleAds") {
+      updates.googleMarketingObjective = mapSharedGoogleMarketingObjective(value);
+    }
+    return { supported: true, updates };
   }
   if (fieldPath === "campaign.name") {
     return typeof value === "string" || value === null

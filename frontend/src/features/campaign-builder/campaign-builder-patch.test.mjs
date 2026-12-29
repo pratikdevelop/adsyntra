@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { applyCampaignBuilderField } from "./campaign-builder-field-adapters.ts";
+import { inspectSharedObjectiveSupport, mapSharedBusinessObjective } from "./objective-mapping.ts";
 import {
   applyCampaignBuilderPatch,
   previewCampaignBuilderPatch,
@@ -835,4 +837,142 @@ test("business objective patch respects manual edits and is limited to blueprint
     currentValues: { ...context().currentValues, "campaign.objective": "SALES" },
   }));
   assert.equal(wrongTask.status, "BLOCKED");
+});
+
+
+test("business objective flow maps, previews, explicitly applies and safely undoes both providers", () => {
+  const providerCases = [
+    { provider: "googleAds", campaignType: "SEARCH", mapped: "LEADS" },
+    { provider: "metaAds", campaignType: "CAMPAIGN", mapped: "OUTCOME_LEADS" },
+  ];
+
+  for (const item of providerCases) {
+    const options = item.provider === "googleAds"
+      ? { businessObjectives: ["SALES", "LEADS"].map((value) => ({ value, label: value })) }
+      : { providerObjectives: ["OUTCOME_SALES", "OUTCOME_LEADS"].map((value) => ({ value, label: value })) };
+    const selectedCapability = capability(item.provider, item.campaignType, { options });
+    const support = inspectSharedObjectiveSupport(selectedCapability, "LEADS");
+    assert.equal(support.supported, true);
+    assert.equal(support.providerObjective, item.mapped);
+    assert.equal(mapSharedBusinessObjective(item.provider, "LEADS"), item.mapped);
+
+    const draft = context({
+      provider: item.provider,
+      campaignType: item.campaignType,
+      accountId: item.provider + "-account-1",
+      capability: selectedCapability,
+      currentValues: {
+        ...context().currentValues,
+        "campaign.objective": "SALES",
+        "campaign.dailyBudget": 40,
+      },
+    });
+    const objectiveProposal = {
+      patchId: "objective-" + item.provider,
+      taskId: "campaign-setup.blueprint-generation",
+      provider: item.provider,
+      campaignType: item.campaignType,
+      accountId: item.provider + "-account-1",
+      expectedRevision: draft.revision,
+      changes: [{
+        fieldPath: "campaign.objective",
+        beforeValue: "SALES",
+        afterValue: "LEADS",
+      }],
+    };
+    const preview = previewCampaignBuilderPatch(objectiveProposal, draft);
+    assert.equal(preview.status, "READY");
+
+    const unapproved = applyCampaignBuilderPatch({
+      preview,
+      context: draft,
+      explicitlyApproved: false,
+    });
+    assert.equal(unapproved.status, "REVIEW_REQUIRED");
+
+    const applied = applyCampaignBuilderPatch({
+      preview,
+      context: draft,
+      explicitlyApproved: true,
+    });
+    assert.equal(applied.status, "APPLIED");
+    assert.equal(applied.values["campaign.objective"], "LEADS");
+    assert.equal(applied.values["campaign.dailyBudget"], 40);
+
+    const adapted = applyCampaignBuilderField(
+      "campaign.objective",
+      item.provider,
+      item.campaignType,
+      "LEADS",
+      {
+        objective: "SALES",
+        campaignName: "Existing name",
+        websiteUrl: "https://example.com",
+        description: "Existing description",
+        googleBudgetMode: "DAILY",
+        googleDailyBudget: "40",
+        googleStartDate: "",
+        googleEndDate: "",
+        googleKeywordLines: "",
+        metaBudgetLevel: "CAMPAIGN",
+        metaBudgetMode: "DAILY",
+        metaDailyBudget: "40",
+      },
+    );
+    assert.equal(adapted.supported, true);
+    assert.equal(adapted.updates.objective, "LEADS");
+    if (item.provider === "googleAds") {
+      assert.equal(adapted.updates.googleMarketingObjective, "LEAD");
+    } else {
+      assert.equal(Object.hasOwn(adapted.updates, "googleMarketingObjective"), false);
+    }
+
+    const afterApply = {
+      ...draft,
+      revision: applied.revision,
+      currentValues: { ...applied.values },
+    };
+    const undone = undoCampaignBuilderPatch(applied.receipt, afterApply);
+    assert.equal(undone.status, "UNDONE");
+    assert.equal(undone.values["campaign.objective"], "SALES");
+    assert.equal(undone.values["campaign.dailyBudget"], 40);
+  }
+});
+
+test("unsupported provider objective mappings are blocked with an explicit explanation and no substitution", () => {
+  const limited = capability("metaAds", "CAMPAIGN", {
+    options: {
+      providerObjectives: [{ value: "OUTCOME_SALES", label: "Sales" }],
+      businessObjectives: [],
+    },
+  });
+  const support = inspectSharedObjectiveSupport(limited, "LEADS");
+  assert.equal(support.supported, false);
+  assert.match(support.reason, /not supported by CAMPAIGN/);
+
+  const draft = context({
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    accountId: "meta-account-1",
+    capability: limited,
+    currentValues: {
+      ...context().currentValues,
+      "campaign.objective": "SALES",
+    },
+  });
+  const preview = previewCampaignBuilderPatch({
+    patchId: "objective-meta-unsupported",
+    taskId: "campaign-setup.blueprint-generation",
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    accountId: "meta-account-1",
+    expectedRevision: draft.revision,
+    changes: [{
+      fieldPath: "campaign.objective",
+      beforeValue: "SALES",
+      afterValue: "LEADS",
+    }],
+  }, draft);
+  assert.equal(preview.status, "BLOCKED");
+  assert.ok(preview.blockers.some((reason) => reason.includes("OUTCOME_LEADS") && reason.includes("not supported")));
 });

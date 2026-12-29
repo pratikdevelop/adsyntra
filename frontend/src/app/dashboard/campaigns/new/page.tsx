@@ -8615,6 +8615,7 @@ function CampaignBuilder({
         .filter(Boolean),
     )].slice(0, 10);
     if (
+      isOnboardingAiDraft ||
       !preferredLocations.length ||
       !campaignCapabilityRegistry ||
       campaignCapabilityRegistryLoading
@@ -8656,6 +8657,7 @@ function CampaignBuilder({
       }
     })();
   }, [
+    isOnboardingAiDraft,
     savedBusinessProfile?.targetLocations?.join("|"),
     campaignCapabilityRegistry,
     campaignCapabilityRegistryLoading,
@@ -8742,7 +8744,7 @@ function CampaignBuilder({
       !locationOpen ||
       !googleLocationOptionsOpen ||
       query.length < 2 ||
-      !/^\\d+$/.test(customerId)
+      !/^\d+$/.test(customerId)
     ) {
       if (query.length < 2) {
         setGoogleLocationOptions([]);

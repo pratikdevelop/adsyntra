@@ -152,6 +152,7 @@ import {
   type CampaignPatchValue,
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
+import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
   CampaignStarterTemplate,
@@ -1695,47 +1696,6 @@ function normalizeMetaCountryCodes(value: string): string[] {
   )];
 }
 
-function buildMetaGeoLocationPayload(input: {
-  countries: string;
-  regionKeys: string[];
-  cityKeys: string[];
-  zipKeys: string[];
-  cityRadius: string;
-  cityDistanceUnit: MetaCityDistanceUnit;
-}): Record<string, unknown> {
-  const splitValues = (value: string) =>
-    value
-      .split(/[\n,]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-
-  const normalized: Record<string, unknown> = {};
-  const countries = splitValues(input.countries).map((code) => code.toUpperCase());
-  const regions = [...new Set(input.regionKeys.map((key) => key.trim()).filter(Boolean))];
-  const cities = [...new Set(input.cityKeys.map((key) => key.trim()).filter(Boolean))];
-  const zips = [...new Set(input.zipKeys.map((key) => key.trim()).filter(Boolean))];
-
-  // Meta supports several included/excluded location categories together.
-  // Do not choose only one category based on a priority chain.
-  if (countries.length) normalized.countries = [...new Set(countries)];
-  if (regions.length) normalized.regions = regions.map((key) => ({ key }));
-  if (cities.length) {
-    const radius = Number(input.cityRadius);
-    if (!Number.isFinite(radius) || radius <= 0) {
-      throw new Error("City radius must be a number greater than zero.");
-    }
-    normalized.cities = cities.map((key) => ({
-      key,
-      radius,
-      distance_unit: input.cityDistanceUnit,
-    }));
-  }
-  if (zips.length) {
-    normalized.zips = zips.map((key) => ({ key: key.toUpperCase() }));
-  }
-
-  return normalized;
-}
 
 async function fetchMetaCampaignLookupOptions(
   apiBaseUrl: string,
@@ -9661,21 +9621,12 @@ function CampaignBuilder({
       }
     }
     if (selectedPlatforms.includes("metaAds")) {
-      const splitMetaLocations = (value: string) =>
-        value
-          .split(/[\n,]+/)
-          .map((item) => item.trim())
-          .filter(Boolean);
-
       const countryCodes = normalizeMetaCountryCodes(metaCountries);
-      const excludedCountryCodes = splitMetaLocations(metaExcludedCountries).map((code) =>
-        code.toUpperCase(),
-      );
-
-      const regionKeys = splitMetaLocations(metaRegionKeys);
-      const cityKeys = splitMetaLocations(metaCityKeys);
-      const zipKeys = splitMetaLocations(metaZipKeys);
-      const excludedCityKeys = splitMetaLocations(metaExcludedCityKeys);
+      const excludedCountryCodes = normalizeMetaCountryCodes(metaExcludedCountries);
+      const regionKeys = splitMetaLocationValues(metaRegionKeys);
+      const cityKeys = splitMetaLocationValues(metaCityKeys);
+      const zipKeys = splitMetaLocationValues(metaZipKeys);
+      const excludedCityKeys = splitMetaLocationValues(metaExcludedCityKeys);
 
       const minAge = Number(metaAgeMin);
       const maxAge = Number(metaAgeMax);
@@ -9687,25 +9638,27 @@ function CampaignBuilder({
         return false;
       }
 
-      const hasAnyLocation =
-        countryCodes.length > 0 ||
-        regionKeys.length > 0 ||
-        cityKeys.length > 0 ||
-        zipKeys.length > 0;
-
-      if (
-        !hasAnyLocation ||
-        [...countryCodes, ...excludedCountryCodes].some((code) => !/^[A-Z]{2}$/.test(code))
-      ) {
-        setError(
-          "Select at least one valid Meta country, region, city or ZIP location.",
-        );
-        return false;
-      }
-      if (metaSpecialAdCategories.length > 0 && countryCodes.length === 0) {
-        setError(
-          "Meta Special Ad Category campaigns require at least one included country code. Add the country or countries where the ad will run (for example, IN or US).",
-        );
+      const locationError = getMetaLocationTargetingError(
+        {
+          countries: metaCountries,
+          regionKeys: metaRegionKeys,
+          cityKeys: metaCityKeys,
+          zipKeys: metaZipKeys,
+          cityRadius: metaCityRadius,
+          cityDistanceUnit: metaCityDistanceUnit,
+        },
+        {
+          countries: metaExcludedCountries,
+          regionKeys: metaExcludedRegionKeys,
+          cityKeys: metaExcludedCityKeys,
+          zipKeys: metaExcludedZipKeys,
+          cityRadius: metaExcludedCityRadius,
+          cityDistanceUnit: metaExcludedCityDistanceUnit,
+        },
+        metaSpecialAdCategories.length > 0,
+      );
+      if (locationError) {
+        setError(locationError);
         return false;
       }
       if (
@@ -10716,25 +10669,19 @@ function CampaignBuilder({
       return;
     }
 
-    const splitMetaLocations = (value: string) =>
-      value
-        .split(/[\n,]+/)
-        .map((item) => item.trim())
-        .filter(Boolean);
-
     const executionGeoLocations = buildMetaGeoLocationPayload({
       countries: metaCountries,
-      regionKeys: splitMetaLocations(metaRegionKeys),
-      cityKeys: splitMetaLocations(metaCityKeys),
-      zipKeys: splitMetaLocations(metaZipKeys),
+      regionKeys: metaRegionKeys,
+      cityKeys: metaCityKeys,
+      zipKeys: metaZipKeys,
       cityRadius: metaCityRadius,
       cityDistanceUnit: metaCityDistanceUnit,
     });
     const executionExcludedGeoLocations = buildMetaGeoLocationPayload({
       countries: metaExcludedCountries,
-      regionKeys: splitMetaLocations(metaExcludedRegionKeys),
-      cityKeys: splitMetaLocations(metaExcludedCityKeys),
-      zipKeys: splitMetaLocations(metaExcludedZipKeys),
+      regionKeys: metaExcludedRegionKeys,
+      cityKeys: metaExcludedCityKeys,
+      zipKeys: metaExcludedZipKeys,
       cityRadius: metaExcludedCityRadius,
       cityDistanceUnit: metaExcludedCityDistanceUnit,
     });

@@ -25,3 +25,22 @@ export function mapPrimaryGoalToGoogleObjective(goal: AiCampaignSetupGoal): stri
 export function mapPrimaryGoalToMetaObjective(goal: AiCampaignSetupGoal): string {
   return META_OBJECTIVE_BY_PRIMARY_GOAL[goal];
 }
+
+/**
+ * Google Ads performance goals are campaign-type dependent. This compatibility
+ * guard prevents a supported registry value from contradicting the shared goal.
+ */
+export function isGoogleOptimizationIntentCompatible(
+  goal: AiCampaignSetupGoal,
+  intent: string,
+): boolean {
+  const allowedByGoal: Record<AiCampaignSetupGoal, readonly string[]> = {
+    SALES: ["CONVERSIONS", "CONVERSION_VALUE"],
+    LEADS: ["CONVERSIONS"],
+    WEBSITE_TRAFFIC: ["CLICKS"],
+    AWARENESS: ["IMPRESSIONS"],
+    ENGAGEMENT: ["CLICKS"],
+    APP_INSTALLS: [],
+  };
+  return allowedByGoal[goal].includes(intent);
+}

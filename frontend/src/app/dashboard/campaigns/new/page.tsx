@@ -152,7 +152,7 @@ import {
   type CampaignPatchValue,
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
-import { campaignFieldErrorId, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
+import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
 import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
@@ -2883,6 +2883,26 @@ function CampaignEntry({ search }: { search: string }) {
       return next;
     });
   };
+
+  const fieldError = (key: CampaignFieldKey) => (
+    <InlineFieldError
+      fieldKey={key}
+      error={fieldErrors[key]}
+      animationKey={submitAttemptCount}
+      shake={lastInvalidField === key}
+    />
+  );
+
+  const nativeFieldProps = (key: CampaignFieldKey) =>
+    campaignFieldAriaProps(key, fieldErrors[key]);
+
+  const muiFieldProps = (key: CampaignFieldKey) =>
+    campaignFieldInputProps(
+      key,
+      fieldErrors[key],
+      submitAttemptCount,
+      lastInvalidField === key,
+    );
 
   const failField = (keys: CampaignFieldKey | CampaignFieldKey[], message: string) => {
     const orderedKeys = [...new Set(Array.isArray(keys) ? keys : [keys])];

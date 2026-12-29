@@ -672,7 +672,7 @@ async function loadSegmentSources(
     } catch (error) {
       const message = "Google Ads segment reports unavailable: " + (error instanceof Error ? error.message : "account authorization failed.");
       for (const category of ["placement", "audience", "device", "keyword"] as CampaignInsightSegmentCategory[]) {
-        sources[category].push({ dimension: category, endpoint: "Google Ads API", status: "error", rows: [], limitation: message });
+        sources[category].push({ dimension: category, endpoint: "Google Ads API", status: "unavailable", rows: [], limitation: message });
       }
       return sources;
     }
@@ -732,9 +732,9 @@ async function loadSegmentSources(
       sources.keyword.push({
         dimension: "keyword",
         endpoint: "Google Ads keyword_view",
-        status: "unsupported",
+        status: "not_applicable",
         rows: [],
-        limitation: "Google targeted-keyword performance is only requested for Search campaigns in this report. Display and Performance Max keyword-like signals are not inferred. Actual user search queries are not included in this breakdown.",
+        limitation: "Targeted-keyword performance is not applicable to this non-Search campaign report. Display and Performance Max keyword-like signals are not inferred. Actual user search queries are not included in this breakdown.",
       });
     }
 
@@ -746,9 +746,9 @@ async function loadSegmentSources(
       sources.placement.push({
         dimension: "placement",
         endpoint: "Google Ads group_placement_view",
-        status: "unsupported",
+        status: "not_applicable",
         rows: [],
-        limitation: "Google Search campaigns report Search and Search Partners network performance, not website/app placement rows.",
+        limitation: "Website/app placement rows do not apply to Search campaigns; Search and Search Partners network performance is reported separately.",
       });
     } else if (/PERFORMANCE_MAX/.test(channel)) {
       const performanceMaxPlacementQuery = [
@@ -777,9 +777,9 @@ async function loadSegmentSources(
       sources.placement.push({
         dimension: "placement",
         endpoint: "Google Ads group_placement_view",
-        status: "unsupported",
+        status: "not_applicable",
         rows: [],
-        limitation: "Placement breakdown is not available for this Google Ads campaign channel type.",
+        limitation: "Placement breakdown is not applicable to this Google Ads campaign channel type.",
       });
     }
 
@@ -1176,10 +1176,10 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     previousSources: previousSegmentResult,
     conversionMetricsComparable,
   });
-  // Unsupported dimensions and successful empty reports are not collection failures.
-  // Only provider errors, truncated pages and explicitly partial results reduce coverage.
+  // Unsupported and not-applicable dimensions are disclosed but do not reduce coverage.
+  // Unavailable/error sources and truncated reports mean applicable data is incomplete.
   const segmentPartial = Object.values(segments).some((item) =>
-    item.partial || item.status === "partial" || item.status === "error",
+    item.partial || item.status === "partial" || item.status === "unavailable" || item.status === "error",
   );
   const segmentReasons = Object.values(segments).flatMap((item) => item.limitations);
   const budgetGuidance = await loadCampaignBudgetGuidance(

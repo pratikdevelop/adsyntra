@@ -14540,6 +14540,55 @@ function CampaignBuilder({
       setAiCreativeError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
       return;
     }
+    if (fieldPath === "campaign.objective") {
+      const objectiveChange = proposal.changes.find((change) => change.fieldPath === "campaign.objective");
+      if (!objectiveChange || !isSharedBusinessObjective(objectiveChange.afterValue)) {
+        setAiCreativeError("The proposed business objective is no longer valid. Nothing was applied.");
+        return;
+      }
+      const crossProviderIssues: string[] = [];
+      for (const otherProvider of selectedPlatforms) {
+        if (otherProvider === proposal.provider) continue;
+        const otherCampaignType = otherProvider === "googleAds" ? googleCampaignType : "CAMPAIGN";
+        const otherAccountId = String(connections[otherProvider].selectedAccountId ?? "").trim();
+        const otherContext = buildCapabilityCopyPatchContext(
+          otherProvider,
+          otherCampaignType,
+          otherAccountId,
+          "campaign.objective",
+        );
+        const providerLabel = otherProvider === "googleAds" ? "Google Ads" : "Meta Ads";
+        if (!otherContext) {
+          crossProviderIssues.push(`${providerLabel} account or campaign capability changed; reconnect/select the intended account and review the objective again.`);
+          continue;
+        }
+        const otherProposal: CampaignBuilderPatchProposal = {
+          ...proposal,
+          patchId: `${proposal.patchId}:cross-provider:${otherProvider}`,
+          provider: otherProvider,
+          campaignType: otherCampaignType,
+          accountId: otherAccountId,
+          expectedRevision: otherContext.revision,
+          changes: [{
+            fieldPath: "campaign.objective",
+            beforeValue: otherContext.currentValues["campaign.objective"] ?? null,
+            afterValue: objectiveChange.afterValue,
+          }],
+        };
+        const otherPreview = previewCampaignBuilderPatch(otherProposal, otherContext);
+        if (otherPreview.status !== "READY") {
+          const details = [...otherPreview.blockers, ...otherPreview.conflicts].filter(Boolean).join(" ");
+          crossProviderIssues.push(`${providerLabel} cannot safely use ${mapSharedBusinessObjective(otherProvider, objectiveChange.afterValue).replaceAll("_", " ")}: ${details || "The provider capability needs review."}`);
+        }
+      }
+      if (crossProviderIssues.length) {
+        setAiCreativeError(
+          crossProviderIssues.join(" ")
+            + " The objective was not applied to either provider. Review the account and capability selections, then prepare a new suggestion preview.",
+        );
+        return;
+      }
+    }
     const result = applyCampaignBuilderPatch({
       preview: freshPreview,
       context,

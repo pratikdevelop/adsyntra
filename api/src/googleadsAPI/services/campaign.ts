@@ -360,10 +360,13 @@ export async function updateGoogleAdsCampaignConfiguration(
     if (!campaignRow) throw new Error("Google Ads campaign was not found in the selected account.");
     const campaign = campaignRow.campaign ?? {};
     const budget = campaignRow.campaignBudget ?? {};
-    if (input.budgetAmount !== undefined && String(campaign.status ?? "").toUpperCase() !== "PAUSED") {
+    if (input.expectedCurrentBudgetAmount !== undefined && String(campaign.status ?? "").toUpperCase() !== "PAUSED") {
         throw new Error("Budget recommendation changes require the Google Ads campaign to remain PAUSED.");
     }
-    if (input.budgetAmount !== undefined) {
+    if (input.expectedCurrentBudgetAmount !== undefined) {
+        if (input.budgetAmount === undefined) {
+            throw new Error("An expected current budget amount must accompany the proposed budget amount.");
+        }
         if (String(budget.period ?? "").toUpperCase() !== "DAILY") {
             throw new Error("Only a verified daily Google Ads campaign budget can be changed from this recommendation.");
         }

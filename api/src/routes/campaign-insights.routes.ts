@@ -3,7 +3,7 @@ import { getAuth } from "@clerk/express";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import CampaignModel from "../models/campaign.model.js";
-import { updateGoogleAdsCampaignConfiguration } from "../googleadsAPI/services/campaign.js";
+import { getGoogleAdsCampaignStatus, updateGoogleAdsCampaignConfiguration, updateGoogleAdsStatus } from "../googleadsAPI/services/campaign.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { requestGoogleAdsJson } from "../services/google-ads-api-request.service.js";
@@ -1530,6 +1530,154 @@ router.post("/:provider/:campaignId/apply-budget", async (req: Request, res: Res
     return res.status(statusCode).json({
       success: false,
       message: error instanceof Error ? error.message : "The campaign budget recommendation could not be processed.",
+    });
+  }
+});
+
+
+/**
+ * Resume a paused Google Ads campaign after provider validation and explicit
+ * advertiser approval. This is a delivery-status action, not a performance
+ * recommendation; it is available even when the reporting period has no data.
+ */
+router.post("/:provider/:campaignId/enable-paused", async (req: Request, res: Response) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const provider = parseProvider(String(req.params.provider));
+    if (provider !== "googleAds") {
+      throw new CampaignInsightsRouteError(
+        "The guarded enable flow is currently available only for Google Ads.",
+        409,
+      );
+    }
+
+    const campaignId = parseCampaignId(String(req.params.campaignId), provider);
+    const body = asRecord(req.body);
+    const mode = stringValue(body.mode);
+    if (mode !== "preview" && mode !== "apply") {
+      throw new CampaignInsightsRouteError("mode must be preview or apply.");
+    }
+    if (mode === "apply" && body.confirm !== true) {
+      throw new CampaignInsightsRouteError("Explicit advertiser confirmation is required before enabling delivery.", 400);
+    }
+
+    const requestId = stringValue(req.get("Idempotency-Key")) ?? stringValue(req.get("x-request-id"));
+    if (mode === "apply" && !requestId) {
+      throw new CampaignInsightsRouteError("An Idempotency-Key is required when enabling a campaign.", 400);
+    }
+
+    const account = await getSelectedAccount(userId, provider);
+    const customerId = account.externalAccountId.replace(/\D/g, "");
+    if (!/^\d+$/.test(customerId)) {
+      throw new CampaignInsightsRouteError("The selected Google Ads account ID is invalid.", 409);
+    }
+    const customerResourceName = "customers/" + customerId;
+
+    const currentStatus = await getGoogleAdsCampaignStatus(userId, campaignId, customerResourceName);
+    if (String(currentStatus ?? "").toUpperCase() !== "PAUSED") {
+      throw new CampaignInsightsRouteError(
+        "This Google Ads campaign is no longer paused. Refresh its status before continuing.",
+        409,
+      );
+    }
+
+    if (mode === "preview") {
+      const validation = await updateGoogleAdsStatus(
+        campaignId,
+        "ENABLED",
+        userId,
+        customerResourceName,
+        true,
+      );
+      return res.status(200).json({
+        success: true,
+        mode: "preview",
+        providerValidated: true,
+        message: "Google Ads validated the enable request. The campaign remains paused.",
+        campaignId,
+        accountId: account.externalAccountId,
+        fromStatus: "PAUSED",
+        toStatus: "ENABLED",
+        providerResponse: validation,
+      });
+    }
+
+    // Re-read status immediately before the real mutation to prevent a stale
+    // preview from enabling a campaign whose state changed in the meantime.
+    const latestStatus = await getGoogleAdsCampaignStatus(userId, campaignId, customerResourceName);
+    if (String(latestStatus ?? "").toUpperCase() !== "PAUSED") {
+      throw new CampaignInsightsRouteError(
+        "The campaign status changed after preview. Refresh the page before applying this action.",
+        409,
+      );
+    }
+
+    await updateGoogleAdsStatus(
+      campaignId,
+      "ENABLED",
+      userId,
+      customerResourceName,
+      false,
+    );
+
+    let auditRecorded = false;
+    try {
+      const audit = await CampaignModel.updateOne(
+        {
+          ownerUserId: userId,
+          "providers.googleAds.providerCampaignId": campaignId,
+          "providers.googleAds.accountId": account.externalAccountId,
+        },
+        {
+          $set: {
+            "providers.googleAds.deliveryStatus": "ENABLED",
+            "providers.googleAds.providerStatus": "ENABLED",
+            "providers.googleAds.configuration.campaign.status": "ENABLED",
+            "providers.googleAds.lastSyncedAt": new Date(),
+          },
+          $push: {
+            auditTrail: {
+              at: new Date(),
+              actorUserId: userId,
+              action: "RESUME",
+              provider: "googleAds",
+              providerCampaignId: campaignId,
+              providerResourceNames: [],
+              requestId,
+              outcome: "SUCCEEDED",
+              detail: "Enabled a paused Google Ads campaign after provider validation and explicit advertiser approval.",
+            },
+          },
+        },
+      ).exec();
+      auditRecorded = audit.matchedCount > 0;
+    } catch (auditError) {
+      console.error("[Campaign insight enable audit failed]", {
+        campaignId,
+        requestId,
+        errorName: auditError instanceof Error ? auditError.name : "UnknownError",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      mode: "applied",
+      applied: true,
+      auditRecorded,
+      message: "The paused Google Ads campaign was enabled. Its existing budget and other settings were not changed.",
+      campaignId,
+      accountId: account.externalAccountId,
+      fromStatus: "PAUSED",
+      toStatus: "ENABLED",
+    });
+  } catch (error) {
+    const statusCode = error instanceof CampaignInsightsRouteError
+      ? error.statusCode
+      : (error && typeof error === "object" && "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 502);
+    return res.status(statusCode).json({
+      success: false,
+      message: error instanceof Error ? error.message : "The campaign could not be enabled.",
     });
   }
 });

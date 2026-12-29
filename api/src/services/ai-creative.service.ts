@@ -63,6 +63,7 @@ import {
     getAiTextModel,
 } from "../ai/ai-model.adapter.js";
 import { executeAiTask } from "../ai/ai-gateway.js";
+import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
 
 import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
@@ -1985,6 +1986,14 @@ async function generateImage(
             "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
+
+    assertAiTaskInputCompliant("ai-creative.image", {
+        prompt,
+        model: POLLINATIONS_MODEL,
+        aspectRatio,
+        width,
+        height,
+    });
 
     const apiKey = requirePollinationsKey();
 

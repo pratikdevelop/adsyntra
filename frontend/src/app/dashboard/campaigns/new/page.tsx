@@ -20909,19 +20909,17 @@ function CampaignBuilder({
                           </div>
                           <div>
                             <label className={labelClass}>Minimum Age *</label>
-                            <input type="number" min="18" max="65" value={metaAgeMin} onChange={(e) => { setMetaAgeMin(e.target.value); clearPreview(); }} className={inputClass} /
-                  ref={bindFieldRef("metaAgeMin")}
+                            <input type="number" min="18" max="65" value={metaAgeMin} onChange={(e) => { setMetaAgeMin(e.target.value); clearPreview(); }} className={inputClass}                  ref={bindFieldRef("metaAgeMin")}
                   {...nativeFieldProps("metaAgeMin")}
-                >
+                />
                   {fieldError("metaAgeMin")}
                 
                           </div>
                           <div>
                             <label className={labelClass}>Maximum Age *</label>
-                            <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass} /
-                  ref={bindFieldRef("metaAgeMax")}
+                            <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass}                  ref={bindFieldRef("metaAgeMax")}
                   {...nativeFieldProps("metaAgeMax")}
-                >
+                />
                   {fieldError("metaAgeMax")}
                 
                           </div>

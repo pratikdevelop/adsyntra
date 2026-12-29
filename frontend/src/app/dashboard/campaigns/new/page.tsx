@@ -2554,6 +2554,9 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
     appendAiDraftParam(params, "aiObjectiveEvidence", evidenceLabels);
   } else {
     appendAiDraftParam(params, "objective", primaryGoal);
+    if (primaryGoal === "UNKNOWN") {
+      appendAiDraftParam(params, "aiObjectiveUnavailableReason", blueprint.strategy?.primaryGoalRationale);
+    }
   }
   appendAiDraftParam(params, "creativePrompt", blueprint.messaging?.primaryTexts?.[0] ?? blueprint.messaging?.angles?.[0]);
 
@@ -3110,6 +3113,9 @@ function CampaignBuilder({
   const aiObjectiveEvidence = start.kind === "legacy"
     ? (start.params.get("aiObjectiveEvidence") ?? "").split(/[\r\n]+/).map((item) => item.trim()).filter(Boolean)
     : [];
+  const aiObjectiveUnavailableReason = start.kind === "legacy"
+    ? start.params.get("aiObjectiveUnavailableReason")?.trim() ?? ""
+    : "";
   const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
   const [aiDraftConsumption, setAiDraftConsumption] = useState(
     () => start.kind === "legacy" ? start.aiCampaignDraftConsumption : undefined,
@@ -16770,6 +16776,19 @@ function CampaignBuilder({
                 >
                   Review AI suggestion
                 </Button>
+              </div>
+            )}
+            {!aiObjectiveSuggestion && !objective && aiObjectiveUnavailableReason && (
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                  AI objective recommendation needs more information
+                </p>
+                <p className="mt-1 text-sm leading-6 text-amber-900">
+                  {aiObjectiveUnavailableReason}
+                </p>
+                <p className="mt-2 text-xs leading-5 text-amber-800">
+                  Add a clear product or service description, target customer, or business differentiator to your Business Profile, then generate a fresh AI campaign draft. You can also select an objective manually below.
+                </p>
               </div>
             )}
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

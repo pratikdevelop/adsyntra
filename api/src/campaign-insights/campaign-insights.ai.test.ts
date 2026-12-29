@@ -545,6 +545,56 @@ test("AI metric claims must match cited metric scope and direction", () => {
   assert.doesNotMatch(unsupportedMetric.deepAnalysis.overallAssessment, /Reach improved/i);
 });
 
+test("AI claims cannot name a different segment than the cited evidence", () => {
+  const source = (dimension: string, key: string, label: string, row: Record<string, unknown>): CampaignInsightSegmentSource => ({
+    dimension,
+    endpoint: "Google Ads API test fixture",
+    status: "available",
+    rows: [{ key, label, row }],
+  });
+  const currentSources = {
+    placement: [],
+    audience: [
+      source("age", "25_34", "25–34", { metrics: { impressions: 2_000, clicks: 100, costMicros: 20_000_000 } }),
+      source("gender", "FEMALE", "Female", { metrics: { impressions: 2_000, clicks: 90, costMicros: 18_000_000 } }),
+    ],
+    device: [],
+    keyword: [],
+  };
+  const segments = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: snapshot().metrics,
+    currentSources,
+    previousSources: { placement: [], audience: [], device: [], keyword: [] },
+  });
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains measured audience segment data.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report contains measured audience segment data.",
+      keyDrivers: [],
+      hypotheses: [{
+        title: "Female audience review",
+        hypothesis: "The Female audience segment CTR merits a closer review.",
+        alternativeExplanations: ["The observed mix may differ across reporting periods."],
+        verificationSteps: ["Compare the same segment across equivalent reporting periods."],
+        confidence: "low",
+        evidenceRefs: ["segment:audience:age:25_34:ctr"],
+      }],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, { ...analysis, segments });
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.hypotheses.length, 0);
+});
+
 test("AI recommendations cannot reverse a cited metric trend", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({

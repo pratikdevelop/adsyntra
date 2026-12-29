@@ -712,6 +712,9 @@ export function validateAiCampaignBlueprint(
     if (!blueprint.strategy.primaryGoalRationale.trim()) {
       businessIssues.push({ path: "$.strategy.primaryGoalRationale", message: "Explain that the advertiser-selected objective was preserved." });
     }
+    if (blueprint.strategy.primaryGoalEvidenceIds.length > 0) {
+      businessIssues.push({ path: "$.strategy.primaryGoalEvidenceIds", message: "An advertiser-selected objective must not be represented as an AI-inferred recommendation; leave objective evidence IDs empty." });
+    }
   } else if (blueprint.strategy.primaryGoal === "UNKNOWN") {
     if (!blueprint.strategy.primaryGoalRationale.trim()) {
       businessIssues.push({ path: "$.strategy.primaryGoalRationale", message: "Explain why the available evidence is insufficient to recommend a business objective." });

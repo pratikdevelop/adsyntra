@@ -186,6 +186,7 @@ function resolveMeta(
   if (!capability) return empty("UNSUPPORTED", ["The Meta Campaign capability is missing from the current registry."]);
 
   const expectedMetaObjective = mapPrimaryGoalToMetaObjective(blueprint.strategy.primaryGoal);
+  const allowedObjectives = toOptionList(capability.options?.providerObjectives);
   const allowedOptimizationOptions = toOptionList(capability.options?.optimizationGoalsByObjective?.[expectedMetaObjective]);
   const allowedBiddingStrategies = toOptionList(capability.options?.biddingStrategies);
   const objectiveSupported = allowedObjectives.some((option) => option.value === expectedMetaObjective);

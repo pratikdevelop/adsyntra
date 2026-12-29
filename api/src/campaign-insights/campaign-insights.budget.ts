@@ -196,8 +196,19 @@ export function buildGoogleCampaignBudgetGuidance(input: {
       .map((option) => positiveFinite(option.budgetAmountMicros))
       .filter((value): value is number => value !== null),
   )].sort((a, b) => a - b);
+  if (recommendation && options.length < 2) {
+    return withheld("Google Ads returned an incomplete budget option set. The report will not infer a range from partial options.");
+  }
   const minOption = options[0];
   const maxOption = options.at(-1);
+  if (
+    recommendation
+    && minOption !== undefined
+    && maxOption !== undefined
+    && (recommendedMicros < minOption || recommendedMicros > maxOption)
+  ) {
+    return withheld("Google Ads' recommended amount falls outside its returned budget options. Refresh before considering a change.");
+  }
   const microsToCurrency = (value: number) => value / 1_000_000;
   const range = options.length >= 2
     && minOption !== undefined

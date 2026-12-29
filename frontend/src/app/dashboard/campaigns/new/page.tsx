@@ -7786,7 +7786,18 @@ function CampaignBuilder({
     const copyKey = "google-ai-audience-suggestions:" + accountId + ":" + proposal.patchId;
     setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Google AI audience resources" });
     setGoogleAiAudienceError("");
-    void recordBuilderEvent({ eventType: "PATCH_PROPOSED", source: "AI", taskId: proposal.taskId, suggestionId: copyKey, fieldPath, changes: proposal.changes, correlationId: proposal.patchId });
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
   };
 
   const findAiSuggestedMetaAudiences = async () => {
@@ -7882,7 +7893,18 @@ function CampaignBuilder({
     const copyKey = "meta-ai-audience-suggestions:" + accountId + ":" + proposal.patchId;
     setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Meta AI interest suggestions" });
     setMetaAiAudienceError("");
-    void recordBuilderEvent({ eventType: "PATCH_PROPOSED", source: "AI", taskId: proposal.taskId, suggestionId: copyKey, fieldPath, changes: proposal.changes, correlationId: proposal.patchId });
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
   };
 
   const renderGoogleAiAudienceSuggestionPanel = () => {

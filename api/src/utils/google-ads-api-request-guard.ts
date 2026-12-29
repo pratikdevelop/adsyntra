@@ -15,7 +15,7 @@ const lookupCache = new Map<string, CacheEntry>();
 const inFlightLookups = new Map<string, Promise<unknown>>();
 const MAX_CACHE_ENTRIES = 500;
 const DEFAULT_CACHE_TTL_MS = 90_000;
-const MIN_REQUEST_INTERVAL_MS = 250;
+const MIN_REQUEST_INTERVAL_MS = 1_000;
 const DEFAULT_QUOTA_COOLDOWN_MS = 30_000;
 
 let requestQueue: Promise<void> = Promise.resolve();
@@ -71,7 +71,7 @@ export function parseGoogleAdsRetryDelayMs(
         }
     };
     visit(payload);
-    if (retryDelays.length > 0) return retryDelays[0];
+    if (retryDelays.length > 0) return retryDelays[0] ?? DEFAULT_QUOTA_COOLDOWN_MS;
 
     const message = (() => {
         try {

@@ -226,6 +226,17 @@ interface SegmentAnalysis {
   device: SegmentBreakdown;
   keyword: SegmentBreakdown;
 }
+interface ProviderNativeRecommendation {
+  resourceName: string;
+  type: string;
+  title: string;
+  description: string;
+  campaignId: string;
+  adGroupResourceName: string | null;
+  source: "google_ads_recommendation";
+  status: "active";
+  advisoryOnly: true;
+}
 interface BudgetGuidance {
   status: "recommended" | "withheld";
   state?: "suggested" | "withheld";
@@ -259,6 +270,8 @@ interface Report {
   hierarchy?: HierarchyAnalysis;
   segments?: SegmentAnalysis;
   budgetGuidance?: BudgetGuidance;
+  providerRecommendations?: ProviderNativeRecommendation[];
+  providerRecommendationLimitations?: string[];
 }
 interface EvidenceReference { id: string; label: string; detail: string; source: string; }
 interface DeepAnalysis {
@@ -807,6 +820,14 @@ export default function CampaignInsightsPanel({
   const [enableCampaignApproved, setEnableCampaignApproved] = useState(false);
   const [enableCampaignComplete, setEnableCampaignComplete] = useState(false);
   const [enableCampaignError, setEnableCampaignError] = useState<string | null>(null);
+  const [providerRecommendationDialogOpen, setProviderRecommendationDialogOpen] = useState(false);
+  const [selectedProviderRecommendation, setSelectedProviderRecommendation] = useState<ProviderNativeRecommendation | null>(null);
+  const [providerRecommendationPreview, setProviderRecommendationPreview] = useState<{ previewValidated: boolean; message: string } | null>(null);
+  const [providerRecommendationLoading, setProviderRecommendationLoading] = useState(false);
+  const [providerRecommendationApplying, setProviderRecommendationApplying] = useState(false);
+  const [providerRecommendationApproved, setProviderRecommendationApproved] = useState(false);
+  const [providerRecommendationComplete, setProviderRecommendationComplete] = useState(false);
+  const [providerRecommendationError, setProviderRecommendationError] = useState<string | null>(null);
   const [recommendationDecisions, setRecommendationDecisions] = useState<Record<string, "ACCEPTED" | "REJECTED">>({});
   const [recommendationDecisionSaving, setRecommendationDecisionSaving] = useState<Record<string, boolean>>({});
   const [recommendationDecisionError, setRecommendationDecisionError] = useState<string | null>(null);
@@ -1166,6 +1187,98 @@ export default function CampaignInsightsPanel({
     }
   };
 
+  const openProviderRecommendationDialog = async (recommendation: ProviderNativeRecommendation) => {
+    if (isDemoMode || provider !== "googleAds" || !accountId) return;
+    setSelectedProviderRecommendation(recommendation);
+    setProviderRecommendationDialogOpen(true);
+    setProviderRecommendationPreview(null);
+    setProviderRecommendationApproved(false);
+    setProviderRecommendationComplete(false);
+    setProviderRecommendationError(null);
+    setProviderRecommendationLoading(true);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/apply-provider-recommendation`,
+        { mode: "preview", recommendationResourceName: recommendation.resourceName },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.data?.success || response.data.previewValidated !== true) {
+        throw new Error(response.data?.message || "The Google Ads recommendation could not be rechecked.");
+      }
+      setProviderRecommendationPreview({
+        previewValidated: true,
+        message: response.data.message || "Google Ads confirms the recommendation is still active.",
+      });
+    } catch (requestError) {
+      setProviderRecommendationError(
+        axios.isAxiosError(requestError)
+          ? String(requestError.response?.data?.message || requestError.message)
+          : requestError instanceof Error
+            ? requestError.message
+            : "The Google Ads recommendation could not be rechecked.",
+      );
+    } finally {
+      setProviderRecommendationLoading(false);
+    }
+  };
+
+  const confirmApplyProviderRecommendation = async () => {
+    if (
+      !selectedProviderRecommendation
+      || !providerRecommendationPreview?.previewValidated
+      || !providerRecommendationApproved
+      || providerRecommendationApplying
+    ) return;
+    setProviderRecommendationApplying(true);
+    setProviderRecommendationError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const idempotencyKey = "campaign-insight-recommendation:" + Date.now() + ":" + Math.random().toString(36).slice(2, 14);
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/apply-provider-recommendation`,
+        {
+          mode: "apply",
+          confirm: true,
+          recommendationResourceName: selectedProviderRecommendation.resourceName,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Idempotency-Key": idempotencyKey,
+          },
+        },
+      );
+      if (!response.data?.success || response.data.applied !== true) {
+        throw new Error(response.data?.message || "Google Ads did not confirm applying this recommendation.");
+      }
+      setProviderRecommendationComplete(true);
+      setProviderRecommendationApproved(false);
+      setProviderRecommendationPreview({
+        previewValidated: true,
+        message: response.data.auditRecorded
+          ? "Google Ads applied the recommendation and AdSyntra recorded the campaign history event."
+          : "Google Ads applied the recommendation. No matching AdSyntra campaign history record was available.",
+      });
+      await onCampaignUpdated?.();
+      await requestReport();
+    } catch (requestError) {
+      setProviderRecommendationError(
+        axios.isAxiosError(requestError)
+          ? String(requestError.response?.data?.message || requestError.message)
+          : requestError instanceof Error
+            ? requestError.message
+            : "The Google Ads recommendation could not be applied.",
+      );
+    } finally {
+      setProviderRecommendationApplying(false);
+    }
+  };
+
   const saveRecommendationDecision = async (
     recommendationId: string,
     decision: "ACCEPTED" | "REJECTED",
@@ -1266,7 +1379,11 @@ export default function CampaignInsightsPanel({
   const uniqueCampaignRecommendations = collectUniqueRecommendations(report?.recommendations ?? []);
   const uniqueHierarchyRecommendations = collectUniqueRecommendations(hierarchy?.recommendations ?? []);
   const uniqueSegmentOutliers = collectUniqueRecommendations(segmentOutliers);
-  const recommendationCount = uniqueNarrativeRecommendations.length
+  const providerNativeRecommendations = !isDemoMode && provider === "googleAds"
+    ? report?.providerRecommendations ?? []
+    : [];
+  const recommendationCount = providerNativeRecommendations.length
+    + uniqueNarrativeRecommendations.length
     + uniqueCampaignRecommendations.length
     + uniqueHierarchyRecommendations.length
     + uniqueSegmentOutliers.length
@@ -1287,6 +1404,7 @@ export default function CampaignInsightsPanel({
     ...uniqueCampaignRecommendations.map((item) => ({ title: item.title, priority: item.priority })),
     ...uniqueHierarchyRecommendations.map((item) => ({ title: `${item.entityName}: ${item.title}`, priority: item.priority })),
     ...uniqueSegmentOutliers.map((item) => ({ title: item.title, priority: item.priority })),
+    ...providerNativeRecommendations.map((item) => ({ title: item.title, priority: "medium" as const })),
   ], 3);
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
   const googleHasNoDelivery = provider === "googleAds"
@@ -1875,7 +1993,7 @@ export default function CampaignInsightsPanel({
                   <Typography variant="subtitle1" fontWeight={800}>Recommendations and next actions</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                     Suggestions are advisory. Nothing is applied automatically.
-                    {isDemoMode ? " Demo recommendations are illustrative and cannot be applied to a live account." : " A live Apply action is shown only when a recommendation contains a concrete provider-supported change and passes fresh provider validation. Text-only creative, audience and placement advice remains review-only."}
+                    {isDemoMode ? " Demo recommendations are illustrative and cannot be applied to a live account." : " Google Ads provider-native recommendations can be applied after a fresh active-recommendation check and explicit approval. Text-only AI creative, audience and placement advice remains review-only until it contains a verified typed change. Meta does not currently expose this Google-style recommendation-apply flow."}
                   </Typography>
                   {!isDemoMode && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
@@ -1884,10 +2002,44 @@ export default function CampaignInsightsPanel({
                   )}
                 </Box>
                 {recommendationDecisionError && <Alert severity="error">{recommendationDecisionError}</Alert>}
+                {report.providerRecommendationLimitations?.map((limitation) => (
+                  <Alert key={limitation} severity="warning">{limitation}</Alert>
+                ))}
                 {recommendationCount === 0 ? (
                   <Alert severity="info">No actionable recommendation is supported by the current evidence. Review additional research needed before deciding what to investigate next.</Alert>
                 ) : (
                   <>
+                    {providerNativeRecommendations.length > 0 && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={800}>Google Ads provider-native recommendations</Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          These are current recommendations returned by Google Ads for this exact campaign. They are separate from AdSyntra's AI analysis and are re-fetched before approval.
+                        </Typography>
+                        {providerNativeRecommendations.map((item) => (
+                          <Box key={item.resourceName} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                              <Chip size="small" color="success" variant="outlined" label="Active in Google Ads" />
+                              <Chip size="small" variant="outlined" label={item.type.replace(/_/g, " ")} />
+                              {item.adGroupResourceName && <Chip size="small" variant="outlined" label="Ad-group scoped" />}
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.description}</Typography>
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                              Resource: {item.resourceName}
+                            </Typography>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              disableElevation
+                              sx={{ mt: 1, textTransform: "none" }}
+                              onClick={() => void openProviderRecommendationDialog(item)}
+                            >
+                              Review &amp; apply in Google Ads
+                            </Button>
+                          </Box>
+                        ))}
+                      </>
+                    )}
                     {uniqueNarrativeRecommendations.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>AI-generated recommendations</Typography>
@@ -2053,6 +2205,88 @@ export default function CampaignInsightsPanel({
               disabled={!budgetApplyPreview?.providerValidated || !budgetApplyApproved || budgetApplyLoading || budgetApplyApplying}
             >
               {budgetApplyApplying ? <CircularProgress size={16} color="inherit" /> : "Confirm & apply to Google Ads"}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={providerRecommendationDialogOpen}
+        onClose={() => {
+          if (providerRecommendationLoading || providerRecommendationApplying) return;
+          setProviderRecommendationDialogOpen(false);
+        }}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Review Google Ads recommendation</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            {selectedProviderRecommendation && (
+              <>
+                <Alert severity="warning">
+                  This action asks Google Ads to apply its own provider-native recommendation. It may change campaign bidding, keyword matching, ads or assets depending on the recommendation type.
+                </Alert>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Recommendation</Typography>
+                  <Typography fontWeight={800}>{selectedProviderRecommendation.title}</Typography>
+                  <Typography variant="body2" sx={{ mt: 0.5 }}>{selectedProviderRecommendation.description}</Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Recommendation type</Typography>
+                  <Typography fontWeight={700}>{selectedProviderRecommendation.type.replace(/_/g, " ")}</Typography>
+                </Box>
+                {selectedProviderRecommendation.adGroupResourceName && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">Affected ad group</Typography>
+                    <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{selectedProviderRecommendation.adGroupResourceName}</Typography>
+                  </Box>
+                )}
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Provider resource</Typography>
+                  <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{selectedProviderRecommendation.resourceName}</Typography>
+                </Box>
+              </>
+            )}
+            {providerRecommendationLoading && (
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <CircularProgress size={18} />
+                <Typography variant="body2">Rechecking that this recommendation is still active for the selected account and campaign…</Typography>
+              </Stack>
+            )}
+            {providerRecommendationPreview && (
+              <Alert severity={providerRecommendationComplete ? "success" : "info"}>
+                {providerRecommendationPreview.message}
+              </Alert>
+            )}
+            {providerRecommendationError && <Alert severity="error">{providerRecommendationError}</Alert>}
+            {!providerRecommendationComplete && providerRecommendationPreview?.previewValidated && (
+              <>
+                <Alert severity="info">
+                  Google Ads' ApplyRecommendation endpoint does not provide validateOnly. This preview verifies the recommendation's current status and scope; Google may still reject it if it becomes invalid before application.
+                </Alert>
+                <FormControlLabel
+                  control={<Checkbox checked={providerRecommendationApproved} onChange={(event) => setProviderRecommendationApproved(event.target.checked)} />}
+                  label="I approve applying this exact Google Ads provider recommendation to the selected campaign."
+                />
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button
+            onClick={() => setProviderRecommendationDialogOpen(false)}
+            disabled={providerRecommendationLoading || providerRecommendationApplying}
+          >
+            {providerRecommendationComplete ? "Close" : "Cancel"}
+          </Button>
+          {!providerRecommendationComplete && (
+            <Button
+              variant="contained"
+              disableElevation
+              onClick={() => void confirmApplyProviderRecommendation()}
+              disabled={!providerRecommendationPreview?.previewValidated || !providerRecommendationApproved || providerRecommendationLoading || providerRecommendationApplying}
+            >
+              {providerRecommendationApplying ? <CircularProgress size={16} color="inherit" /> : "Confirm & apply recommendation"}
             </Button>
           )}
         </DialogActions>

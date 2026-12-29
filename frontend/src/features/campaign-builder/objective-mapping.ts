@@ -1,3 +1,5 @@
+import type { GoogleMarketingObjective } from "../../types/campaign-creation.type";
+
 import type { CampaignCapabilityDefinition, CampaignCapabilityProvider } from "../../interfaces/campaign-capability.interface";
 
 export const SHARED_BUSINESS_OBJECTIVES = [
@@ -31,6 +33,20 @@ const META_OBJECTIVE_BY_SHARED: Record<SharedBusinessObjective, string> = {
 
 export function isSharedBusinessObjective(value: unknown): value is SharedBusinessObjective {
   return typeof value === "string" && (SHARED_BUSINESS_OBJECTIVES as readonly string[]).includes(value);
+}
+
+const GOOGLE_MARKETING_OBJECTIVE_BY_SHARED: Record<SharedBusinessObjective, GoogleMarketingObjective> = {
+  SALES: "SALES",
+  LEADS: "LEAD",
+  WEBSITE_TRAFFIC: "WEBSITE_TRAFFIC",
+  AWARENESS: "AWARENESS",
+  ENGAGEMENT: "CONSIDERATION",
+  APP_PROMOTION: "APP_PROMOTION",
+};
+
+/** Existing Builder state enum; distinct from capability-registry business objective values. */
+export function mapSharedGoogleMarketingObjective(objective: SharedBusinessObjective): GoogleMarketingObjective {
+  return GOOGLE_MARKETING_OBJECTIVE_BY_SHARED[objective];
 }
 
 export function mapSharedBusinessObjective(

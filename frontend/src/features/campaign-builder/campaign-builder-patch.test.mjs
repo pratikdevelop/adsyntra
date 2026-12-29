@@ -549,3 +549,64 @@ test("keyword patch validation follows the Builder's 1,000-keyword limit", () =>
   ], { taskId: "campaign-template.keyword-assistance" }), context());
   assert.equal(tooMany.status, "BLOCKED");
 });
+
+test("Meta location patches preserve included and excluded categories through apply and undo", () => {
+  const base = context();
+  const draft = context({
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    capability: capability("metaAds", "CAMPAIGN"),
+    currentValues: { ...base.currentValues, "campaign.locations": null },
+  });
+  const metaLocations = {
+    source: "CAMPAIGN_INPUT",
+    mode: "ADVERTISER_DEFINED",
+    included: { countries: ["IN"], regionKeys: ["region-1"], cityKeys: [], zipKeys: [] },
+    excluded: { countries: [], regionKeys: [], cityKeys: ["city-9"], zipKeys: [] },
+    recommendationOnly: true,
+  };
+  const patch = proposal([
+    { fieldPath: "campaign.locations", beforeValue: null, afterValue: metaLocations },
+  ], {
+    taskId: "campaign-setup.blueprint-generation",
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    accountId: "google-account-1",
+  });
+  const preview = previewCampaignBuilderPatch(patch, draft);
+  assert.equal(preview.status, "READY");
+  const applied = applyCampaignBuilderPatch({ preview, context: draft, explicitlyApproved: true });
+  assert.equal(applied.status, "APPLIED");
+  if (applied.status !== "APPLIED") return;
+  assert.deepEqual(applied.values["campaign.locations"], metaLocations);
+  const undone = undoCampaignBuilderPatch(applied.receipt, {
+    ...draft,
+    revision: applied.revision,
+    currentValues: applied.values,
+  });
+  assert.equal(undone.status, "UNDONE");
+  if (undone.status !== "UNDONE") return;
+  assert.equal(undone.values["campaign.locations"], null);
+});
+
+test("Meta location patches are blocked when a user manually edited targeting", () => {
+  const base = context();
+  const draft = context({
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    capability: capability("metaAds", "CAMPAIGN"),
+    userEditedFieldPaths: ["campaign.locations"],
+    currentValues: { ...base.currentValues, "campaign.locations": null },
+  });
+  const patch = proposal([
+    { fieldPath: "campaign.locations", beforeValue: null, afterValue: {
+      source: "CAMPAIGN_INPUT",
+      mode: "ADVERTISER_DEFINED",
+      included: { countries: ["IN"], regionKeys: [], cityKeys: [], zipKeys: [] },
+      excluded: { countries: [], regionKeys: [], cityKeys: [], zipKeys: [] },
+      recommendationOnly: true,
+    } },
+  ], { taskId: "campaign-setup.blueprint-generation", provider: "metaAds", campaignType: "CAMPAIGN" });
+  const preview = previewCampaignBuilderPatch(patch, draft);
+  assert.equal(preview.status, "CONFLICT");
+});

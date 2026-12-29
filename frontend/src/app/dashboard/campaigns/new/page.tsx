@@ -20914,12 +20914,15 @@ function CampaignBuilder({
                               min="1"
                               max="80"
                               value={metaExcludedCityRadius}
+                              ref={bindFieldRef("metaExcludedCityRadius")}
+                              {...nativeFieldProps("metaExcludedCityRadius")}
                               onChange={(e) => {
                                 setMetaExcludedCityRadius(e.target.value);
                                 clearPreview();
                               }}
                               className={inputClass}
                             />
+                            {fieldError("metaExcludedCityRadius")}
                           </div>
                           <div>
                             <label className={labelClass}>Distance unit</label>

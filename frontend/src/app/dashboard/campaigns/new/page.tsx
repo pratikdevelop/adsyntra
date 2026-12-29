@@ -19911,7 +19911,10 @@ function CampaignBuilder({
                       Mapped from your shared business objective.
                     </p>
                   </div>
-                  <div>
+                  <div
+                    ref={bindFieldRef("metaBuyingType")}
+                    {...nativeFieldProps("metaBuyingType")}
+                  >
                     <label className={labelClass}>Buying Type *</label>
                     <select
                       value={effectiveMetaBuyingType}
@@ -19928,6 +19931,7 @@ function CampaignBuilder({
                         </option>
                       ))}
                     </select>
+                    {fieldError("metaBuyingType")}
                     <p className="mt-2 text-xs text-slate-500">
                       Sent as Meta campaign-level <code>buying_type</code>.
                       Reservation buying requires the Reach &amp; Frequency
@@ -20186,7 +20190,10 @@ function CampaignBuilder({
                       </p>
                     </div>
                   )}
-                  <div>
+                  <div
+                    ref={bindFieldRef("metaOptimizationGoal")}
+                    {...nativeFieldProps("metaOptimizationGoal")}
+                  >
                     <label className={labelClass}>
                       Performance Goal (Meta optimization_goal) *
                     </label>
@@ -20205,13 +20212,17 @@ function CampaignBuilder({
                         </option>
                       ))}
                     </select>
+                    {fieldError("metaOptimizationGoal")}
                     <p className="mt-2 text-xs text-slate-500">
                       This is an Ad Set setting in Meta, not a Campaign field.
                       Options are filtered using the selected campaign
                       objective.
                     </p>
                   </div>
-                  <div>
+                  <div
+                    ref={bindFieldRef("metaBillingEvent")}
+                    {...nativeFieldProps("metaBillingEvent")}
+                  >
                     <label className={labelClass}>Billing Event *</label>
                     <select
                       value={effectiveMetaBillingEvent}
@@ -20241,6 +20252,7 @@ function CampaignBuilder({
                         </option>
                       ))}
                     </select>
+                    {fieldError("metaBillingEvent")}
                     {metaBillingLookupLoading && (
                       <p className="mt-2 text-xs text-slate-500">
                         Loading billing events for this Meta Ad Account, campaign objective and performance goal...
@@ -20797,12 +20809,15 @@ function CampaignBuilder({
                               min="1"
                               max="80"
                               value={metaCityRadius}
+                              ref={bindFieldRef("metaCityRadius")}
+                              {...nativeFieldProps("metaCityRadius")}
                               onChange={(e) => {
                                 setMetaCityRadius(e.target.value);
                                 clearPreview();
                               }}
                               className={inputClass}
                             />
+                            {fieldError("metaCityRadius")}
                           </div>
                           <div>
                             <label className={labelClass}>Distance unit</label>
@@ -21036,6 +21051,8 @@ function CampaignBuilder({
                         <label className={labelClass}>Placements *</label>
                         <select
                           value={metaPlacementMode}
+                          ref={bindFieldRef("metaPlacementMode")}
+                          {...nativeFieldProps("metaPlacementMode")}
                           onChange={(e) => {
                             setMetaPlacementMode(
                               e.target.value as "AUTOMATIC" | "MANUAL",
@@ -21049,6 +21066,7 @@ function CampaignBuilder({
                           </option>
                           <option value="MANUAL" disabled={metaDestinationType === "MESSAGING"}>Manual placements</option>
                         </select>
+                        {fieldError("metaPlacementMode")}
                         {metaDestinationType === "MESSAGING" && (
                           <p className="mt-2 text-xs text-slate-600">
                             Messaging ads currently use Automatic placements. Destination-specific manual placement support is not enabled in this workflow.
@@ -24951,7 +24969,10 @@ function CampaignBuilder({
                       </p>
                     )}
                   </div>
-                  <div>
+                  <div
+                    ref={bindFieldRef("metaDestinationType")}
+                    {...nativeFieldProps("metaDestinationType")}
+                  >
                     <label className={labelClass}>Destination Type *</label>
                     <select
                       value={metaCatalogCreativeEnabled ? "WEBSITE" : metaDestinationType}
@@ -24993,6 +25014,7 @@ function CampaignBuilder({
                         Mobile App (App Install)
                       </option>
                     </select>
+                    {fieldError("metaDestinationType")}
                     {templateMetaLaunchEnabled && (
                       <p className="mt-1 text-xs leading-5 text-slate-500">
                         This destination is part of the selected template&apos;s validated Meta launch plan and cannot be changed here.

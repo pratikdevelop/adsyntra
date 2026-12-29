@@ -4221,6 +4221,7 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath;
     copyKey: string;
     label: string;
+    source?: "AI" | "MANUAL";
     objectiveMappings?: Array<{ provider: "googleAds" | "metaAds"; label: string; objective: string }>;
   } | null>(null);
   type AppliedBuilderPatchRecord = {
@@ -4230,6 +4231,7 @@ function CampaignBuilder({
     campaignType: string;
     accountId: string;
     copyKey: string;
+    source?: "AI" | "MANUAL";
     objectiveProviderScopes?: Array<{ provider: "googleAds" | "metaAds"; campaignType: string; accountId: string }>;
   };
   const appliedBuilderPatchHistoryRef = useRef<AppliedBuilderPatchRecord[]>([]);
@@ -4296,6 +4298,7 @@ function CampaignBuilder({
             campaignType: stored.campaignType,
             accountId: stored.accountId,
             copyKey: stored.copyKey,
+            ...(stored.source === "MANUAL" ? { source: "MANUAL" as const } : {}),
             ...(Array.isArray(stored.objectiveProviderScopes)
               ? { objectiveProviderScopes: stored.objectiveProviderScopes as AppliedBuilderPatchRecord["objectiveProviderScopes"] }
               : {}),
@@ -7797,7 +7800,11 @@ function CampaignBuilder({
     clearPreview();
   };
 
-  const findAiSuggestedMetaLocations = async (targetMode: MetaLocationTargetMode) => {
+  const findAiSuggestedMetaLocations = async (
+    targetMode: MetaLocationTargetMode,
+    suggestionsOverride?: string[],
+    source: "AI" | "MANUAL" = "AI",
+  ) => {
     if (!selectedPlatforms.includes("metaAds")) {
       setMetaAiLocationError("Select Meta Ads before matching Meta location recommendations.");
       return;
@@ -7810,7 +7817,11 @@ function CampaignBuilder({
     const sourceText = targetMode === "INCLUDE"
       ? prefill.metaLocationSuggestions
       : prefill.metaExcludedLocationSuggestions;
-    const suggestions = [...new Set(sourceText.split(/[\r\n]+/).map((item) => item.trim()).filter(Boolean))].slice(0, 10);
+    const suggestions = [...new Set(
+      (suggestionsOverride ?? sourceText.split(/[\r\n]+/))
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )].slice(0, 10);
     if (!suggestions.length) {
       setMetaAiLocationError(targetMode === "INCLUDE"
         ? "This AI draft does not contain included Meta location recommendations."
@@ -7858,7 +7869,7 @@ function CampaignBuilder({
       });
       setMetaSelectedAiLocationMatches(exactUniqueMatches);
       if (exactUniqueMatches.length) {
-        prepareMetaAiLocationPatch(exactUniqueMatches, resolved, targetMode, accountId);
+        prepareMetaAiLocationPatch(exactUniqueMatches, resolved, targetMode, accountId, source);
       }
       if (!resolved.length) {
         setMetaAiLocationError("Meta returned no matching locations for these AI suggestions. Use the normal Meta location search instead.");
@@ -7877,6 +7888,7 @@ function CampaignBuilder({
     verifiedMatches: Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }> = metaAiLocationMatches,
     targetMode: MetaLocationTargetMode = metaAiLocationTargetMode,
     lookupAccountId: string = metaAiLocationLookupAccountId,
+    source: "AI" | "MANUAL" = "AI",
   ) => {
     const provider = "metaAds" as const;
     const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
@@ -7932,12 +7944,17 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue: currentValue ?? null, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    const copyKey = `meta-ai-location-suggestions:${accountId}:${proposal.patchId}`;
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: targetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations" });
+    const copyKey = source === "MANUAL"
+      ? `business-profile-locations:metaAds:${accountId}`
+      : `meta-ai-location-suggestions:${accountId}:${proposal.patchId}`;
+    const label = source === "MANUAL"
+      ? "Business Profile preferred Meta locations"
+      : targetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations";
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
     setMetaAiLocationError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
-      source: "AI",
+      source,
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
@@ -8289,8 +8306,11 @@ function CampaignBuilder({
     clearPreview();
   };
 
-  const findAiSuggestedGoogleLocations = async () => {
-    const suggestions = googleAiLocationSuggestionValues.slice(0, 10);
+  const findAiSuggestedGoogleLocations = async (
+    suggestionsOverride: string[] = googleAiLocationSuggestionValues,
+    source: "AI" | "MANUAL" = "AI",
+  ) => {
+    const suggestions = [...new Set(suggestionsOverride.map((item) => item.trim()).filter(Boolean))].slice(0, 10);
     if (!suggestions.length) {
       setAiGoogleLocationError("This AI campaign draft does not contain a location recommendation.");
       return;
@@ -8330,10 +8350,22 @@ function CampaignBuilder({
       const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
       const lookupAccountId = String(connections.googleAds.selectedAccountId ?? "").trim();
       const exactUniqueMatches = suggestions.flatMap((suggestion) => {
-        const exact = resolved.filter((option) =>
-          normalizeSuggestionLabel(getGoogleLookupLabel(option)) === normalizeSuggestionLabel(suggestion),
+        const normalizedSuggestion = normalizeSuggestionLabel(suggestion);
+        const exact = resolved.filter((option) => [
+          option.name,
+          option.canonicalName,
+          option.canonical_name,
+          option.descriptiveName,
+          option.descriptive_name,
+        ].some((candidate) =>
+          typeof candidate === "string" && normalizeSuggestionLabel(candidate) === normalizedSuggestion,
+        ));
+        const uniqueResources = new Map(
+          exact
+            .map((option) => [getGoogleLookupResourceName(option, "geoTargetConstants"), option] as const)
+            .filter(([resourceName]) => Boolean(resourceName)),
         );
-        return exact.length === 1 ? exact : [];
+        return uniqueResources.size === 1 ? [[...uniqueResources.values()][0]] : [];
       });
       setSelectedAiGoogleLocationOptions(exactUniqueMatches);
       if (resolved.length) {
@@ -8346,6 +8378,7 @@ function CampaignBuilder({
           resolved,
           lookupAccountId,
           googleCampaignType,
+          source,
         );
       }
       if (!resolved.length) {
@@ -8366,6 +8399,7 @@ function CampaignBuilder({
     verifiedOptions: GoogleAdsLookupOption[] = aiGoogleLocationOptions,
     lookupAccountId: string = aiGoogleLocationLookupAccountId,
     lookupCampaignType: string = aiGoogleLocationLookupCampaignType,
+    source: "AI" | "MANUAL" = "AI",
   ) => {
     const provider = "googleAds" as const;
     const campaignType = googleCampaignType;
@@ -8415,12 +8449,15 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue: currentValue, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    const copyKey = `ai-blueprint-locations:${provider}:${accountId}`;
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "AI suggested locations" });
+    const copyKey = source === "MANUAL"
+      ? `business-profile-locations:googleAds:${accountId}`
+      : `ai-blueprint-locations:${provider}:${accountId}`;
+    const label = source === "MANUAL" ? "Business Profile preferred Google locations" : "AI suggested locations";
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
     setAiGoogleLocationError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
-      source: "AI",
+      source,
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
@@ -8571,6 +8608,63 @@ function CampaignBuilder({
     metaHasRestrictedAudienceSpecialCategory,
   ]);
 
+  useEffect(() => {
+    const preferredLocations = [...new Set(
+      (savedBusinessProfile?.targetLocations ?? [])
+        .map((value) => value.trim())
+        .filter(Boolean),
+    )].slice(0, 10);
+    if (
+      !preferredLocations.length ||
+      !campaignCapabilityRegistry ||
+      campaignCapabilityRegistryLoading
+    ) return;
+
+    const tasks: Array<() => Promise<void>> = [];
+    const selectedGoogleAccount = String(connections.googleAds.selectedAccountId ?? "").trim();
+    if (selectedPlatforms.includes("googleAds") && selectedGoogleAccount) {
+      const key = [
+        "business-profile-google-locations",
+        selectedGoogleAccount,
+        googleCampaignType,
+        preferredLocations.join("|"),
+      ].join(":");
+      if (!autoMatchedAiBlueprintResourcesRef.current.has(key)) {
+        autoMatchedAiBlueprintResourcesRef.current.add(key);
+        tasks.push(() => findAiSuggestedGoogleLocations(preferredLocations, "MANUAL"));
+      }
+    }
+
+    const selectedMetaAccount = String(connections.metaAds.selectedAccountId ?? "").trim();
+    if (selectedPlatforms.includes("metaAds") && selectedMetaAccount) {
+      const key = [
+        "business-profile-meta-locations",
+        selectedMetaAccount,
+        preferredLocations.join("|"),
+      ].join(":");
+      if (!autoMatchedAiBlueprintResourcesRef.current.has(key)) {
+        autoMatchedAiBlueprintResourcesRef.current.add(key);
+        tasks.push(() => findAiSuggestedMetaLocations("INCLUDE", preferredLocations, "MANUAL"));
+      }
+    }
+
+    if (!tasks.length) return;
+    void (async () => {
+      for (const task of tasks) {
+        await task();
+        await builderPatchApplyQueueRef.current;
+      }
+    })();
+  }, [
+    savedBusinessProfile?.targetLocations?.join("|"),
+    campaignCapabilityRegistry,
+    campaignCapabilityRegistryLoading,
+    selectedPlatforms.join(","),
+    connections.googleAds.selectedAccountId,
+    connections.metaAds.selectedAccountId,
+    googleCampaignType,
+  ]);
+
   const searchGoogleLocations = async (queryOverride?: string) => {
     const query = (queryOverride ?? googleLocationQuery).trim();
 
@@ -8647,7 +8741,6 @@ function CampaignBuilder({
     if (
       !locationOpen ||
       !googleLocationOptionsOpen ||
-      !googleLocationQueryTouchedRef.current ||
       query.length < 2 ||
       !/^\\d+$/.test(customerId)
     ) {
@@ -15024,6 +15117,7 @@ function CampaignBuilder({
     const activePatch = preparedPatch ?? pendingBuilderPatch;
     if (!activePatch) return;
     const { proposal, fieldPath, copyKey, label } = activePatch;
+    const eventSource = activePatch.source ?? "AI";
     if (fieldPath === "campaign.targetAudience" && proposal.provider === "metaAds" && metaHasRestrictedAudienceSpecialCategory) {
       setAiCreativeError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category. The AI audience patch was not applied.");
       return;
@@ -15130,6 +15224,7 @@ function CampaignBuilder({
       campaignType: proposal.campaignType,
       accountId: proposal.accountId,
       copyKey,
+      source: eventSource,
       ...(fieldPath === "campaign.objective" ? {
         objectiveProviderScopes: selectedPlatforms.map((provider) => ({
           provider,
@@ -15153,7 +15248,7 @@ function CampaignBuilder({
     clearPreview();
     const patchEventRecorded = await recordBuilderEvent({
       eventType: "PATCH_APPLIED",
-      source: "AI",
+      source: eventSource,
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
@@ -15168,7 +15263,7 @@ function CampaignBuilder({
     }
     await recordBuilderEvent({
       eventType: "SUGGESTION_ACCEPTED",
-      source: "AI",
+      source: eventSource,
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
@@ -15180,7 +15275,7 @@ function CampaignBuilder({
     if (!pendingBuilderPatch) return;
     void recordBuilderEvent({
       eventType: "SUGGESTION_DISMISSED",
-      source: "AI",
+      source: pendingBuilderPatch.source ?? "AI",
       taskId: pendingBuilderPatch.proposal.taskId,
       suggestionId: pendingBuilderPatch.copyKey,
       fieldPath: pendingBuilderPatch.fieldPath,
@@ -15193,7 +15288,7 @@ function CampaignBuilder({
     if (!pendingBuilderPatch) return;
     void recordBuilderEvent({
       eventType: "SUGGESTION_REJECTED",
-      source: "AI",
+      source: pendingBuilderPatch.source ?? "AI",
       taskId: pendingBuilderPatch.proposal.taskId,
       suggestionId: pendingBuilderPatch.copyKey,
       fieldPath: pendingBuilderPatch.fieldPath,
@@ -15205,6 +15300,7 @@ function CampaignBuilder({
   const undoCapabilityCopyPatch = async () => {
     if (!appliedBuilderPatch) return;
     const { receipt, fieldPath, provider, campaignType, accountId, copyKey } = appliedBuilderPatch;
+    const eventSource = appliedBuilderPatch.source ?? "AI";
     if (fieldPath === "campaign.objective" && appliedBuilderPatch.objectiveProviderScopes) {
       const expectedScopes = appliedBuilderPatch.objectiveProviderScopes;
       const currentScopes = selectedPlatforms.map((selectedProvider) => ({
@@ -15275,7 +15371,7 @@ function CampaignBuilder({
     clearPreview();
     const undoEventRecorded = await recordBuilderEvent({
       eventType: "PATCH_UNDONE",
-      source: "AI",
+      source: eventSource,
       taskId: receipt.taskId,
       suggestionId: copyKey,
       fieldPath,

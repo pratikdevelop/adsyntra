@@ -3809,39 +3809,24 @@ function CampaignBuilder({
   );
 
   const addTemplateKeywordSuggestions = () => {
-    const mergeLines = (current: string, suggestions: string[]) => {
-      const existing = current.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
-      const seen = new Set(existing.map((value) => value.toLocaleLowerCase()));
-      const merged = [...existing];
-      for (const suggestion of suggestions) {
-        const value = suggestion.trim();
-        const key = value.toLocaleLowerCase();
-        if (value && !seen.has(key) && merged.length < 1_000) {
-          merged.push(value);
-          seen.add(key);
-        }
-      }
-      return merged.join("\n");
-    };
     const validPositive = templatePositiveKeywordThemes.filter(
       (value) => !getGoogleAdsKeywordTextError(value),
     );
     const validNegative = templateNegativeKeywordThemes.filter(
       (value) => !getGoogleAdsKeywordTextError(value, { negative: true }),
     );
-    const skipped = templatePositiveKeywordThemes.length - validPositive.length +
-      templateNegativeKeywordThemes.length - validNegative.length;
-    setGoogleKeywordLines((current) => mergeLines(current, validPositive));
-    setGoogleNegativeKeywordLines((current) => mergeLines(current, validNegative));
-    const suggestedMatchType = templateKeywordRequirements[0]?.suggestedMatchType;
-    if (suggestedMatchType) setGoogleKeywordMatchType(suggestedMatchType);
+    const skipped = templatePositiveKeywordThemes.length - validPositive.length
+      + templateNegativeKeywordThemes.length - validNegative.length;
+    if (!validPositive.length) {
+      setKeywordAiNotice("No valid positive keyword themes are available to review. Negative keyword and match-type changes are left untouched.");
+      setKeywordAiError(skipped > 0 ? skipped + " invalid template keyword theme(s) were excluded." : "");
+      return;
+    }
+    prepareGoogleKeywordPatch(validPositive);
     setKeywordAiNotice(
-      skipped > 0
-        ? skipped + " template keyword theme(s) were not added because they exceed Google Ads text rules. Use AI refine to create shorter alternatives."
-        : "Valid template keyword themes were added to the editable fields.",
+      "Positive keyword themes are ready for before/after review. Negative keyword themes and match type were not changed.",
     );
-    setKeywordAiError("");
-    clearPreview();
+    if (skipped > 0) setKeywordAiError(skipped + " invalid template keyword theme(s) were excluded.");
   };
 
   const requestAiKeywordAssistance = async (
@@ -3959,10 +3944,9 @@ function CampaignBuilder({
       setKeywordAiError("AdSyntra accepts up to 1,000 keywords in one Google Ads request.");
       return;
     }
-    setGoogleKeywordLines([...existing, value].join("\n"));
-    setKeywordAiNotice('Added "' + value + '" to the editable Search keyword field.');
+    prepareGoogleKeywordPatch([value]);
+    setKeywordAiNotice('Review "' + value + '" in the patch dialog before it is added to Search keywords.');
     setKeywordAiError("");
-    clearPreview();
   };
   const [aiCreativePrompt, setAiCreativePrompt] = useState(prefill.creativePrompt);
   const [aiCreativeStyle, setAiCreativeStyle] = useState<string>(prefill.creativeStyle);
@@ -4035,12 +4019,13 @@ function CampaignBuilder({
     builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
   };
   const markSharedBuilderFieldEdited = (fieldPath: CampaignBuilderPatchFieldPath) => {
-    for (const provider of selectedPlatforms) {
-      markBuilderFieldEdited(
-        provider,
-        provider === "googleAds" ? googleCampaignType : "CAMPAIGN",
-        fieldPath,
-      );
+    userEditedBuilderFieldsRef.current.add(`SHARED::${fieldPath}`);
+    for (const provider of ["googleAds", "metaAds"] as const) {
+      const accountId = String(connections[provider].selectedAccountId ?? "").trim();
+      if (!accountId) continue;
+      const campaignType = provider === "googleAds" ? googleCampaignType : "CAMPAIGN";
+      const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
+      builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
     }
   };
   type TemplateAdCopyDraft = {
@@ -13270,7 +13255,7 @@ function CampaignBuilder({
       campaignName,
       websiteUrl,
       description,
-      googleBudgetMode: String(googleBudgetMode),
+      googleBudgetMode: String(effectiveGoogleBudgetMode),
       googleDailyBudget,
       googleStartDate,
       googleEndDate,
@@ -13328,9 +13313,14 @@ function CampaignBuilder({
     ) return null;
     const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
     const lockPrefix = `${scopeKey}::`;
-    const userEditedFieldPaths = [...userEditedBuilderFieldsRef.current]
-      .filter((key) => key.startsWith(lockPrefix))
-      .map((key) => key.slice(lockPrefix.length) as CampaignBuilderPatchFieldPath);
+    const userEditedFieldPaths = [
+      ...[...userEditedBuilderFieldsRef.current]
+        .filter((key) => key.startsWith(lockPrefix))
+        .map((key) => key.slice(lockPrefix.length) as CampaignBuilderPatchFieldPath),
+      ...([...userEditedBuilderFieldsRef.current]
+        .filter((key) => key.startsWith("SHARED::"))
+        .map((key) => key.slice("SHARED::".length) as CampaignBuilderPatchFieldPath)),
+    ];
     return {
       phase: "DRAFT",
       provider,
@@ -13376,6 +13366,67 @@ function CampaignBuilder({
     const preview = previewCampaignBuilderPatch(proposal, context);
     setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "preferred languages" });
     setAiCreativeError("");
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
+  };
+
+  const prepareGoogleKeywordPatch = (keywords: string[]) => {
+    const provider = "googleAds" as const;
+    if (!selectedPlatforms.includes(provider) || googleCampaignType !== "SEARCH") {
+      setKeywordAiError("Keyword suggestions can only be reviewed for a selected Google Ads Search campaign.");
+      return;
+    }
+    if (pendingBuilderPatch) {
+      setKeywordAiError("Finish the current suggestion review before preparing another patch.");
+      return;
+    }
+    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.keywords";
+    const context = buildCapabilityCopyPatchContext(provider, googleCampaignType, accountId, fieldPath);
+    if (!context) {
+      setKeywordAiError("Connect and select the intended Google Ads account before reviewing keyword suggestions.");
+      return;
+    }
+    const current = Array.isArray(context.currentValues[fieldPath])
+      ? context.currentValues[fieldPath] as string[]
+      : [];
+    const merged = [...current];
+    const seen = new Set(current.map((keyword) => keyword.toLocaleLowerCase()));
+    for (const candidate of keywords) {
+      const value = candidate.trim();
+      if (!value || getGoogleAdsKeywordTextError(value)) continue;
+      const key = value.toLocaleLowerCase();
+      if (!seen.has(key) && merged.length < 1_000) {
+        merged.push(value);
+        seen.add(key);
+      }
+    }
+    if (merged.length === current.length) {
+      setKeywordAiNotice("There are no new valid keywords to review.");
+      return;
+    }
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? `google-keyword-patch:${Date.now().toString(36)}`,
+      taskId: "campaign-template.keyword-assistance",
+      provider,
+      campaignType: googleCampaignType,
+      accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue: current, afterValue: merged }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    const copyKey = `google-keyword-suggestions:${accountId}:${proposal.patchId}`;
+    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Google Search keywords" });
+    setAiCreativeError("");
+    setKeywordAiError("");
+    setKeywordAiNotice("Review the before/after keyword list and explicitly apply it to the draft.");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
       source: "AI",
@@ -13495,7 +13546,7 @@ function CampaignBuilder({
       campaignName,
       websiteUrl,
       description,
-      googleBudgetMode: String(googleBudgetMode),
+      googleBudgetMode: String(effectiveGoogleBudgetMode),
       googleDailyBudget,
       googleStartDate,
       googleEndDate,
@@ -19241,13 +19292,13 @@ function CampaignBuilder({
                                     disabled={keywordAiLoading}
                                     className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
                                   >
-                                    Add valid template themes
+                                    Review valid positive themes
                                   </button>
                                 )}
                               </div>
                             </div>
                             <p className="mt-1 text-xs text-violet-900">
-                              Refine selected template themes or request additional ideas based on your business and the keywords already entered. AI suggestions are never added automatically.
+                              Refine selected template themes or request additional ideas based on your business and the keywords already entered. Positive keyword changes go through the review dialog; negative themes and match type are left unchanged.
                             </p>
                             {templatePositiveKeywordThemes.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1">

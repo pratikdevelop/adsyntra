@@ -372,7 +372,7 @@ export async function updateGoogleAdsCampaignConfiguration(
             method: "POST",
             headers,
             body: JSON.stringify({
-                query: "SELECT campaign_budget.resource_name, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count FROM campaign_budget WHERE campaign_budget.resource_name = '" + campaignBudgetResourceName + "' LIMIT 1",
+                query: "SELECT campaign_budget.resource_name, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count, campaign_budget.has_recommended_budget, campaign_budget.recommended_budget_amount_micros FROM campaign_budget WHERE campaign_budget.resource_name = '" + campaignBudgetResourceName + "' LIMIT 1",
             }),
             signal: AbortSignal.timeout(30_000),
         },
@@ -413,6 +413,16 @@ export async function updateGoogleAdsCampaignConfiguration(
         }
         if (Math.abs(currentMicros / 1_000_000 - input.expectedCurrentBudgetAmount) > 0.000001) {
             throw new Error("The campaign budget changed after the recommendation was generated. Refresh before applying it.");
+        }
+        if (budget.hasRecommendedBudget !== true) {
+            throw new Error("Google Ads no longer reports an active recommendation for this budget. Refresh before applying it.");
+        }
+        const latestRecommendedMicros = numberOrNull(budget.recommendedBudgetAmountMicros);
+        if (
+            latestRecommendedMicros === null
+            || Math.abs(latestRecommendedMicros / 1_000_000 - input.budgetAmount) > 0.000001
+        ) {
+            throw new Error("Google Ads' recommended budget amount changed after preview. Refresh and review the new amount before applying it.");
         }
     }
     if (input.budgetAmount !== undefined

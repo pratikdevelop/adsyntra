@@ -575,7 +575,11 @@ const GOOGLE_APPLYABLE_CAMPAIGN_RECOMMENDATION_TYPES = new Set([
   "SET_TARGET_CPA",
   "SET_TARGET_ROAS",
   "RAISE_TARGET_CPA",
+  "RAISE_TARGET_CPA_BID_TOO_LOW",
+  "RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW",
   "LOWER_TARGET_ROAS",
+  "LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW",
+  "RAISE_BUDGET_PERFORMANCE_TOO_LOW",
   "CALLOUT_ASSET",
   "SITELINK_ASSET",
   "CALL_ASSET",
@@ -659,9 +663,25 @@ const GOOGLE_CAMPAIGN_RECOMMENDATION_COPY: Record<string, { title: string; descr
     title: "Raise Target CPA",
     description: "Google Ads proposes increasing the campaign's Target CPA.",
   },
+  RAISE_TARGET_CPA_BID_TOO_LOW: {
+    title: "Raise Target CPA — bid too low",
+    description: "Google Ads proposes a provider-specified Target CPA increase because the current bid target is too low. Review the current target and multiplier.",
+  },
+  RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW: {
+    title: "Raise Target CPA — performance bid too low",
+    description: "Google Ads proposes a provider-specified Target CPA increase for this Search campaign. Review the current target and multiplier.",
+  },
   LOWER_TARGET_ROAS: {
     title: "Lower Target ROAS",
     description: "Google Ads proposes lowering the campaign's Target ROAS.",
+  },
+  LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW: {
+    title: "Lower Target ROAS — performance bid too low",
+    description: "Google Ads proposes a provider-specified Target ROAS decrease for this Search campaign. Review the current target and multiplier.",
+  },
+  RAISE_BUDGET_PERFORMANCE_TOO_LOW: {
+    title: "Raise campaign budget — performance too low",
+    description: "Google Ads proposes increasing this Search campaign's budget. Review the exact current and recommended amounts; applying this recommendation can increase spend.",
   },
   CALLOUT_ASSET: {
     title: "Add a callout asset",
@@ -688,7 +708,7 @@ function googleCampaignRecommendationResourceName(customerId: string, campaignId
 function buildGoogleCampaignProviderRecommendationQuery(customerId: string, campaignId: string): string {
   const campaignResourceName = googleCampaignRecommendationResourceName(customerId, campaignId);
   return [
-    "SELECT customer.currency_code, recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed, recommendation.impact, recommendation.keyword_recommendation, recommendation.keyword_match_type_recommendation, recommendation.target_cpa_opt_in_recommendation, recommendation.target_roas_opt_in_recommendation, recommendation.set_target_cpa_recommendation, recommendation.set_target_roas_recommendation, recommendation.lower_target_roas_recommendation, recommendation.lower_target_roas_performance_bid_too_low_recommendation, recommendation.raise_target_cpa_recommendation, recommendation.raise_target_cpa_bid_too_low_recommendation, recommendation.raise_target_cpa_performance_bid_too_low_recommendation, recommendation.responsive_search_ad_recommendation, recommendation.text_ad_recommendation, recommendation.responsive_search_ad_improve_ad_strength_recommendation, recommendation.responsive_search_ad_asset_recommendation, recommendation.callout_asset_recommendation, recommendation.sitelink_asset_recommendation, recommendation.call_asset_recommendation, recommendation.lead_form_asset_recommendation, recommendation.use_broad_match_keyword_recommendation, recommendation.maximize_clicks_opt_in_recommendation, recommendation.maximize_conversions_opt_in_recommendation, recommendation.maximize_conversion_value_opt_in_recommendation, recommendation.enhanced_cpc_opt_in_recommendation, recommendation.optimize_ad_rotation_recommendation, recommendation.search_partners_opt_in_recommendation, recommendation.improve_performance_max_ad_strength_recommendation",
+    "SELECT customer.currency_code, recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed, recommendation.impact, recommendation.keyword_recommendation, recommendation.keyword_match_type_recommendation, recommendation.target_cpa_opt_in_recommendation, recommendation.target_roas_opt_in_recommendation, recommendation.set_target_cpa_recommendation, recommendation.set_target_roas_recommendation, recommendation.lower_target_roas_recommendation, recommendation.lower_target_roas_performance_bid_too_low_recommendation, recommendation.raise_target_cpa_recommendation, recommendation.raise_target_cpa_bid_too_low_recommendation, recommendation.raise_target_cpa_performance_bid_too_low_recommendation, recommendation.raise_budget_performance_too_low_recommendation, recommendation.responsive_search_ad_recommendation, recommendation.text_ad_recommendation, recommendation.responsive_search_ad_improve_ad_strength_recommendation, recommendation.responsive_search_ad_asset_recommendation, recommendation.callout_asset_recommendation, recommendation.sitelink_asset_recommendation, recommendation.call_asset_recommendation, recommendation.lead_form_asset_recommendation, recommendation.use_broad_match_keyword_recommendation, recommendation.maximize_clicks_opt_in_recommendation, recommendation.maximize_conversions_opt_in_recommendation, recommendation.maximize_conversion_value_opt_in_recommendation, recommendation.enhanced_cpc_opt_in_recommendation, recommendation.optimize_ad_rotation_recommendation, recommendation.search_partners_opt_in_recommendation, recommendation.improve_performance_max_ad_strength_recommendation",
     "FROM recommendation",
     "WHERE recommendation.campaign = '" + campaignResourceName + "'",
     "AND recommendation.dismissed = FALSE",
@@ -782,26 +802,61 @@ function buildGoogleRecommendationDetails(
 
   const targetCpa = asRecord(recommendation.targetCpaOptInRecommendation);
   const setTargetCpa = asRecord(recommendation.setTargetCpaRecommendation);
+  const raiseTargetCpa = asRecord(recommendation.raiseTargetCpaRecommendation);
+  const raiseTargetCpaBidTooLow = asRecord(recommendation.raiseTargetCpaBidTooLowRecommendation);
+  const raiseTargetCpaPerformance = asRecord(recommendation.raiseTargetCpaPerformanceBidTooLowRecommendation);
   const targetCpaMicros = providerNumber(targetCpa.recommendedTargetCpaMicros)
-    ?? providerNumber(setTargetCpa.recommendedTargetCpaMicros);
+    ?? providerNumber(setTargetCpa.recommendedTargetCpaMicros)
+    ?? providerNumber(asRecord(raiseTargetCpa.targetAdjustment).currentAverageTargetMicros)
+    ?? providerNumber(raiseTargetCpaBidTooLow.averageTargetCpaMicros)
+    ?? providerNumber(raiseTargetCpaPerformance.currentAverageTargetCpaMicros);
   if (
-    ["TARGET_CPA_OPT_IN", "SET_TARGET_CPA", "FORECASTING_SET_TARGET_CPA", "RAISE_TARGET_CPA", "RAISE_TARGET_CPA_BID_TOO_LOW", "RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW"].includes(type)
+    ["TARGET_CPA_OPT_IN", "SET_TARGET_CPA", "FORECASTING_SET_TARGET_CPA"].includes(type)
     && targetCpaMicros !== null
   ) {
     details.push("Google-recommended target CPA: " + providerMicrosAmount(targetCpaMicros, currency));
+  }
+  const raiseCpaMultiplier = providerNumber(asRecord(raiseTargetCpa.targetAdjustment).recommendedTargetMultiplier)
+    ?? providerNumber(raiseTargetCpaBidTooLow.recommendedTargetMultiplier)
+    ?? providerNumber(raiseTargetCpaPerformance.recommendedTargetMultiplier);
+  if (
+    ["RAISE_TARGET_CPA", "RAISE_TARGET_CPA_BID_TOO_LOW", "RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW"].includes(type)
+    && targetCpaMicros !== null
+    && raiseCpaMultiplier !== null
+    && raiseCpaMultiplier > 1
+  ) {
+    details.push("Current average Target CPA: " + providerMicrosAmount(targetCpaMicros, currency));
+    details.push("Google-recommended Target CPA multiplier: " + raiseCpaMultiplier.toFixed(3) + "x");
+    details.push("Approximate proposed Target CPA: " + providerMicrosAmount(targetCpaMicros * raiseCpaMultiplier, currency));
   }
 
   const targetRoas = asRecord(recommendation.targetRoasOptInRecommendation);
   const setTargetRoas = asRecord(recommendation.setTargetRoasRecommendation);
   const lowerTargetRoas = asRecord(recommendation.lowerTargetRoasRecommendation);
+  const lowerTargetRoasPerformance = asRecord(recommendation.lowerTargetRoasPerformanceBidTooLowRecommendation);
   const targetRoasValue = providerNumber(targetRoas.recommendedTargetRoas)
-    ?? providerNumber(setTargetRoas.recommendedTargetRoas)
-    ?? providerNumber(lowerTargetRoas.recommendedTargetRoas);
-  if (
-    ["TARGET_ROAS_OPT_IN", "SET_TARGET_ROAS", "FORECASTING_SET_TARGET_ROAS", "LOWER_TARGET_ROAS", "LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW"].includes(type)
-    && targetRoasValue !== null
-  ) {
-    details.push("Google-recommended target ROAS: " + targetRoasValue.toFixed(2) + "x");
+    ?? providerNumber(setTargetRoas.recommendedTargetRoas);
+  if (["TARGET_ROAS_OPT_IN", "SET_TARGET_ROAS", "FORECASTING_SET_TARGET_ROAS"].includes(type) && targetRoasValue !== null) {
+    details.push("Google-recommended target ROAS: " + targetRoasValue.toFixed(3) + "x");
+  }
+  if (type === "LOWER_TARGET_ROAS") {
+    const adjustment = asRecord(lowerTargetRoas.targetAdjustment);
+    const currentTargetMicros = providerNumber(adjustment.currentAverageTargetMicros);
+    const multiplier = providerNumber(adjustment.recommendedTargetMultiplier);
+    if (currentTargetMicros !== null && multiplier !== null && multiplier > 0 && multiplier < 1) {
+      details.push("Current Target ROAS target value (Google target micros): " + currentTargetMicros.toLocaleString("en-IN"));
+      details.push("Google-recommended target multiplier: " + multiplier.toFixed(3) + "x");
+      details.push("Google proposes decreasing this existing Target ROAS target.");
+    }
+  }
+  if (type === "LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW") {
+    const currentAverageTargetRoas = providerNumber(lowerTargetRoasPerformance.currentAverageTargetRoas);
+    const multiplier = providerNumber(lowerTargetRoasPerformance.recommendedTargetMultiplier);
+    if (currentAverageTargetRoas !== null && multiplier !== null && multiplier > 0 && multiplier < 1) {
+      details.push("Current average Target ROAS: " + currentAverageTargetRoas.toFixed(3) + "x");
+      details.push("Google-recommended Target ROAS multiplier: " + multiplier.toFixed(3) + "x");
+      details.push("Approximate proposed Target ROAS: " + (currentAverageTargetRoas * multiplier).toFixed(3) + "x");
+    }
   }
   const requiredBudgetMicros = providerNumber(targetRoas.requiredCampaignBudgetAmountMicros)
     ?? providerNumber(setTargetRoas.campaignBudgetAmountMicros);
@@ -809,19 +864,27 @@ function buildGoogleRecommendationDetails(
     details.push("Minimum campaign budget associated with this target: " + providerMicrosAmount(requiredBudgetMicros, currency));
   }
 
-  if (["RAISE_TARGET_CPA", "RAISE_TARGET_CPA_BID_TOO_LOW", "RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW"].includes(type)) {
-    const adjustment = asRecord(
-      asRecord(recommendation.raiseTargetCpaRecommendation).targetAdjustment
-      ?? asRecord(recommendation.raiseTargetCpaBidTooLowRecommendation).targetAdjustment
-      ?? asRecord(recommendation.raiseTargetCpaPerformanceBidTooLowRecommendation).targetAdjustment,
-    );
-    const currentTarget = providerNumber(adjustment.currentAverageTargetMicros);
-    const multiplier = providerNumber(adjustment.recommendedTargetMultiplier);
-    if (currentTarget !== null && multiplier !== null && multiplier > 0) {
-      details.push("Current average target CPA: " + providerMicrosAmount(currentTarget, currency));
-      details.push("Google-recommended target multiplier: " + multiplier.toFixed(3) + "x");
-      details.push("Approximate proposed target CPA: " + providerMicrosAmount(currentTarget * multiplier, currency));
-    }
+  const raiseBudget = asRecord(recommendation.raiseBudgetPerformanceTooLowRecommendation);
+  const currentBudgetMicros = providerNumber(raiseBudget.currentBudgetAmountMicros);
+  const recommendedBudgetMicros = providerNumber(raiseBudget.recommendedBudgetAmountMicros);
+  if (currentBudgetMicros !== null && recommendedBudgetMicros !== null && recommendedBudgetMicros > currentBudgetMicros) {
+    details.push("Current campaign budget: " + providerMicrosAmount(currentBudgetMicros, currency));
+    details.push("Google-recommended campaign budget: " + providerMicrosAmount(recommendedBudgetMicros, currency));
+    details.push("Proposed budget increase: " + providerMicrosAmount(recommendedBudgetMicros - currentBudgetMicros, currency));
+  }
+
+  const maximizeClicks = asRecord(recommendation.maximizeClicksOptInRecommendation);
+  const maximizeConversions = asRecord(recommendation.maximizeConversionsOptInRecommendation);
+  const maximizeConversionValue = asRecord(recommendation.maximizeConversionValueOptInRecommendation);
+  const strategyBudgetMicros = providerNumber(maximizeClicks.recommendedBudgetAmountMicros)
+    ?? providerNumber(maximizeConversions.recommendedBudgetAmountMicros)
+    ?? providerNumber(maximizeConversionValue.recommendedBudgetAmountMicros);
+  if (
+    ["MAXIMIZE_CLICKS_OPT_IN", "MAXIMIZE_CONVERSIONS_OPT_IN", "MAXIMIZE_CONVERSION_VALUE_OPT_IN"].includes(type)
+    && strategyBudgetMicros !== null
+    && strategyBudgetMicros > 0
+  ) {
+    details.push("Google-recommended budget for this bidding strategy: " + providerMicrosAmount(strategyBudgetMicros, currency));
   }
 
   const responsiveAd = asRecord(recommendation.responsiveSearchAdRecommendation);
@@ -883,9 +946,40 @@ function buildGoogleRecommendationDetails(
     if (assetDetails.length) details.push(...assetDetails);
   }
   const broadMatchRecommendation = asRecord(recommendation.useBroadMatchKeywordRecommendation);
-  const broadMatchKeyword = asRecord(broadMatchRecommendation.keyword);
-  if (providerText(broadMatchKeyword.text)) {
-    details.push("Keyword recommended for broad match: " + providerText(broadMatchKeyword.text));
+  const broadMatchKeywords = Array.isArray(broadMatchRecommendation.keyword)
+    ? broadMatchRecommendation.keyword
+      .map((value) => asRecord(value))
+      .map((value) => ({
+        text: providerText(value.text),
+        matchType: providerText(value.matchType),
+      }))
+      .filter((item): item is { text: string; matchType: string | null } => Boolean(item.text))
+      .slice(0, 8)
+    : [];
+  if (broadMatchKeywords.length) {
+    details.push("Keywords Google proposes to expand to Broad Match: " + broadMatchKeywords.map((item) =>
+      item.text + (item.matchType ? " (" + item.matchType.replace(/_/g, " ") + ")" : ""),
+    ).join(" · "));
+  }
+  const campaignKeywordCount = providerNumber(broadMatchRecommendation.campaignKeywordsCount);
+  const suggestedBroadMatchCount = providerNumber(broadMatchRecommendation.suggestedKeywordsCount);
+  if (campaignKeywordCount !== null) details.push("Current campaign keywords: " + campaignKeywordCount);
+  if (suggestedBroadMatchCount !== null) details.push("Keywords proposed for Broad Match: " + suggestedBroadMatchCount);
+  const broadMatchRequiredBudgetMicros = providerNumber(broadMatchRecommendation.requiredCampaignBudgetAmountMicros);
+  if (broadMatchRequiredBudgetMicros !== null && broadMatchRequiredBudgetMicros > 0) {
+    details.push("Budget Google recommends to avoid becoming budget constrained: " + providerMicrosAmount(broadMatchRequiredBudgetMicros, currency));
+  }
+  if (broadMatchRecommendation.campaignUsesSharedBudget === true) {
+    details.push("This campaign uses a shared budget; review budget ownership before applying related budget changes.");
+  }
+
+  const pmaxStrength = asRecord(recommendation.improvePerformanceMaxAdStrengthRecommendation);
+  if (type === "IMPROVE_PERFORMANCE_MAX_AD_STRENGTH") {
+    const currentStrength = providerText(pmaxStrength.adStrength);
+    const assetGroup = providerText(pmaxStrength.assetGroup);
+    if (currentStrength) details.push("Current Performance Max asset group strength: " + currentStrength.replace(/_/g, " "));
+    if (assetGroup) details.push("Affected asset group: " + assetGroup);
+    details.push("Google proposes improving this asset group's ad strength. Review its current asset coverage before applying.");
   }
 
   const impact = asRecord(recommendation.impact);
@@ -1000,7 +1094,7 @@ async function getActiveGoogleCampaignProviderRecommendation(
   }
   const campaignResourceName = googleCampaignRecommendationResourceName(customerId, campaignId);
   const query = [
-    "SELECT customer.currency_code, recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed, recommendation.impact, recommendation.keyword_recommendation, recommendation.keyword_match_type_recommendation, recommendation.target_cpa_opt_in_recommendation, recommendation.target_roas_opt_in_recommendation, recommendation.set_target_cpa_recommendation, recommendation.set_target_roas_recommendation, recommendation.lower_target_roas_recommendation, recommendation.lower_target_roas_performance_bid_too_low_recommendation, recommendation.raise_target_cpa_recommendation, recommendation.raise_target_cpa_bid_too_low_recommendation, recommendation.raise_target_cpa_performance_bid_too_low_recommendation, recommendation.responsive_search_ad_recommendation, recommendation.text_ad_recommendation, recommendation.responsive_search_ad_improve_ad_strength_recommendation, recommendation.responsive_search_ad_asset_recommendation, recommendation.callout_asset_recommendation, recommendation.sitelink_asset_recommendation, recommendation.call_asset_recommendation, recommendation.lead_form_asset_recommendation, recommendation.use_broad_match_keyword_recommendation, recommendation.maximize_clicks_opt_in_recommendation, recommendation.maximize_conversions_opt_in_recommendation, recommendation.maximize_conversion_value_opt_in_recommendation, recommendation.enhanced_cpc_opt_in_recommendation, recommendation.optimize_ad_rotation_recommendation, recommendation.search_partners_opt_in_recommendation, recommendation.improve_performance_max_ad_strength_recommendation",
+    "SELECT customer.currency_code, recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed, recommendation.impact, recommendation.keyword_recommendation, recommendation.keyword_match_type_recommendation, recommendation.target_cpa_opt_in_recommendation, recommendation.target_roas_opt_in_recommendation, recommendation.set_target_cpa_recommendation, recommendation.set_target_roas_recommendation, recommendation.lower_target_roas_recommendation, recommendation.lower_target_roas_performance_bid_too_low_recommendation, recommendation.raise_target_cpa_recommendation, recommendation.raise_target_cpa_bid_too_low_recommendation, recommendation.raise_target_cpa_performance_bid_too_low_recommendation, recommendation.raise_budget_performance_too_low_recommendation, recommendation.responsive_search_ad_recommendation, recommendation.text_ad_recommendation, recommendation.responsive_search_ad_improve_ad_strength_recommendation, recommendation.responsive_search_ad_asset_recommendation, recommendation.callout_asset_recommendation, recommendation.sitelink_asset_recommendation, recommendation.call_asset_recommendation, recommendation.lead_form_asset_recommendation, recommendation.use_broad_match_keyword_recommendation, recommendation.maximize_clicks_opt_in_recommendation, recommendation.maximize_conversions_opt_in_recommendation, recommendation.maximize_conversion_value_opt_in_recommendation, recommendation.enhanced_cpc_opt_in_recommendation, recommendation.optimize_ad_rotation_recommendation, recommendation.search_partners_opt_in_recommendation, recommendation.improve_performance_max_ad_strength_recommendation",
     "FROM recommendation",
     "WHERE recommendation.resource_name = '" + recommendationResourceName + "'",
     "AND recommendation.campaign = '" + campaignResourceName + "'",

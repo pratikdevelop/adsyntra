@@ -20941,13 +20941,13 @@ function CampaignBuilder({
                                     disabled={keywordAiLoading}
                                     className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
                                   >
-                                    AI themes added to keywords
+                                    Restore AI keyword themes
                                   </button>
                                 )}
                               </div>
                             </div>
                             <p className="mt-1 text-xs text-violet-900">
-                              Refine selected template themes or request additional ideas based on your business and the keywords already entered. Positive keyword changes go through the review dialog; negative themes and match type are left unchanged.
+                              Valid positive AI themes are automatically placed in the editable Search keyword list. You can edit or remove them, or restore the original AI themes; negative keywords and match type are never changed automatically.
                             </p>
                             {templatePositiveKeywordThemes.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1">

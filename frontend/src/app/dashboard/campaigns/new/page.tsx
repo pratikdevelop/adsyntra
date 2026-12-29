@@ -124,6 +124,7 @@ import {
 import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { resolveAiBlueprintLocationSuggestions } from "@/features/campaign-builder/ai-location-suggestions";
+import { exactAudienceLabelMatches, isAccountAudiencePatchValue, mergeAccountAudienceResources, type AccountAudiencePatchValue, type AccountAudienceResourceKind } from "@/features/campaign-builder/account-audience-patch";
 import {
   applyMetaCampaignLocationPatchValue,
   buildMetaCampaignLocationPatchValue,
@@ -3631,6 +3632,12 @@ function CampaignBuilder({
   const [googleAudienceOptions, setGoogleAudienceOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [googleAudienceLoading, setGoogleAudienceLoading] = useState(false);
   const [googleAudienceError, setGoogleAudienceError] = useState("");
+  const [googleAiAudienceMatches, setGoogleAiAudienceMatches] = useState<GoogleAdsLookupOption[]>([]);
+  const [googleSelectedAiAudienceMatches, setGoogleSelectedAiAudienceMatches] = useState<GoogleAdsLookupOption[]>([]);
+  const [googleAiAudienceError, setGoogleAiAudienceError] = useState("");
+  const [googleAiAudienceLookupAccountId, setGoogleAiAudienceLookupAccountId] = useState("");
+  const [googleAiAudienceLookupCampaignType, setGoogleAiAudienceLookupCampaignType] = useState("");
+  const [googleAiAudienceResourceKind, setGoogleAiAudienceResourceKind] = useState<AccountAudienceResourceKind | "">("");
   const [googleConversionActionOptions, setGoogleConversionActionOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [googleConversionActionLoading, setGoogleConversionActionLoading] = useState(false);
   const [googleConversionActionError, setGoogleConversionActionError] = useState("");
@@ -3713,6 +3720,11 @@ function CampaignBuilder({
   const [metaSelectedSavedAudience, setMetaSelectedSavedAudience] = useState<MetaCampaignLookupOption | null>(null);
   const [metaAudienceLoading, setMetaAudienceLoading] = useState(false);
   const [metaAudienceError, setMetaAudienceError] = useState("");
+  const [metaAiAudienceMatches, setMetaAiAudienceMatches] = useState<MetaCampaignLookupOption[]>([]);
+  const [metaSelectedAiAudienceMatches, setMetaSelectedAiAudienceMatches] = useState<MetaCampaignLookupOption[]>([]);
+  const [metaAiAudienceLoading, setMetaAiAudienceLoading] = useState(false);
+  const [metaAiAudienceError, setMetaAiAudienceError] = useState("");
+  const [metaAiAudienceLookupAccountId, setMetaAiAudienceLookupAccountId] = useState("");
   const [metaCatalogCreativeEnabled, setMetaCatalogCreativeEnabled] = useState(false);
   const [metaCatalogOptions, setMetaCatalogOptions] = useState<MetaProductCatalogResource[]>([]);
   const [metaCatalogId, setMetaCatalogId] = useState("");
@@ -3790,6 +3802,8 @@ function CampaignBuilder({
       .map((value) => value.trim())
       .filter(Boolean),
   )];
+  const googleAiAudienceSuggestionValues = [...new Set(prefill.googleAudienceSuggestions.split(/[\\r\\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 10);
+  const metaAiAudienceSuggestionValues = [...new Set(prefill.metaAudienceSuggestions.split(/[\\r\\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 8);
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
@@ -13382,6 +13396,25 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
   ): CampaignPatchValue | null => {
+    if (fieldPath === "campaign.targetAudience") {
+      if (provider === "googleAds") {
+        const resourceKind: AccountAudienceResourceKind | null =
+          ["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) ? "GOOGLE_USER_LIST"
+            : ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(googleCampaignType) ? "GOOGLE_AUDIENCE" : null;
+        if (!resourceKind) return null;
+        const rawValues = resourceKind === "GOOGLE_USER_LIST"
+          ? googleAdGroupUserLists
+          : googleCampaignType === "PERFORMANCE_MAX" ? pmaxAudienceResourceNames : googleDemandGenAudienceResources;
+        const values = [...new Set(rawValues.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean))];
+        return values.length ? {
+          source: "ACCOUNT_LOOKUP", provider: "googleAds", resourceKind, values, recommendationOnly: true,
+        } satisfies AccountAudiencePatchValue : null;
+      }
+      const values = [...new Set(metaAudienceInterestIds.split(/[\n,]+/).map((item) => item.trim()).filter((item) => /^\d+$/.test(item)))];
+      return values.length ? {
+        source: "ACCOUNT_LOOKUP", provider: "metaAds", resourceKind: "META_INTEREST", values, recommendationOnly: true,
+      } satisfies AccountAudiencePatchValue : null;
+    }
     if (fieldPath === "campaign.locations") {
       if (provider !== "googleAds") return null;
       const includedResources = [...new Set(googleGeoTargetResources

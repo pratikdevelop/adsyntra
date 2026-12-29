@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   buildGoogleCampaignBudgetGuidance,
   buildGoogleCampaignBudgetLookupQuery,
-  buildGoogleCampaignBudgetRecommendationQuery,
+  buildGoogleCampaignBudgetResourceQuery,
   buildWithheldCampaignBudgetGuidance,
 } from "./campaign-insights.budget.js";
 
@@ -112,14 +112,39 @@ test("withholds non-daily budgets and unsupported currencies", () => {
   }).status, "withheld");
 });
 
-test("builds campaign-budget GAQL only from validated campaign and budget identifiers", () => {
-  assert.match(buildGoogleCampaignBudgetLookupQuery("123456"), /campaign\.id = 123456/);
+test("builds campaign and campaign-budget GAQL only from validated resource identifiers", () => {
+  const campaignQuery = buildGoogleCampaignBudgetLookupQuery("123456");
+  assert.match(campaignQuery, /campaign\.id = 123456/);
+  assert.match(campaignQuery, /SELECT campaign\.id, campaign\.status, campaign\.campaign_budget/);
   assert.throws(() => buildGoogleCampaignBudgetLookupQuery("123' OR 1=1"), /numeric/);
-  assert.match(
-    buildGoogleCampaignBudgetRecommendationQuery("customers/123456/campaignBudgets/789"),
-    /recommendation\.campaign_budget = 'customers\/123456\/campaignBudgets\/789'/,
-  );
-  assert.throws(() => buildGoogleCampaignBudgetRecommendationQuery("customers/123/campaignBudgets/1'"), /resource name/);
+
+  const budgetQuery = buildGoogleCampaignBudgetResourceQuery("customers/123456/campaignBudgets/789");
+  assert.match(budgetQuery, /FROM campaign_budget/);
+  assert.match(budgetQuery, /campaign_budget\.has_recommended_budget/);
+  assert.match(budgetQuery, /campaign_budget\.recommended_budget_amount_micros/);
+  assert.match(budgetQuery, /campaign_budget\.resource_name = 'customers\/123456\/campaignBudgets\/789'/);
+  assert.throws(() => buildGoogleCampaignBudgetResourceQuery("customers/123/campaignBudgets/1'"), /resource name/);
+});
+
+test("uses an exact Google-native recommended daily amount even when a multi-option range is unavailable", () => {
+  const result = buildGoogleCampaignBudgetGuidance({
+    budget: {
+      ...budget,
+      hasRecommendedBudget: true,
+      recommendedBudgetAmountMicros: 18_000_000,
+    },
+    currency: "INR",
+    recommendations: [],
+    fetchedAt,
+  });
+  assert.equal(result.status, "recommended");
+  assert.equal(result.source, "google_ads_recommendation");
+  assert.equal(result.confidence, "provider_native");
+  assert.equal(result.currentDailyAmount, 10);
+  assert.equal(result.recommendedDailyAmount, 18);
+  assert.equal(result.range, null);
+  assert.equal(result.evidence.optionCount, 0);
+  assert.match(result.reason, /exact provider-native/);
 });
 
 test("Meta budget guidance remains withheld without a provider-native evidence path", () => {

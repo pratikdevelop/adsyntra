@@ -202,11 +202,12 @@ export default function PrivacyPolicyPage() {
           </li>
           <li>
             <strong>AI features:</strong> depending on the feature, the
-            configured model provider may process the business-profile fields,
-            advertiser-provided campaign brief or instructions, limited public
-            website evidence excerpts, creative brief, template facts or
-            aggregated campaign-performance context needed to generate the
-            requested result. AdSyntra does not intentionally send provider
+            configured text or image-generation provider may process the
+            business-profile fields, advertiser-provided campaign brief or
+            instructions, limited public website evidence excerpts, creative
+            brief and image-generation prompt, selected product or style
+            details, template facts or aggregated campaign-performance
+            context needed to generate the requested result. AdSyntra does not intentionally send provider
             access/refresh tokens, API keys, passwords or raw customer/contact
             lists to text-AI tasks. Gateway checks reject common
             credential fields, token formats and structured contact-list
@@ -288,12 +289,12 @@ export default function PrivacyPolicyPage() {
           application-record retention rules.
         </p>
         <p>
-          Model-provider processing and retention are separate from AdSyntra's
-          application-side caches and telemetry. Provider-side retention,
-          deletion and model-training controls depend on the exact configured
-          provider/model and its applicable terms and settings; AdSyntra does
-          not represent that every provider immediately deletes submitted
-          inputs.
+          Model-provider processing and retention, including image-generation
+          providers, are separate from AdSyntra's application-side caches and
+          telemetry. Provider-side retention, deletion and model-training
+          controls depend on the exact configured provider/model and its
+          applicable terms and settings; AdSyntra does not represent that
+          every provider immediately deletes submitted inputs.
         </p>
       </LegalSection>
 

@@ -30,8 +30,19 @@ import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import { buildInsightsSummary, pickTopActions, type SummaryMetricKey, type SummaryVerdict } from "./campaign-insights-summary";
+import { loadAiDecisionEvents, recordAiDecisionEvent } from "@/lib/ai-decision-events";
 
 type ProviderKey = "googleAds" | "metaAds";
+
+function insightSuggestionEventId(recommendationId: string): string {
+  const normalized = recommendationId.trim();
+  let hash = 2166136261;
+  for (let index = 0; index < normalized.length; index += 1) {
+    hash ^= normalized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return "campaign-insight:" + normalized.slice(0, 90) + ":" + (hash >>> 0).toString(36);
+}
 type RangeKey = "today" | "yesterday" | "7d" | "14d" | "30d" | "90d" | "thisMonth" | "lastMonth" | "custom";
 type DemoScenario = "performance" | "zeroDelivery";
 
@@ -272,6 +283,7 @@ interface Narrative {
 interface Props {
   provider: ProviderKey;
   campaignId: string;
+  accountId?: string | null;
   campaignName: string;
   backendUrl: string;
   campaignStatus?: string | null;
@@ -760,6 +772,7 @@ function DailyTrendChart({
 export default function CampaignInsightsPanel({
   provider,
   campaignId,
+  accountId = null,
   campaignName,
   backendUrl,
   campaignStatus = null,
@@ -794,6 +807,13 @@ export default function CampaignInsightsPanel({
   const [enableCampaignApproved, setEnableCampaignApproved] = useState(false);
   const [enableCampaignComplete, setEnableCampaignComplete] = useState(false);
   const [enableCampaignError, setEnableCampaignError] = useState<string | null>(null);
+  const [recommendationDecisions, setRecommendationDecisions] = useState<Record<string, "ACCEPTED" | "REJECTED">>({});
+  const [recommendationDecisionSaving, setRecommendationDecisionSaving] = useState<Record<string, boolean>>({});
+  const [recommendationDecisionError, setRecommendationDecisionError] = useState<string | null>(null);
+  const recommendationDraftId = useMemo(
+    () => ("campaign-insights:" + provider + ":" + (accountId ?? "unknown") + ":" + campaignId).slice(0, 128),
+    [accountId, campaignId, provider],
+  );
   const requestSequence = useRef(0);
 
   const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
@@ -843,6 +863,44 @@ export default function CampaignInsightsPanel({
   useEffect(() => {
     if (!isDemoMode) void requestReport();
   }, [requestReport, isDemoMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (isDemoMode || !accountId) {
+      setRecommendationDecisions({});
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void (async () => {
+      try {
+        const tokenResponse = await axios.get("/api/token");
+        const token = tokenResponse.data?.token;
+        if (typeof token !== "string" || !token.trim()) return;
+        const events = await loadAiDecisionEvents(token, {
+          draftId: recommendationDraftId,
+          draftType: "MANUAL_CAMPAIGN",
+          limit: 100,
+        });
+        if (cancelled) return;
+        const decisions: Record<string, "ACCEPTED" | "REJECTED"> = {};
+        for (const event of events) {
+          const suggestionId = typeof event.suggestionId === "string" ? event.suggestionId : "";
+          if (!suggestionId) continue;
+          if (event.eventType === "SUGGESTION_ACCEPTED") decisions[suggestionId] = "ACCEPTED";
+          if (event.eventType === "SUGGESTION_REJECTED") decisions[suggestionId] = "REJECTED";
+        }
+        setRecommendationDecisions(decisions);
+      } catch {
+        // Decision history is supplemental; report loading remains available.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, isDemoMode, recommendationDraftId]);
 
   useEffect(() => {
     if (!isDemoMode) return;
@@ -1106,6 +1164,83 @@ export default function CampaignInsightsPanel({
     } finally {
       setEnableCampaignApplying(false);
     }
+  };
+
+  const saveRecommendationDecision = async (
+    recommendationId: string,
+    decision: "ACCEPTED" | "REJECTED",
+    evidenceRefs: string[] = [],
+  ) => {
+    const suggestionId = insightSuggestionEventId(recommendationId);
+    if (!accountId || isDemoMode || recommendationDecisionSaving[suggestionId]) return;
+    if (recommendationDecisions[suggestionId] === decision) return;
+
+    setRecommendationDecisionSaving((current) => ({ ...current, [suggestionId]: true }));
+    setRecommendationDecisionError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) {
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+      const recorded = await recordAiDecisionEvent(token, {
+        draftId: recommendationDraftId,
+        draftType: "MANUAL_CAMPAIGN",
+        eventType: decision === "ACCEPTED" ? "SUGGESTION_ACCEPTED" : "SUGGESTION_REJECTED",
+        source: "AI",
+        idempotencyKey: "campaign-insights:" + Date.now() + ":" + Math.random().toString(36).slice(2, 14),
+        suggestionId,
+        decision,
+        evidenceRefs: evidenceRefs.filter((item) => typeof item === "string" && item.trim()).slice(0, 20),
+      });
+      if (!recorded) throw new Error("Your recommendation decision could not be saved. Please retry.");
+      setRecommendationDecisions((current) => ({ ...current, [suggestionId]: decision }));
+    } catch (decisionError) {
+      setRecommendationDecisionError(
+        axios.isAxiosError(decisionError)
+          ? String(decisionError.response?.data?.message || decisionError.message)
+          : decisionError instanceof Error
+            ? decisionError.message
+            : "Your recommendation decision could not be saved.",
+      );
+    } finally {
+      setRecommendationDecisionSaving((current) => ({ ...current, [suggestionId]: false }));
+    }
+  };
+
+  const renderRecommendationDecisionControls = (
+    recommendationId: string,
+    evidenceRefs: string[] = [],
+  ) => {
+    if (isDemoMode || !accountId) return null;
+    const suggestionId = insightSuggestionEventId(recommendationId);
+    const decision = recommendationDecisions[suggestionId];
+    const saving = recommendationDecisionSaving[suggestionId] === true;
+    return (
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap", mt: 1.25 }}>
+        <Button
+          size="small"
+          variant={decision === "ACCEPTED" ? "contained" : "outlined"}
+          color="success"
+          onClick={() => void saveRecommendationDecision(recommendationId, "ACCEPTED", evidenceRefs)}
+          disabled={saving || decision === "ACCEPTED"}
+          sx={{ textTransform: "none" }}
+        >
+          {decision === "ACCEPTED" ? "Accepted for review" : "Accept for review"}
+        </Button>
+        <Button
+          size="small"
+          variant={decision === "REJECTED" ? "contained" : "outlined"}
+          color="inherit"
+          onClick={() => void saveRecommendationDecision(recommendationId, "REJECTED", evidenceRefs)}
+          disabled={saving || decision === "REJECTED"}
+          sx={{ textTransform: "none" }}
+        >
+          {decision === "REJECTED" ? "Rejected" : "Reject"}
+        </Button>
+        {saving && <CircularProgress size={16} />}
+      </Stack>
+    );
   };
 
   const hierarchy = report?.hierarchy;
@@ -1742,7 +1877,13 @@ export default function CampaignInsightsPanel({
                     Suggestions are advisory. Nothing is applied automatically.
                     {isDemoMode ? " Demo recommendations are illustrative and cannot be applied to a live account." : " A live Apply action is shown only when a recommendation contains a concrete provider-supported change and passes fresh provider validation. Text-only creative, audience and placement advice remains review-only."}
                   </Typography>
+                  {!isDemoMode && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+                      Accept for review or reject a suggestion to save your decision. These controls do not change live campaign settings.
+                    </Typography>
+                  )}
                 </Box>
+                {recommendationDecisionError && <Alert severity="error">{recommendationDecisionError}</Alert>}
                 {recommendationCount === 0 ? (
                   <Alert severity="info">No actionable recommendation is supported by the current evidence. Review additional research needed before deciding what to investigate next.</Alert>
                 ) : (
@@ -1770,6 +1911,7 @@ export default function CampaignInsightsPanel({
                             {recommendation.prerequisites.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}><strong>Prerequisites:</strong> {recommendation.prerequisites.join(" · ")}</Typography>}
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Evidence references</Typography>
                             {recommendation.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{evidence.label}: {evidence.detail} · {evidence.source}</Typography>)}
+                            {renderRecommendationDecisionControls(recommendation.id, recommendation.evidence.map((evidence) => evidence.id))}
                           </Box>
                         ))}
                       </>
@@ -1783,6 +1925,7 @@ export default function CampaignInsightsPanel({
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
                             <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {item.proposedAction.description}</Typography>
                             {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                            {renderRecommendationDecisionControls(item.id, item.evidenceIds)}
                           </Box>
                         ))}
                       </>
@@ -1797,6 +1940,7 @@ export default function CampaignInsightsPanel({
                             <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Next step:</strong> {item.proposedAction.description}</Typography>
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {item.metric} {formatMetricAmount(item.metric, item.currentValue, currency)}</Typography>
                             {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                            {renderRecommendationDecisionControls(item.id)}
                           </Box>
                         ))}
                       </>
@@ -1811,6 +1955,7 @@ export default function CampaignInsightsPanel({
                             <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {outlier.proposedAction.description}</Typography>
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)} vs campaign {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}</Typography>
                             {outlier.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                            {renderRecommendationDecisionControls(outlier.id, [outlier.segmentId])}
                           </Box>
                         ))}
                       </>

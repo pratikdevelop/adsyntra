@@ -1,3 +1,4 @@
+import { isMetaCampaignLocationPatchValue } from "./meta-location-patch";
 import type {
   CampaignCapabilityDefinition,
   CampaignCapabilityProvider,
@@ -259,6 +260,7 @@ function validStructuredFieldValue(
   value: CampaignPatchValue,
 ): boolean {
   if (fieldPath === "campaign.locations") {
+    if (isMetaCampaignLocationPatchValue(value)) return true;
     if (!isPlainRecord(value)) return false;
     const source = value.source;
     const mode = value.mode;

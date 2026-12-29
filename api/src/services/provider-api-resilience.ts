@@ -24,6 +24,7 @@ export class ProviderHttpError extends Error {
   ) {
     super(message);
     this.name = "ProviderHttpError";
+    this.statusCode = httpStatus;
     this.errorClass = classifyProviderHttpError(httpStatus);
   }
 }

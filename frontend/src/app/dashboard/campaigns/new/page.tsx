@@ -12,7 +12,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
-import { recordAiDecisionEvent, type AiDecisionEventPayload, type AiDecisionDraftType, type AiDecisionEventSource } from "@/lib/ai-decision-events";
+import { loadAiDecisionEvents, recordAiDecisionEvent, type AiDecisionEventPayload, type AiDecisionDraftType, type AiDecisionEventSource } from "@/lib/ai-decision-events";
 import { useAuth } from "@clerk/nextjs";
 import {
   CAMPAIGNS_STORAGE_KEY,
@@ -2666,6 +2666,9 @@ function CampaignEntry({ search }: { search: string }) {
     ? "AI"
     : start?.kind === "restored" ? "TEMPLATE" : "MANUAL";
   const [decisionDraftId, setDecisionDraftId] = useState("");
+  const [builderPatchHistory, setBuilderPatchHistory] = useState<Record<string, unknown>[]>([]);
+  const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
+  const latestBuilderRevisionIdRef = useRef<string | null>(null);
   const builderFunnelStartedRef = useRef(false);
 
   useEffect(() => {
@@ -2685,6 +2688,37 @@ function CampaignEntry({ search }: { search: string }) {
   }, [decisionDraftType, start]);
 
   const builderEventQueueRef = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    let cancelled = false;
+    if (!decisionDraftId || !isLoaded || !isSignedIn) {
+      setBuilderPatchHistory([]);
+      latestBuilderRevisionIdRef.current = null;
+      return () => { cancelled = true; };
+    }
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const history = await loadAiDecisionEvents(token, {
+          draftId: decisionDraftId,
+          draftType: decisionDraftType,
+          limit: 100,
+        });
+        if (cancelled) return;
+        setBuilderPatchHistory(history);
+        const latestRevision = history
+          .filter((item) => typeof item.revisionNumber === "number" && typeof item.revisionId === "string")
+          .sort((left, right) => Number(right.revisionNumber) - Number(left.revisionNumber))[0];
+        latestBuilderRevisionIdRef.current = typeof latestRevision?.revisionId === "string"
+          ? latestRevision.revisionId
+          : null;
+      } catch {
+        // Revision history is supplemental; the Builder remains usable.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [decisionDraftId, decisionDraftType, getToken, isLoaded, isSignedIn]);
+
   const recordBuilderEvent = useCallback((
     event: Omit<AiDecisionEventPayload, "draftId" | "draftType" | "idempotencyKey">,
     options: { keepalive?: boolean } = {},
@@ -2704,12 +2738,39 @@ function CampaignEntry({ search }: { search: string }) {
               : event.correlationId
                 ? `${event.eventType}:${event.correlationId}`
                 : unique;
+        const createsRevision = ["DRAFT_REVISED", "PATCH_APPLIED", "PATCH_UNDONE"].includes(event.eventType);
+        let expectedParentRevisionId = event.expectedParentRevisionId;
+        if (createsRevision && expectedParentRevisionId === undefined) {
+          const history = await loadAiDecisionEvents(token, {
+            draftId: decisionDraftId,
+            draftType: decisionDraftType,
+            limit: 100,
+          });
+          const latestRevision = history
+            .filter((item) => typeof item.revisionNumber === "number" && typeof item.revisionId === "string")
+            .sort((left, right) => Number(right.revisionNumber) - Number(left.revisionNumber))[0];
+          expectedParentRevisionId = typeof latestRevision?.revisionId === "string"
+            ? latestRevision.revisionId
+            : null;
+          latestBuilderRevisionIdRef.current = expectedParentRevisionId;
+          setBuilderPatchHistory(history);
+        }
         const recorded = await recordAiDecisionEvent(token, {
           ...event,
+          ...(createsRevision ? { expectedParentRevisionId } : {}),
           draftId: decisionDraftId,
           draftType: decisionDraftType,
           idempotencyKey: `campaign-builder:${decisionDraftId}:${semanticKey}`,
         }, options);
+        if (recorded && typeof recorded.revisionId === "string") {
+          latestBuilderRevisionIdRef.current = recorded.revisionId;
+        }
+        if (recorded) {
+          setBuilderPatchHistory((current) => [
+            ...current.filter((item) => item.eventId !== recorded.eventId),
+            recorded,
+          ]);
+        }
         return Boolean(recorded);
       } catch {
         return false;
@@ -4033,6 +4094,56 @@ function CampaignBuilder({
     campaignType: string,
     accountId: string,
   ) => `${provider}:${accountId}:${campaignType.trim().toUpperCase()}`;
+  const appliedBuilderPatchStorageKey = decisionDraftId
+    ? `adsyntra:campaign-builder:${decisionDraftId}:applied-patch`
+    : "";
+  useEffect(() => {
+    if (!appliedBuilderPatchStorageKey) return;
+    try {
+      const raw = window.sessionStorage.getItem(appliedBuilderPatchStorageKey);
+      if (!raw) {
+        setAppliedBuilderPatch(null);
+        return;
+      }
+      const stored = JSON.parse(raw) as {
+        receipt?: CampaignBuilderPatchReceipt;
+        fieldPath?: CampaignBuilderPatchFieldPath;
+        provider?: "googleAds" | "metaAds";
+        campaignType?: string;
+        accountId?: string;
+        copyKey?: string;
+      };
+      if (
+        stored.receipt
+        && typeof stored.receipt.patchId === "string"
+        && typeof stored.receipt.revisionAfter === "number"
+        && typeof stored.receipt.revisionBefore === "number"
+        && Array.isArray(stored.receipt.changes)
+        && typeof stored.fieldPath === "string"
+        && (stored.provider === "googleAds" || stored.provider === "metaAds")
+        && typeof stored.campaignType === "string"
+        && typeof stored.accountId === "string"
+        && typeof stored.copyKey === "string"
+      ) {
+        setAppliedBuilderPatch({
+          receipt: stored.receipt,
+          fieldPath: stored.fieldPath,
+          provider: stored.provider,
+          campaignType: stored.campaignType,
+          accountId: stored.accountId,
+          copyKey: stored.copyKey,
+        });
+        builderPatchRevisionsRef.current.set(
+          builderPatchScopeKey(stored.provider, stored.campaignType, stored.accountId),
+          stored.receipt.revisionAfter,
+        );
+      } else {
+        window.sessionStorage.removeItem(appliedBuilderPatchStorageKey);
+      }
+    } catch {
+      try { window.sessionStorage.removeItem(appliedBuilderPatchStorageKey); } catch { /* storage unavailable */ }
+    }
+  }, [appliedBuilderPatchStorageKey]);
   const currentBuilderPatchRevision = (scopeKey: string) =>
     builderPatchRevisionsRef.current.get(scopeKey) ?? 1;
   const markBuilderFieldEdited = (
@@ -7579,6 +7690,9 @@ function CampaignBuilder({
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
       changes: proposal.changes,
       correlationId: proposal.patchId,
     });
@@ -7967,6 +8081,9 @@ function CampaignBuilder({
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
       changes: proposal.changes,
       correlationId: proposal.patchId,
     });
@@ -13852,6 +13969,9 @@ function CampaignBuilder({
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
       changes: proposal.changes,
       correlationId: proposal.patchId,
     });
@@ -13913,6 +14033,9 @@ function CampaignBuilder({
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
       changes: proposal.changes,
       correlationId: proposal.patchId,
     });
@@ -14012,6 +14135,9 @@ function CampaignBuilder({
       taskId: "ai-creative.copy",
       suggestionId: key,
       fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
       changes: proposal.changes,
       correlationId: proposal.patchId,
     });
@@ -14176,14 +14302,22 @@ function CampaignBuilder({
       result.revision,
     );
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: true }));
-    setAppliedBuilderPatch({
+    const appliedReceipt = {
       receipt: result.receipt,
       fieldPath,
       provider: proposal.provider,
       campaignType: proposal.campaignType,
       accountId: proposal.accountId,
       copyKey,
-    });
+    };
+    setAppliedBuilderPatch(appliedReceipt);
+    if (appliedBuilderPatchStorageKey) {
+      try {
+        window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(appliedReceipt));
+      } catch {
+        setAiCreativeError("The patch was applied, but its local undo receipt could not be stored for refresh recovery.");
+      }
+    }
     setAiCreativeNotice(`${label} applied after review. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
@@ -14193,6 +14327,9 @@ function CampaignBuilder({
       taskId: proposal.taskId,
       suggestionId: copyKey,
       fieldPath,
+      provider: proposal.provider,
+      providerAccountId: proposal.accountId,
+      campaignType: proposal.campaignType,
       changes: result.receipt.changes,
       correlationId: proposal.patchId,
     });
@@ -14259,6 +14396,9 @@ function CampaignBuilder({
     );
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
     setAppliedBuilderPatch(null);
+    if (appliedBuilderPatchStorageKey) {
+      try { window.sessionStorage.removeItem(appliedBuilderPatchStorageKey); } catch { /* storage unavailable */ }
+    }
     setAiCreativeNotice(`${fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field"} restored to its previous value.`);
     clearPreview();
     await recordBuilderEvent({
@@ -14267,6 +14407,9 @@ function CampaignBuilder({
       taskId: receipt.taskId,
       suggestionId: copyKey,
       fieldPath,
+      provider,
+      providerAccountId: accountId,
+      campaignType,
       changes: receipt.changes.map((change) => ({
         fieldPath: change.fieldPath,
         beforeValue: change.afterValue,
@@ -20904,6 +21047,58 @@ function CampaignBuilder({
               >
                 Reviewed AI suggestion is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
               </Alert>
+            )}
+            {builderPatchHistory.some((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")) && (
+              <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3">
+                <Button
+                  size="small"
+                  onClick={() => setShowBuilderPatchHistory((value) => !value)}
+                  sx={{ textTransform: "none", fontWeight: 700 }}
+                >
+                  {showBuilderPatchHistory ? "Hide" : "View"} patch history ({builderPatchHistory.filter((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")).length})
+                </Button>
+                <Collapse in={showBuilderPatchHistory}>
+                  <div className="mt-2 space-y-2">
+                    {builderPatchHistory
+                      .filter((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_"))
+                      .slice(-8)
+                      .reverse()
+                      .map((event, index) => {
+                        const changes = Array.isArray(event.changes) ? event.changes : [];
+                        const at = typeof event.createdAt === "string" ? new Date(event.createdAt).toLocaleString() : "";
+                        const eventLabel = String(event.eventType ?? "PATCH").replace("PATCH_", "").toLowerCase();
+                        return (
+                          <div key={String(event.eventId ?? index)} className="rounded-lg bg-slate-50 px-3 py-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                                {eventLabel} · {String(event.fieldPath ?? "campaign field").replace("campaign.messaging.", "").replace("campaign.", "")}
+                              </span>
+                              {at && <span className="text-[11px] text-slate-500">{at}</span>}
+                            </div>
+                            {changes.slice(0, 3).map((change, changeIndex) => {
+                              const row = change && typeof change === "object" ? change as Record<string, unknown> : {};
+                              const decode = (value: unknown) => {
+                                if (typeof value !== "string") return "—";
+                                try {
+                                  const parsed = JSON.parse(value);
+                                  const printable = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+                                  return String(printable ?? "—").slice(0, 180);
+                                } catch {
+                                  return value.slice(0, 180);
+                                }
+                              };
+                              return (
+                                <p key={changeIndex} className="mt-1 break-words text-xs text-slate-600">
+                                  {String(row.fieldPath ?? event.fieldPath ?? "Field")}: {decode(row.beforeValueJson)} → {decode(row.afterValueJson)}
+                                </p>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                  </div>
+                </Collapse>
+              </div>
             )}
 
             <Dialog

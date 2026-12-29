@@ -17357,7 +17357,12 @@ function CampaignBuilder({
                   size="small"
                   fullWidth
                   sx={muiFieldSx}
-                />
+                /
+                  inputRef={bindFieldRef("businessName")}
+                  {...muiFieldProps("businessName")}
+                >
+                  
+                
               </div>
               <div>
                 <TextField
@@ -17372,7 +17377,12 @@ function CampaignBuilder({
                   size="small"
                   fullWidth
                   sx={muiFieldSx}
-                />
+                /
+                  inputRef={bindFieldRef("campaignName")}
+                  {...muiFieldProps("campaignName")}
+                >
+                  
+                
               </div>
               <div className="sm:col-span-2">
                 <TextField
@@ -17388,7 +17398,12 @@ function CampaignBuilder({
                   size="small"
                   fullWidth
                   sx={muiFieldSx}
-                />
+                /
+                  inputRef={bindFieldRef("websiteUrl")}
+                  {...muiFieldProps("websiteUrl")}
+                >
+                  
+                
               </div>
               <div className="sm:col-span-2">
                 <TextField
@@ -17606,7 +17621,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  >
+                  
+                  ref={bindFieldRef("googleEuPoliticalStatus")}
+                  {...nativeFieldProps("googleEuPoliticalStatus")}
+                >
                     <option value="">Select a declaration</option>
                     <option value="DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING">
                       Does not contain EU political advertising
@@ -17615,6 +17633,8 @@ function CampaignBuilder({
                       Contains EU political advertising
                     </option>
                   </select>
+                  {fieldError("googleEuPoliticalStatus")}
+                
                   <p className="mt-2 text-xs text-slate-500">
                     Google Ads API v26 requires this declaration when creating a
                     campaign. Select the answer that accurately describes the
@@ -17660,7 +17680,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  >
+                  
+                  ref={bindFieldRef("googleCampaignType")}
+                  {...nativeFieldProps("googleCampaignType")}
+                >
                     {googleCampaignTypes.map((item) => {
                       const capability = campaignCapabilityRegistry?.providers
                         .find((provider) => provider.provider === "googleAds")
@@ -17684,6 +17707,8 @@ function CampaignBuilder({
                       );
                     })}
                   </select>
+                  {fieldError("googleCampaignType")}
+                
                   {campaignCapabilityRegistryLoading && (
                     <p className="mt-2 text-xs text-slate-500">
                       Loading campaign capability status...
@@ -17732,13 +17757,18 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googlePerformanceGoal")}
+                  {...nativeFieldProps("googlePerformanceGoal")}
+                >
                         {availableGooglePerformanceGoals.map((item) => (
                           <option key={item.value} value={item.value}>
                             {item.label}
                           </option>
                         ))}
                       </select>
+                  {fieldError("googlePerformanceGoal")}
+                
                       <p className="mt-2 text-xs text-slate-500">
                         A builder-level goal mapped to a valid Google bidding
                         scheme. Google Ads has no universal
@@ -17767,7 +17797,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googleBiddingMode")}
+                  {...nativeFieldProps("googleBiddingMode")}
+                >
                         <option value="AUTOMATED">
                           Automated (based on Performance Goal)
                         </option>
@@ -17776,6 +17809,8 @@ function CampaignBuilder({
                           <option value="MANUAL_CPM">Manual CPM</option>
                         )}
                       </select>
+                  {fieldError("googleBiddingMode")}
+                
                       <p className="mt-2 text-xs text-slate-500">
                         Manual CPC/CPM uses an Ad Group-level bid in the Google
                         Ads API. Manual CPM is only shown for Display. Manual CPV
@@ -17865,7 +17900,12 @@ function CampaignBuilder({
                         }}
                         placeholder="Leave blank to maximize conversions"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleTargetCpa")}
+                  {...nativeFieldProps("googleTargetCpa")}
+                >
+                  {fieldError("googleTargetCpa")}
+                
                       <p className="mt-2 text-xs text-slate-500">
                         Available for Search and Performance Max. The backend
                         maps this to the optional target CPA on Maximize
@@ -17890,7 +17930,12 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 3.0 = 300%"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleTargetRoas")}
+                  {...nativeFieldProps("googleTargetRoas")}
+                >
+                  {fieldError("googleTargetRoas")}
+                
                       <p className="mt-2 text-xs text-slate-500">
                         Enter a ratio (3.0 means 300%). The backend passes this
                         as the target ROAS parameter.
@@ -17938,7 +17983,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleImpressionSharePercent")}
+                  {...nativeFieldProps("googleImpressionSharePercent")}
+                >
+                  {fieldError("googleImpressionSharePercent")}
+                
                       </div>
                       <div>
                         <label className={labelClass}>
@@ -17955,7 +18005,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleImpressionShareMaxCpc")}
+                  {...nativeFieldProps("googleImpressionShareMaxCpc")}
+                >
+                  {fieldError("googleImpressionShareMaxCpc")}
+                
                       </div>
                     </>
                   )}
@@ -17977,7 +18032,10 @@ function CampaignBuilder({
                           googleMerchantCenterOptions.length === 0
                         }
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googleMerchantCenterId")}
+                  {...nativeFieldProps("googleMerchantCenterId")}
+                >
                         <option value="">
                           {googleMerchantCenterLoading
                             ? "Loading linked accounts..."
@@ -17995,6 +18053,8 @@ function CampaignBuilder({
                           );
                         })}
                       </select>
+                  {fieldError("googleMerchantCenterId")}
+                
                       {googleMerchantCenterLoading && (
                         <p className="mt-2 text-xs text-slate-500">
                           Loading Merchant Center accounts linked to the selected Google Ads customer...
@@ -18381,7 +18441,10 @@ function CampaignBuilder({
                           googleHotelCenterLinks.length === 0
                         }
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googleHotelCenterId")}
+                  {...nativeFieldProps("googleHotelCenterId")}
+                >
                         <option value="">
                           {googleHotelCenterLoading
                             ? "Loading linked Hotel Center accounts..."
@@ -18398,6 +18461,8 @@ function CampaignBuilder({
                           );
                         })}
                       </select>
+                  {fieldError("googleHotelCenterId")}
+                
                       {googleHotelCenterLoading && (
                         <p className="mt-2 text-xs text-slate-500">
                           Loading Hotel Center links for the selected Google Ads account...
@@ -18465,7 +18530,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleHotelBidCeiling")}
+                  {...nativeFieldProps("googleHotelBidCeiling")}
+                >
+                  {fieldError("googleHotelBidCeiling")}
+                
                     </div>
                     <p className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                       A linked Hotel Center account does not prove Hotel Ads API
@@ -18520,7 +18590,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googleAppStore")}
+                  {...nativeFieldProps("googleAppStore")}
+                >
                         <option value="GOOGLE_APP_STORE">Google Play</option>
                         <option
                           value="APPLE_APP_STORE"
@@ -18531,6 +18604,8 @@ function CampaignBuilder({
                           Apple App Store
                         </option>
                       </select>
+                  {fieldError("googleAppStore")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -18549,7 +18624,12 @@ function CampaignBuilder({
                         }
                         autoComplete="off"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleAppIdentity")}
+                  {...nativeFieldProps("googleAppIdentity")}
+                >
+                  {fieldError("googleAppIdentity")}
+                
                       {googleAppId.trim() && (
                         <p
                           className={`mt-2 text-xs ${googleAppIdentityValidation.valid
@@ -18603,7 +18683,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleAppTargetCost")}
+                  {...nativeFieldProps("googleAppTargetCost")}
+                >
+                  {fieldError("googleAppTargetCost")}
+                
                       </div>
                     )}
                     {selectedGoogleAppGoal.targetKind === "ROAS" && (
@@ -18620,7 +18705,12 @@ function CampaignBuilder({
                           }}
                           placeholder="e.g. 3.0 = 300%"
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleAppTargetRoas")}
+                  {...nativeFieldProps("googleAppTargetRoas")}
+                >
+                  {fieldError("googleAppTargetRoas")}
+                
                       </div>
                     )}
                     <p className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
@@ -18656,7 +18746,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDateRange")}
+                  {...nativeFieldProps("googleDateRange")}
+                >
+                  {fieldError("googleDateRange")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -18674,7 +18769,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDateRange")}
+                  {...nativeFieldProps("googleDateRange")}
+                >
+                  {fieldError("googleDateRange")}
+                
                     </div>
 
                     <Stack
@@ -19463,7 +19563,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googleCustomConversionGoalResourceName")}
+                  {...nativeFieldProps("googleCustomConversionGoalResourceName")}
+                >
                         <option value="">
                           Use account-level conversion goals
                         </option>
@@ -19481,6 +19584,8 @@ function CampaignBuilder({
                           );
                         })}
                       </select>
+                  {fieldError("googleCustomConversionGoalResourceName")}
+                
 
                       {googleConversionGoalLoading && (
                         <p className="mt-2 text-xs text-slate-500">
@@ -19616,7 +19721,12 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 500"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDailyBudget")}
+                  {...nativeFieldProps("googleDailyBudget")}
+                >
+                  {fieldError("googleDailyBudget")}
+                
                       {googleProfileDailyBudgetSuggestion && (
                         <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -19691,7 +19801,12 @@ function CampaignBuilder({
                         }}
                         placeholder="Total amount for the full campaign period"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleCampaignTotalBudget")}
+                  {...nativeFieldProps("googleCampaignTotalBudget")}
+                >
+                  {fieldError("googleCampaignTotalBudget")}
+                
                       <p className="mt-2 text-xs text-amber-700">
                         Campaign total budgets require start and end dates, use
                         period=CUSTOM_PERIOD and total_amount_micros, and cannot
@@ -19868,7 +19983,12 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 500"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("metaDailyBudget")}
+                  {...nativeFieldProps("metaDailyBudget")}
+                >
+                  {fieldError("metaDailyBudget")}
+                
                       {metaProfileDailyBudgetSuggestion && (
                         <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -19938,7 +20058,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("metaLifetimeBudget")}
+                  {...nativeFieldProps("metaLifetimeBudget")}
+                >
+                  {fieldError("metaLifetimeBudget")}
+                
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         <div>
                           <label className={labelClass}>Start Time *</label>
@@ -19950,7 +20075,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("metaSchedule")}
+                  {...nativeFieldProps("metaSchedule")}
+                >
+                  {fieldError("metaSchedule")}
+                
                         </div>
                         <div>
                           <label className={labelClass}>End Time *</label>
@@ -19962,7 +20092,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("metaSchedule")}
+                  {...nativeFieldProps("metaSchedule")}
+                >
+                  {fieldError("metaSchedule")}
+                
                         </div>
                       </div>
                       <p className="mt-2 text-xs text-slate-500">
@@ -19989,7 +20124,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("metaSchedule")}
+                  {...nativeFieldProps("metaSchedule")}
+                >
+                  {fieldError("metaSchedule")}
+                
                         </div>
                         <div>
                           <label className={labelClass}>
@@ -20003,7 +20143,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("metaSchedule")}
+                  {...nativeFieldProps("metaSchedule")}
+                >
+                  {fieldError("metaSchedule")}
+                
                         </div>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
@@ -20107,13 +20252,18 @@ function CampaignBuilder({
                         clearPreview();
                       }}
                       className={inputClass}
-                    >
+                    
+                  ref={bindFieldRef("metaBidStrategy")}
+                  {...nativeFieldProps("metaBidStrategy")}
+                >
                       {availableMetaBidStrategies.map((item) => (
                         <option key={item.value} value={item.value}>
                           {item.label}
                         </option>
                       ))}
                     </select>
+                  {fieldError("metaBidStrategy")}
+                
                     <p className="mt-2 text-xs text-slate-500">
                       Applied at Campaign level for campaign budgets or Ad Set
                       level for ad set budgets.
@@ -20136,7 +20286,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("metaBidAmount")}
+                  {...nativeFieldProps("metaBidAmount")}
+                >
+                  {fieldError("metaBidAmount")}
+                
                         <p className="mt-2 text-xs text-slate-500">
                           The backend converts this amount to the currency's minor
                           units before sending bid_amount.
@@ -20157,7 +20312,12 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 2.0"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("metaMinimumRoas")}
+                  {...nativeFieldProps("metaMinimumRoas")}
+                >
+                  {fieldError("metaMinimumRoas")}
+                
                       <p className="mt-2 text-xs text-slate-500">
                         Requires Meta's VALUE optimization goal. The backend
                         converts this ratio to
@@ -20758,11 +20918,21 @@ function CampaignBuilder({
                           </div>
                           <div>
                             <label className={labelClass}>Minimum Age *</label>
-                            <input type="number" min="18" max="65" value={metaAgeMin} onChange={(e) => { setMetaAgeMin(e.target.value); clearPreview(); }} className={inputClass} />
+                            <input type="number" min="18" max="65" value={metaAgeMin} onChange={(e) => { setMetaAgeMin(e.target.value); clearPreview(); }} className={inputClass} /
+                  ref={bindFieldRef("metaAgeMin")}
+                  {...nativeFieldProps("metaAgeMin")}
+                >
+                  {fieldError("metaAgeMin")}
+                
                           </div>
                           <div>
                             <label className={labelClass}>Maximum Age *</label>
-                            <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass} />
+                            <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass} /
+                  ref={bindFieldRef("metaAgeMax")}
+                  {...nativeFieldProps("metaAgeMax")}
+                >
+                  {fieldError("metaAgeMax")}
+                
                           </div>
                           <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3">
                             {metaAiAudienceSuggestionValues.length > 0 && (
@@ -21012,7 +21182,12 @@ function CampaignBuilder({
                         clearPreview();
                       }}
                       className={inputClass}
-                    />
+                    /
+                  ref={bindFieldRef("pmaxAssetGroupName")}
+                  {...nativeFieldProps("pmaxAssetGroupName")}
+                >
+                  {fieldError("pmaxAssetGroupName")}
+                
                   </div>
                   <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
                     Performance Max uses an Asset Group rather than a standard
@@ -21034,7 +21209,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleHotelAdGroupName")}
+                  {...nativeFieldProps("googleHotelAdGroupName")}
+                >
+                  {fieldError("googleHotelAdGroupName")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -21051,7 +21231,12 @@ function CampaignBuilder({
                         placeholder="US"
                         maxLength={2}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleHotelTargetCountry")}
+                  {...nativeFieldProps("googleHotelTargetCountry")}
+                >
+                  {fieldError("googleHotelTargetCountry")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>Language Code *</label>
@@ -21063,7 +21248,12 @@ function CampaignBuilder({
                         }}
                         placeholder="en"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleHotelLanguage")}
+                  {...nativeFieldProps("googleHotelLanguage")}
+                >
+                  {fieldError("googleHotelLanguage")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -21101,7 +21291,12 @@ function CampaignBuilder({
                           }}
                           placeholder="Enter one Hotel Center property ID per line"
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleHotelPropertyIds")}
+                  {...nativeFieldProps("googleHotelPropertyIds")}
+                >
+                  {fieldError("googleHotelPropertyIds")}
+                
                       </div>
                     )}
                   </div>
@@ -21125,7 +21320,12 @@ function CampaignBuilder({
                         clearPreview();
                       }}
                       className={inputClass}
-                    />
+                    /
+                  ref={bindFieldRef("googleAdGroupName")}
+                  {...nativeFieldProps("googleAdGroupName")}
+                >
+                  {fieldError("googleAdGroupName")}
+                
                   </div>
 
                   {["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) && (
@@ -21313,7 +21513,12 @@ function CampaignBuilder({
                             "project management software\nteam collaboration tool\nworkflow automation"
                           }
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleKeywordLines")}
+                  {...nativeFieldProps("googleKeywordLines")}
+                >
+                  {fieldError("googleKeywordLines")}
+                
                         <p className="mt-1 text-xs text-slate-500">
                           {googlePositiveKeywordValidation.count} / 1,000 keywords · Each keyword: up to 80 characters, 10 words and 255 UTF-8 bytes.
                         </p>
@@ -21439,7 +21644,12 @@ function CampaignBuilder({
                           }}
                           placeholder={"free\njobs\nused"}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleNegativeKeywordLines")}
+                  {...nativeFieldProps("googleNegativeKeywordLines")}
+                >
+                  {fieldError("googleNegativeKeywordLines")}
+                
                         <p className="mt-1 text-xs text-slate-500">
                           {googleNegativeKeywordValidation.count} / 1,000 negative keywords.
                         </p>
@@ -21474,7 +21684,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDefaultCpcBid")}
+                  {...nativeFieldProps("googleDefaultCpcBid")}
+                >
+                  {fieldError("googleDefaultCpcBid")}
+                
                           <p className="mt-1 text-xs text-slate-500">
                             The backend converts this amount to micros for the
                             Ad Group bid field.
@@ -21505,7 +21720,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleDefaultCpcBid")}
+                  {...nativeFieldProps("googleDefaultCpcBid")}
+                >
+                  {fieldError("googleDefaultCpcBid")}
+                
                         <p className="mt-1 text-xs text-slate-500">
                           The backend converts this amount to micros and maps it
                           to the matching Ad Group bid field.
@@ -21538,7 +21758,12 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  />
+                  /
+                  ref={bindFieldRef("metaAdSetName")}
+                  {...nativeFieldProps("metaAdSetName")}
+                >
+                  {fieldError("metaAdSetName")}
+                
                 </div>
                 <div>
                   <label className={labelClass}>
@@ -21556,7 +21781,10 @@ function CampaignBuilder({
                     }}
                     disabled={metaPixelsLoading || metaPixelOptions.length === 0}
                     className={inputClass}
-                  >
+                  
+                  ref={bindFieldRef("metaPixelId")}
+                  {...nativeFieldProps("metaPixelId")}
+                >
                     <option value="">
                       {metaPixelsLoading
                         ? "Loading Pixels/Datasets..."
@@ -21573,6 +21801,8 @@ function CampaignBuilder({
                         </option>
                       ))}
                   </select>
+                  {fieldError("metaPixelId")}
+                
 
                   <p className="mt-1 text-xs text-slate-500">
                     Select a Pixel/Dataset belonging to your currently connected Meta Ad Account.
@@ -21608,7 +21838,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  >
+                  
+                  ref={bindFieldRef("metaConversionEvent")}
+                  {...nativeFieldProps("metaConversionEvent")}
+                >
                     {metaPixelEventsLoading ? (
                       <option value="">Loading conversion events...</option>
                     ) : (
@@ -21629,6 +21862,8 @@ function CampaignBuilder({
                       </>
                     )}
                   </select>
+                  {fieldError("metaConversionEvent")}
+                
 
                   {metaPixelEventsError && (
                     <p className="mt-2 text-xs text-red-600">
@@ -21660,7 +21895,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  >
+                  
+                  ref={bindFieldRef("metaCustomConversionId")}
+                  {...nativeFieldProps("metaCustomConversionId")}
+                >
                     <option value="">
                       Use standard conversion event
                     </option>
@@ -21689,6 +21927,8 @@ function CampaignBuilder({
                       );
                     })}
                   </select>
+                  {fieldError("metaCustomConversionId")}
+                
 
                   {metaCustomConversionsLoading && (
                     <p className="mt-1 text-xs text-slate-500">
@@ -23362,7 +23602,12 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleSearchFinalUrl")}
+                  {...nativeFieldProps("googleSearchFinalUrl")}
+                >
+                  {fieldError("googleSearchFinalUrl")}
+                
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
@@ -23411,7 +23656,12 @@ function CampaignBuilder({
                           "Build better workflows\nManage projects in one place\nStart your free trial"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleSearchHeadlines")}
+                  {...nativeFieldProps("googleSearchHeadlines")}
+                >
+                  {fieldError("googleSearchHeadlines")}
+                
                       <p className="mt-1 text-xs text-slate-500">
                         {
                           googleSearchHeadlines
@@ -23438,7 +23688,12 @@ function CampaignBuilder({
                           "Plan work, collaborate and deliver projects faster.\nTry the workspace built for growing teams."
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleSearchDescriptions")}
+                  {...nativeFieldProps("googleSearchDescriptions")}
+                >
+                  {fieldError("googleSearchDescriptions")}
+                
                       <p className="mt-1 text-xs text-slate-500">
                         {
                           googleSearchDescriptions
@@ -23484,7 +23739,12 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("pmaxFinalUrl")}
+                  {...nativeFieldProps("pmaxFinalUrl")}
+                >
+                  {fieldError("pmaxFinalUrl")}
+                
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
@@ -23498,7 +23758,12 @@ function CampaignBuilder({
                           maxLength={25}
                           placeholder="Your business name (max 25 characters)"
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("pmaxBusinessName")}
+                  {...nativeFieldProps("pmaxBusinessName")}
+                >
+                  {fieldError("pmaxBusinessName")}
+                
                       </div>
                       <div className="rounded-xl border border-slate-200 p-4">
                         <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
@@ -23537,7 +23802,12 @@ function CampaignBuilder({
                           "Your first headline\nYour second headline\nYour third headline"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("pmaxHeadlines")}
+                  {...nativeFieldProps("pmaxHeadlines")}
+                >
+                  {fieldError("pmaxHeadlines")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -23552,7 +23822,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("pmaxLongHeadlines")}
+                  {...nativeFieldProps("pmaxLongHeadlines")}
+                >
+                  {fieldError("pmaxLongHeadlines")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -23569,7 +23844,12 @@ function CampaignBuilder({
                         }}
                         placeholder={"First description\nSecond description"}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("pmaxDescriptions")}
+                  {...nativeFieldProps("pmaxDescriptions")}
+                >
+                  {fieldError("pmaxDescriptions")}
+                
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
@@ -23716,7 +23996,12 @@ function CampaignBuilder({
                           }}
                           placeholder="YouTube video ID"
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("pmaxYoutubeVideoIds")}
+                  {...nativeFieldProps("pmaxYoutubeVideoIds")}
+                >
+                  {fieldError("pmaxYoutubeVideoIds")}
+                
                         <p className="mt-1 text-xs text-slate-500">
                           Use an existing YouTube-hosted video of at least 10
                           seconds. A private Asset Library MP4 is not a YouTube
@@ -23809,7 +24094,12 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayFinalUrl")}
+                  {...nativeFieldProps("googleDisplayFinalUrl")}
+                >
+                  {fieldError("googleDisplayFinalUrl")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -23824,7 +24114,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayHeadlines")}
+                  {...nativeFieldProps("googleDisplayHeadlines")}
+                >
+                  {fieldError("googleDisplayHeadlines")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -23837,7 +24132,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayLongHeadline")}
+                  {...nativeFieldProps("googleDisplayLongHeadline")}
+                >
+                  {fieldError("googleDisplayLongHeadline")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -23852,7 +24152,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayDescriptions")}
+                  {...nativeFieldProps("googleDisplayDescriptions")}
+                >
+                  {fieldError("googleDisplayDescriptions")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -23866,7 +24171,12 @@ function CampaignBuilder({
                         }}
                         placeholder={businessName}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayBusinessName")}
+                  {...nativeFieldProps("googleDisplayBusinessName")}
+                >
+                  {fieldError("googleDisplayBusinessName")}
+                
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       {/* <div>
@@ -23881,7 +24191,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleDisplayImages")}
+                  {...nativeFieldProps("googleDisplayImages")}
+                >
+                  {fieldError("googleDisplayImages")}
+                
                       </div> */}
                       <div className="mt-3 space-y-2">
                         <label className={labelClass}>
@@ -23937,7 +24252,12 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("googleDisplayImages")}
+                  {...nativeFieldProps("googleDisplayImages")}
+                >
+                  {fieldError("googleDisplayImages")}
+                
                       </div> */}
                       <div className="mt-3 space-y-2">
                         <label className={labelClass}>
@@ -24021,7 +24341,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("googleDemandGenFormat")}
+                  {...nativeFieldProps("googleDemandGenFormat")}
+                >
                         <option value="MULTI_ASSET">
                           Multi-asset image ad
                         </option>
@@ -24030,6 +24353,8 @@ function CampaignBuilder({
                         </option>
                         <option value="CAROUSEL">Carousel ad</option>
                       </select>
+                  {fieldError("googleDemandGenFormat")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -24044,7 +24369,12 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayFinalUrl")}
+                  {...nativeFieldProps("googleDisplayFinalUrl")}
+                >
+                  {fieldError("googleDisplayFinalUrl")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>Business Name *</label>
@@ -24056,7 +24386,12 @@ function CampaignBuilder({
                         }}
                         placeholder={businessName}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleDisplayBusinessName")}
+                  {...nativeFieldProps("googleDisplayBusinessName")}
+                >
+                  {fieldError("googleDisplayBusinessName")}
+                
                     </div>
                     <p className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
                       Account assets carried from AI Campaign Setup: {googleDemandGenLogoResources.length} logo(s), {googleDemandGenLandscapeImageResources.length + googleDemandGenSquareImageResources.length} marketing image(s), {googleDemandGenVideoResources.length} YouTube video(s), and {googleDemandGenCarouselCardResources.length} carousel card(s). Live Demand Gen creation requires account-owned assets; logo and format-specific assets must be selected and confirmed in AI Campaign Setup.
@@ -24074,7 +24409,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDisplayHeadlines")}
+                  {...nativeFieldProps("googleDisplayHeadlines")}
+                >
+                  {fieldError("googleDisplayHeadlines")}
+                
                         </div>
                         <div>
                           <label className={labelClass}>Descriptions *</label>
@@ -24087,7 +24427,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDisplayDescriptions")}
+                  {...nativeFieldProps("googleDisplayDescriptions")}
+                >
+                  {fieldError("googleDisplayDescriptions")}
+                
                         </div>
                         <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                           Select at least one landscape or square marketing Image Asset in AI Campaign Setup, or attach a compatible image through Creative Studio. A pasted image URL alone is not uploaded as a Google Ads Asset.
@@ -24108,7 +24453,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDemandGenVideoAssets")}
+                  {...nativeFieldProps("googleDemandGenVideoAssets")}
+                >
+                  {fieldError("googleDemandGenVideoAssets")}
+                
                         </div>
                         <div>
                           <label className={labelClass}>
@@ -24135,7 +24485,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDisplayHeadlines")}
+                  {...nativeFieldProps("googleDisplayHeadlines")}
+                >
+                  {fieldError("googleDisplayHeadlines")}
+                
                         </div>
                         <div>
                           <label className={labelClass}>Video Descriptions *</label>
@@ -24148,7 +24503,12 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDisplayDescriptions")}
+                  {...nativeFieldProps("googleDisplayDescriptions")}
+                >
+                  {fieldError("googleDisplayDescriptions")}
+                
                         </div>
                       </>
                     )}
@@ -24169,7 +24529,10 @@ function CampaignBuilder({
                               googleMerchantCenterOptions.length === 0
                             }
                             className={inputClass}
-                          >
+                          
+                  ref={bindFieldRef("googleMerchantCenterId")}
+                  {...nativeFieldProps("googleMerchantCenterId")}
+                >
                             <option value="">
                               {googleMerchantCenterLoading
                                 ? "Loading linked accounts..."
@@ -24187,6 +24550,8 @@ function CampaignBuilder({
                               );
                             })}
                           </select>
+                  {fieldError("googleMerchantCenterId")}
+                
                           {googleMerchantCenterLoading && (
                             <p className="mt-2 text-xs text-slate-500">
                               Loading Merchant Center accounts linked to the selected Google Ads customer...
@@ -24302,7 +24667,12 @@ function CampaignBuilder({
                             }}
                             maxLength={40}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDemandGenCarousel")}
+                  {...nativeFieldProps("googleDemandGenCarousel")}
+                >
+                  {fieldError("googleDemandGenCarousel")}
+                
                         </div>
                         <div>
                           <label className={labelClass}>Carousel Description * (40 characters max)</label>
@@ -24314,7 +24684,12 @@ function CampaignBuilder({
                             }}
                             maxLength={40}
                             className={inputClass}
-                          />
+                          /
+                  ref={bindFieldRef("googleDemandGenCarousel")}
+                  {...nativeFieldProps("googleDemandGenCarousel")}
+                >
+                  {fieldError("googleDemandGenCarousel")}
+                
                         </div>
                         <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                           Carousel cards must be native Demand Gen carousel-card Assets selected in AI Campaign Setup, or 2–10 compatible images attached through Creative Studio. URL-only card rows are not provider assets and cannot be used for live creation.
@@ -24346,7 +24721,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleAppHeadlines")}
+                  {...nativeFieldProps("googleAppHeadlines")}
+                >
+                  {fieldError("googleAppHeadlines")}
+                
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24361,7 +24741,12 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("googleAppDescriptions")}
+                  {...nativeFieldProps("googleAppDescriptions")}
+                >
+                  {fieldError("googleAppDescriptions")}
+                
                     </div>
                     <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                       Image and YouTube video assets are optional for this App campaign creation flow. The current form creates the required text assets; pasted media URLs or video IDs are not treated as Google Ads Asset resources.
@@ -24626,7 +25011,10 @@ function CampaignBuilder({
                           }}
                           disabled={!connections.metaAds.selectedAccountId || metaCatalogLoading || metaCatalogOptions.length === 0}
                           className={inputClass}
-                        >
+                        
+                  ref={bindFieldRef("metaCatalogId")}
+                  {...nativeFieldProps("metaCatalogId")}
+                >
                           <option value="">
                             {metaCatalogLoading
                               ? "Loading available catalogs..."
@@ -24643,6 +25031,8 @@ function CampaignBuilder({
                             </option>
                           ))}
                         </select>
+                  {fieldError("metaCatalogId")}
+                
                         {metaCatalogLoading && (
                           <p className="mt-1 text-xs text-slate-500">Loading catalogs available through the selected account's Business relationships...</p>
                         )}
@@ -24662,7 +25052,10 @@ function CampaignBuilder({
                           }}
                           disabled={!metaCatalogId || metaProductSetsLoading || metaProductSetOptions.length === 0}
                           className={inputClass}
-                        >
+                        
+                  ref={bindFieldRef("metaProductSetId")}
+                  {...nativeFieldProps("metaProductSetId")}
+                >
                           <option value="">
                             {metaProductSetsLoading
                               ? "Loading Product Sets..."
@@ -24679,6 +25072,8 @@ function CampaignBuilder({
                             </option>
                           ))}
                         </select>
+                  {fieldError("metaProductSetId")}
+                
                         {metaProductSetsError && <p className="mt-1 text-xs text-red-600">{metaProductSetsError}</p>}
                         {metaCatalogId && !metaProductSetsLoading && !metaProductSetsError && metaProductSetOptions.length === 0 && (
                           <p className="mt-1 text-xs text-slate-500">This catalog has no Product Sets available to the selected account.</p>
@@ -24734,7 +25129,10 @@ function CampaignBuilder({
                       }}
                       disabled={metaPagesLoading || metaPageOptions.length === 0}
                       className={inputClass}
-                    >
+                    
+                  ref={bindFieldRef("metaPageId")}
+                  {...nativeFieldProps("metaPageId")}
+                >
                       <option value="">
                         {metaPagesLoading
                           ? "Loading Facebook Pages..."
@@ -24757,6 +25155,8 @@ function CampaignBuilder({
                         );
                       })}
                     </select>
+                  {fieldError("metaPageId")}
+                
                     <p className="mt-1 text-xs text-slate-500">
                       Pages are loaded from the connected Meta identity. Page IDs are stored automatically; they are not entered manually.
                     </p>
@@ -24833,7 +25233,10 @@ function CampaignBuilder({
                           }}
                           disabled={metaPagePostsLoading || metaPagePostOptions.length === 0}
                           className={inputClass}
-                        >
+                        
+                  ref={bindFieldRef("metaExistingPostId")}
+                  {...nativeFieldProps("metaExistingPostId")}
+                >
                           <option value="">
                             {metaPagePostsLoading
                               ? "Loading published Page posts..."
@@ -24853,6 +25256,8 @@ function CampaignBuilder({
                             );
                           })}
                         </select>
+                  {fieldError("metaExistingPostId")}
+                
                         {metaPagePostsError && (
                           <div className="space-y-1">
                             <p className="text-xs text-red-600">{metaPagePostsError}</p>
@@ -24912,7 +25317,10 @@ function CampaignBuilder({
                       }}
                       disabled={!selectedMetaInstagram}
                       className={inputClass}
-                    >
+                    
+                  ref={bindFieldRef("metaInstagramActorId")}
+                  {...nativeFieldProps("metaInstagramActorId")}
+                >
                       <option value="">Do not use Instagram identity</option>
                       {selectedMetaInstagram && (
                         <option value={selectedMetaInstagram.id}>
@@ -24922,6 +25330,8 @@ function CampaignBuilder({
                         </option>
                       )}
                     </select>
+                  {fieldError("metaInstagramActorId")}
+                
                     <p className="mt-1 text-xs text-slate-500">
                       {selectedMetaInstagram
                         ? "This Instagram professional account is linked to the selected Facebook Page."
@@ -24943,7 +25353,12 @@ function CampaignBuilder({
                       }}
                       placeholder={metaUseExistingPagePost ? "Meta will use the post's published copy." : "Write the main message users will see in the ad..."}
                       className={inputClass}
-                    />
+                    /
+                  ref={bindFieldRef("metaPrimaryText")}
+                  {...nativeFieldProps("metaPrimaryText")}
+                >
+                  {fieldError("metaPrimaryText")}
+                
                   </div>
                   <div>
                     <label className={labelClass}>{metaUseExistingPagePost ? "Ad Headline (from published Page post)" : metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
@@ -24957,7 +25372,12 @@ function CampaignBuilder({
                       }}
                       placeholder={metaUseExistingPagePost ? "Meta will use the post's published headline." : "A short compelling headline"}
                       className={inputClass}
-                    />
+                    /
+                  ref={bindFieldRef("metaAdHeadline")}
+                  {...nativeFieldProps("metaAdHeadline")}
+                >
+                  {fieldError("metaAdHeadline")}
+                
                   </div>
                   <div>
                     <label className={labelClass}>
@@ -25001,7 +25421,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("metaCallToAction")}
+                  {...nativeFieldProps("metaCallToAction")}
+                >
                         {metaDestinationType === "INSTANT_FORM" ? (
                           <>
                             <option value="APPLY_NOW">Apply Now</option>
@@ -25022,6 +25445,8 @@ function CampaignBuilder({
                           </>
                         )}
                       </select>
+                  {fieldError("metaCallToAction")}
+                
                     </div>
                   )}
                   {!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
@@ -25039,7 +25464,12 @@ function CampaignBuilder({
                         }}
                         placeholder="Optional when an Asset Library image is selected"
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("metaCreativeImage")}
+                  {...nativeFieldProps("metaCreativeImage")}
+                >
+                  {fieldError("metaCreativeImage")}
+                
                       <button
                         type="button"
                         onClick={() => {
@@ -25138,7 +25568,12 @@ function CampaignBuilder({
                           websiteUrl || "https://example.com/landing-page"
                         }
                         className={inputClass}
-                      />
+                      /
+                  ref={bindFieldRef("metaDestinationUrl")}
+                  {...nativeFieldProps("metaDestinationUrl")}
+                >
+                  {fieldError("metaDestinationUrl")}
+                
                     </div>
                   )}
                   {metaDestinationType === "INSTANT_FORM" && (
@@ -25162,7 +25597,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      >
+                      
+                  ref={bindFieldRef("metaInstantFormId")}
+                  {...nativeFieldProps("metaInstantFormId")}
+                >
                         <option value="">
                           {metaInstantFormsLoading
                             ? "Loading Instant Forms..."
@@ -25186,6 +25624,8 @@ function CampaignBuilder({
                           </option>
                         ))}
                       </select>
+                  {fieldError("metaInstantFormId")}
+                
 
                       {metaInstantFormsLoading && (
                         <p className="mt-1 text-xs text-slate-500">
@@ -25276,7 +25716,10 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        >
+                        
+                  ref={bindFieldRef("metaMessagingDestinationId")}
+                  {...nativeFieldProps("metaMessagingDestinationId")}
+                >
                           <option value="">
                             {metaMessagingDestinationsLoading
                               ? "Loading messaging identities..."
@@ -25300,6 +25743,8 @@ function CampaignBuilder({
                               </option>
                             ))}
                         </select>
+                  {fieldError("metaMessagingDestinationId")}
+                
 
                         {metaMessagingDestinationsLoading && (
                           <p className="mt-1 text-xs text-slate-500">
@@ -25368,7 +25813,10 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        >
+                        
+                  ref={bindFieldRef("metaAppId")}
+                  {...nativeFieldProps("metaAppId")}
+                >
                           <option value="">
                             {metaAdvertisableAppsLoading
                               ? "Loading advertisable applications..."
@@ -25383,6 +25831,8 @@ function CampaignBuilder({
                             </option>
                           ))}
                         </select>
+                  {fieldError("metaAppId")}
+                
 
                         {metaAdvertisableAppsLoading && (
                           <p className="mt-1 text-xs text-slate-500">
@@ -25480,11 +25930,16 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        >
+                        
+                  ref={bindFieldRef("metaAppStoreIdentity")}
+                  {...nativeFieldProps("metaAppStoreIdentity")}
+                >
                           <option value="">Select app platform</option>
                           <option value="ANDROID">Android — Google Play</option>
                           <option value="IOS">iOS — Apple App Store</option>
                         </select>
+                  {fieldError("metaAppStoreIdentity")}
+                
                         <p className="mt-1 text-xs text-slate-500">
                           Choose the platform where this selected Meta application is published.
                         </p>
@@ -25510,7 +25965,12 @@ function CampaignBuilder({
                                 : "Select Android or iOS first"
                           }
                           className={inputClass}
-                        />
+                        /
+                  ref={bindFieldRef("metaAppStoreIdentity")}
+                  {...nativeFieldProps("metaAppStoreIdentity")}
+                >
+                  {fieldError("metaAppStoreIdentity")}
+                
                         {metaAppStoreUrl.trim() && !metaAppStoreIdentity.valid && (
                           <p className="mt-1 text-xs text-red-600">
                             {metaAppStoreIdentity.message}

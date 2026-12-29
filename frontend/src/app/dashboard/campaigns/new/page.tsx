@@ -1687,16 +1687,6 @@ function appendUniqueValues(current: string, values: string[], separator = "\n")
 
 type MetaCityDistanceUnit = "kilometer" | "mile";
 
-function normalizeMetaCountryCodes(value: string): string[] {
-  return [...new Set(
-    value
-      .split(/[\n,]+/)
-      .map((item) => item.trim().toUpperCase())
-      .filter(Boolean),
-  )];
-}
-
-
 async function fetchMetaCampaignLookupOptions(
   apiBaseUrl: string,
   token: string,

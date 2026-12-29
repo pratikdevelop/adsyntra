@@ -97,6 +97,7 @@ test("campaign retrieval requests share Google's response-body quota cooldown", 
     (error: unknown) => {
       assert.ok(error instanceof ProviderHttpError);
       assert.equal(error.httpStatus, 429);
+      assert.equal(error.statusCode, 429);
       assert.equal(error.retryAfterSeconds, 6);
       return true;
     },

@@ -2,6 +2,8 @@ import { Router, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import AdAccountModel from "../models/ad-account.model.js";
+import CampaignModel from "../models/campaign.model.js";
+import { updateGoogleAdsCampaignConfiguration } from "../googleadsAPI/services/campaign.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { requestGoogleAdsJson } from "../services/google-ads-api-request.service.js";
@@ -1342,6 +1344,175 @@ router.post("/:provider/:campaignId/analyze", campaignInsightsAiLimiter, async (
     return res.status(statusCode).json({
       success: false,
       message: error instanceof Error ? error.message : "AI campaign analysis could not be generated.",
+    });
+  }
+});
+
+
+/**
+ * Apply only a fresh, provider-native Google Ads daily budget recommendation.
+ * AI prose and demo recommendations are never accepted as provider mutations.
+ */
+router.post("/:provider/:campaignId/apply-budget", async (req: Request, res: Response) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const provider = parseProvider(String(req.params.provider));
+    if (provider !== "googleAds") {
+      throw new CampaignInsightsRouteError(
+        "Applying campaign budget guidance is currently supported only for Google Ads provider-native recommendations.",
+        409,
+      );
+    }
+    const campaignId = parseCampaignId(String(req.params.campaignId), provider);
+    const body = asRecord(req.body);
+    const mode = stringValue(body.mode);
+    if (mode !== "preview" && mode !== "apply") {
+      throw new CampaignInsightsRouteError("mode must be preview or apply.");
+    }
+    if (mode === "apply" && body.confirm !== true) {
+      throw new CampaignInsightsRouteError("Explicit advertiser confirmation is required before applying a budget change.", 400);
+    }
+    const requestId = stringValue(req.get("Idempotency-Key")) ?? stringValue(req.get("x-request-id"));
+    if (mode === "apply" && !requestId) {
+      throw new CampaignInsightsRouteError("An Idempotency-Key is required when applying a budget change.", 400);
+    }
+
+    const account = await getSelectedAccount(userId, provider);
+    const range = getRequestedRange(req, stringValue(account.timezone));
+    const report = await buildReport(userId, provider, campaignId, range, account);
+    const guidance = report.budgetGuidance;
+    if (
+      !guidance
+      || guidance.status !== "recommended"
+      || guidance.source !== "google_ads_recommendation"
+      || guidance.confidence !== "provider_native"
+      || guidance.freshness !== "fresh"
+      || guidance.sampleSufficiency !== "sufficient"
+      || guidance.recommendedDailyAmount === null
+      || guidance.currentDailyAmount === null
+    ) {
+      throw new CampaignInsightsRouteError(
+        "No fresh, eligible Google Ads provider-native budget recommendation is available. Nothing was changed.",
+        409,
+      );
+    }
+
+    const normalizeAccountId = (value: string | null | undefined) => (value ?? "").replace(/\\D/g, "");
+    if (
+      normalizeAccountId(guidance.accountId) !== normalizeAccountId(account.externalAccountId)
+      || guidance.campaignId !== campaignId
+    ) {
+      throw new CampaignInsightsRouteError(
+        "The budget recommendation no longer matches the selected Google Ads account and campaign. Refresh before continuing.",
+        409,
+      );
+    }
+
+    const amount = typeof body.budgetAmount === "number" && Number.isFinite(body.budgetAmount)
+      ? body.budgetAmount
+      : null;
+    const expectedCurrent = typeof body.expectedCurrentDailyAmount === "number" && Number.isFinite(body.expectedCurrentDailyAmount)
+      ? body.expectedCurrentDailyAmount
+      : null;
+    if (
+      amount === null
+      || expectedCurrent === null
+      || Math.abs(amount - guidance.recommendedDailyAmount) > 0.000001
+      || Math.abs(expectedCurrent - guidance.currentDailyAmount) > 0.000001
+      || amount <= expectedCurrent
+    ) {
+      throw new CampaignInsightsRouteError(
+        "The proposed amount does not match the latest provider-native recommendation. Refresh the report and review the updated values.",
+        409,
+      );
+    }
+
+    const execution = await updateGoogleAdsCampaignConfiguration(
+      userId,
+      campaignId,
+      account.externalAccountId,
+      {
+        budgetAmount: amount,
+        expectedCurrentBudgetAmount: expectedCurrent,
+        ...(requestId ? { idempotencyKey: requestId } : {}),
+      },
+      mode === "preview",
+    );
+
+    const change = {
+      provider: "googleAds" as const,
+      campaignId,
+      accountId: account.externalAccountId,
+      currency: guidance.currency,
+      period: "DAILY" as const,
+      currentAmount: guidance.currentDailyAmount,
+      proposedAmount: guidance.recommendedDailyAmount,
+    };
+
+    if (mode === "preview") {
+      return res.status(200).json({
+        success: true,
+        mode: "preview",
+        providerValidated: true,
+        message: "Google Ads validated this budget change. The campaign has not been modified.",
+        change,
+        providerResponse: execution.googleResponse,
+      });
+    }
+
+    let auditRecorded = false;
+    try {
+      const audit = await CampaignModel.updateOne(
+        {
+          ownerUserId: userId,
+          "providers.googleAds.providerCampaignId": campaignId,
+          "providers.googleAds.accountId": account.externalAccountId,
+        },
+        {
+          $set: {
+            "providers.googleAds.configuration.budgetAmount": amount,
+            "providers.googleAds.lastSyncedAt": new Date(),
+          },
+          $push: {
+            auditTrail: {
+              at: new Date(),
+              actorUserId: userId,
+              action: "EDIT",
+              provider: "googleAds",
+              providerCampaignId: campaignId,
+              providerResourceNames: [],
+              requestId,
+              outcome: "SUCCEEDED",
+              detail: "Applied a fresh provider-native daily budget recommendation after explicit advertiser approval.",
+            },
+          },
+        },
+      ).exec();
+      auditRecorded = audit.matchedCount > 0;
+    } catch (auditError) {
+      console.error("[Campaign insight budget audit failed]", {
+        campaignId,
+        requestId,
+        errorName: auditError instanceof Error ? auditError.name : "UnknownError",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      mode: "applied",
+      applied: true,
+      auditRecorded,
+      message: "The approved Google Ads daily budget change was applied.",
+      change,
+    });
+  } catch (error) {
+    const statusCode = error instanceof CampaignInsightsRouteError
+      ? error.statusCode
+      : (error && typeof error === "object" && "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 502);
+    return res.status(statusCode).json({
+      success: false,
+      message: error instanceof Error ? error.message : "The campaign budget recommendation could not be processed.",
     });
   }
 });

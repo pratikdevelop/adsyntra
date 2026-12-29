@@ -120,7 +120,7 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     promptVersion: "2.2.0",
     modelEnvVar: "AI_TEXT_MODEL",
     inputSchemaId: "ai-campaign-intake-and-evidence.v1",
-    outputSchemaId: "ai-campaign-blueprint.1.1.0",
+    outputSchemaId: "ai-campaign-blueprint.1.2.0",
     maxTokens: 5_500,
     timeoutMs: 30_000,
     dailyLimitEnvVar: "AI_CAMPAIGN_DRAFT_DAILY_LIMIT",

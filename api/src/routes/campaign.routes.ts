@@ -234,6 +234,7 @@ interface ProviderCampaignResult {
     accountId: string | null;
     data: unknown | null;
     error: string | null;
+    statusCode?: number;
 }
 
 function getErrorMessage(error: unknown): string {
@@ -2616,11 +2617,22 @@ async function fetchProviderCampaigns(
             error: null,
         };
     } catch (error) {
+        const statusCode =
+            error && typeof error === "object" &&
+            "statusCode" in error &&
+            typeof (error as { statusCode?: unknown }).statusCode === "number"
+                ? (error as { statusCode: number }).statusCode
+                : error && typeof error === "object" &&
+                    "httpStatus" in error &&
+                    typeof (error as { httpStatus?: unknown }).httpStatus === "number"
+                    ? (error as { httpStatus: number }).httpStatus
+                    : undefined;
         return {
             success: false,
             accountId,
             data: null,
             error: getErrorMessage(error),
+            ...(statusCode !== undefined ? { statusCode } : {}),
         };
     }
 }
@@ -8949,9 +8961,13 @@ router.get("/", async (req: Request, res: Response) => {
         const hasSuccess = googleResult.success || metaResult.success;
 
         if (!hasSuccess) {
-            return res.status(502).json({
+            const providerRateLimited =
+                googleResult.statusCode === 429 || metaResult.statusCode === 429;
+            return res.status(providerRateLimited ? 429 : 502).json({
                 success: false,
-                message: "Failed to retrieve campaigns from both providers.",
+                message: providerRateLimited
+                    ? "A provider API quota is temporarily exhausted. See the provider-specific retry message and retry after its cooldown."
+                    : "Failed to retrieve campaigns from both providers.",
                 providers,
             });
         }

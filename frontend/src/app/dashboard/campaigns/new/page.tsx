@@ -4016,7 +4016,7 @@ function CampaignBuilder({
     }
     prepareGoogleKeywordPatch(validPositive);
     setKeywordAiNotice(
-      "Positive keyword themes are ready for before/after review. Negative keyword themes and match type were not changed.",
+      "Positive keyword themes were added to the editable Search keyword list. Negative keyword themes and match type were not changed.",
     );
     if (skipped > 0) setKeywordAiError(skipped + " invalid template keyword theme(s) were excluded.");
   };
@@ -4100,11 +4100,23 @@ function CampaignBuilder({
         throw new Error(payload?.message || "Unable to generate AI keyword suggestions.");
       }
       setKeywordAiSuggestions(payload.data.suggestions);
+      const suggestedKeywords = payload.data.suggestions.flatMap((item: unknown) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const value = (item as Record<string, unknown>).keyword;
+        return typeof value === "string" ? [value] : [];
+      });
+      if (
+        suggestedKeywords.length > 0 &&
+        selectedPlatforms.includes("googleAds") &&
+        googleCampaignType === "SEARCH"
+      ) {
+        prepareGoogleKeywordPatch(suggestedKeywords);
+      }
       const omitted = Number(payload.data.omittedInvalidOrDuplicateCount || 0);
       if (omitted > 0) {
         setKeywordAiNotice(omitted + " invalid or duplicate AI suggestion(s) were removed before display.");
       } else {
-        setKeywordAiNotice("Review the AI suggestions and add only the keywords you want to use.");
+        setKeywordAiNotice("The AI keyword suggestions have been added to the editable Search keyword list. Remove any terms you do not want.");
       }
     } catch (assistError) {
       setKeywordAiError(
@@ -14543,6 +14555,7 @@ function CampaignBuilder({
   };
 
   const commitCapabilityCopyPatch = async (preparedPatch?: NonNullable<typeof pendingBuilderPatch>) => {
+    await Promise.resolve();
     const activePatch = preparedPatch ?? pendingBuilderPatch;
     if (!activePatch) return;
     const { proposal, fieldPath, copyKey, label } = activePatch;

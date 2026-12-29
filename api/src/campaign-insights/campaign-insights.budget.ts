@@ -65,7 +65,7 @@ export interface CampaignBudgetGuidance {
   advisoryOnly: true;
 }
 
-const GOOGLE_BUDGET_ENDPOINT = "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)";
+const GOOGLE_BUDGET_ENDPOINT = "Google Ads API GoogleAdsService.Search (Campaign and CampaignBudget resources)";
 const ALLOWED_BUDGET_RECOMMENDATION_TYPES = new Set([
   "CAMPAIGN_BUDGET",
   "FORECASTING_CAMPAIGN_BUDGET",
@@ -244,7 +244,7 @@ export function buildGoogleCampaignBudgetGuidance(input: {
     },
     proposedAction: {
       type: "review_campaign",
-      description: "Review the provider budget options in Google Ads. Do not apply a budget change until the current campaign and budget are revalidated and the advertiser explicitly approves it.",
+      description: "Review the Google-provided daily budget recommendation. Apply only after the current campaign and non-shared budget are revalidated and the advertiser explicitly approves the exact amount.",
     },
     limitations: [
       ...(hasProviderRange ? [] : ["Google Ads returned an exact recommended daily amount but did not provide a multi-option budget range."]),

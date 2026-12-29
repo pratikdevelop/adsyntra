@@ -190,3 +190,13 @@ export function campaignFieldInputProps(
     "data-campaign-field-key": fieldKey,
   };
 }
+export function campaignFieldAriaProps(
+  fieldKey: CampaignFieldKey,
+  error?: string,
+) {
+  return {
+    "aria-invalid": Boolean(error),
+    "aria-describedby": error ? campaignFieldErrorId(fieldKey) : undefined,
+    "data-campaign-field-key": fieldKey,
+  };
+}

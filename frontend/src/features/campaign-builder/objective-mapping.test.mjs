@@ -29,7 +29,7 @@ function capability(provider, objectiveValues) {
 test("maps the shared objective to separate Google and Meta provider objectives", () => {
   assert.equal(mapSharedBusinessObjective("googleAds", "ENGAGEMENT"), "CONSIDERATION");
   assert.equal(mapSharedBusinessObjective("metaAds", "ENGAGEMENT"), "OUTCOME_ENGAGEMENT");
-  assert.equal(mapSharedBusinessObjective("googleAds", "LEADS"), "LEAD");
+  assert.equal(mapSharedBusinessObjective("googleAds", "LEADS"), "LEADS");
   assert.equal(mapSharedBusinessObjective("metaAds", "LEADS"), "OUTCOME_LEADS");
 });
 

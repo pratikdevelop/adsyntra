@@ -65,7 +65,7 @@ function validBucket(value: unknown): value is MetaLocationBuckets {
     && (value[key] as unknown[]).length <= 200
     && (value[key] as unknown[]).every((item) =>
       typeof item === "string" && item.trim().length > 0 && item.length <= 160
-      && !/[\\u0000-\\u001f]/.test(item),
+      && !/[\u0000-\u001f]/.test(item),
     ))
     && (value.countries as string[]).every((country) => /^[A-Z]{2}$/.test(country));
 }
@@ -140,7 +140,7 @@ export function mergeMetaCampaignLocationMatches(
   const destination = targetMode === "INCLUDE" ? next.included : next.excluded;
   for (const match of matches) {
     const key = match.key.trim();
-    if (!key || key.length > 160 || /[\\u0000-\\u001f]/.test(key)) continue;
+    if (!key || key.length > 160 || /[\u0000-\u001f]/.test(key)) continue;
     if (match.kind === "country") {
       const countryCode = key.toUpperCase();
       if (!/^[A-Z]{2}$/.test(countryCode)) continue;
@@ -173,12 +173,12 @@ export function applyMetaCampaignLocationPatchValue(
   if (!isMetaCampaignLocationPatchValue(value)) return null;
   return {
     metaCountries: value.included.countries.join(", "),
-    metaRegionKeys: value.included.regionKeys.join("\\n"),
-    metaCityKeys: value.included.cityKeys.join("\\n"),
-    metaZipKeys: value.included.zipKeys.join("\\n"),
+    metaRegionKeys: value.included.regionKeys.join("\n"),
+    metaCityKeys: value.included.cityKeys.join("\n"),
+    metaZipKeys: value.included.zipKeys.join("\n"),
     metaExcludedCountries: value.excluded.countries.join(", "),
-    metaExcludedRegionKeys: value.excluded.regionKeys.join("\\n"),
-    metaExcludedCityKeys: value.excluded.cityKeys.join("\\n"),
-    metaExcludedZipKeys: value.excluded.zipKeys.join("\\n"),
+    metaExcludedRegionKeys: value.excluded.regionKeys.join("\n"),
+    metaExcludedCityKeys: value.excluded.cityKeys.join("\n"),
+    metaExcludedZipKeys: value.excluded.zipKeys.join("\n"),
   };
 }

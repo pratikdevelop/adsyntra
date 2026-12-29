@@ -19873,6 +19873,9 @@ function CampaignBuilder({
                             <p className="mt-1 text-[11px] leading-5 text-slate-600">
                               Rate: 1 {googleProfileFxRate.fromCurrency} = {googleProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {googleProfileFxRate.toCurrency} · Updated {googleProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={googleProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
                             </p>
+                            <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                              Daily reference rate, refreshed by the provider once per day. The monthly amount is split evenly across the selected providers; this only prefills the editable draft and does not change an ad account.
+                            </p>
                           )}
                         </div>
                       )}
@@ -20119,6 +20122,9 @@ function CampaignBuilder({
                           {metaProfileFxRate && (
                             <p className="mt-1 text-[11px] leading-5 text-slate-600">
                               Rate: 1 {metaProfileFxRate.fromCurrency} = {metaProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {metaProfileFxRate.toCurrency} · Updated {metaProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={metaProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
+                            </p>
+                            <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                              Daily reference rate, refreshed by the provider once per day. The monthly amount is split evenly across the selected providers; this only prefills the editable draft and does not change an ad account.
                             </p>
                           )}
                         </div>
@@ -20566,6 +20572,16 @@ function CampaignBuilder({
                                       ? "Applied to Meta targeting"
                                       : `Apply ${metaSelectedAiLocationMatches.length} selected location${metaSelectedAiLocationMatches.length === 1 ? "" : "s"}`}
                                 </Button>
+                                {campaignCapabilityRegistryLoading && (
+                                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+                                    Checking Meta campaign capabilities before applying…
+                                  </Typography>
+                                )}
+                                {!campaignCapabilityRegistryLoading && !campaignCapabilityRegistry && campaignCapabilityRegistryError && (
+                                  <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>
+                                    {campaignCapabilityRegistryError} Refresh campaign settings before applying locations.
+                                  </Typography>
+                                )}
                                 {metaAiLocationApplied && (
                                   <Box sx={{ mt: 1.25, p: 1.25, borderRadius: 2, bgcolor: "success.50", border: 1, borderColor: "success.200" }}>
                                     <Typography color="success.dark" variant="caption" sx={{ display: "block", fontWeight: 700 }}>
@@ -20731,7 +20747,7 @@ function CampaignBuilder({
                                   minWidth: 130,
                                 }}
                               >
-                                {metaLocationTargetMode === "EXCLUDE" ? "Add Exclusions" : "Add Included"}
+                                {metaLocationTargetMode === "EXCLUDE" ? "Add to excluded locations" : "Add to included locations"}
                               </Button>
                             </Stack>
                             {metaLocationNotice && (

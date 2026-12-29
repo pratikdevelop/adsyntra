@@ -2888,6 +2888,7 @@ function CampaignEntry({ search }: { search: string }) {
       keys.forEach((key) => delete next[key]);
       return next;
     });
+    setLastInvalidField((current) => current && keys.includes(current) ? null : current);
   };
 
   const fieldError = (key: CampaignFieldKey) => (

@@ -13,7 +13,7 @@ export type SharedBusinessObjective = (typeof SHARED_BUSINESS_OBJECTIVES)[number
 
 const GOOGLE_BUSINESS_OBJECTIVE_BY_SHARED: Record<SharedBusinessObjective, string> = {
   SALES: "SALES",
-  LEADS: "LEAD",
+  LEADS: "LEADS",
   WEBSITE_TRAFFIC: "WEBSITE_TRAFFIC",
   AWARENESS: "AWARENESS",
   ENGAGEMENT: "CONSIDERATION",

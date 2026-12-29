@@ -6888,10 +6888,18 @@ function CampaignBuilder({
                 .map((value) => value.trim())
                 .filter(Boolean),
             );
-            setGoogleLanguageResources(options.filter((option) => {
-              const resourceName = getGoogleLookupResourceName(option, "languageConstants");
-              return Boolean(resourceName && confirmed.has(resourceName));
-            }));
+            setGoogleLanguageResources((current) => {
+              const retained = new Set([
+                ...confirmed,
+                ...current
+                  .map((option) => getGoogleLookupResourceName(option, "languageConstants"))
+                  .filter(Boolean),
+              ]);
+              return options.filter((option) => {
+                const resourceName = getGoogleLookupResourceName(option, "languageConstants");
+                return Boolean(resourceName && retained.has(resourceName));
+              });
+            });
             break;
           }
           case "user-lists": {

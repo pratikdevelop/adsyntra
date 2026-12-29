@@ -14679,18 +14679,19 @@ function CampaignBuilder({
 
     let appliedCount = 0;
     for (const candidate of candidates) {
+      const historyLengthBefore = appliedBuilderPatchHistoryRef.current.length;
       prepareCapabilityCopyPatch(candidate.copy, candidate.item);
       await builderPatchApplyQueueRef.current;
       const key = getCapabilityCopyKey(candidate.copy, candidate.item);
-      if (appliedCapabilityCopyKeys[key] !== true) {
-        // The queue may have completed a state update that has not rendered yet.
-        // The applied receipt is also the authoritative success indicator.
-        if (appliedBuilderPatchHistoryRef.current.some((receipt) => receipt.copyKey === key)) {
-          appliedCount += 1;
-        }
-      } else {
-        appliedCount += 1;
+      const applied = appliedBuilderPatchHistoryRef.current
+        .slice(historyLengthBefore)
+        .some((receipt) => receipt.copyKey === key);
+      if (!applied) {
+        // Stop after a blocked or conflicting field so a later patch cannot
+        // clear its review state or make the user miss the unresolved conflict.
+        break;
       }
+      appliedCount += 1;
     }
     return appliedCount;
   };

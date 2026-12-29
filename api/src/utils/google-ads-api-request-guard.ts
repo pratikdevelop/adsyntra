@@ -14,7 +14,7 @@ type CacheEntry = {
 const lookupCache = new Map<string, CacheEntry>();
 const inFlightLookups = new Map<string, Promise<unknown>>();
 const MAX_CACHE_ENTRIES = 500;
-const DEFAULT_CACHE_TTL_MS = 90_000;
+const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
 const DEFAULT_QUOTA_COOLDOWN_MS = 30_000;
 

@@ -49,7 +49,7 @@ const SECRET_VALUE_PATTERNS = [
 
 export class AiInputPolicyViolation extends Error {
   constructor(readonly taskId: AiGovernanceTaskId, readonly reason: "prohibited_field" | "secret_like_value") {
-    super("This AI request includes credentials or personal customer data that must not be sent to an AI provider. Remove that information and try again.");
+    super("This AI prompt or task payload includes credentials or raw customer/contact data that must not be included. Remove that information and try again.");
     this.name = "AiInputPolicyViolation";
   }
 }

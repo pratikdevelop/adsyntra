@@ -4205,6 +4205,7 @@ function CampaignBuilder({
     objectiveProviderScopes?: Array<{ provider: "googleAds" | "metaAds"; campaignType: string; accountId: string }>;
   } | null>(null);
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
+  const autoMatchedAiBlueprintResourcesRef = useRef(new Set<string>());
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
   const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
@@ -8130,7 +8131,7 @@ function CampaignBuilder({
         </Stack>
         <Button size="small" variant="outlined" sx={{ mt: 1.25, textTransform: "none" }}
           disabled={!connections.googleAds.selectedAccountId}
-          onClick={findAiSuggestedGoogleAudiences}>Find exact account audience matches</Button>
+          onClick={findAiSuggestedGoogleAudiences}>Refresh account audience matches</Button>
         {googleAiAudienceError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>{googleAiAudienceError}</Typography>}
         {googleAiAudienceMatches.length > 0 && (
           <Box sx={{ mt: 1.25 }}>
@@ -8342,6 +8343,72 @@ function CampaignBuilder({
       correlationId: proposal.patchId,
     });
   };
+
+  useEffect(() => {
+    if (!isOnboardingAiDraft) return;
+
+    const selectedGoogleAccount = String(connections.googleAds.selectedAccountId ?? "").trim();
+    const selectedMetaAccount = String(connections.metaAds.selectedAccountId ?? "").trim();
+    const selectedProviderKey = selectedPlatforms.join(",");
+    const markOnce = (key: string) => {
+      if (autoMatchedAiBlueprintResourcesRef.current.has(key)) return false;
+      autoMatchedAiBlueprintResourcesRef.current.add(key);
+      return true;
+    };
+
+    if (
+      selectedGoogleAccount &&
+      selectedPlatforms.includes("googleAds") &&
+      googleAiLocationSuggestionValues.length
+    ) {
+      const key = [
+        "google-locations", selectedGoogleAccount, googleCampaignType,
+        googleAiLocationSuggestionValues.join("|"),
+      ].join(":");
+      if (markOnce(key)) void findAiSuggestedGoogleLocations();
+    }
+
+    if (selectedGoogleAccount && selectedPlatforms.includes("googleAds") && googleAiAudienceSuggestionValues.length) {
+      const key = [
+        "google-audiences", selectedGoogleAccount, googleCampaignType,
+        googleAiAudienceSuggestionValues.join("|"),
+      ].join(":");
+      if (markOnce(key)) {
+        void findAiSuggestedGoogleAudiences().catch((lookupError) => {
+          setGoogleAiAudienceError(
+            lookupError instanceof Error ? lookupError.message : "Unable to match Google AI audience suggestions.",
+          );
+        });
+      }
+    }
+
+    if (selectedMetaAccount && selectedPlatforms.includes("metaAds")) {
+      if (prefill.metaLocationSuggestions.trim()) {
+        const key = ["meta-included-locations", selectedMetaAccount, prefill.metaLocationSuggestions].join(":");
+        if (markOnce(key)) void findAiSuggestedMetaLocations("INCLUDE");
+      }
+      if (prefill.metaExcludedLocationSuggestions.trim()) {
+        const key = ["meta-excluded-locations", selectedMetaAccount, prefill.metaExcludedLocationSuggestions].join(":");
+        if (markOnce(key)) void findAiSuggestedMetaLocations("EXCLUDE");
+      }
+      if (metaAiAudienceSuggestionValues.length && !metaHasRestrictedAudienceSpecialCategory) {
+        const key = ["meta-audiences", selectedMetaAccount, metaAiAudienceSuggestionValues.join("|")].join(":");
+        if (markOnce(key)) void findAiSuggestedMetaAudiences();
+      }
+    }
+  }, [
+    isOnboardingAiDraft,
+    selectedPlatforms.join(","),
+    connections.googleAds.selectedAccountId,
+    connections.metaAds.selectedAccountId,
+    googleCampaignType,
+    googleAiLocationSuggestionValues.join("|"),
+    googleAiAudienceSuggestionValues.join("|"),
+    prefill.metaLocationSuggestions,
+    prefill.metaExcludedLocationSuggestions,
+    metaAiAudienceSuggestionValues.join("|"),
+    metaHasRestrictedAudienceSpecialCategory,
+  ]);
 
   const searchGoogleLocations = async (queryOverride?: string) => {
     const query = (queryOverride ?? googleLocationQuery).trim();
@@ -18278,7 +18345,7 @@ function CampaignBuilder({
                               disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId}
                               onClick={() => void findAiSuggestedGoogleLocations()}
                             >
-                              {aiGoogleLocationLoading ? "Matching AI suggestions…" : "Find matching Google Ads locations"}
+                              {aiGoogleLocationLoading ? "Matching AI suggestions…" : "Refresh AI location matches"}
                             </Button>
                             {aiGoogleLocationError && (
                               <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>
@@ -19577,11 +19644,11 @@ function CampaignBuilder({
                             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
                               {!!prefill.metaLocationSuggestions && (
                                 <Button size="small" variant="outlined" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Find included location matches</Button>
+                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Refresh included matches</Button>
                               )}
                               {!!prefill.metaExcludedLocationSuggestions && (
                                 <Button size="small" variant="outlined" color="warning" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                  onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Find excluded location matches</Button>
+                                  onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Refresh excluded matches</Button>
                               )}
                             </Stack>
                             {metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching AI suggestions with Meta…</Typography>}
@@ -19999,7 +20066,7 @@ function CampaignBuilder({
                                 <Button size="small" variant="outlined" sx={{ mt: 1.25, textTransform: "none" }}
                                   disabled={metaAiAudienceLoading || !connections.metaAds.selectedAccountId || metaHasRestrictedAudienceSpecialCategory}
                                   onClick={() => void findAiSuggestedMetaAudiences()}>
-                                  {metaAiAudienceLoading ? "Matching AI audience themes…" : "Find matching Meta interests"}
+                                  {metaAiAudienceLoading ? "Matching AI audience themes…" : "Refresh Meta interest matches"}
                                 </Button>
                                 {metaAiAudienceError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>{metaAiAudienceError}</Typography>}
                                 {metaAiAudienceMatches.length > 0 && (

@@ -18389,7 +18389,11 @@ function CampaignBuilder({
                 )}
 
                 {googleCampaignType === "DEMAND_GEN" && (
-                  <div className="sm:col-span-2 rounded-xl border border-slate-200 p-4">
+                  <div
+                    className="sm:col-span-2 rounded-xl border border-slate-200 p-4"
+                    ref={bindFieldRef("googleDemandGenChannels")}
+                    {...nativeFieldProps("googleDemandGenChannels")}
+                  >
                     <p className="text-sm font-semibold text-slate-800">
                       Demand Gen channel controls
                     </p>
@@ -18428,6 +18432,7 @@ function CampaignBuilder({
                         </label>
                       ))}
                     </div>
+                    {fieldError("googleDemandGenChannels")}
                   </div>
                 )}
 
@@ -18786,7 +18791,11 @@ function CampaignBuilder({
                       sx={{ width: "100%" }}
                     >
                       {/* ================= LOCATIONS ================= */}
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Box
+                        sx={{ flex: 1, minWidth: 0 }}
+                        ref={bindFieldRef("googleLocationTargets")}
+                        {...nativeFieldProps("googleLocationTargets")}
+                      >
                         <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
                           Locations
                         </Typography>
@@ -19365,12 +19374,17 @@ function CampaignBuilder({
                             You have radius targets saved in this draft, but the current Google campaign type does not apply them in this creation flow. Switch to Search, Display or Performance Max to use them, or remove them before continuing.
                           </Typography>
                         )}
+                        {fieldError("googleLocationTargets")}
                       </Box>
 
                       {supportsGoogleLanguageTargeting ? (
                         <>
                           {/* ================= LANGUAGES ================= */}
-                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Box
+                            sx={{ flex: 1, minWidth: 0 }}
+                            ref={bindFieldRef("googleLanguageTargets")}
+                            {...nativeFieldProps("googleLanguageTargets")}
+                          >
                             <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
                               Languages
                             </Typography>
@@ -19540,6 +19554,7 @@ function CampaignBuilder({
                                 sx={{ flexShrink: 0 }}
                               />
                             </Stack>
+                            {fieldError("googleLanguageTargets")}
                           </Box>
                         </>
                       ) : googleCampaignType === "SEARCH" ? (
@@ -21344,6 +21359,8 @@ function CampaignBuilder({
                         multiple
                         openOnFocus
                         disableCloseOnSelect
+                        ref={bindFieldRef("googleAdGroupUserLists")}
+                        {...nativeFieldProps("googleAdGroupUserLists")}
                         onOpen={() => { void loadGoogleAccountLookup("user-lists"); }}
                         options={googleUserListOptions}
                         loading={googleUserListLoading}
@@ -21424,6 +21441,7 @@ function CampaignBuilder({
                           />
                         )}
                       />
+                      {fieldError("googleAdGroupUserLists")}
 
                       <Box
                         sx={{

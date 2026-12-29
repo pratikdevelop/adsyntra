@@ -667,12 +667,58 @@ function hasMismatchedCurrency(explanation: string, currency: string | null): bo
   return symbols.some((symbol) => !allowed.includes(symbol));
 }
 
+const METRIC_CLAIM_PATTERNS: Array<{ metric: CampaignInsightMetricName; pattern: RegExp }> = [
+  { metric: "ctr", pattern: /\\b(?:ctr|click[- ]through rate)\\b/i },
+  { metric: "cpa", pattern: /\\b(?:cpa|cost per (?:conversion|acquisition))\\b/i },
+  { metric: "roas", pattern: /\\b(?:roas|return on ad spend)\\b/i },
+  { metric: "cpc", pattern: /\\b(?:cpc|cost per click)\\b/i },
+  { metric: "cpm", pattern: /\\b(?:cpm|cost per mille)\\b/i },
+  { metric: "conversions", pattern: /\\bconversions?\\b/i },
+  { metric: "conversionValue", pattern: /\\bconversion value\\b/i },
+  { metric: "clicks", pattern: /\\bclicks?\\b/i },
+  { metric: "impressions", pattern: /\\bimpressions?\\b/i },
+  { metric: "spend", pattern: /\\bspend\\b/i },
+];
+
+function evidenceSupportsMetricClaim(
+  text: string,
+  evidence: CampaignInsightEvidenceReference[],
+): boolean {
+  const mentions = METRIC_CLAIM_PATTERNS.filter(({ pattern }) => pattern.test(text));
+  if (mentions.length === 0) return true;
+
+  const positiveMovement = /\\b(improv(?:e|ed|ement)|better|higher|increas(?:e|ed|ing)|ris(?:e|en)|grew|growth|up)\\b/i.test(text);
+  const negativeMovement = /\\b(wors(?:e|ened)|lower|decreas(?:e|d|ing)|declin(?:e|ed|ing)|drop(?:ped)?|fell|falling|down)\\b/i.test(text);
+  if (!positiveMovement && !negativeMovement) {
+    return mentions.every(({ metric }) => evidence.some((item) => evidenceMetric(item) === metric));
+  }
+  if (positiveMovement && negativeMovement) return false;
+
+  return mentions.every(({ metric }) => {
+    const matching = evidence.filter((item) => evidenceMetric(item) === metric);
+    if (matching.length === 0) return false;
+    const inverseMetrics: CampaignInsightMetricName[] = ["cpa", "cpc", "cpm"];
+    const favorableChange = matching.some((item) => {
+      const change = evidenceTrend(item);
+      if (change === null || change === 0) return false;
+      return inverseMetrics.includes(metric) ? change < 0 : change > 0;
+    });
+    const unfavorableChange = matching.some((item) => {
+      const change = evidenceTrend(item);
+      if (change === null || change === 0) return false;
+      return inverseMetrics.includes(metric) ? change > 0 : change < 0;
+    });
+    return positiveMovement ? favorableChange && !unfavorableChange : unfavorableChange && !favorableChange;
+  });
+}
+
 function safeEvidenceBackedCopy(
   text: string,
   evidence: CampaignInsightEvidenceReference[],
   currency: string | null,
 ): boolean {
   if (hasMismatchedCurrency(text, currency)) return false;
+  if (!evidenceSupportsMetricClaim(text, evidence)) return false;
   const allowedNumbers = new Set(evidence.flatMap((item) => [
     ...numericValues(item.label),
     ...numericValues(item.detail),

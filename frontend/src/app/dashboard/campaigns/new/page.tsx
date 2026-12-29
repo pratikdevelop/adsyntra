@@ -24212,7 +24212,11 @@ function CampaignBuilder({
                   {fieldError("googleDisplayBusinessName")}
                 
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div
+                      className="grid gap-4 sm:grid-cols-2"
+                      ref={bindFieldRef("googleDisplayImages")}
+                      {...nativeFieldProps("googleDisplayImages")}
+                    >
                       {/* <div>
                         <label className={labelClass}>
                           Landscape Image URL * (1.91:1; min 600×314)
@@ -24339,6 +24343,7 @@ function CampaignBuilder({
                           {googleDisplayAssetUploadError}
                         </p>
                       )}
+                      {fieldError("googleDisplayImages")}
                     </div>
                     <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
                       Responsive Display Ad requirements: landscape + square
@@ -24423,9 +24428,16 @@ function CampaignBuilder({
                   {fieldError("googleDisplayBusinessName")}
                 
                     </div>
-                    <p className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
+                    <div
+                      className="sm:col-span-2"
+                      ref={bindFieldRef("googleDemandGenAssets")}
+                      {...nativeFieldProps("googleDemandGenAssets")}
+                    >
+                    <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
                       Account assets carried from AI Campaign Setup: {googleDemandGenLogoResources.length} logo(s), {googleDemandGenLandscapeImageResources.length + googleDemandGenSquareImageResources.length} marketing image(s), {googleDemandGenVideoResources.length} YouTube video(s), and {googleDemandGenCarouselCardResources.length} carousel card(s). Live Demand Gen creation requires account-owned assets; logo and format-specific assets must be selected and confirmed in AI Campaign Setup.
                     </p>
+                    {fieldError("googleDemandGenAssets")}
+                    </div>
                     {googleDemandGenFormat === "MULTI_ASSET" && (
                       <>
                         <div>

@@ -175,6 +175,12 @@ export function campaignFieldInputProps(
   shake = false,
   existingInputProps: Record<string, unknown> = {},
 ) {
+  const existingDescription = existingInputProps["aria-describedby"];
+  const describedBy = [
+    typeof existingDescription === "string" ? existingDescription : "",
+    error ? campaignFieldErrorId(fieldKey) : "",
+  ].filter(Boolean).join(" ");
+
   return {
     error: Boolean(error),
     helperText: error ? (
@@ -188,7 +194,7 @@ export function campaignFieldInputProps(
     inputProps: {
       ...existingInputProps,
       "aria-invalid": Boolean(error),
-      "aria-describedby": error ? campaignFieldErrorId(fieldKey) : undefined,
+      "aria-describedby": describedBy || undefined,
       "data-campaign-field-key": fieldKey,
     },
     "data-campaign-field-key": fieldKey,

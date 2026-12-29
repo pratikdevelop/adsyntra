@@ -3748,6 +3748,7 @@ function CampaignBuilder({
   const [googleLocationOptions, setGoogleLocationOptions] = useState<
     GoogleAdsLookupOption[]
   >([]);
+  const googleLocationLabelsByResourceRef = useRef<Map<string, string>>(new Map());
   const [aiGoogleLocationOptions, setAiGoogleLocationOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [selectedAiGoogleLocationOptions, setSelectedAiGoogleLocationOptions] = useState<GoogleAdsLookupOption[]>([]);
   const [aiGoogleLocationLoading, setAiGoogleLocationLoading] = useState(false);
@@ -5684,6 +5685,15 @@ function CampaignBuilder({
     await searchGoogleLocations();
   };
   const updateGoogleLocationSelection = (resourceName: string, checked: boolean) => {
+    const selectedOption = googleLocationOptions.find(
+      (option) => getGoogleLookupResourceName(option, "geoTargetConstants") === resourceName,
+    );
+    if (checked && googleLocationTargetMode === "INCLUDE" && selectedOption) {
+      const label = getGoogleLookupLabel(selectedOption).trim();
+      if (label) googleLocationLabelsByResourceRef.current.set(resourceName, label);
+    } else if (!checked || googleLocationTargetMode === "EXCLUDE") {
+      googleLocationLabelsByResourceRef.current.delete(resourceName);
+    }
     if (googleLocationTargetMode === "INCLUDE" || checked) {
       markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.locations");
     }
@@ -8609,11 +8619,24 @@ function CampaignBuilder({
   ]);
 
   useEffect(() => {
-    const preferredLocations = [...new Set(
-      (savedBusinessProfile?.targetLocations ?? [])
-        .map((value) => value.trim())
-        .filter(Boolean),
-    )].slice(0, 10);
+    const profilePreferredLocations = (savedBusinessProfile?.targetLocations ?? [])
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const selectedGoogleLocationLabels = geoResources
+      .map((resourceName) => {
+        const rememberedLabel = googleLocationLabelsByResourceRef.current.get(resourceName);
+        if (rememberedLabel) return rememberedLabel;
+        const option = googleLocationOptions.find(
+          (candidate) => getGoogleLookupResourceName(candidate, "geoTargetConstants") === resourceName,
+        );
+        return option ? getGoogleLookupLabel(option).trim() : "";
+      })
+      .filter(Boolean);
+    const preferredLocations = [...new Set([
+      ...profilePreferredLocations,
+      ...selectedGoogleLocationLabels,
+    ])].slice(0, 10);
+
     if (
       isOnboardingAiDraft ||
       !preferredLocations.length ||
@@ -8623,23 +8646,27 @@ function CampaignBuilder({
 
     const tasks: Array<() => Promise<void>> = [];
     const selectedGoogleAccount = String(connections.googleAds.selectedAccountId ?? "").trim();
-    if (selectedPlatforms.includes("googleAds") && selectedGoogleAccount) {
+    if (
+      profilePreferredLocations.length &&
+      selectedPlatforms.includes("googleAds") &&
+      selectedGoogleAccount
+    ) {
       const key = [
         "business-profile-google-locations",
         selectedGoogleAccount,
         googleCampaignType,
-        preferredLocations.join("|"),
+        profilePreferredLocations.join("|"),
       ].join(":");
       if (!autoMatchedAiBlueprintResourcesRef.current.has(key)) {
         autoMatchedAiBlueprintResourcesRef.current.add(key);
-        tasks.push(() => findAiSuggestedGoogleLocations(preferredLocations, "MANUAL"));
+        tasks.push(() => findAiSuggestedGoogleLocations(profilePreferredLocations.slice(0, 10), "MANUAL"));
       }
     }
 
     const selectedMetaAccount = String(connections.metaAds.selectedAccountId ?? "").trim();
     if (selectedPlatforms.includes("metaAds") && selectedMetaAccount) {
       const key = [
-        "business-profile-meta-locations",
+        "shared-campaign-meta-locations",
         selectedMetaAccount,
         preferredLocations.join("|"),
       ].join(":");
@@ -8665,6 +8692,8 @@ function CampaignBuilder({
     connections.googleAds.selectedAccountId,
     connections.metaAds.selectedAccountId,
     googleCampaignType,
+    googleGeoTargetResources,
+    googleLocationOptions,
   ]);
 
   const searchGoogleLocations = async (queryOverride?: string) => {
@@ -20333,7 +20362,7 @@ function CampaignBuilder({
                             setMetaCountries(e.target.value);
                             clearPreview();
                           }}
-                          placeholder="IN, US"
+                          placeholder="Select countries from Meta location search"
                           className={inputClass}
                         />
                         {metaSpecialAdCategories.length > 0 && (
@@ -20354,7 +20383,7 @@ function CampaignBuilder({
                             setMetaRegionKeys(e.target.value);
                             clearPreview();
                           }}
-                          placeholder="Meta geo-location region key"
+                          placeholder="Resolved Meta region keys appear here"
                           className={inputClass}
                         />
                       </div>
@@ -20370,7 +20399,7 @@ function CampaignBuilder({
                             setMetaCityKeys(e.target.value);
                             clearPreview();
                           }}
-                          placeholder="Meta geo-location city key"
+                          placeholder="Resolved Meta city keys appear here"
                           className={inputClass}
                         />
                       </div>
@@ -20420,7 +20449,7 @@ function CampaignBuilder({
                             setMetaZipKeys(e.target.value);
                             clearPreview();
                           }}
-                          placeholder="US:94103"
+                          placeholder="Select ZIP / postal areas from Meta location search"
                           className={inputClass}
                         />
                       </div>
@@ -20439,7 +20468,7 @@ function CampaignBuilder({
                             setMetaExcludedCountries(e.target.value);
                             clearPreview();
                           }}
-                          placeholder="IN, US"
+                          placeholder="Select countries from Meta location search"
                           className={inputClass}
                         />
                       </div>
@@ -20513,7 +20542,7 @@ function CampaignBuilder({
                             setMetaExcludedZipKeys(e.target.value);
                             clearPreview();
                           }}
-                          placeholder="US:94103"
+                          placeholder="Select ZIP / postal areas from Meta location search"
                           className={inputClass}
                         />
                       </div>

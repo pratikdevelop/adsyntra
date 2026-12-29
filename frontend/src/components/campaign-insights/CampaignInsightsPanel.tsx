@@ -893,17 +893,34 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
 
   const hierarchy = report?.hierarchy;
   const segmentOutliers = report?.segments ? Object.values(report.segments).flatMap((segment) => segment.outliers ?? []) : [];
-  const recommendationCount = new Set([
-    ...(narrative?.recommendations ?? []).map((item) => item.title.trim().toLowerCase()),
-    ...(report?.recommendations ?? []).map((item) => item.title.trim().toLowerCase()),
-    ...(hierarchy?.recommendations ?? []).map((item) => item.entityName.trim().toLowerCase() + ":" + item.title.trim().toLowerCase()),
-    ...segmentOutliers.map((item) => item.segmentLabel.trim().toLowerCase() + ":" + item.title.trim().toLowerCase()),
-    ...(report?.budgetGuidance?.status === "recommended"
+  const seenRecommendationTokens: string[][] = [];
+  function collectUniqueRecommendations<T extends { title: string }>(items: T[]): T[] {
+    return items.filter((item) => {
+      const tokens = item.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\\s+/)
+        .filter((token) => token.length > 2 && !["the", "and", "for", "with", "from", "into", "your"].includes(token));
+      if (tokens.length === 0) return false;
+      const tokenSet = new Set(tokens);
+      const duplicate = seenRecommendationTokens.some((existing) => {
+        const shared = existing.filter((token) => tokenSet.has(token)).length;
+        const union = new Set([...existing, ...tokenSet]).size;
+        return shared >= 2 && union > 0 && shared / union >= 0.7;
+      });
+      if (duplicate) return false;
+      seenRecommendationTokens.push([...tokenSet]);
+      return true;
+    });
+  }
+  const uniqueNarrativeRecommendations = collectUniqueRecommendations(narrative?.recommendations ?? []);
+  const uniqueCampaignRecommendations = collectUniqueRecommendations(report?.recommendations ?? []);
+  const uniqueHierarchyRecommendations = collectUniqueRecommendations(hierarchy?.recommendations ?? []);
+  const uniqueSegmentOutliers = collectUniqueRecommendations(segmentOutliers);
+  const recommendationCount = uniqueNarrativeRecommendations.length
+    + uniqueCampaignRecommendations.length
+    + uniqueHierarchyRecommendations.length
+    + uniqueSegmentOutliers.length
+    + (report?.budgetGuidance?.status === "recommended"
       && report.budgetGuidance.source === "google_ads_recommendation"
-      && report.budgetGuidance.range
-      ? ["provider-native-budget-guidance"]
-      : []),
-  ]).size;
+      && report.budgetGuidance.range ? 1 : 0);
   const summary = report
     ? buildInsightsSummary({
         currentMetrics: report.current.metrics,
@@ -913,9 +930,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       })
     : null;
   const topActions = pickTopActions([
-    ...(narrative?.recommendations ?? []).map((item) => ({ title: item.title, priority: item.priority })),
-    ...(report?.recommendations ?? []).map((item) => ({ title: item.title, priority: item.priority })),
-    ...(hierarchy?.recommendations ?? []).map((item) => ({ title: `${item.entityName}: ${item.title}`, priority: item.priority })),
+    ...uniqueNarrativeRecommendations.map((item) => ({ title: item.title, priority: item.priority })),
+    ...uniqueCampaignRecommendations.map((item) => ({ title: item.title, priority: item.priority })),
+    ...uniqueHierarchyRecommendations.map((item) => ({ title: `${item.entityName}: ${item.title}`, priority: item.priority })),
+    ...uniqueSegmentOutliers.map((item) => ({ title: item.title, priority: item.priority })),
   ], 3);
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
   const googleHasNoDelivery = provider === "googleAds"
@@ -1488,10 +1506,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                   <Alert severity="info">No actionable recommendation is supported by the current evidence. Review additional research needed before deciding what to investigate next.</Alert>
                 ) : (
                   <>
-                    {narrative?.recommendations && narrative.recommendations.length > 0 && (
+                    {uniqueNarrativeRecommendations.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>AI-generated recommendations</Typography>
-                        {narrative.recommendations.map((recommendation) => (
+                        {uniqueNarrativeRecommendations.map((recommendation) => (
                           <Box key={recommendation.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                             <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
                               <Typography variant="subtitle2" fontWeight={800}>{recommendation.title}</Typography>
@@ -1515,10 +1533,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         ))}
                       </>
                     )}
-                    {report.recommendations.length > 0 && (
+                    {uniqueCampaignRecommendations.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>Campaign-level recommendations</Typography>
-                        {report.recommendations.map((item) => (
+                        {uniqueCampaignRecommendations.map((item) => (
                           <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                             <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
@@ -1528,10 +1546,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         ))}
                       </>
                     )}
-                    {hierarchy && hierarchy.recommendations.length > 0 && (
+                    {uniqueHierarchyRecommendations.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>Ad and {provider === "googleAds" ? "ad-group" : "ad-set"} recommendations</Typography>
-                        {hierarchy.recommendations.map((item) => (
+                        {uniqueHierarchyRecommendations.map((item) => (
                           <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                             <Typography variant="subtitle2" fontWeight={800}>{item.entityName}: {item.title}</Typography>
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
@@ -1542,10 +1560,10 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         ))}
                       </>
                     )}
-                    {segmentOutliers.length > 0 && (
+                    {uniqueSegmentOutliers.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>Segment-level opportunities and outliers</Typography>
-                        {segmentOutliers.map((outlier) => (
+                        {uniqueSegmentOutliers.map((outlier) => (
                           <Box key={outlier.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25 }}>
                             <Typography variant="subtitle2" fontWeight={800}>{outlier.segmentLabel}: {outlier.title}</Typography>
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{outlier.rationale}</Typography>

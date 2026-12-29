@@ -5989,6 +5989,7 @@ function CampaignBuilder({
         );
       }
     }
+    clearFieldError("googleLocationTargets");
     clearPreview();
   };
 
@@ -8061,6 +8062,7 @@ function CampaignBuilder({
     }
 
     const excluded = metaLocationTargetMode === "EXCLUDE";
+    clearFieldError(excluded ? "metaExcludedLocations" : "metaIncludedLocations");
     markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
     setMetaLocationError("");
     setMetaLocationNotice(`${values.length} ${metaLocationKind} location${values.length === 1 ? "" : "s"} added to ${excluded ? "Excluded" : "Included"} Meta targeting.`);

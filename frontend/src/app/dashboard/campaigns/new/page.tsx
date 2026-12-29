@@ -9172,18 +9172,14 @@ function CampaignBuilder({
 
   const validateBasics = () => {
     if (!selectedPlatforms.length) {
-      setError("Select Google Ads, Meta Ads, or both connected platforms.");
-      return false;
+      return failField("platforms", "Select Google Ads, Meta Ads, or both connected platforms.");
     }
     if (
       selectedPlatforms.some(
         (provider) => !connections[provider].selectedAccountId,
       )
     ) {
-      setError(
-        "Select an active advertising account for every chosen platform.",
-      );
-      return false;
+      return failField(selectedPlatforms.filter((provider) => !connections[provider].selectedAccountId).map((provider) => provider === "googleAds" ? "googleAccountId" : "metaAccountId") as CampaignFieldKey[], "Select an active advertising account for every chosen platform.");
     }
     if (
       isOnboardingAiDraft &&
@@ -9192,8 +9188,7 @@ function CampaignBuilder({
       normalizeGoogleCustomerId(prefill.googleDraftAccountId) !==
         normalizeGoogleCustomerId(connections.googleAds.selectedAccountId ?? "")
     ) {
-      setError("The selected Google Ads account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
-      return false;
+      return failField("googleAccountId", "The selected Google Ads account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
     }
     if (
       isOnboardingAiDraft &&
@@ -9202,31 +9197,26 @@ function CampaignBuilder({
       prefill.metaDraftAccountId.replace(/\D/g, "") !==
         String(connections.metaAds.selectedAccountId ?? "").replace(/\D/g, "")
     ) {
-      setError("The selected Meta Ad Account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
-      return false;
+      return failField("metaAccountId", "The selected Meta Ad Account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
     }
     if (!campaignName.trim()) {
-      setError("Enter a campaign name.");
-      return false;
+      return failField("campaignName", "Enter a campaign name.");
     }
     if (!businessName.trim()) {
-      setError("Enter your business name.");
-      return false;
+      return failField("businessName", "Enter your business name.");
     }
     if (!objective) {
-      setError("Select a campaign objective.");
-      return false;
+      return failField("objective", "Select a campaign objective.");
     }
     if (websiteUrl.trim()) {
       try {
         const parsed = new URL(websiteUrl);
         if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
       } catch {
-        setError("Enter a valid website URL, including https://.");
-        return false;
+        return failField("websiteUrl", "Enter a valid website URL, including https://.");
       }
     }
-    setError("");
+    clearFieldErrors(["platforms","googleAccountId","metaAccountId","campaignName","businessName","objective","websiteUrl"]); setError("");
     return true;
   };
 
@@ -9243,10 +9233,7 @@ function CampaignBuilder({
       !selectedPage ||
       selectedPage.id !== pageId
     ) {
-      setError(
-        "Select a Facebook Page returned by your connected Meta account.",
-      );
-      return false;
+      return failField("metaPageId", "Select a Facebook Page returned by your connected Meta account.");
     }
 
     // Check that the selected Page has advertising permission.
@@ -9254,13 +9241,10 @@ function CampaignBuilder({
       selectedPage.tasks?.length &&
       !selectedPage.tasks.includes("ADVERTISE")
     ) {
-      setError(
-        "The selected Facebook Page does not include the ADVERTISE task. Choose a Page with advertising access.",
-      );
-      return false;
+      return failField("metaPageId", "The selected Facebook Page does not include the ADVERTISE task. Choose a Page with advertising access.");
     }
 
-    setError("");
+    clearFieldErrors(["metaPageId"]); setError("");
     return true;
   };
 
@@ -9270,26 +9254,21 @@ function CampaignBuilder({
       effectiveGoogleBudgetMode === "DAILY" &&
       !isPositiveAmount(googleDailyBudget)
     ) {
-      setError("Enter a Google Ads average daily budget greater than zero.");
-      return false;
+      return failField("googleDailyBudget", "Enter a Google Ads average daily budget greater than zero.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
       effectiveGoogleBudgetMode === "CAMPAIGN_TOTAL"
     ) {
       if (!isPositiveAmount(googleCampaignTotalBudget)) {
-        setError("Enter a Google Ads campaign total budget greater than zero.");
-        return false;
+        return failField("googleCampaignTotalBudget", "Enter a Google Ads campaign total budget greater than zero.");
       }
       if (
         !googleStartDate ||
         !googleEndDate ||
         googleEndDate <= googleStartDate
       ) {
-        setError(
-          "Google campaign total budgets require a start date and an end date later than the start date.",
-        );
-        return false;
+        return failField("googleDateRange", "Google campaign total budgets require a start date and an end date later than the start date.");
       }
     }
     if (
@@ -9298,27 +9277,18 @@ function CampaignBuilder({
       googlePortfolioStrategyEligible
     ) {
       if (effectiveGoogleBiddingMode !== "AUTOMATED") {
-        setError(
-          "Portfolio bidding is available only for automated Search and Shopping campaigns. Use standard bidding for this campaign type.",
-        );
-        return false;
+        return failField("googleBiddingMode", "Portfolio bidding is available only for automated Search and Shopping campaigns. Use standard bidding for this campaign type.");
       }
       if (
         !/^customers\/\d+\/biddingStrategies\/\d+$/.test(
           googlePortfolioStrategyResourceName.trim(),
         )
       ) {
-        setError(
-          "Enter an existing Google portfolio bidding strategy resource name, such as customers/123456/biddingStrategies/789.",
-        );
-        return false;
+        return failField("googlePortfolioStrategyResourceName", "Enter an existing Google portfolio bidding strategy resource name, such as customers/123456/biddingStrategies/789.");
       }
     }
     if (selectedPlatforms.includes("googleAds") && !googleEuPoliticalStatus) {
-      setError(
-        "Declare whether the Google campaign contains EU political advertising.",
-      );
-      return false;
+      return failField("googleEuPoliticalStatus", "Declare whether the Google campaign contains EU political advertising.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9327,10 +9297,7 @@ function CampaignBuilder({
         googleCustomConversionGoalResourceName.trim(),
       )
     ) {
-      setError(
-        "Enter a valid Google Custom Conversion Goal resource name, such as customers/123456/customConversionGoals/789.",
-      );
-      return false;
+      return failField("googleCustomConversionGoalResourceName", "Enter a valid Google Custom Conversion Goal resource name, such as customers/123456/customConversionGoals/789.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9338,8 +9305,7 @@ function CampaignBuilder({
       googleEndDate &&
       googleEndDate <= googleStartDate
     ) {
-      setError("Google campaign end date must be later than its start date.");
-      return false;
+      return failField("googleDateRange", "Google campaign end date must be later than its start date.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9367,10 +9333,7 @@ function CampaignBuilder({
           ),
         ))
     ) {
-      setError(
-        "One or more Google location or language selections are invalid or no longer belong to the selected Google Ads account. Reload the lookup results and select the resources again.",
-      );
-      return false;
+      return failField(["googleLocationTargets", "googleLanguageTargets"], "One or more Google location or language selections are invalid or no longer belong to the selected Google Ads account. Reload the lookup results and select the resources again.");
     }
     const adGroupUserLists = googleAdGroupUserLists
       .split(/[\n,]+/)
@@ -9392,10 +9355,7 @@ function CampaignBuilder({
           !/^userLists\/\d+$/.test(v),
       )
     ) {
-      setError(
-        "Google remarketing lists must use user-list resource names such as customers/123/userLists/456.",
-      );
-      return false;
+      return failField("googleAdGroupUserLists", "Google remarketing lists must use user-list resource names such as customers/123/userLists/456.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9403,20 +9363,14 @@ function CampaignBuilder({
         (v) => !/^customers\/\d+\/audiences\/\d+$/.test(v),
       )
     ) {
-      setError(
-        "Performance Max and Demand Gen audience signals must use Audience resource names such as customers/123/audiences/456.",
-      );
-      return false;
+      return failField("googleAudienceSignals", "Performance Max and Demand Gen audience signals must use Audience resource names such as customers/123/audiences/456.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
       googleMarketingObjective === "LOCAL_STORES_VISITS" &&
       googleCampaignType !== "PERFORMANCE_MAX"
     ) {
-      setError(
-        "Google local store visit goals should use Performance Max in this builder. Select Performance Max and ensure eligible store/location assets and conversion goals are configured.",
-      );
-      return false;
+      return failField("googleCampaignType", "Google local store visit goals should use Performance Max in this builder. Select Performance Max and ensure eligible store/location assets and conversion goals are configured.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9428,10 +9382,7 @@ function CampaignBuilder({
           googleMerchantCenterId,
         )
       ) {
-        setError(
-          "Select a Merchant Center account linked to the selected Google Ads customer.",
-        );
-        return false;
+        return failField("googleMerchantCenterId", "Select a Merchant Center account linked to the selected Google Ads customer.");
       }
     }
     if (
@@ -9439,8 +9390,7 @@ function CampaignBuilder({
       googleCampaignType === "DEMAND_GEN" &&
       !Object.values(demandGenChannels).some(Boolean)
     ) {
-      setError("Select at least one Demand Gen channel.");
-      return false;
+      return failField("googleDemandGenChannels", "Select at least one Demand Gen channel.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9450,24 +9400,16 @@ function CampaignBuilder({
         (link) => getHotelCenterLinkId(link) === googleHotelCenterId.trim(),
       );
       if (!selectedHotelCenterLink) {
-        setError(
-          "Select an accepted Hotel Center account linked to the selected Google Ads customer.",
-        );
-        return false;
+        return failField("googleHotelCenterId", "Select an accepted Hotel Center account linked to the selected Google Ads customer.");
       }
       if (!isPositiveAmount(googleHotelBidCeiling)) {
-        setError("Enter a positive Hotel CPC bid ceiling.");
-        return false;
+        return failField("googleHotelBidCeiling", "Enter a positive Hotel CPC bid ceiling.");
       }
       if (!googleHotelAdGroupName.trim()) {
-        setError("Enter a Hotel Ad Group name.");
-        return false;
+        return failField("googleHotelAdGroupName", "Enter a Hotel Ad Group name.");
       }
       if (!googleHotelTargetCountry.trim() || !googleHotelLanguage.trim()) {
-        setError(
-          "Choose a target country and language for the Hotel campaign.",
-        );
-        return false;
+        return failField(["googleHotelTargetCountry", "googleHotelLanguage"], "Choose a target country and language for the Hotel campaign.");
       }
       if (
         googleHotelListingMode === "SELECTED_HOTELS" &&
@@ -9476,10 +9418,7 @@ function CampaignBuilder({
           .map((v) => v.trim())
           .filter(Boolean).length
       ) {
-        setError(
-          "Enter at least one Hotel Center property ID, or choose All hotels.",
-        );
-        return false;
+        return failField("googleHotelPropertyIds", "Enter at least one Hotel Center property ID, or choose All hotels.");
       }
     } else if (
       selectedPlatforms.includes("googleAds") &&
@@ -9491,17 +9430,13 @@ function CampaignBuilder({
       );
 
       if (!appIdentity.valid) {
-        setError(appIdentity.message);
-        return false;
+        return failField("googleAppIdentity", appIdentity.message);
       }
       if (
         googleAppSubtype === "APP_CAMPAIGN_FOR_PRE_REGISTRATION" &&
         googleAppStore !== "GOOGLE_APP_STORE"
       ) {
-        setError(
-          "App pre-registration is available for Google Play apps; select Google Play Store.",
-        );
-        return false;
+        return failField("googleAppStore", "App pre-registration is available for Google Play apps; select Google Play Store.");
       }
       if (googleAppSubtype === "APP_CAMPAIGN_FOR_ENGAGEMENT") {
         if (
@@ -9509,10 +9444,7 @@ function CampaignBuilder({
             googleAppEngagementAudienceResource.trim(),
           )
         ) {
-          setError(
-            "App engagement requires an existing Google Audience resource name, such as customers/123456/audiences/789. Include the app-user list segment in that Audience.",
-          );
-          return false;
+          return failField("googleAppEngagementAudienceResource", "App engagement requires an existing Google Audience resource name, such as customers/123456/audiences/789. Include the app-user list segment in that Audience.");
         }
         const actionNames = googleAppSelectiveConversionActions
           .split(/[\n,]+/)
@@ -9524,36 +9456,26 @@ function CampaignBuilder({
             (v) => !/^customers\/\d+\/conversionActions\/\d+$/.test(v),
           )
         ) {
-          setError(
-            "Add at least one eligible conversion action resource, such as customers/123456/conversionActions/789.",
-          );
-          return false;
+          return failField("googleAppSelectiveConversionActions", "Add at least one eligible conversion action resource, such as customers/123456/conversionActions/789.");
         }
       }
       if (
         selectedGoogleAppGoal?.targetKind === "CPA" &&
         !isPositiveAmount(googleAppTargetCost)
       ) {
-        setError(
-          "Enter the target CPA / CPI required by the selected App campaign goal.",
-        );
-        return false;
+        return failField("googleAppTargetCost", "Enter the target CPA / CPI required by the selected App campaign goal.");
       }
       if (
         selectedGoogleAppGoal?.targetKind === "ROAS" &&
         !isPositiveAmount(googleAppTargetRoas)
       ) {
-        setError("Enter a positive target ROAS (for example, 3.0 for 300%).");
-        return false;
+        return failField("googleAppTargetRoas", "Enter a positive target ROAS (for example, 3.0 for 300%).");
       }
     } else if (
       selectedPlatforms.includes("googleAds") &&
       !selectedGooglePerformanceConfig
     ) {
-      setError(
-        "Choose a performance goal supported by the selected Google campaign type.",
-      );
-      return false;
+      return failField("googlePerformanceGoal", "Choose a performance goal supported by the selected Google campaign type.");
     }
     if (
       selectedPlatforms.includes("googleAds") &&
@@ -9568,10 +9490,7 @@ function CampaignBuilder({
         share > 100 ||
         !isPositiveAmount(googleImpressionShareMaxCpc)
       ) {
-        setError(
-          "For Target Impression Share, enter a target between 1 and 100 and a positive maximum CPC bid ceiling.",
-        );
-        return false;
+        return failField(["googleImpressionSharePercent", "googleImpressionShareMaxCpc"], "For Target Impression Share, enter a target between 1 and 100 and a positive maximum CPC bid ceiling.");
       }
     }
     if (
@@ -9582,8 +9501,7 @@ function CampaignBuilder({
       googleTargetCpa &&
       !isPositiveAmount(googleTargetCpa)
     ) {
-      setError("Target CPA must be a positive amount.");
-      return false;
+      return failField("googleTargetCpa", "Target CPA must be a positive amount.");
     }
 
     // Display image requirements are checked in validateAdCreation(), after
@@ -9598,36 +9516,28 @@ function CampaignBuilder({
       googleTargetRoas &&
       !isPositiveAmount(googleTargetRoas)
     ) {
-      setError(
-        "Target ROAS must be greater than zero (for example, 3.0 for 300%).",
-      );
-      return false;
+      return failField("googleTargetRoas", "Target ROAS must be greater than zero (for example, 3.0 for 300%).");
     }
     if (
       selectedPlatforms.includes("metaAds") &&
       metaBudgetMode === "DAILY" &&
       !isPositiveAmount(metaDailyBudget)
     ) {
-      setError("Enter a Meta daily budget greater than zero.");
-      return false;
+      return failField("metaDailyBudget", "Enter a Meta daily budget greater than zero.");
     }
     if (
       selectedPlatforms.includes("metaAds") &&
       metaBudgetMode === "LIFETIME"
     ) {
       if (!isPositiveAmount(metaLifetimeBudget)) {
-        setError("Enter a Meta lifetime budget greater than zero.");
-        return false;
+        return failField("metaLifetimeBudget", "Enter a Meta lifetime budget greater than zero.");
       }
       if (
         !metaStartTime ||
         !metaEndTime ||
         new Date(metaEndTime) <= new Date(metaStartTime)
       ) {
-        setError(
-          "Lifetime budgets require a valid start time and an end time later than the start time.",
-        );
-        return false;
+        return failField("metaSchedule", "Lifetime budgets require a valid start time and an end time later than the start time.");
       }
     }
     if (
@@ -9639,19 +9549,13 @@ function CampaignBuilder({
           metaEndTime &&
           new Date(metaEndTime) <= new Date(metaStartTime)))
     ) {
-      setError(
-        "For a daily budget schedule, provide both start and end times and make the end later than the start.",
-      );
-      return false;
+      return failField("metaSchedule", "For a daily budget schedule, provide both start and end times and make the end later than the start.");
     }
     if (
       selectedPlatforms.includes("metaAds") &&
       effectiveMetaBuyingType === "RESERVED"
     ) {
-      setError(
-        "Meta Reserved buying requires a separate Reach & Frequency reservation workflow. This form currently prepares Auction campaigns only; choose Auction until reservation predictions, booking and Ad Set assignment are implemented.",
-      );
-      return false;
+      return failField("metaBuyingType", "Meta Reserved buying requires a separate Reach & Frequency reservation workflow. This form currently prepares Auction campaigns only; choose Auction until reservation predictions, booking and Ad Set assignment are implemented.");
     }
     if (
       selectedPlatforms.includes("metaAds") &&
@@ -9666,34 +9570,26 @@ function CampaignBuilder({
         (metaPublisherPlatforms.includes("audience_network") &&
           !metaAudienceNetworkPositions.length))
     ) {
-      setError(
-        "Select at least one placement position for every selected Meta publisher platform.",
-      );
-      return false;
+      return failField("metaPlacementPositions", "Select at least one placement position for every selected Meta publisher platform.");
     }
     if (
       selectedPlatforms.includes("metaAds") &&
       !effectiveMetaOptimizationGoal
     ) {
-      setError("Choose a Meta optimization goal for the selected objective.");
-      return false;
+      return failField("metaOptimizationGoal", "Choose a Meta optimization goal for the selected objective.");
     }
     if (selectedPlatforms.includes("metaAds")) {
       if (metaBillingLookupLoading) {
-        setError("Wait for Meta billing-event compatibility options to finish loading.");
-        return false;
+        return failGlobal("Wait for Meta billing-event compatibility options to finish loading.");
       }
       if (metaBillingLookupError) {
-        setError(`Unable to load Meta billing-event options: ${metaBillingLookupError}`);
-        return false;
+        return failGlobal(`Unable to load Meta billing-event options: ${metaBillingLookupError}`);
       }
       if (currentMetaBillingLookup?.status !== "success") {
-        setError("Meta billing-event compatibility has not been verified for the selected account, objective and optimization goal.");
-        return false;
+        return failGlobal("Meta billing-event compatibility has not been verified for the selected account, objective and optimization goal.");
       }
       if (!effectiveMetaBillingEvent) {
-        setError("The current Meta billing event is not supported for this setup. Select one of the billing events returned by AdSyntra.");
-        return false;
+        return failField("metaBillingEvent", "The current Meta billing event is not supported for this setup. Select one of the billing events returned by AdSyntra.");
       }
     }
     if (selectedPlatforms.includes("metaAds")) {
@@ -9710,8 +9606,7 @@ function CampaignBuilder({
         !metaHasRestrictedAudienceSpecialCategory &&
         (!Number.isFinite(minAge) || !Number.isFinite(maxAge) || minAge > maxAge)
       ) {
-        setError("Enter a valid Meta age range, with minimum age no greater than maximum age.");
-        return false;
+        return failField(["metaAgeMin", "metaAgeMax"], "Enter a valid Meta age range, with minimum age no greater than maximum age.");
       }
 
       const locationError = getMetaLocationTargetingError(
@@ -9734,25 +9629,20 @@ function CampaignBuilder({
         metaSpecialAdCategories.length > 0,
       );
       if (locationError) {
-        setError(locationError);
-        return false;
+        return failField(locationError.startsWith("Excluded locations:") ? "metaExcludedLocations" : "metaIncludedLocations", locationError);
       }
       if (
         (cityKeys.length > 0 && (!Number.isFinite(Number(metaCityRadius)) || Number(metaCityRadius) <= 0)) ||
         (excludedCityKeys.length > 0 && (!Number.isFinite(Number(metaExcludedCityRadius)) || Number(metaExcludedCityRadius) <= 0))
       ) {
-        setError("Included and excluded city radius values must be greater than zero.");
-        return false;
+        return failField(["metaCityRadius", "metaExcludedCityRadius"], "Included and excluded city radius values must be greater than zero.");
       }
       // Account currency belongs to Platform Settings (Step 2).
       // Meta Pixel / conversion validation is handled in Ad Set setup (Step 3).
       // Page identity and creative media validation are handled in Ad Creation (Step 4).
       const metaCurrency = selectedCurrency(connections.metaAds);
       if (!/^[A-Z]{3}$/.test(metaCurrency)) {
-        setError(
-          "Unable to determine a valid three-letter currency for the selected Meta account.",
-        );
-        return false;
+        return failGlobal("Unable to determine a valid three-letter currency for the selected Meta account.");
       }
 
       // Creative image/video and destination URL checks are intentionally
@@ -9763,8 +9653,7 @@ function CampaignBuilder({
           : Number(metaLifetimeBudget);
 
       if (!Number.isFinite(metaBudgetAmount) || metaBudgetAmount <= 0) {
-        setError("Enter a valid positive Meta budget.");
-        return false;
+        return failField(metaBudgetMode === "DAILY" ? "metaDailyBudget" : "metaLifetimeBudget", "Enter a valid positive Meta budget.");
       }
 
       // Current backend Campaign-level bidding input does not expose
@@ -9773,18 +9662,14 @@ function CampaignBuilder({
         metaBudgetLevel === "CAMPAIGN" &&
         metaBidStrategy !== "LOWEST_COST_WITHOUT_CAP"
       ) {
-        setError(
-          "The current Campaign-level Meta budget flow supports LOWEST_COST_WITHOUT_CAP only. Select Ad Set-level budgeting to use Bid Cap, Cost Cap or Minimum ROAS.",
-        );
-        return false;
+        return failField("metaBidStrategy", "The current Campaign-level Meta budget flow supports LOWEST_COST_WITHOUT_CAP only. Select Ad Set-level budgeting to use Bid Cap, Cost Cap or Minimum ROAS.");
       }
 
       if (
         metaBidStrategy === "LOWEST_COST_WITH_MIN_ROAS" &&
         effectiveMetaOptimizationGoal !== "VALUE"
       ) {
-        setError("Meta Minimum ROAS requires VALUE optimization.");
-        return false;
+        return failField("metaOptimizationGoal", "Meta Minimum ROAS requires VALUE optimization.");
       }
     }
     if (
@@ -9792,10 +9677,7 @@ function CampaignBuilder({
       ["LOWEST_COST_WITH_BID_CAP", "COST_CAP"].includes(metaBidStrategy) &&
       !isPositiveAmount(metaBidAmount)
     ) {
-      setError(
-        "Enter a positive bid amount for the selected Meta bid strategy.",
-      );
-      return false;
+      return failField("metaBidAmount", "Enter a positive bid amount for the selected Meta bid strategy.");
     }
     if (
       selectedPlatforms.includes("metaAds") &&
@@ -9805,13 +9687,10 @@ function CampaignBuilder({
         effectiveMetaOptimizationGoal !== "VALUE" ||
         !isPositiveAmount(metaMinimumRoas)
       ) {
-        setError(
-          "Meta Minimum ROAS requires the VALUE optimization goal and a positive ROAS floor.",
-        );
-        return false;
+        return failField(["metaMinimumRoas", "metaOptimizationGoal"], "Meta Minimum ROAS requires the VALUE optimization goal and a positive ROAS floor.");
       }
     }
-    setError("");
+    clearFieldErrors(["googleDailyBudget","googleCampaignTotalBudget","googleDateRange","googleBiddingMode","googlePortfolioStrategyResourceName","googleEuPoliticalStatus","googleCustomConversionGoalResourceName","googleLocationTargets","googleLanguageTargets","googleAdGroupUserLists","googleAudienceSignals","googleCampaignType","googleMerchantCenterId","googleDemandGenChannels","googleHotelCenterId","googleHotelBidCeiling","googleHotelAdGroupName","googleHotelTargetCountry","googleHotelLanguage","googleHotelPropertyIds","googleAppIdentity","googleAppStore","googleAppEngagementAudienceResource","googleAppSelectiveConversionActions","googleAppTargetCost","googleAppTargetRoas","googlePerformanceGoal","googleImpressionSharePercent","googleImpressionShareMaxCpc","googleTargetCpa","googleTargetRoas","metaDailyBudget","metaLifetimeBudget","metaSchedule","metaBuyingType","metaPlacementPositions","metaOptimizationGoal","metaBillingEvent","metaAgeMin","metaAgeMax","metaIncludedLocations","metaExcludedLocations","metaCityRadius","metaExcludedCityRadius","metaBidStrategy","metaBidAmount","metaMinimumRoas"]); setError("");
     return true;
   };
 
@@ -9819,13 +9698,11 @@ function CampaignBuilder({
     if (selectedPlatforms.includes("googleAds")) {
       if (googleCampaignType === "PERFORMANCE_MAX") {
         if (!pmaxAssetGroupName.trim()) {
-          setError("Enter a name for the Performance Max Asset Group.");
-          return false;
+          return failField("pmaxAssetGroupName", "Enter a name for the Performance Max Asset Group.");
         }
       } else {
         if (!googleAdGroupName.trim() && googleCampaignType !== "HOTEL") {
-          setError("Enter a Google Ads Ad Group name.");
-          return false;
+          return failField("googleAdGroupName", "Enter a Google Ads Ad Group name.");
         }
         if (googleCampaignType === "SEARCH") {
           const keywords = googleKeywordLines
@@ -9833,36 +9710,26 @@ function CampaignBuilder({
             .map((item) => item.trim())
             .filter(Boolean);
           if (!keywords.length) {
-            setError("Add at least one keyword for this Search Ad Group.");
-            return false;
+            return failField("googleKeywordLines", "Add at least one keyword for this Search Ad Group.");
           }
           const positiveIssue = googlePositiveKeywordValidation.issues[0];
           if (positiveIssue) {
-            setError(
-              positiveIssue.message.startsWith("AdSyntra")
+            return failField("googleKeywordLines", positiveIssue.message.startsWith("AdSyntra")
                 ? positiveIssue.message
-                : "Google Ads keyword line " + positiveIssue.line + ": " + positiveIssue.message,
-            );
-            return false;
+                : "Google Ads keyword line " + positiveIssue.line + ": " + positiveIssue.message);
           }
           const negativeIssue = googleNegativeKeywordValidation.issues[0];
           if (negativeIssue) {
-            setError(
-              negativeIssue.message.startsWith("AdSyntra")
+            return failField("googleNegativeKeywordLines", negativeIssue.message.startsWith("AdSyntra")
                 ? negativeIssue.message
-                : "Google Ads negative keyword line " + negativeIssue.line + ": " + negativeIssue.message,
-            );
-            return false;
+                : "Google Ads negative keyword line " + negativeIssue.line + ": " + negativeIssue.message);
           }
           if (
             googleCampaignType === "SEARCH" &&
             effectiveGoogleBiddingMode === "MANUAL_CPC" &&
             !isPositiveAmount(googleDefaultCpcBid)
           ) {
-            setError(
-              "Enter a positive default CPC bid for the Manual CPC Search Ad Group.",
-            );
-            return false;
+            return failField("googleDefaultCpcBid", "Enter a positive default CPC bid for the Manual CPC Search Ad Group.");
           }
         }
         if (
@@ -9870,22 +9737,17 @@ function CampaignBuilder({
           ["MANUAL_CPC", "MANUAL_CPM"].includes(effectiveGoogleBiddingMode) &&
           !isPositiveAmount(googleDefaultCpcBid)
         ) {
-          setError(
-            "Enter a positive Ad Group-level bid for the selected manual Display bidding method.",
-          );
-          return false;
+          return failField("googleDefaultCpcBid", "Enter a positive Ad Group-level bid for the selected manual Display bidding method.");
         }
         if (googleCampaignType === "HOTEL" && !googleHotelAdGroupName.trim()) {
-          setError("Enter a Hotel Ad Group name.");
-          return false;
+          return failField("googleHotelAdGroupName", "Enter a Hotel Ad Group name.");
         }
       }
     }
 
     if (selectedPlatforms.includes("metaAds")) {
       if (!metaAdSetName.trim()) {
-        setError("Enter a Meta Ad Set name.");
-        return false;
+        return failField("metaAdSetName", "Enter a Meta Ad Set name.");
       }
 
       const metaPixel = metaPixelId.trim();
@@ -9902,10 +9764,7 @@ function CampaignBuilder({
       );
 
       if (metaCustomConversionId && !hasValidMetaCustomConversion) {
-        setError(
-          "The selected Meta Custom Conversion is unavailable or does not belong to the selected Pixel. Select another conversion.",
-        );
-        return false;
+        return failField("metaCustomConversionId", "The selected Meta Custom Conversion is unavailable or does not belong to the selected Pixel. Select another conversion.");
       }
 
       const requiresWebsiteConversionPixel = [
@@ -9919,14 +9778,11 @@ function CampaignBuilder({
         !hasValidMetaCustomConversion &&
         (!isRealMetaId(metaPixel) || !metaConversionEventValue)
       ) {
-        setError(
-          "Website conversion optimization requires either a valid Pixel with a standard conversion event or an available Custom Conversion.",
-        );
-        return false;
+        return failField(["metaPixelId", "metaConversionEvent", "metaCustomConversionId"], "Website conversion optimization requires either a valid Pixel with a standard conversion event or an available Custom Conversion.");
       }
     }
 
-    setError("");
+    clearFieldErrors(["pmaxAssetGroupName","googleAdGroupName","googleKeywordLines","googleNegativeKeywordLines","googleDefaultCpcBid","googleHotelAdGroupName","metaAdSetName","metaPixelId","metaConversionEvent","metaCustomConversionId"]); setError("");
     return true;
   };
 
@@ -9986,28 +9842,21 @@ function CampaignBuilder({
           .map((item) => item.trim())
           .filter(Boolean);
         if (!isValidHttpUrl(googleSearchFinalUrl.trim() || websiteUrl.trim())) {
-          setError("Enter a valid final URL for the Google Search ad.");
-          return false;
+          return failField("googleSearchFinalUrl", "Enter a valid final URL for the Google Search ad.");
         }
         if (
           headlines.length < 3 ||
           headlines.length > 15 ||
           headlines.some((item) => item.length > 30)
         ) {
-          setError(
-            "Add 3–15 Google Search headlines, with no headline longer than 30 characters.",
-          );
-          return false;
+          return failField("googleSearchHeadlines", "Add 3–15 Google Search headlines, with no headline longer than 30 characters.");
         }
         if (
           descriptions.length < 2 ||
           descriptions.length > 4 ||
           descriptions.some((item) => item.length > 90)
         ) {
-          setError(
-            "Add 2–4 Google Search descriptions, with no description longer than 90 characters.",
-          );
-          return false;
+          return failField("googleSearchDescriptions", "Add 2–4 Google Search descriptions, with no description longer than 90 characters.");
         }
       } else if (googleCampaignType === "PERFORMANCE_MAX") {
         const headlines = pmaxHeadlines
@@ -10019,10 +9868,7 @@ function CampaignBuilder({
           .map((item) => item.trim())
           .filter(Boolean);
         if (!isValidHttpUrl(pmaxFinalUrl.trim() || websiteUrl.trim())) {
-          setError(
-            "Enter a valid final URL for the Performance Max Asset Group.",
-          );
-          return false;
+          return failField("pmaxFinalUrl", "Enter a valid final URL for the Performance Max Asset Group.");
         }
         const longHeadlines = pmaxLongHeadline
           .split("\n")
@@ -10033,42 +9879,27 @@ function CampaignBuilder({
           headlines.length > 15 ||
           headlines.some((item) => item.length > 30)
         ) {
-          setError(
-            "Performance Max needs 3–15 headlines, each no longer than 30 characters.",
-          );
-          return false;
+          return failField("pmaxHeadlines", "Performance Max needs 3–15 headlines, each no longer than 30 characters.");
         }
         if (
           longHeadlines.length < 1 ||
           longHeadlines.length > 5 ||
           longHeadlines.some((item) => item.length > 90)
         ) {
-          setError(
-            "Add 1–5 Performance Max long headlines, each no longer than 90 characters.",
-          );
-          return false;
+          return failField("pmaxLongHeadlines", "Add 1–5 Performance Max long headlines, each no longer than 90 characters.");
         }
         if (
           descriptions.length < 2 ||
           descriptions.length > 5 ||
           descriptions.some((item) => item.length > 90)
         ) {
-          setError(
-            "Performance Max needs 2–5 descriptions, each no longer than 90 characters.",
-          );
-          return false;
+          return failField("pmaxDescriptions", "Performance Max needs 2–5 descriptions, each no longer than 90 characters.");
         }
         if (!descriptions.some((item) => item.length <= 60)) {
-          setError(
-            "At least one Performance Max description must be 60 characters or fewer.",
-          );
-          return false;
+          return failField("pmaxDescriptions", "At least one Performance Max description must be 60 characters or fewer.");
         }
         if (!pmaxBusinessName.trim() || pmaxBusinessName.trim().length > 25) {
-          setError(
-            "Enter a Performance Max business name (maximum 25 characters).",
-          );
-          return false;
+          return failField("pmaxBusinessName", "Enter a Performance Max business name (maximum 25 characters).");
         }
         const pmaxLogoAssets = getAttachedGooglePmaxAssets(
           GOOGLE_PMAX_REQUIREMENTS.LOGO,
@@ -10081,22 +9912,13 @@ function CampaignBuilder({
         );
 
         if (!pmaxLogoAssets.length) {
-          setError(
-            "Attach at least one approved logo from the Asset Library for Performance Max.",
-          );
-          return false;
+          return failField("pmaxLogoAssets", "Attach at least one approved logo from the Asset Library for Performance Max.");
         }
         if (!pmaxLandscapeAssets.length) {
-          setError(
-            "Attach at least one Landscape image from the Asset Library for Performance Max.",
-          );
-          return false;
+          return failField("pmaxLandscapeAssets", "Attach at least one Landscape image from the Asset Library for Performance Max.");
         }
         if (!pmaxSquareAssets.length) {
-          setError(
-            "Attach at least one Square image from the Asset Library for Performance Max.",
-          );
-          return false;
+          return failField("pmaxSquareAssets", "Attach at least one Square image from the Asset Library for Performance Max.");
         }
         const pmaxPortraitAssets = getAttachedGooglePmaxAssets(
           GOOGLE_PMAX_REQUIREMENTS.PORTRAIT,
@@ -10114,30 +9936,21 @@ function CampaignBuilder({
           pmaxPortraitAssets.length > 20 ||
           invalidPmaxLogoCounts
         ) {
-          setError(
-            pmaxBrandGuidelinesEnabled
+          return failField("pmaxAssetSlots", pmaxBrandGuidelinesEnabled
               ? "With brand guidelines enabled, provide at least one square logo and no more than five total campaign logo assets (including up to four additional LOGO or Landscape Logo assets)."
-              : "Performance Max allows up to 5 square logos, 20 landscape images, 20 square images, 20 portrait images and 20 landscape logos per Asset Group.",
-          );
-          return false;
+              : "Performance Max allows up to 5 square logos, 20 landscape images, 20 square images, 20 portrait images and 20 landscape logos per Asset Group.");
         }
         const pmaxVideoIds = pmaxYoutubeVideoIds
           .split(/[\n,]+/)
           .map((item) => item.trim())
           .filter(Boolean);
         if (pmaxVideoIds.length > 15) {
-          setError(
-            "Performance Max supports up to 15 YouTube video assets per Asset Group.",
-          );
-          return false;
+          return failField("pmaxYoutubeVideoIds", "Performance Max supports up to 15 YouTube video assets per Asset Group.");
         }
         if (
           pmaxVideoIds.some((videoId) => !/^[A-Za-z0-9_-]{11}$/.test(videoId))
         ) {
-          setError(
-            "Each YouTube video ID must be an 11-character YouTube ID. Leave the field empty when no video is being added.",
-          );
-          return false;
+          return failField("pmaxYoutubeVideoIds", "Each YouTube video ID must be an 11-character YouTube ID. Leave the field empty when no video is being added.");
         }
       } else if (googleCampaignType === "DISPLAY") {
         const headlines = googleDisplayHeadlines
@@ -10151,42 +9964,33 @@ function CampaignBuilder({
         if (
           !isValidHttpUrl(googleDisplayFinalUrl.trim() || websiteUrl.trim())
         ) {
-          setError("Enter a valid final URL for the responsive Display ad.");
-          return false;
+          return failField("googleDisplayFinalUrl", "Enter a valid final URL for the responsive Display ad.");
         }
         if (
           headlines.length < 1 ||
           headlines.length > 5 ||
           headlines.some((item) => item.length > 30)
         ) {
-          setError(
-            "Responsive Display requires 1–5 headlines, each no longer than 30 characters.",
-          );
-          return false;
+          return failField("googleDisplayHeadlines", "Responsive Display requires 1–5 headlines, each no longer than 30 characters.");
         }
         if (
           !googleDisplayLongHeadline.trim() ||
           googleDisplayLongHeadline.trim().length > 90
         ) {
-          setError("Enter one Display long headline (maximum 90 characters).");
-          return false;
+          return failField("googleDisplayLongHeadline", "Enter one Display long headline (maximum 90 characters).");
         }
         if (
           descriptions.length < 1 ||
           descriptions.length > 5 ||
           descriptions.some((item) => item.length > 90)
         ) {
-          setError(
-            "Responsive Display requires 1–5 descriptions, each no longer than 90 characters.",
-          );
-          return false;
+          return failField("googleDisplayDescriptions", "Responsive Display requires 1–5 descriptions, each no longer than 90 characters.");
         }
         if (
           !googleDisplayBusinessName.trim() ||
           googleDisplayBusinessName.trim().length > 25
         ) {
-          setError("Enter a Display business name (maximum 25 characters).");
-          return false;
+          return failField("googleDisplayBusinessName", "Enter a Display business name (maximum 25 characters).");
         }
         const hasLandscapeLibraryAsset = Boolean(
           getAttachedGoogleDisplayAsset("google-display-landscape-images"),
@@ -10205,33 +10009,25 @@ function CampaignBuilder({
             isValidHttpUrl(googleDisplaySquareImageUrl));
 
         if (!hasLandscapeImage || !hasSquareImage) {
-          setError(
-            executionMode === "LIVE"
+          return failField("googleDisplayImages", executionMode === "LIVE"
               ? "Attach both a Landscape and a Square image from the Asset Library, or upload both images to Google Ads first."
-              : "Responsive Display requires an attached Landscape image and an attached Square image, or valid image URLs for validation.",
-          );
-          return false;
+              : "Responsive Display requires an attached Landscape image and an attached Square image, or valid image URLs for validation.");
         }
       } else if (googleCampaignType === "DEMAND_GEN") {
         if (
           !isValidHttpUrl(googleDisplayFinalUrl.trim() || websiteUrl.trim())
         ) {
-          setError("Enter a valid final URL for the Demand Gen ad.");
-          return false;
+          return failField("googleDemandGenFinalUrl", "Enter a valid final URL for the Demand Gen ad.");
         }
         if (!googleDisplayBusinessName.trim()) {
-          setError("Enter the Demand Gen business name.");
-          return false;
+          return failField("googleDisplayBusinessName", "Enter the Demand Gen business name.");
         }
         const demandGenLogoCount = googleDemandGenLogoResources.length;
         if (
           demandGenLogoCount > 5 ||
           (executionMode === "LIVE" && demandGenLogoCount < 1)
         ) {
-          setError(
-            "Live Demand Gen creation requires 1–5 square logo Asset resources selected from the connected Google Ads account in AI Campaign Setup. Validate-only preflight may omit the logo.",
-          );
-          return false;
+          return failField("googleDemandGenLogoResources", "Live Demand Gen creation requires 1–5 square logo Asset resources selected from the connected Google Ads account in AI Campaign Setup. Validate-only preflight may omit the logo.");
         }
 
         const getAttachedDemandGenImageCount = (requirementId: string) =>
@@ -10272,14 +10068,10 @@ function CampaignBuilder({
             landscapeImageCount > 20 || squareImageCount > 20 ||
             attachedDemandGenPortraitCount > 20 || attachedDemandGenTallPortraitCount > 20
           ) {
-            setError(
-              "Demand Gen Multi-asset requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), at least one landscape or square marketing image, and no more than 20 assets in any individual image slot.",
-            );
-            return false;
+            return failField("googleDemandGenAssets", "Demand Gen Multi-asset requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), at least one landscape or square marketing image, and no more than 20 assets in any individual image slot.");
           }
         } else if (googleDemandGenFormat === "PRODUCT_FEED") {
-          setError("Demand Gen Product Feed is not enabled in the current campaign creation API. Choose Multi-asset, Responsive video, or Carousel.");
-          return false;
+          return failField("googleDemandGenFormat", "Demand Gen Product Feed is not enabled in the current campaign creation API. Choose Multi-asset, Responsive video, or Carousel.");
         } else if (googleDemandGenFormat === "VIDEO_RESPONSIVE") {
           const headlines = googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean);
           const descriptions = googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean);
@@ -10294,10 +10086,7 @@ function CampaignBuilder({
             !headlines.length || headlines.length > 5 || headlines.some((item) => item.length > 30) ||
             !descriptions.length || descriptions.length > 5 || descriptions.some((item) => item.length > 90)
           ) {
-            setError(
-              "Demand Gen Responsive video requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), and for live creation 1–10 YouTube video assets plus a selected Google Ads logo asset.",
-            );
-            return false;
+            return failField("googleDemandGenVideoAssets", "Demand Gen Responsive video requires 1–5 headlines (30 characters max), 1–5 descriptions (90 characters max), and for live creation 1–10 YouTube video assets plus a selected Google Ads logo asset.");
           }
         } else {
           const carouselCardCount =
@@ -10311,10 +10100,7 @@ function CampaignBuilder({
             carouselCardCount === 1 ||
             (executionMode === "LIVE" && carouselCardCount < 2)
           ) {
-            setError(
-              "Demand Gen Carousel requires a headline and description (40 characters max each) and a selected Google Ads logo for live creation. Live creation requires 2–10 native carousel-card assets; validate-only preflight may omit all cards.",
-            );
-            return false;
+            return failField("googleDemandGenCarousel", "Demand Gen Carousel requires a headline and description (40 characters max each) and a selected Google Ads logo for live creation. Live creation requires 2–10 native carousel-card assets; validate-only preflight may omit all cards.");
           }
         }
       } else if (googleCampaignType === "APP") {
@@ -10327,10 +10113,7 @@ function CampaignBuilder({
           .map((item) => item.trim())
           .filter(Boolean);
         if (headlines.length < 2 || !descriptions.length) {
-          setError(
-            "App campaigns need at least two text headlines and one description for the selected App Ad draft.",
-          );
-          return false;
+          return failField(["googleAppHeadlines", "googleAppDescriptions"], "App campaigns need at least two text headlines and one description for the selected App Ad draft.");
         }
       }
     }
@@ -10340,17 +10123,13 @@ function CampaignBuilder({
         (page) => page.id === metaPageId.trim(),
       );
       if (!metaPageId.trim() || !selectedPageForCreative) {
-        setError("Select a Facebook Page available to your connected Meta account.");
-        return false;
+        return failField("metaPageId", "Select a Facebook Page available to your connected Meta account.");
       }
       if (
         selectedPageForCreative.tasks?.length &&
         !selectedPageForCreative.tasks.includes("ADVERTISE")
       ) {
-        setError(
-          "The selected Facebook Page does not include the ADVERTISE task. Choose a Page with advertising access.",
-        );
-        return false;
+        return failField("metaPageId", "The selected Facebook Page does not include the ADVERTISE task. Choose a Page with advertising access.");
       }
       const instagramActorId = metaInstagramActorId.trim();
       if (
@@ -10358,79 +10137,60 @@ function CampaignBuilder({
         (!isRealMetaId(instagramActorId) ||
           instagramActorId !== selectedPageForCreative.instagram_business_account?.id)
       ) {
-        setError(
-          "Choose the Instagram professional account linked to the selected Facebook Page.",
-        );
-        return false;
+        return failField("metaInstagramActorId", "Choose the Instagram professional account linked to the selected Facebook Page.");
       }
       if (metaDestinationType === "APP" && objective !== "APP_PROMOTION") {
-        setError(
-          "Choose the App Promotion objective when using a Meta App destination.",
-        );
-        return false;
+        return failField("objective", "Choose the App Promotion objective when using a Meta App destination.");
       }
       if (metaDestinationType === "APP" && selectedPlatforms.some((platform) => platform !== "metaAds")) {
-        setError("The initial App Install execution slice is Meta-only. Deselect other providers; Google App campaigns will be handled as a separate provider workflow.");
-        return false;
+        return failField("platforms", "The initial App Install execution slice is Meta-only. Deselect other providers; Google App campaigns will be handled as a separate provider workflow.");
       }
       if (metaDestinationType === "INSTANT_FORM" && objective !== "LEADS") {
-        setError("Instant Form destination requires the Leads objective.");
-        return false;
+        return failField("objective", "Instant Form destination requires the Leads objective.");
       }
       if (
         metaDestinationType === "INSTANT_FORM" &&
         effectiveMetaOptimizationGoal !== "LEAD_GENERATION"
       ) {
-        setError("Instant Form ads require the Lead Generation performance goal.");
-        return false;
+        return failField("metaOptimizationGoal", "Instant Form ads require the Lead Generation performance goal.");
       }
       if (
         metaDestinationType === "INSTANT_FORM" &&
         !["APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE"].includes(metaCallToAction)
       ) {
-        setError("Choose a call-to-action supported by Meta Instant Forms.");
-        return false;
+        return failField("metaCallToAction", "Choose a call-to-action supported by Meta Instant Forms.");
       }
       // Pixel / conversion selection is validated in Step 3 with the Ad Set fields.
       if (metaCatalogCreativeEnabled) {
         if (selectedPlatforms.length !== 1 || selectedPlatforms[0] !== "metaAds") {
-          setError("Meta Catalog Dynamic Product Ads currently require a Meta-only campaign. Deselect Google Ads before continuing.");
-          return false;
+          return failField("platforms", "Meta Catalog Dynamic Product Ads currently require a Meta-only campaign. Deselect Google Ads before continuing.");
         }
         const selectedCatalog = metaCatalogOptions.find((catalog) => catalog.id === metaCatalogId);
         const selectedProductSet = metaProductSetOptions.find((productSet) => productSet.id === metaProductSetId);
         if (objective !== "SALES" || metaDestinationType !== "WEBSITE") {
-          setError("Meta Catalog Dynamic Product Ads require the Sales objective and Website destination.");
-          return false;
+          return failField(["objective", "metaDestinationType"], "Meta Catalog Dynamic Product Ads require the Sales objective and Website destination.");
         }
         if (!selectedCatalog || selectedCatalog.isCatalogSegment === true || selectedCatalog.isLocalCatalog === true || !/^\d+$/.test(selectedCatalog.id)) {
-          setError("Select an accessible Meta Product Catalog that is not a catalog segment.");
-          return false;
+          return failField("metaCatalogId", "Select an accessible Meta Product Catalog that is not a catalog segment.");
         }
         if (typeof selectedCatalog.productCount === "number" && selectedCatalog.productCount <= 0) {
-          setError("The selected Meta Product Catalog does not contain products.");
-          return false;
+          return failField("metaCatalogId", "The selected Meta Product Catalog does not contain products.");
         }
         if (!selectedProductSet || !/^\d+$/.test(selectedProductSet.id)) {
-          setError("Select a Product Set belonging to the selected Meta Product Catalog.");
-          return false;
+          return failField("metaProductSetId", "Select a Product Set belonging to the selected Meta Product Catalog.");
         }
         if (typeof selectedProductSet.productCount === "number" && selectedProductSet.productCount <= 0) {
-          setError("The selected Meta Product Set is empty. Choose a Product Set containing products.");
-          return false;
+          return failField("metaProductSetId", "The selected Meta Product Set is empty. Choose a Product Set containing products.");
         }
         if (effectiveMetaOptimizationGoal !== "LINK_CLICKS" || effectiveMetaBillingEvent !== "LINK_CLICKS") {
-          setError("Meta Catalog Dynamic Product Ads require Link Clicks optimization and Link Clicks billing.");
-          return false;
+          return failField(["metaOptimizationGoal", "metaBillingEvent"], "Meta Catalog Dynamic Product Ads require Link Clicks optimization and Link Clicks billing.");
         }
         if (metaPlacementMode !== "AUTOMATIC") {
-          setError("The initial Meta Catalog Dynamic Product Ad workflow requires Automatic placements.");
-          return false;
+          return failField("metaPlacementMode", "The initial Meta Catalog Dynamic Product Ad workflow requires Automatic placements.");
         }
       }
       if (!metaUseExistingPagePost && (!metaPrimaryText.trim() || !metaAdHeadline.trim())) {
-        setError("Enter the Meta ad primary text and headline.");
-        return false;
+        return failField(["metaPrimaryText", "metaAdHeadline"], "Enter the Meta ad primary text and headline.");
       }
       if (metaUseExistingPagePost) {
         const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
@@ -10441,8 +10201,7 @@ function CampaignBuilder({
           !selectedPost ||
           !selectedPost.id.startsWith(metaPageId + "_")
         ) {
-          setError("Select a published post from the chosen Facebook Page. Existing Page posts currently support Website Single Image creatives.");
-          return false;
+          return failField("metaExistingPostId", "Select a published post from the chosen Facebook Page. Existing Page posts currently support Website Single Image creatives.");
         }
       }
       if (
@@ -10454,8 +10213,7 @@ function CampaignBuilder({
           !prefill.metaSupportedCreativeFormats.includes(metaCreativeFormat)
         )
       ) {
-        setError("The selected Meta template requires its declared objective, optimization goal, destination and supported creative format. Choose a different template to change this provider setup.");
-        return false;
+        return failField("metaTemplateConfiguration", "The selected Meta template requires its declared objective, optimization goal, destination and supported creative format. Choose a different template to change this provider setup.");
       }
       if (
         !metaCatalogCreativeEnabled &&
@@ -10464,24 +10222,18 @@ function CampaignBuilder({
         !selectedMetaPrivateImageAsset &&
         !isValidHttpUrl(metaCreativeImageUrl)
       ) {
-        setError("Choose an image from the Asset Library or enter a valid HTTPS image URL for the Meta single-image creative.");
-        return false;
+        return failField("metaCreativeImage", "Choose an image from the Asset Library or enter a valid HTTPS image URL for the Meta single-image creative.");
       }
       if (!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_VIDEO" && !selectedMetaPrivateVideoAsset) {
-        setError(
-          "Choose one private video from the AdSyntra Asset Library for the Meta Single Video creative.",
-        );
-        return false;
+        return failField("metaCreativeVideo", "Choose one private video from the AdSyntra Asset Library for the Meta Single Video creative.");
       }
       if (!metaCatalogCreativeEnabled && metaCreativeFormat === "CAROUSEL") {
         if (metaDestinationType !== "WEBSITE") {
-          setError("Meta Carousel currently requires a Website destination.");
-          return false;
+          return failField("metaDestinationType", "Meta Carousel currently requires a Website destination.");
         }
         const selectedCardIds = metaCarouselCardAssets.map((card) => card.assetId);
         if (selectedCardIds.length < 2 || selectedCardIds.length > 5 || new Set(selectedCardIds).size !== selectedCardIds.length) {
-          setError("Meta Carousel requires 2–5 different ordered image cards from the Asset Library.");
-          return false;
+          return failField("metaCarouselCards", "Meta Carousel requires 2–5 different ordered image cards from the Asset Library.");
         }
         const invalidCard = metaCarouselCardAssets.find((card) => {
           const asset = assetLibrary.find((item) => item.id === card.assetId);
@@ -10491,8 +10243,7 @@ function CampaignBuilder({
             Boolean(asset.platformTargets?.length && !asset.platformTargets.includes("metaAds"));
         });
         if (invalidCard) {
-          setError("Every Meta Carousel card needs a headline and a private Meta-compatible JPEG or PNG Asset Library image.");
-          return false;
+          return failField("metaCarouselCards", "Every Meta Carousel card needs a headline and a private Meta-compatible JPEG or PNG Asset Library image.");
         }
       }
       if (
@@ -10500,8 +10251,7 @@ function CampaignBuilder({
         !metaUseExistingPagePost &&
         !isValidHttpUrl(metaDestinationUrl.trim() || websiteUrl.trim())
       ) {
-        setError("Enter a valid Meta website destination URL.");
-        return false;
+        return failField("metaDestinationUrl", "Enter a valid Meta website destination URL.");
       }
       const selectedMetaInstantForm =
         metaInstantFormOptions.find(
@@ -10519,10 +10269,7 @@ function CampaignBuilder({
         metaDestinationType === "INSTANT_FORM" &&
         !hasValidMetaInstantForm
       ) {
-        setError(
-          "Select an available Instant Form belonging to the selected Facebook Page.",
-        );
-        return false;
+        return failField("metaInstantFormId", "Select an available Instant Form belonging to the selected Facebook Page.");
       }
       const selectedMetaMessagingDestination =
         metaMessagingDestinationOptions.find(
@@ -10537,10 +10284,7 @@ function CampaignBuilder({
         metaDestinationType === "MESSAGING" &&
         !selectedMetaMessagingDestination
       ) {
-        setError(
-          "Select an available messaging identity belonging to the selected Facebook Page.",
-        );
-        return false;
+        return failField("metaMessagingDestinationId", "Select an available messaging identity belonging to the selected Facebook Page.");
       }
 
       const selectedMetaApplication =
@@ -10550,65 +10294,45 @@ function CampaignBuilder({
 
       if (metaDestinationType === "APP") {
         if (!selectedMetaApplication || !/^\d+$/.test(selectedMetaApplication.id)) {
-          setError(
-            "Select an application returned by the advertisable applications lookup for the currently selected Meta Ad Account.",
-          );
-          return false;
+          return failField("metaAppId", "Select an application returned by the advertisable applications lookup for the currently selected Meta Ad Account.");
         }
 
         if (!metaAppStoreIdentity.valid) {
-          setError(metaAppStoreIdentity.message);
-          return false;
+          return failField("metaAppStoreIdentity", metaAppStoreIdentity.message);
         }
 
         if (effectiveMetaOptimizationGoal !== "APP_INSTALLS") {
-          setError(
-            "The initial Meta App workflow supports App Install campaigns. Select APP_INSTALLS as the Ad Set optimization goal.",
-          );
-          return false;
+          return failField("metaOptimizationGoal", "The initial Meta App workflow supports App Install campaigns. Select APP_INSTALLS as the Ad Set optimization goal.");
         }
 
         if (effectiveMetaBillingEvent !== "IMPRESSIONS") {
-          setError(
-            "The initial Meta App Install workflow uses Impressions billing. Select IMPRESSIONS before continuing.",
-          );
-          return false;
+          return failField("metaBillingEvent", "The initial Meta App Install workflow uses Impressions billing. Select IMPRESSIONS before continuing.");
         }
 
         if (metaPlacementMode !== "AUTOMATIC") {
-          setError(
-            "The initial Meta App Install workflow uses Automatic placements. Select Automatic placements before continuing.",
-          );
-          return false;
+          return failField("metaPlacementMode", "The initial Meta App Install workflow uses Automatic placements. Select Automatic placements before continuing.");
         }
       }
       if (metaDestinationType === "MESSAGING") {
         if (objective !== "ENGAGEMENT") {
-          setError("Meta messaging ads in this workflow require the Engagement objective.");
-          return false;
+          return failField("objective", "Meta messaging ads in this workflow require the Engagement objective.");
         }
         if (effectiveMetaOptimizationGoal !== "CONVERSATIONS") {
-          setError("Meta messaging ads require the Conversations performance goal.");
-          return false;
+          return failField("metaOptimizationGoal", "Meta messaging ads require the Conversations performance goal.");
         }
         if (effectiveMetaBillingEvent !== "IMPRESSIONS") {
-          setError("Meta messaging ads in this workflow require Impressions billing.");
-          return false;
+          return failField("metaBillingEvent", "Meta messaging ads in this workflow require Impressions billing.");
         }
         if (metaPlacementMode !== "AUTOMATIC") {
-          setError("Use Automatic placements for this first Meta messaging workflow. Destination-specific manual placement rules will be added separately.");
-          return false;
+          return failField("metaPlacementMode", "Use Automatic placements for this first Meta messaging workflow. Destination-specific manual placement rules will be added separately.");
         }
       }
       if (websiteUrl.trim() && !isValidHttpUrl(websiteUrl)) {
-        setError(
-          "Enter a valid website URL before using it as the Meta ad destination.",
-        );
-        return false;
+        return failField("websiteUrl", "Enter a valid website URL before using it as the Meta ad destination.");
       }
     }
 
-    setError("");
+    clearFieldErrors(["googleSearchFinalUrl","googleSearchHeadlines","googleSearchDescriptions","pmaxFinalUrl","pmaxHeadlines","pmaxLongHeadlines","pmaxDescriptions","pmaxBusinessName","pmaxLogoAssets","pmaxLandscapeAssets","pmaxSquareAssets","pmaxAssetSlots","pmaxYoutubeVideoIds","googleDisplayFinalUrl","googleDisplayHeadlines","googleDisplayLongHeadline","googleDisplayDescriptions","googleDisplayBusinessName","googleDisplayImages","googleDemandGenFinalUrl","googleDemandGenLogoResources","googleDemandGenAssets","googleDemandGenFormat","googleDemandGenVideoAssets","googleDemandGenCarousel","googleAppHeadlines","googleAppDescriptions","metaPageId","metaInstagramActorId","metaDestinationType","metaCallToAction","metaCatalogEnabled","metaCatalogId","metaProductSetId","metaPrimaryText","metaAdHeadline","metaExistingPostId","metaTemplateConfiguration","metaCreativeImage","metaCreativeVideo","metaCarouselCards","metaDestinationUrl","metaInstantFormId","metaMessagingDestinationId","metaAppId","metaAppStoreIdentity"]); setError("");
     return true;
   };
 

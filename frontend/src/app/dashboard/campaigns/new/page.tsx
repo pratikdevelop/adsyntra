@@ -4206,6 +4206,8 @@ function CampaignBuilder({
   } | null>(null);
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
   const autoMatchedAiBlueprintResourcesRef = useRef(new Set<string>());
+  const verifiedGoogleAiAudienceResourcesRef = useRef(new Map<string, Map<string, GoogleAdsLookupOption>>());
+  const verifiedMetaAiAudienceResourcesRef = useRef(new Map<string, Map<string, MetaCampaignLookupOption>>());
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
   const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
@@ -7897,6 +7899,12 @@ function CampaignBuilder({
       return;
     }
     options = await loadGoogleAccountLookup(lookupEndpoint);
+    const verifiedGoogleResources = new Map<string, GoogleAdsLookupOption>();
+    for (const option of options) {
+      const resourceName = getGoogleLookupResourceName(option);
+      if (resourceName) verifiedGoogleResources.set(resourceName, option);
+    }
+    verifiedGoogleAiAudienceResourcesRef.current.set(accountId, verifiedGoogleResources);
     if (!options.length) {
       setGoogleAiAudienceMatches([]);
       setGoogleSelectedAiAudienceMatches([]);
@@ -8033,6 +8041,12 @@ function CampaignBuilder({
         if (/^\d+$/.test(id) && option.targetable !== false) matches.set(id, option);
       }
       const resolved = [...matches.values()];
+      const verifiedMetaResources = new Map<string, MetaCampaignLookupOption>();
+      for (const option of resolved) {
+        const id = getMetaLookupId(option);
+        if (/^\d+$/.test(id) && option.targetable !== false) verifiedMetaResources.set(id, option);
+      }
+      verifiedMetaAiAudienceResourcesRef.current.set(accountId, verifiedMetaResources);
       const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
       const exactUniqueMatches = metaAiAudienceSuggestionValues.flatMap((suggestion, index) => {
         const exact = (results[index] ?? []).filter((option) =>
@@ -14606,6 +14620,10 @@ function CampaignBuilder({
         if (value.resourceKind !== expectedKind) return false;
         const options = expectedKind === "GOOGLE_USER_LIST" ? googleUserListOptions : googleAudienceOptions;
         const verified = new Set(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean));
+        const selectedGoogleAccountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+        for (const resourceName of verifiedGoogleAiAudienceResourcesRef.current.get(selectedGoogleAccountId)?.keys() ?? []) {
+          verified.add(resourceName);
+        }
         if (
           isAccountAudiencePatchValue(undoBaselineValue)
           && undoBaselineValue.provider === "googleAds"
@@ -14620,6 +14638,10 @@ function CampaignBuilder({
       if (value.resourceKind !== "META_INTEREST") return false;
       const currentIds = new Set(metaAudienceInterestIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean));
       const verifiedIds = new Set([...metaAiAudienceMatches, ...metaTargetingOptions].map(getMetaLookupId));
+      const selectedMetaAccountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+      for (const id of verifiedMetaAiAudienceResourcesRef.current.get(selectedMetaAccountId)?.keys() ?? []) {
+        verifiedIds.add(id);
+      }
       if (
         isAccountAudiencePatchValue(undoBaselineValue)
         && undoBaselineValue.provider === "metaAds"
@@ -14627,8 +14649,13 @@ function CampaignBuilder({
       ) undoBaselineValue.values.forEach((id) => verifiedIds.add(id));
       if (!value.values.every((id) => currentIds.has(id) || verifiedIds.has(id))) return false;
       setMetaAudienceInterestIds(value.values.join("\n"));
+      const verifiedMetaOptions = [
+        ...metaAiAudienceMatches,
+        ...metaTargetingOptions,
+        ...(verifiedMetaAiAudienceResourcesRef.current.get(selectedMetaAccountId)?.values() ?? []),
+      ];
       const selectedOptions = value.values.flatMap((id) => {
-        const option = [...metaAiAudienceMatches, ...metaTargetingOptions].find((candidate) => getMetaLookupId(candidate) === id);
+        const option = verifiedMetaOptions.find((candidate) => getMetaLookupId(candidate) === id);
         return option ? [option] : [];
       });
       setMetaSelectedInterestOptions(selectedOptions);

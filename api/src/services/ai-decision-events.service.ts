@@ -107,12 +107,14 @@ const defaultRepository: AiDecisionEventRepository = {
   },
   findByIdempotencyKey: (ownerUserIdHash, idempotencyKey) =>
     AiDecisionEventModel.findOne({ ownerUserIdHash, idempotencyKey }).lean().exec(),
-  list: (ownerUserIdHash, draftId, draftType, limit) =>
-    AiDecisionEventModel.find({ ownerUserIdHash, draftId, draftType })
-      .sort({ createdAt: 1, eventId: 1 })
+  list: async (ownerUserIdHash, draftId, draftType, limit) => {
+    const latest = await AiDecisionEventModel.find({ ownerUserIdHash, draftId, draftType })
+      .sort({ createdAt: -1, eventId: -1 })
       .limit(limit)
       .lean()
-      .exec(),
+      .exec();
+    return latest.reverse();
+  },
 };
 
 function boundedText(value: unknown, maxLength: number, field: string): string | null {

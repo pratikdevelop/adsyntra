@@ -1398,7 +1398,7 @@ router.post("/:provider/:campaignId/apply-budget", async (req: Request, res: Res
       );
     }
 
-    const normalizeAccountId = (value: string | null | undefined) => (value ?? "").replace(/\\D/g, "");
+    const normalizeAccountId = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
     if (
       normalizeAccountId(guidance.accountId) !== normalizeAccountId(account.externalAccountId)
       || guidance.campaignId !== campaignId

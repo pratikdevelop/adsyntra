@@ -29,7 +29,7 @@ import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
-import { buildInsightsSummary, pickTopActions, type SummaryMetricKey, type SummaryVerdict } from "./campaign-insights-summary";
+import { buildDemoReviewRecommendations, buildInsightsSummary, pickTopActions, type SummaryMetricKey, type SummaryVerdict } from "./campaign-insights-summary";
 import { loadAiDecisionEvents, recordAiDecisionEvent } from "@/lib/ai-decision-events";
 
 type ProviderKey = "googleAds" | "metaAds";
@@ -126,6 +126,7 @@ interface Recommendation {
   proposedAction: { type: string; description: string };
   limitations: string[];
   advisoryOnly: true;
+  demoOnly?: true;
 }
 interface EntityPerformanceRow {
   id: string;
@@ -569,9 +570,14 @@ function createCampaignInsightsDemoReport(
     keyword: [],
   };
 
-  // The demo report starts without prewritten conclusions; analysis builds findings from the sample metrics.
+  // Keep illustrative review suggestions available before the optional AI narrative is generated.
   const findings: Finding[] = [];
-  const recommendations: Recommendation[] = [];
+  const recommendations: Recommendation[] = buildDemoReviewRecommendations({
+    provider,
+    scenario,
+    currentMetrics,
+    previousMetrics,
+  });
 
   return {
     current: {
@@ -989,7 +995,12 @@ export default function CampaignInsightsPanel({
         setReport(demoReport ? {
           ...demoReport,
           findings: analyzed.findings,
-          recommendations: analyzed.recommendations,
+          recommendations: [
+            ...demoReport.recommendations,
+            ...analyzed.recommendations.filter((recommendation) =>
+              !demoReport.recommendations.some((sample) => sample.id === recommendation.id),
+            ),
+          ],
           coverage: analyzed.coverage,
           hierarchy: analyzed.hierarchy,
           segments: analyzed.segments,
@@ -1624,11 +1635,31 @@ export default function CampaignInsightsPanel({
               <Alert severity="success" icon={<AutoAwesomeRoundedIcon />} sx={{ mt: 1 }}>
                 <Typography variant="subtitle2" fontWeight={800}>Demo metrics loaded · AI analysis not generated yet</Typography>
                 <Typography variant="body2">
-                  The sample KPIs, trends, hierarchy and segment breakdowns are ready below. Select “Generate full analysis” above to create the findings, AI explanation and recommendations.
+                  The sample KPIs, trends, hierarchy, segment breakdowns and demo-only recommendations are ready below. Select “Generate full analysis” to add AI findings, explanations and any further recommendations.
                 </Typography>
               </Alert>
             )}
           </>
+        )}
+        {!narrative && topActions.length > 0 && (
+          <Box sx={{ mt: 1.5, border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+              <Typography variant="subtitle2" fontWeight={800}>Sample next steps</Typography>
+              <Chip size="small" color="info" variant="outlined" label={recommendationCount + " demo-only recommendations"} />
+            </Stack>
+            <Stack spacing={0.75} sx={{ mt: 1 }}>
+              {topActions.map((action) => (
+                <Stack key={action.title} direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <Chip size="small" color="info" variant="outlined" label="Demo sample" />
+                  <Chip size="small" label={action.priority} />
+                  <Typography variant="body2">{action.title}</Typography>
+                </Stack>
+              ))}
+            </Stack>
+            <Button size="small" onClick={() => setActiveReportTab("recommendations")} sx={{ textTransform: "none", mt: 0.75 }}>
+              View sample recommendations
+            </Button>
+          </Box>
         )}
         {!validDates && <Alert severity="warning" sx={{ mt: 2 }}>Choose a valid custom date range.</Alert>}
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
@@ -2119,7 +2150,10 @@ export default function CampaignInsightsPanel({
                         <Typography variant="subtitle2" fontWeight={800}>Campaign-level recommendations</Typography>
                         {uniqueCampaignRecommendations.map((item) => (
                           <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                            <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                              {item.demoOnly && <Chip size="small" color="info" variant="outlined" label="Illustrative demo sample" />}
+                            </Stack>
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
                             <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {item.proposedAction.description}</Typography>
                             {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}

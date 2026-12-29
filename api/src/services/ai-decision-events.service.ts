@@ -172,7 +172,11 @@ function serializeRevisionValue(value: unknown, field: string): string {
   }
   let serialized: string;
   try {
-    serialized = JSON.stringify(value);
+    const encoded = JSON.stringify(value);
+    if (typeof encoded !== "string") {
+      throw new Error("JSON serialization did not return a string.");
+    }
+    serialized = encoded;
   } catch {
     throw new AiDecisionEventValidationError(field + " could not be serialized safely.");
   }

@@ -8629,6 +8629,45 @@ function CampaignBuilder({
     }
   };
 
+  // Search as the advertiser types so the location picker behaves like a live filter.
+  // Keep the explicit search icon and Enter key as immediate-search fallbacks.
+  useEffect(() => {
+    const query = googleLocationQuery.trim();
+    const customerId = normalizeGoogleCustomerId(
+      connections.googleAds.selectedAccountId || "",
+    );
+
+    if (
+      !locationOpen ||
+      !googleLocationOptionsOpen ||
+      !googleLocationQueryTouchedRef.current ||
+      query.length < 2 ||
+      !/^\\d+$/.test(customerId)
+    ) {
+      if (query.length < 2) {
+        setGoogleLocationOptions([]);
+        setGoogleLocationError("");
+        setGoogleLocationLoading(false);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (!cancelled) void searchGoogleLocations(query);
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    googleLocationQuery,
+    locationOpen,
+    googleLocationOptionsOpen,
+    connections.googleAds.selectedAccountId,
+  ]);
+
   const choosePlatformMode = (mode: PlatformMode) => {
     setError("");
     clearPreview();
@@ -18533,7 +18572,7 @@ function CampaignBuilder({
                                 void handleGoogleLocationSearch();
                               }
                             }}
-                            placeholder={geoResources.length + excludedGeoResources.length === 0 ? "Search city, state or country" : ""}
+                            placeholder={geoResources.length + excludedGeoResources.length === 0 ? "Type to filter cities, states or countries…" : "Add another location…"}
                             InputProps={{
                               startAdornment: geoResources.length + excludedGeoResources.length > 0 ? (
                                 <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
@@ -18756,7 +18795,11 @@ function CampaignBuilder({
                                           color="text.secondary"
                                           sx={{ p: 2, textAlign: "center" }}
                                         >
-                                          No locations found
+                                          {googleLocationQuery.trim().length < 2
+                                            ? "Type at least 2 characters to search locations."
+                                            : googleLocationError
+                                              ? "No matching locations. Try a city, state or country name."
+                                              : "No matching locations found."}
                                         </Typography>
                                       )}
 

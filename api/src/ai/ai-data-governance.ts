@@ -55,7 +55,7 @@ export class AiInputPolicyViolation extends Error {
 }
 
 export class AiOutputPolicyViolation extends Error {
-  constructor(readonly taskId: AiGovernanceTaskId, readonly reason: "prohibited_field" | "secret_like_value") {
+  constructor(readonly taskId: AiTaskId, readonly reason: "prohibited_field" | "secret_like_value") {
     super("The AI response included prohibited credential or personal contact data and was discarded. Please retry or continue manually.");
     this.name = "AiOutputPolicyViolation";
   }

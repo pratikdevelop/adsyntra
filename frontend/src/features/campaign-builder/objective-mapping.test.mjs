@@ -59,11 +59,11 @@ test("reports unsupported provider objective mapping with an explicit reason", (
 
 test("accepts only an exact objective present in the selected provider capability", () => {
   const result = inspectSharedObjectiveSupport(
-    capability("googleAds", ["SALES", "LEAD"]),
+    capability("googleAds", ["SALES", "LEADS"]),
     "LEADS",
   );
   assert.equal(result.supported, true);
-  assert.equal(result.providerObjective, "LEAD");
+  assert.equal(result.providerObjective, "LEADS");
   assert.equal(result.reason, null);
 });
 

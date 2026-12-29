@@ -11,6 +11,12 @@ import {
   Chip,
   CircularProgress,
   Collapse,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Checkbox,
   Divider,
   MenuItem,
   Stack,
@@ -760,6 +766,14 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [showDataDetails, setShowDataDetails] = useState(false);
   const [demoScenario, setDemoScenario] = useState<DemoScenario>("performance");
+  const [budgetApplyDialogOpen, setBudgetApplyDialogOpen] = useState(false);
+  const [budgetApplyChange, setBudgetApplyChange] = useState<{ currentAmount: number; proposedAmount: number; currency: string | null } | null>(null);
+  const [budgetApplyPreview, setBudgetApplyPreview] = useState<{ providerValidated: boolean; message: string } | null>(null);
+  const [budgetApplyLoading, setBudgetApplyLoading] = useState(false);
+  const [budgetApplyApplying, setBudgetApplyApplying] = useState(false);
+  const [budgetApplyApproved, setBudgetApplyApproved] = useState(false);
+  const [budgetApplyComplete, setBudgetApplyComplete] = useState(false);
+  const [budgetApplyError, setBudgetApplyError] = useState<string | null>(null);
   const requestSequence = useRef(0);
 
   const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
@@ -889,6 +903,110 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         : requestError instanceof Error ? requestError.message : "AI explanation could not be generated.");
     } finally {
       if (requestId === requestSequence.current) setAnalyzing(false);
+    }
+  };
+
+  const runBudgetApplyPreview = async (change: { currentAmount: number; proposedAmount: number; currency: string | null }) => {
+    setBudgetApplyLoading(true);
+    setBudgetApplyPreview(null);
+    setBudgetApplyError(null);
+    setBudgetApplyApproved(false);
+    setBudgetApplyComplete(false);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/apply-budget`,
+        {
+          mode: "preview",
+          range,
+          ...dates,
+          budgetAmount: change.proposedAmount,
+          expectedCurrentDailyAmount: change.currentAmount,
+        },
+        { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
+      );
+      if (!response.data?.success || response.data?.providerValidated !== true) {
+        throw new Error(response.data?.message || "Google Ads could not validate this budget change.");
+      }
+      setBudgetApplyPreview({
+        providerValidated: true,
+        message: String(response.data.message || "Google Ads validated this change. No budget has been modified."),
+      });
+    } catch (requestError) {
+      setBudgetApplyError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "Budget validation failed.");
+    } finally {
+      setBudgetApplyLoading(false);
+    }
+  };
+
+  const openBudgetApplyDialog = () => {
+    const guidance = report?.budgetGuidance;
+    if (
+      isDemoMode
+      || provider !== "googleAds"
+      || guidance?.status !== "recommended"
+      || guidance.source !== "google_ads_recommendation"
+      || guidance.currentDailyAmount === null
+      || guidance.recommendedDailyAmount === null
+    ) return;
+    const change = {
+      currentAmount: guidance.currentDailyAmount,
+      proposedAmount: guidance.recommendedDailyAmount,
+      currency: guidance.currency ?? currency,
+    };
+    setBudgetApplyChange(change);
+    setBudgetApplyDialogOpen(true);
+    void runBudgetApplyPreview(change);
+  };
+
+  const applyBudgetRecommendation = async () => {
+    if (!budgetApplyChange || !budgetApplyPreview?.providerValidated || !budgetApplyApproved || budgetApplyApplying) return;
+    setBudgetApplyApplying(true);
+    setBudgetApplyError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/apply-budget`,
+        {
+          mode: "apply",
+          confirm: true,
+          range,
+          ...dates,
+          budgetAmount: budgetApplyChange.proposedAmount,
+          expectedCurrentDailyAmount: budgetApplyChange.currentAmount,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": globalThis.crypto.randomUUID(),
+          },
+        },
+      );
+      if (!response.data?.success || response.data?.applied !== true) {
+        throw new Error(response.data?.message || "Google Ads did not confirm the budget update.");
+      }
+      setBudgetApplyComplete(true);
+      setBudgetApplyApproved(false);
+      setBudgetApplyPreview({
+        providerValidated: true,
+        message: response.data.auditRecorded
+          ? "Budget applied successfully and recorded in campaign history."
+          : "Budget applied successfully. The provider update succeeded, but no matching AdSyntra campaign history record was available.",
+      });
+      await requestReport();
+    } catch (requestError) {
+      setBudgetApplyError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "The approved budget change could not be applied.");
+    } finally {
+      setBudgetApplyApplying(false);
     }
   };
 
@@ -1499,8 +1617,8 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                 <Box>
                   <Typography variant="subtitle1" fontWeight={800}>Recommendations and next actions</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    Suggestions are advisory. Nothing is applied to Google Ads or Meta automatically.
-                    {isDemoMode ? " Demo recommendations are illustrative and scenario-only, not live account advice." : ""}
+                    Suggestions are advisory. Nothing is applied automatically.
+                    {isDemoMode ? " Demo recommendations are illustrative and cannot be applied to a live account." : " A live Apply action is shown only when a recommendation contains a concrete provider-supported change and passes fresh provider validation. Text-only creative, audience and placement advice remains review-only."}
                   </Typography>
                 </Box>
                 {recommendationCount === 0 ? (
@@ -1591,7 +1709,19 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                           Google Ads returned {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)} – {formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)} per day.
                         </Typography>
                       ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
-                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{isDemoMode ? "Preview only. No advertising account or budget is changed." : "Advisory only. No live budget is changed or prefilled."}</Typography>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{isDemoMode ? "Demo preview only. Demo recommendations cannot be applied to a live advertising account." : "No change is made until Google validates the proposal and you explicitly confirm it."}</Typography>
+                      {!isDemoMode && provider === "googleAds" && report.budgetGuidance.status === "recommended" && report.budgetGuidance.source === "google_ads_recommendation" && report.budgetGuidance.currentDailyAmount !== null && report.budgetGuidance.recommendedDailyAmount !== null && (
+                        <Box sx={{ mt: 1.25 }}>
+                          <Typography variant="body2">
+                            Current daily budget: <strong>{formatMoney(report.budgetGuidance.currentDailyAmount, report.budgetGuidance.currency ?? currency)}</strong>
+                            {" · "}
+                            Google-recommended: <strong>{formatMoney(report.budgetGuidance.recommendedDailyAmount, report.budgetGuidance.currency ?? currency)}</strong>
+                          </Typography>
+                          <Button size="small" variant="contained" disableElevation sx={{ mt: 1, textTransform: "none" }} onClick={openBudgetApplyDialog}>
+                            Review &amp; apply budget
+                          </Button>
+                        </Box>
+                      )}
                       {(report.budgetGuidance.limitations ?? []).map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block">{limitation}</Typography>)}
                     </Alert>
                   </>
@@ -1601,6 +1731,63 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
           </>
         )}
       </CardContent>
+      <Dialog
+        open={budgetApplyDialogOpen}
+        onClose={() => {
+          if (budgetApplyLoading || budgetApplyApplying) return;
+          setBudgetApplyDialogOpen(false);
+        }}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Review Google Ads budget change</DialogTitle>
+        <DialogContent dividers>
+          {budgetApplyChange && (
+            <Stack spacing={1.5}>
+              <Alert severity="warning">
+                This will increase the campaign's daily budget. The change is available only for a fresh Google Ads provider-native recommendation on a paused campaign with a verified, non-shared daily budget.
+              </Alert>
+              <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Current daily budget</Typography>
+                  <Typography fontWeight={800}>{formatMoney(budgetApplyChange.currentAmount, budgetApplyChange.currency)}</Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Proposed daily budget</Typography>
+                  <Typography fontWeight={800}>{formatMoney(budgetApplyChange.proposedAmount, budgetApplyChange.currency)}</Typography>
+                </Box>
+              </Box>
+              {budgetApplyLoading && <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}><CircularProgress size={18} /><Typography variant="body2">Rechecking the latest recommendation and validating with Google Ads…</Typography></Stack>}
+              {budgetApplyPreview && <Alert severity={budgetApplyComplete ? "success" : "info"}>{budgetApplyPreview.message}</Alert>}
+              {budgetApplyError && <Alert severity="error">{budgetApplyError}</Alert>}
+              {!budgetApplyComplete && budgetApplyPreview?.providerValidated && (
+                <FormControlLabel
+                  control={<Checkbox checked={budgetApplyApproved} onChange={(event) => setBudgetApplyApproved(event.target.checked)} />}
+                  label="I approve this exact daily budget increase for the selected Google Ads campaign."
+                />
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button
+            onClick={() => setBudgetApplyDialogOpen(false)}
+            disabled={budgetApplyLoading || budgetApplyApplying}
+          >
+            {budgetApplyComplete ? "Close" : "Cancel"}
+          </Button>
+          {!budgetApplyComplete && (
+            <Button
+              variant="contained"
+              disableElevation
+              onClick={() => void applyBudgetRecommendation()}
+              disabled={!budgetApplyPreview?.providerValidated || !budgetApplyApproved || budgetApplyLoading || budgetApplyApplying}
+            >
+              {budgetApplyApplying ? <CircularProgress size={16} color="inherit" /> : "Confirm & apply to Google Ads"}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
     </Card>
   );
 }

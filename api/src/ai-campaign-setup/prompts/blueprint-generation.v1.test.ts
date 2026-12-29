@@ -37,6 +37,9 @@ test("blueprint prompt explicitly requires every schema section and both provide
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /operational serviceAreas may be used only as candidate includedLocations/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /primaryGoalRationale and cite only trusted evidence record IDs in primaryGoalEvidenceIds/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /recommend the best-supported primary business objective/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Google Ads SALES→SALES, LEADS→LEADS, WEBSITE_TRAFFIC→WEBSITE_TRAFFIC/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Meta SALES→OUTCOME_SALES, LEADS→OUTCOME_LEADS/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Never return a provider objective that contradicts the shared primary goal/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /ISO 639-1 codes only when the language is explicitly stated/i);
 });
 

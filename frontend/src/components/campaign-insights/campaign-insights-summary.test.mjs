@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildInsightsSummary, pickKpiKeys, pickTopActions } from "./campaign-insights-summary.ts";
+import { buildDemoReviewRecommendations, buildInsightsSummary, pickKpiKeys, pickTopActions } from "./campaign-insights-summary.ts";
 
 const healthyMetrics = {
   spend: 1200,
@@ -140,4 +140,38 @@ test("top actions keep the original order inside the same priority and ignore bl
   ], 5);
   assert.deepEqual(picked.map((item) => item.title), ["B", "A"]);
   assert.deepEqual(pickTopActions([{ title: "x", priority: "high" }], 0), []);
+});
+
+
+test("performance demo has deterministic, labelled review recommendations before AI analysis", () => {
+  const recommendations = buildDemoReviewRecommendations({
+    provider: "googleAds",
+    scenario: "performance",
+    currentMetrics: { spend: 1000, impressions: 40000, clicks: 1100, ctr: 2.75 },
+    previousMetrics: { spend: 800, impressions: 32000, clicks: 1200, ctr: 3.75 },
+  });
+
+  assert.equal(recommendations.length, 2);
+  assert.ok(recommendations.every((item) => item.demoOnly && item.advisoryOnly));
+  assert.ok(recommendations.every((item) => /illustrative demo fixture/i.test(item.limitations.join(" "))));
+  assert.deepEqual(
+    recommendations.map((item) => item.proposedAction.type),
+    ["review_creative", "review_campaign"],
+  );
+  assert.match(recommendations[0].rationale, /3\.75% to 2\.75%/);
+});
+
+test("zero-delivery demo still offers a safe delivery-check sample recommendation", () => {
+  const recommendations = buildDemoReviewRecommendations({
+    provider: "metaAds",
+    scenario: "zeroDelivery",
+    currentMetrics: { spend: 0, impressions: 0, clicks: 0, ctr: null },
+    previousMetrics: { spend: 0, impressions: 0, clicks: 0, ctr: null },
+  });
+
+  assert.equal(recommendations.length, 1);
+  assert.equal(recommendations[0].title, "Verify delivery prerequisites");
+  assert.equal(recommendations[0].demoOnly, true);
+  assert.equal(recommendations[0].proposedAction.type, "review_campaign");
+  assert.match(recommendations[0].rationale, /intentionally shows no spend, impressions or clicks/i);
 });

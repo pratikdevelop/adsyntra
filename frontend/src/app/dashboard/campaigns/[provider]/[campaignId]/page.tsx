@@ -2030,6 +2030,7 @@ export default function CampaignDetailPage() {
             <CampaignInsightsPanel
               provider={campaign.provider}
               campaignId={campaign.id}
+              accountId={campaign.accountId}
               campaignName={campaign.name}
               backendUrl={backendUrl}
               campaignStatus={campaignStatus}

@@ -4204,8 +4204,8 @@ function CampaignBuilder({
     copyKey: string;
     objectiveProviderScopes?: Array<{ provider: "googleAds" | "metaAds"; campaignType: string; accountId: string }>;
   };
+  const appliedBuilderPatchHistoryRef = useRef<AppliedBuilderPatchRecord[]>([]);
   const [appliedBuilderPatchHistory, setAppliedBuilderPatchHistory] = useState<AppliedBuilderPatchRecord[]>([]);
-  const [appliedBuilderPatchStorageReady, setAppliedBuilderPatchStorageReady] = useState(false);
   const appliedBuilderPatch = appliedBuilderPatchHistory[appliedBuilderPatchHistory.length - 1] ?? null;
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
   const autoMatchedAiBlueprintResourcesRef = useRef(new Set<string>());
@@ -4227,15 +4227,15 @@ function CampaignBuilder({
     : "";
   useEffect(() => {
     if (!appliedBuilderPatchStorageKey) {
+      appliedBuilderPatchHistoryRef.current = [];
       setAppliedBuilderPatchHistory([]);
-      setAppliedBuilderPatchStorageReady(true);
       return;
     }
     try {
       const raw = window.sessionStorage.getItem(appliedBuilderPatchStorageKey);
       if (!raw) {
+        appliedBuilderPatchHistoryRef.current = [];
         setAppliedBuilderPatchHistory([]);
-        setAppliedBuilderPatchStorageReady(true);
         return;
       }
       const parsed = JSON.parse(raw) as unknown;
@@ -4275,27 +4275,14 @@ function CampaignBuilder({
           );
         }
       }
+      appliedBuilderPatchHistoryRef.current = validRecords;
       setAppliedBuilderPatchHistory(validRecords);
     } catch {
       try { window.sessionStorage.removeItem(appliedBuilderPatchStorageKey); } catch { /* storage unavailable */ }
+      appliedBuilderPatchHistoryRef.current = [];
       setAppliedBuilderPatchHistory([]);
-    } finally {
-      setAppliedBuilderPatchStorageReady(true);
     }
   }, [appliedBuilderPatchStorageKey]);
-
-  useEffect(() => {
-    if (!appliedBuilderPatchStorageReady || !appliedBuilderPatchStorageKey) return;
-    try {
-      if (appliedBuilderPatchHistory.length) {
-        window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(appliedBuilderPatchHistory));
-      } else {
-        window.sessionStorage.removeItem(appliedBuilderPatchStorageKey);
-      }
-    } catch {
-      setAiCreativeError("The latest AI change was applied, but its undo history could not be saved for refresh recovery.");
-    }
-  }, [appliedBuilderPatchHistory, appliedBuilderPatchStorageReady, appliedBuilderPatchStorageKey]);
   const currentBuilderPatchRevision = (scopeKey: string) =>
     builderPatchRevisionsRef.current.get(scopeKey) ?? 1;
   const markBuilderFieldEdited = (
@@ -14983,7 +14970,16 @@ function CampaignBuilder({
         })),
       } : {}),
     };
-    setAppliedBuilderPatchHistory((current) => [...current, appliedReceipt]);
+    const nextAppliedHistory = [...appliedBuilderPatchHistoryRef.current, appliedReceipt];
+    appliedBuilderPatchHistoryRef.current = nextAppliedHistory;
+    setAppliedBuilderPatchHistory(nextAppliedHistory);
+    if (appliedBuilderPatchStorageKey) {
+      try {
+        window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(nextAppliedHistory));
+      } catch {
+        setAiCreativeError("The latest AI change was applied, but its undo history could not be saved for refresh recovery.");
+      }
+    }
     setAiCreativeNotice(`${label} added to the editable Builder fields automatically. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
@@ -15093,7 +15089,20 @@ function CampaignBuilder({
       `${builderPatchScopeKey(provider, campaignType, accountId)}::${fieldPath}`,
     );
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
-    setAppliedBuilderPatchHistory((current) => current.slice(0, -1));
+    const nextAppliedHistory = appliedBuilderPatchHistoryRef.current.slice(0, -1);
+    appliedBuilderPatchHistoryRef.current = nextAppliedHistory;
+    setAppliedBuilderPatchHistory(nextAppliedHistory);
+    if (appliedBuilderPatchStorageKey) {
+      try {
+        if (nextAppliedHistory.length) {
+          window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(nextAppliedHistory));
+        } else {
+          window.sessionStorage.removeItem(appliedBuilderPatchStorageKey);
+        }
+      } catch {
+        setAiCreativeError("The field was restored, but the remaining undo history could not be updated in this tab.");
+      }
+    }
     setAiCreativeNotice(`${fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field"} restored to its previous value.`);
     clearPreview();
     const undoEventRecorded = await recordBuilderEvent({

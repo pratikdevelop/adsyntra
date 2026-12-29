@@ -320,7 +320,7 @@ export async function updateGoogleAdsCampaignConfiguration(
     userId: string,
     campaignId: string,
     customerId: string,
-    input: { name?: string; budgetAmount?: number; startDateTime?: string; endDateTime?: string; idempotencyKey?: string },
+    input: { name?: string; budgetAmount?: number; expectedCurrentBudgetAmount?: number; startDateTime?: string; endDateTime?: string; idempotencyKey?: string },
     validateOnly = true,
 ): Promise<{ validateOnly: boolean; googleResponse: unknown }> {
     if (!/^\d+$/.test(campaignId) || !/^\d+$/.test(customerId)) {
@@ -343,7 +343,7 @@ export async function updateGoogleAdsCampaignConfiguration(
             method: "POST",
             headers,
             body: JSON.stringify({
-                query: `SELECT campaign.id, campaign.status, campaign.campaign_budget, campaign_budget.period, campaign_budget.explicitly_shared FROM campaign WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+                query: `SELECT campaign.id, campaign.status, campaign.campaign_budget, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count FROM campaign WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
             }),
             signal: AbortSignal.timeout(30_000),
         },
@@ -360,6 +360,28 @@ export async function updateGoogleAdsCampaignConfiguration(
     if (!campaignRow) throw new Error("Google Ads campaign was not found in the selected account.");
     const campaign = campaignRow.campaign ?? {};
     const budget = campaignRow.campaignBudget ?? {};
+    if (String(campaign.status ?? "").toUpperCase() !== "PAUSED") {
+        throw new Error("Campaign configuration changes require the Google Ads campaign to remain PAUSED.");
+    }
+    if (input.budgetAmount !== undefined) {
+        if (String(budget.period ?? "").toUpperCase() !== "DAILY") {
+            throw new Error("Only a verified daily Google Ads campaign budget can be changed from this recommendation.");
+        }
+        if (budget.explicitlyShared !== false && String(budget.explicitlyShared).toLowerCase() !== "false") {
+            throw new Error("Shared Google Ads budgets cannot be edited through this endpoint.");
+        }
+        if (Number(budget.referenceCount) !== 1) {
+            throw new Error("The Google Ads budget must belong to exactly one campaign before it can be changed.");
+        }
+        const currentMicros = numberOrNull(budget.amountMicros);
+        if (currentMicros === null || currentMicros <= 0) {
+            throw new Error("The current Google Ads daily budget could not be verified.");
+        }
+        if (input.expectedCurrentBudgetAmount !== undefined
+            && Math.abs(currentMicros / 1_000_000 - input.expectedCurrentBudgetAmount) > 0.000001) {
+            throw new Error("The campaign budget changed after the recommendation was generated. Refresh the report before applying it.");
+        }
+    }
     const campaignBudgetResourceName = campaign.campaignBudget;
     const expectedBudgetPattern = new RegExp(
         `^${customerResourceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/campaignBudgets/\\d+$`,

@@ -14328,6 +14328,7 @@ function CampaignBuilder({
     undoBaselineValue?: CampaignPatchValue,
   ): boolean => {
     const fieldSnapshot: CampaignBuilderFieldSnapshot = {
+      objective: objective || "",
       campaignName,
       websiteUrl,
       description,

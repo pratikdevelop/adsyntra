@@ -2866,6 +2866,12 @@ function CampaignEntry({ search }: { search: string }) {
     fieldRefs.current[key] = element;
   };
 
+  const bindFieldRefs = (...keys: CampaignFieldKey[]) => (element: HTMLElement | null) => {
+    keys.forEach((key) => {
+      fieldRefs.current[key] = element;
+    });
+  };
+
   const clearFieldError = (key: CampaignFieldKey) => {
     setFieldErrors((current) => {
       if (!current[key]) return current;
@@ -17185,7 +17191,7 @@ function CampaignBuilder({
 
             <div
               className="mt-5 grid gap-3 sm:grid-cols-3"
-              ref={bindFieldRef("platforms")}
+              ref={bindFieldRefs("platforms", "googleAccountId", "metaAccountId")}
               {...nativeFieldProps("platforms")}
             >
               {(
@@ -17870,6 +17876,8 @@ function CampaignBuilder({
                             Portfolio Bidding Strategy Resource Name *
                           </label>
                           <Autocomplete
+                            ref={bindFieldRef("googlePortfolioStrategyResourceName")}
+                            {...nativeFieldProps("googlePortfolioStrategyResourceName")}
                             onOpen={() => { void loadGoogleAccountLookup("portfolio-strategies"); }}
                             options={googlePortfolioStrategyOptions}
                             value={googlePortfolioStrategyOptions.find((option) => getGoogleLookupResourceName(option) === googlePortfolioStrategyResourceName) ?? null}
@@ -17878,12 +17886,14 @@ function CampaignBuilder({
                             isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
                             onChange={(_, option) => {
                               setGooglePortfolioStrategyResourceName(option ? getGoogleLookupResourceName(option) : "");
+                              clearFieldError("googlePortfolioStrategyResourceName");
                               clearPreview();
                             }}
-                            renderInput={(params) => <TextField {...params} size="small" placeholder="Search account portfolio strategies" />}
+                            renderInput={(params) => <TextField {...params} size="small" placeholder="Search account portfolio strategies" {...muiFieldProps("googlePortfolioStrategyResourceName")} />}
                           />
                           {googlePortfolioStrategyLoading && <p className="mt-2 text-xs text-slate-500">Loading portfolio strategies for the selected Google account...</p>}
                           {googlePortfolioStrategyError && <p className="mt-2 text-xs text-red-600">{googlePortfolioStrategyError}</p>}
+                          {fieldError("googlePortfolioStrategyResourceName")}
                           {!googlePortfolioStrategyLoading && !googlePortfolioStrategyError && googlePortfolioStrategyOptions.length === 0 && <p className="mt-2 text-xs text-slate-500">No eligible portfolio strategies were returned for this account.</p>}
                           <p className="mt-2 text-xs text-slate-500">
                             The referenced portfolio strategy must already exist

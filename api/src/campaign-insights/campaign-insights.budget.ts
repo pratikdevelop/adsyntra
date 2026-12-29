@@ -196,15 +196,20 @@ export function buildGoogleCampaignBudgetGuidance(input: {
       .map((option) => positiveFinite(option.budgetAmountMicros))
       .filter((value): value is number => value !== null),
   )].sort((a, b) => a - b);
-  const hasProviderRange = options.length >= 2
-    && recommendedMicros >= options[0]
-    && recommendedMicros <= options[options.length - 1];
-
+  const minOption = options[0];
+  const maxOption = options.at(-1);
   const microsToCurrency = (value: number) => value / 1_000_000;
-  const range = hasProviderRange ? {
-    minDailyAmount: microsToCurrency(options[0]),
-    maxDailyAmount: microsToCurrency(options[options.length - 1]),
-  } : null;
+  const range = options.length >= 2
+    && minOption !== undefined
+    && maxOption !== undefined
+    && recommendedMicros >= minOption
+    && recommendedMicros <= maxOption
+    ? {
+        minDailyAmount: microsToCurrency(minOption),
+        maxDailyAmount: microsToCurrency(maxOption),
+      }
+    : null;
+  const hasProviderRange = range !== null;
   const currentDailyAmount = microsToCurrency(currentBudgetMicros);
   const recommendedDailyAmount = microsToCurrency(recommendedMicros);
   if (

@@ -562,7 +562,6 @@ const GOOGLE_APPLYABLE_CAMPAIGN_RECOMMENDATION_TYPES = new Set([
   "RESPONSIVE_SEARCH_AD",
   "RESPONSIVE_SEARCH_AD_ASSET",
   "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH",
-  "IMPROVE_PERFORMANCE_MAX_AD_STRENGTH",
   "TARGET_CPA_OPT_IN",
   "TARGET_ROAS_OPT_IN",
   "MAXIMIZE_CLICKS_OPT_IN",
@@ -580,10 +579,6 @@ const GOOGLE_APPLYABLE_CAMPAIGN_RECOMMENDATION_TYPES = new Set([
   "LOWER_TARGET_ROAS",
   "LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW",
   "RAISE_BUDGET_PERFORMANCE_TOO_LOW",
-  "CALLOUT_ASSET",
-  "SITELINK_ASSET",
-  "CALL_ASSET",
-  "LEAD_FORM_ASSET",
 ]);
 
 const GOOGLE_CAMPAIGN_RECOMMENDATION_COPY: Record<string, { title: string; description: string }> = {
@@ -1009,6 +1004,137 @@ function buildGoogleRecommendationDetails(
   return { details: [...new Set(details)].slice(0, 12), impactEstimate };
 }
 
+
+
+/**
+ * Build only provider-documented ApplyRecommendationOperation parameters.
+ * Required fields are read from the freshly fetched Google recommendation,
+ * never from a browser-supplied proposal.
+ */
+function buildGoogleRecommendationApplyParameters(
+  recommendation: JsonRecord,
+  type: string,
+): JsonRecord | null {
+  const number = (value: unknown): number | null => providerNumber(value);
+  const positive = (value: number | null): value is number => value !== null && Number.isFinite(value) && value > 0;
+  const responsiveRecommendation = asRecord(recommendation.responsiveSearchAdRecommendation);
+  const textRecommendation = asRecord(recommendation.textAdRecommendation);
+  const responsiveAssetRecommendation = asRecord(recommendation.responsiveSearchAdAssetRecommendation);
+  const responsiveStrengthRecommendation = asRecord(recommendation.responsiveSearchAdImproveAdStrengthRecommendation);
+
+  switch (type) {
+    case "RESPONSIVE_SEARCH_AD": {
+      const ad = asRecord(responsiveRecommendation.ad);
+      return Object.keys(ad).length ? { responsiveSearchAd: { ad } } : null;
+    }
+    case "TEXT_AD": {
+      const ad = asRecord(textRecommendation.ad);
+      return Object.keys(ad).length ? { textAd: { ad } } : null;
+    }
+    case "RESPONSIVE_SEARCH_AD_ASSET": {
+      const currentAd = asRecord(responsiveAssetRecommendation.currentAd);
+      const recommendedAssets = asRecord(responsiveAssetRecommendation.recommendedAssets);
+      const currentResponsive = asRecord(currentAd.responsiveSearchAd);
+      const newResponsive = asRecord(recommendedAssets.responsiveSearchAd);
+      const mergeAssets = (key: "headlines" | "descriptions") => {
+        const existing = Array.isArray(currentResponsive[key]) ? currentResponsive[key] as unknown[] : [];
+        const added = Array.isArray(newResponsive[key]) ? newResponsive[key] as unknown[] : [];
+        return [...existing, ...added];
+      };
+      const headlines = mergeAssets("headlines");
+      const descriptions = mergeAssets("descriptions");
+      if (Object.keys(currentAd).length === 0 || (headlines.length === 0 && descriptions.length === 0)) return null;
+      const updatedAd = {
+        ...currentAd,
+        responsiveSearchAd: {
+          ...currentResponsive,
+          ...(headlines.length ? { headlines } : {}),
+          ...(descriptions.length ? { descriptions } : {}),
+        },
+      };
+      return { responsiveSearchAdAsset: { updatedAd } };
+    }
+    case "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH": {
+      const updatedAd = asRecord(responsiveStrengthRecommendation.recommendedAd);
+      return Object.keys(updatedAd).length
+        ? { responsiveSearchAdImproveAdStrength: { updatedAd } }
+        : null;
+    }
+    case "TARGET_CPA_OPT_IN": {
+      const targetCpaMicros = number(asRecord(recommendation.targetCpaOptInRecommendation).recommendedTargetCpaMicros);
+      return positive(targetCpaMicros)
+        ? { targetCpaOptIn: { targetCpaMicros } }
+        : null;
+    }
+    case "TARGET_ROAS_OPT_IN": {
+      const targetRoas = number(asRecord(recommendation.targetRoasOptInRecommendation).recommendedTargetRoas);
+      return targetRoas !== null && targetRoas >= 0.01 && targetRoas <= 1_000
+        ? { targetRoasOptIn: { targetRoas } }
+        : null;
+    }
+    case "SET_TARGET_CPA": {
+      const targetCpaMicros = number(asRecord(recommendation.setTargetCpaRecommendation).recommendedTargetCpaMicros);
+      return positive(targetCpaMicros) ? { setTargetCpa: { targetCpaMicros } } : null;
+    }
+    case "SET_TARGET_ROAS": {
+      const targetRoas = number(asRecord(recommendation.setTargetRoasRecommendation).recommendedTargetRoas);
+      return targetRoas !== null && targetRoas >= 0.01 && targetRoas <= 1_000
+        ? { setTargetRoas: { targetRoas } }
+        : null;
+    }
+    case "RAISE_TARGET_CPA": {
+      const adjustment = asRecord(asRecord(recommendation.raiseTargetCpaRecommendation).targetAdjustment);
+      const multiplier = number(adjustment.recommendedTargetMultiplier);
+      return multiplier !== null && multiplier > 1
+        ? { raiseTargetCpa: { targetCpaMultiplier: multiplier } }
+        : null;
+    }
+    case "LOWER_TARGET_ROAS": {
+      const adjustment = asRecord(asRecord(recommendation.lowerTargetRoasRecommendation).targetAdjustment);
+      const multiplier = number(adjustment.recommendedTargetMultiplier);
+      return multiplier !== null && multiplier > 0 && multiplier < 1
+        ? { lowerTargetRoas: { targetRoasMultiplier: multiplier } }
+        : null;
+    }
+    case "RAISE_TARGET_CPA_BID_TOO_LOW": {
+      const multiplier = number(asRecord(recommendation.raiseTargetCpaBidTooLowRecommendation).recommendedTargetMultiplier);
+      return multiplier !== null && multiplier > 1
+        ? { raiseTargetCpaBidTooLow: { targetMultiplier: multiplier } }
+        : null;
+    }
+    case "RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW": {
+      const multiplier = number(asRecord(recommendation.raiseTargetCpaPerformanceBidTooLowRecommendation).recommendedTargetMultiplier);
+      return multiplier !== null && multiplier > 1
+        ? { raiseTargetCpaPerformanceBidTooLow: { targetCpaMultiplier: multiplier } }
+        : null;
+    }
+    case "LOWER_TARGET_ROAS_PERFORMANCE_BID_TOO_LOW": {
+      const multiplier = number(asRecord(recommendation.lowerTargetRoasPerformanceBidTooLowRecommendation).recommendedTargetMultiplier);
+      return multiplier !== null && multiplier > 0 && multiplier < 1
+        ? { lowerTargetRoasPerformanceBidTooLow: { targetRoasMultiplier: multiplier } }
+        : null;
+    }
+    case "RAISE_BUDGET_PERFORMANCE_TOO_LOW": {
+      const amount = number(asRecord(recommendation.raiseBudgetPerformanceTooLowRecommendation).recommendedBudgetAmountMicros);
+      const current = number(asRecord(recommendation.raiseBudgetPerformanceTooLowRecommendation).currentBudgetAmountMicros);
+      return positive(amount) && positive(current) && amount > current
+        ? { raiseBudgetPerformanceTooLow: { newBudgetAmountMicros: amount } }
+        : null;
+    }
+    case "USE_BROAD_MATCH_KEYWORD": {
+      const broadMatch = asRecord(recommendation.useBroadMatchKeywordRecommendation);
+      const budgetAmount = number(broadMatch.requiredCampaignBudgetAmountMicros);
+      return positive(budgetAmount) && broadMatch.campaignUsesSharedBudget !== true
+        ? { useBroadMatchKeyword: { newBudgetAmountMicros: budgetAmount } }
+        : {};
+    }
+    default:
+      // These recommendations are applied using Google's current default
+      // recommendation values and have no required apply_parameters union member.
+      return {};
+  }
+}
+
 function mapGoogleCampaignProviderRecommendation(
   row: JsonRecord,
   customerId: string,
@@ -1036,6 +1162,8 @@ function mapGoogleCampaignProviderRecommendation(
   if (adGroupResourceName && !adGroupResourceName.startsWith(`customers/${customerId}/adGroups/`)) {
     return null;
   }
+  const applyParameters = buildGoogleRecommendationApplyParameters(recommendation, type);
+  if (applyParameters === null) return null;
   const proposal = buildGoogleRecommendationDetails(recommendation, type, currency);
   return {
     resourceName,
@@ -1082,6 +1210,7 @@ async function getActiveGoogleCampaignProviderRecommendation(
   resourceName: string;
   type: string;
   adGroupResourceName: string | null;
+  applyParameters: JsonRecord;
   details: string[];
   impactEstimate: Array<{ metric: string; baseline: number; potential: number }>;
   impactEstimateNote: string | null;
@@ -1120,6 +1249,13 @@ async function getActiveGoogleCampaignProviderRecommendation(
   if (adGroupResourceName && !adGroupResourceName.startsWith(`customers/${customerId}/adGroups/`)) {
     throw new CampaignInsightsRouteError("The recommendation's ad-group resource does not belong to the selected account.", 409);
   }
+  const applyParameters = buildGoogleRecommendationApplyParameters(recommendation, type);
+  if (applyParameters === null) {
+    throw new CampaignInsightsRouteError(
+      "Google Ads did not return all required values to safely apply this recommendation. Refresh the report; this recommendation remains unavailable for Apply.",
+      409,
+    );
+  }
   const proposal = buildGoogleRecommendationDetails(
     recommendation,
     type,
@@ -1129,6 +1265,7 @@ async function getActiveGoogleCampaignProviderRecommendation(
     resourceName: recommendationResourceName,
     type,
     adGroupResourceName,
+    applyParameters,
     details: proposal.details,
     impactEstimate: proposal.impactEstimate,
     impactEstimateNote: proposal.impactEstimate.length
@@ -2225,7 +2362,12 @@ router.post("/:provider/:campaignId/apply-provider-recommendation", async (req: 
       loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
       method: "POST",
       body: {
-        operations: [{ resourceName: activeRecommendation.resourceName }],
+        operations: [{
+          resourceName: latestRecommendation.resourceName,
+          ...(Object.keys(latestRecommendation.applyParameters).length
+            ? { ...latestRecommendation.applyParameters }
+            : {}),
+        }],
         partialFailure: false,
       },
       timeoutMs: 30_000,

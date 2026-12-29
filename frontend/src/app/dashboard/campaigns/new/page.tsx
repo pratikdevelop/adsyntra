@@ -16156,7 +16156,6 @@ function CampaignBuilder({
       setSelectedCreativeId(validVariations[0]?.id ?? null);
       setCampaignGeneratedAssets(validAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
-      const autoAppliedCopyCount = await autoApplyGeneratedCapabilityCopySuggestions(validCapabilityCopies);
       for (const capabilityCopy of validCapabilityCopies) {
         for (const textItem of capabilityCopy.texts) {
           const fieldPath = capabilityCopy.platform === "metaAds"
@@ -16177,6 +16176,7 @@ function CampaignBuilder({
           });
         }
       }
+      const autoAppliedCopyCount = await autoApplyGeneratedCapabilityCopySuggestions(validCapabilityCopies);
       setCreativeBrandIdentity(data.brandIdentity ?? null);
 
       const assetErrors = Array.isArray(data.assetErrors)

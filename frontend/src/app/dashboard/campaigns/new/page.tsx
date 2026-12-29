@@ -1968,6 +1968,34 @@ async function fetchGoogleLookupOptions(
       (typeof root.error === "string" ? root.error : "") ??
       asObject(root.error).message;
 
+    if (response.status === 429) {
+      const findRetryDelay = (value: unknown): number | null => {
+        if (!value || typeof value !== "object") return null;
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            const result = findRetryDelay(item);
+            if (result !== null) return result;
+          }
+          return null;
+        }
+        for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+          if (key.toLowerCase() === "retrydelay" && typeof nested === "string") {
+            const match = nested.match(/^(\d+(?:\.\d+)?)s$/i);
+            if (match) return Math.ceil(Number(match[1]));
+          }
+          const result = findRetryDelay(nested);
+          if (result !== null) return result;
+        }
+        return null;
+      };
+      const retrySeconds = findRetryDelay(root.details);
+      throw new Error(
+        retrySeconds
+          ? `Google Ads developer quota is temporarily exhausted. Google requested a retry in about ${retrySeconds} seconds. Other campaign fields remain available; unavailable account resources will not be guessed.`
+          : "Google Ads developer quota is temporarily exhausted. Try the lookup again later. Other campaign fields remain available; unavailable account resources will not be guessed.",
+      );
+    }
+
     throw new Error(
       String(
         message || `Google Ads ${endpoint} lookup failed (${response.status}).`,
@@ -6703,7 +6731,7 @@ function CampaignBuilder({
         case "portfolio-strategies": setGooglePortfolioStrategyError(message); break;
       }
     };
-    const lookupConfig = {
+    const lookupConfig: { responseKeys: string[]; resourcePrefix?: string } = {
       languages: { responseKeys: ["languages"], resourcePrefix: "languageConstants" },
       "user-lists": { responseKeys: ["userLists", "user_lists"] },
       "conversion-goals": { responseKeys: ["goals", "conversionGoals", "customConversionGoals"] },
@@ -6827,8 +6855,7 @@ function CampaignBuilder({
       isLoaded &&
       isSignedIn &&
       connections.googleAds.connected &&
-      selectedAccountId &&
-      /^\d+$/.test(customerId),
+      selectedAccountId,
     );
 
     if (!hasSelectedAccount) {
@@ -6875,7 +6902,13 @@ function CampaignBuilder({
     }
 
     if (!/^\d+$/.test(customerId)) {
-      setGoogleLanguageError("Invalid selected Google Ads customer ID.");
+      const message = "Invalid selected Google Ads customer ID.";
+      setGoogleLanguageError(message);
+      setGoogleUserListError(message);
+      setGoogleConversionGoalError(message);
+      setGoogleAudienceError(message);
+      setGoogleConversionActionError(message);
+      setGooglePortfolioStrategyError(message);
       return;
     }
 
@@ -6909,6 +6942,13 @@ function CampaignBuilder({
     setGoogleAppSelectiveConversionActions("");
     setGoogleDemandGenAudienceResources("");
     setPmaxAudienceResourceNames("");
+    setGoogleLanguageLoading(false);
+    setGoogleUserListLoading(false);
+    setGoogleConversionGoalLoading(false);
+    setGoogleAudienceLoading(false);
+    setGoogleConversionActionLoading(false);
+    setGooglePortfolioStrategyLoading(false);
+    setGoogleMerchantCenterLoading(false);
     setGoogleLanguageError("");
     setGoogleUserListError("");
     setGoogleConversionGoalError("");
@@ -22426,6 +22466,7 @@ function CampaignBuilder({
                         </label>
                         <Autocomplete
                           multiple
+                          onOpen={() => { void loadGoogleAccountLookup("audiences"); }}
                           options={googleAudienceOptions}
                           value={googleAudienceOptions.filter((option) => pmaxAudienceResourceNames.split(/[\n,]+/).map((value) => value.trim()).includes(getGoogleLookupResourceName(option)))}
                           loading={googleAudienceLoading}

@@ -53,7 +53,7 @@ export function mergeAccountAudienceResources(
 }
 
 export function normalizeAudienceSuggestion(value: string): string {
-  return value.trim().toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  return value.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 export function exactAudienceLabelMatches<T>(

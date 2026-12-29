@@ -144,7 +144,7 @@ test("uses an exact Google-native recommended daily amount even when a multi-opt
   assert.equal(result.recommendedDailyAmount, 18);
   assert.equal(result.range, null);
   assert.equal(result.evidence.optionCount, 0);
-  assert.match(result.reason, /exact provider-native/);
+  assert.match(result.reason, /provider-native recommended daily budget amount/);
 });
 
 test("Meta budget guidance remains withheld without a provider-native evidence path", () => {

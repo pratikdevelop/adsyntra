@@ -9193,6 +9193,7 @@ function CampaignBuilder({
       setAssetNotice(
         `${role === "LANDSCAPE" ? "Landscape" : "Square"} image uploaded to Google Ads successfully.`,
       );
+      clearFieldError("googleDisplayImages");
 
       clearPreview();
     } catch (error) {
@@ -13824,6 +13825,14 @@ function CampaignBuilder({
     setAttachedCreativeAssetIds((current) =>
       current.includes(asset.id) ? current : [...current, asset.id],
     );
+    if (target === "meta") clearFieldError("metaCreativeImage");
+    if (target === "google-display" || target === "google-display-square") {
+      clearFieldError("googleDisplayImages");
+    }
+    if (target === "demand-gen") {
+      clearFieldError("googleDemandGenAssets");
+      if (googleDemandGenFormat === "CAROUSEL") clearFieldError("googleDemandGenCarousel");
+    }
 
     setAssetNotice(
       `${asset.name} selected for ${target.replace("pmax-", "Performance Max ").replaceAll("-", " ")}. Check the required crop and asset rules before publishing.`,
@@ -18964,6 +18973,7 @@ function CampaignBuilder({
                                 </InputAdornment>
                               ),
                             }}
+                            {...muiFieldProps("googleLocationTargets", undefined, false)}
                             sx={{
                               "& .MuiOutlinedInput-root": {
                                 borderRadius: 2,
@@ -19557,13 +19567,14 @@ function CampaignBuilder({
                               renderInput={(params) => (
                                 <TextField
                                   {...params}
+                                  {...muiFieldProps("googleLanguageTargets", params.inputProps, false)}
                                   size="small"
                                   placeholder={
                                     languageResources.length > 0
                                       ? "Search or add languages"
                                       : "Click to select languages"
                                   }
-                                  error={Boolean(googleLanguageError)}
+                                  error={Boolean(googleLanguageError || fieldErrors.googleLanguageTargets)}
                                   helperText={googleLanguageError || undefined}
                                   InputProps={{
                                     ...params.InputProps,
@@ -21494,13 +21505,14 @@ function CampaignBuilder({
                         renderInput={(params) => (
                           <TextField
                             {...params}
+                            {...muiFieldProps("googleAdGroupUserLists", params.inputProps, false)}
                             size="small"
                             placeholder={
                               googleAdGroupUserLists.length > 0
                                 ? "Search or add user lists"
                                 : "Click to select audience user lists"
                             }
-                            error={Boolean(googleUserListError)}
+                            error={Boolean(googleUserListError || fieldErrors.googleAdGroupUserLists)}
                             helperText={googleUserListError || undefined}
                             InputProps={{
                               ...params.InputProps,

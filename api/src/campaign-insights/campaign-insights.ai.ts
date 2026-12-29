@@ -687,8 +687,8 @@ function evidenceSupportsMetricClaim(
   const mentions = METRIC_CLAIM_PATTERNS.filter(({ pattern }) => pattern.test(text));
   if (mentions.length === 0) return true;
 
-  const positiveMovement = /\\b(improv(?:e|ed|ement)|better|higher|increas(?:e|ed|ing)|ris(?:e|en)|grew|growth|up)\\b/i.test(text);
-  const negativeMovement = /\\b(wors(?:e|ened)|lower|decreas(?:e|d|ing)|declin(?:e|ed|ing)|drop(?:ped)?|fell|falling|down)\\b/i.test(text);
+  const positiveMovement = /\\b(improved|improvement|higher|increased|rose|risen|grew|growth|is up|was up)\\b/i.test(text);
+  const negativeMovement = /\\b(worsened|worse|lower|decreased|declined|dropped|fell|is down|was down)\\b/i.test(text);
   if (!positiveMovement && !negativeMovement) {
     return mentions.every(({ metric }) => evidence.some((item) => evidenceMetric(item) === metric));
   }

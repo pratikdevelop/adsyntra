@@ -5214,6 +5214,7 @@ function CampaignBuilder({
     if (
       !isLoaded ||
       !isSignedIn ||
+      !connections.googleAds.connected ||
       !isGoogleAdsSelected ||
       !connections.googleAds.selectedAccountId ||
       !googleMerchantCenterId ||
@@ -5381,6 +5382,7 @@ function CampaignBuilder({
     getToken,
     isLoaded,
     isSignedIn,
+    connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
     isGoogleAdsSelected,
     googleMerchantCenterId,
@@ -5398,6 +5400,7 @@ function CampaignBuilder({
     if (
       !isLoaded ||
       !isSignedIn ||
+      !connections.googleAds.connected ||
       !isGoogleAdsSelected ||
       !connections.googleAds.selectedAccountId ||
       !needsMerchantProducts ||
@@ -5470,6 +5473,7 @@ function CampaignBuilder({
     getToken,
     isLoaded,
     isSignedIn,
+    connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
     isGoogleAdsSelected,
     googleCampaignType,
@@ -6935,6 +6939,11 @@ function CampaignBuilder({
       setGoogleUserListOptions([]);
       setGoogleConversionGoalOptions([]);
       setGoogleAudienceOptions([]);
+      setGoogleAiAudienceMatches([]);
+      setGoogleSelectedAiAudienceMatches([]);
+      setGoogleAiAudienceLookupAccountId("");
+      setGoogleAiAudienceLookupCampaignType("");
+      setGoogleAiAudienceResourceKind("");
       setGoogleConversionActionOptions([]);
       setGooglePortfolioStrategyOptions([]);
       setGoogleMerchantCenterOptions([]);
@@ -6983,6 +6992,9 @@ function CampaignBuilder({
     setGoogleConversionActionOptions([]);
     setGooglePortfolioStrategyOptions([]);
     setGoogleMerchantCenterOptions([]);
+    setGoogleMerchantCenterLinks([]);
+    setGoogleMerchantCenterLinksError("");
+    setGoogleMerchantCenterLinksLoading(false);
     setGoogleMerchantCenterId("");
     setGoogleAdGroupUserLists("");
     setGoogleCustomConversionGoalResourceName("");

@@ -747,12 +747,14 @@ export function validateAiCampaignBlueprint(
     const citedObjectiveSources = blueprint.strategy.primaryGoalEvidenceIds
       .map((id) => trustedSourceMap.get(id))
       .filter((source): source is AiCampaignSetupEvidenceSource => Boolean(source));
-    const hasWebsiteEvidence = citedObjectiveSources.some((source) =>
-      source.kind.startsWith("WEBSITE_") || source.kind === "STRUCTURED_DATA" || source.kind === "PUBLIC_SEARCH_RESULT",
+    const hasTrustedWebsiteEvidence = citedObjectiveSources.some((source) =>
+      source.trustLevel !== "LOW" && (
+        source.kind.startsWith("WEBSITE_") || source.kind === "STRUCTURED_DATA" || source.kind === "PUBLIC_SEARCH_RESULT"
+      ),
     );
-    const hasSubstantiveProfileEvidence = Boolean(context.hasSubstantiveBusinessContext)
-      && citedObjectiveSources.some((source) => source.kind === "USER_INPUT");
-    if (!citedObjectiveSources.some((source) => source.trustLevel !== "LOW") || (!hasWebsiteEvidence && !hasSubstantiveProfileEvidence)) {
+    const hasTrustedProfileEvidence = Boolean(context.hasSubstantiveBusinessContext)
+      && citedObjectiveSources.some((source) => source.kind === "USER_INPUT" && source.trustLevel !== "LOW");
+    if (!hasTrustedWebsiteEvidence && !hasTrustedProfileEvidence) {
       businessIssues.push({
         path: "$.strategy.primaryGoalEvidenceIds",
         message: "The recommended business objective must be grounded in substantive Business Profile or website evidence with at least medium trust.",

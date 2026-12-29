@@ -18773,16 +18773,23 @@ function CampaignBuilder({
                             Preferred locations from your Business Profile are matched against the selected Google Ads account. Unique exact matches are included automatically; remove any location chip above to change them.
                           </Alert>
                         )}
-                        {googleAiLocationSuggestionValues.length > 0 ? (
+                        {googleAiLocationSuggestionValues.length > 0 || (!isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length)) ? (
                           <Box sx={{ mt: 1.5, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
                             <Typography variant="subtitle2" fontWeight={700}>
-                              AI campaign location suggestions
+                              {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
+                                ? "Business Profile preferred locations"
+                                : "AI campaign location suggestions"}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                              From the saved AI campaign blueprint. The Builder automatically adds unique exact matches from the selected Google Ads account. Ambiguous results remain selectable below.
+                              {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
+                                ? "Unique exact matches from the selected Google Ads account are included automatically. Ambiguous matches remain selectable below."
+                                : "From the saved AI campaign blueprint. The Builder automatically adds unique exact matches from the selected Google Ads account. Ambiguous results remain selectable below."}
                             </Typography>
                             <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                              {googleAiLocationSuggestionValues.map((value) => (
+                              {(!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
+                                ? savedBusinessProfile.targetLocations
+                                : googleAiLocationSuggestionValues
+                              ).slice(0, 10).map((value) => (
                                 <Chip key={value} size="small" variant="outlined" label={value} />
                               ))}
                             </Stack>
@@ -18791,9 +18798,19 @@ function CampaignBuilder({
                               variant="outlined"
                               sx={{ mt: 1.25, textTransform: "none" }}
                               disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId}
-                              onClick={() => void findAiSuggestedGoogleLocations()}
+                              onClick={() => {
+                                const useProfileLocations = !isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length);
+                                void findAiSuggestedGoogleLocations(
+                                  useProfileLocations ? savedBusinessProfile!.targetLocations.slice(0, 10) : googleAiLocationSuggestionValues,
+                                  useProfileLocations ? "MANUAL" : "AI",
+                                );
+                              }}
                             >
-                              {aiGoogleLocationLoading ? "Matching AI suggestions…" : "Refresh AI location matches"}
+                              {aiGoogleLocationLoading
+                                ? "Matching locations…"
+                                : !isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
+                                  ? "Refresh Business Profile matches"
+                                  : "Refresh AI location matches"}
                             </Button>
                             {aiGoogleLocationError && (
                               <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>
@@ -18803,7 +18820,7 @@ function CampaignBuilder({
                             {aiGoogleLocationOptions.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
                                 <Typography variant="caption" fontWeight={700} color="text.secondary">
-                                  Unique exact provider matches are preselected and applied automatically
+                                  Unique exact provider matches are preselected and applied automatically; choose only ambiguous results
                                 </Typography>
                                 <Stack spacing={0.25} sx={{ mt: 0.5 }}>
                                   {aiGoogleLocationOptions.map((option) => {
@@ -18835,10 +18852,19 @@ function CampaignBuilder({
                                   size="small"
                                   variant="contained"
                                   sx={{ mt: 1, textTransform: "none" }}
-                                  disabled={!selectedAiGoogleLocationOptions.length}
-                                  onClick={() => prepareAiLocationPatch(selectedAiGoogleLocationOptions
-                                    .map((option) => getGoogleLookupResourceName(option, "geoTargetConstants"))
-                                    .filter(Boolean))}
+                                  disabled={!selectedAiGoogleLocationOptions.length || aiGoogleLocationLookupAccountId !== String(connections.googleAds.selectedAccountId ?? "").trim() || aiGoogleLocationLookupCampaignType !== googleCampaignType}
+                                  onClick={() => {
+                                    const useProfileLocations = !isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length);
+                                    prepareAiLocationPatch(
+                                      selectedAiGoogleLocationOptions
+                                        .map((option) => getGoogleLookupResourceName(option, "geoTargetConstants"))
+                                        .filter(Boolean),
+                                      aiGoogleLocationOptions,
+                                      aiGoogleLocationLookupAccountId,
+                                      aiGoogleLocationLookupCampaignType,
+                                      useProfileLocations ? "MANUAL" : "AI",
+                                    );
+                                  }}
                                 >
                                   Apply {selectedAiGoogleLocationOptions.length} selected location{selectedAiGoogleLocationOptions.length === 1 ? "" : "s"}
                                 </Button>

@@ -214,7 +214,7 @@ function collectEvidenceReferences(value: unknown, path = "$", refs: Array<{ id:
   for (const [key, child] of Object.entries(value)) {
     if ((key === "evidenceIds" || key.endsWith("EvidenceIds")) && Array.isArray(child)) {
       child.forEach((id, index) => {
-        if (typeof id === "string") refs.push({ id, path: `${path}.evidenceIds[${index}]` });
+        if (typeof id === "string") refs.push({ id, path: `${path}.${key}[${index}]` });
       });
     } else {
       collectEvidenceReferences(child, `${path}.${key}`, refs);

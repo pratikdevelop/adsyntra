@@ -536,3 +536,16 @@ test("accepts empty Campaign Basics and language fields as proposal baselines", 
   assert.equal(result.status, "READY");
   assert.deepEqual(result.changes.map((change) => change.status), ["READY", "READY", "READY"]);
 });
+
+test("keyword patch validation follows the Builder's 1,000-keyword limit", () => {
+  const keywords = Array.from({ length: 1_000 }, (_, index) => "keyword-" + index);
+  const accepted = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.keywords", beforeValue: [], afterValue: keywords },
+  ], { taskId: "campaign-template.keyword-assistance" }), context());
+  assert.equal(accepted.status, "READY");
+
+  const tooMany = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.keywords", beforeValue: [], afterValue: [...keywords, "one-too-many"] },
+  ], { taskId: "campaign-template.keyword-assistance" }), context());
+  assert.equal(tooMany.status, "BLOCKED");
+});

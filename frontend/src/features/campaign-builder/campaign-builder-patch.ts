@@ -294,6 +294,16 @@ function validStructuredFieldValue(
   return false;
 }
 
+function validPatchBaselineValue(
+  fieldPath: CampaignBuilderPatchFieldPath,
+  value: CampaignPatchValue,
+): boolean {
+  // Empty draft fields are valid baselines for proposals, but not valid proposed values.
+  if (value === null && ["campaign.name", "campaign.dailyBudget"].includes(fieldPath)) return true;
+  if (fieldPath === "campaign.languages" && Array.isArray(value) && value.length === 0) return true;
+  return validPrimitiveForField(fieldPath, value);
+}
+
 function validPrimitiveForField(
   fieldPath: CampaignBuilderPatchFieldPath,
   value: CampaignPatchValue,
@@ -445,7 +455,7 @@ export function previewCampaignBuilderPatch(
       status = "BLOCKED";
       reason = "This AI task is not permitted to write " + fieldPath + ".";
       blockers.push(reason);
-    } else if (!validPrimitiveForField(fieldPath, change.beforeValue) || !validPrimitiveForField(fieldPath, change.afterValue)) {
+    } else if (!validPatchBaselineValue(fieldPath, change.beforeValue) || !validPrimitiveForField(fieldPath, change.afterValue)) {
       status = "BLOCKED";
       reason = "The proposed field value has an invalid type or format.";
       blockers.push(fieldPath + " has an invalid value type or format.");

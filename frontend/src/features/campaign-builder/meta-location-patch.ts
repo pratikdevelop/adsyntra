@@ -61,13 +61,17 @@ function validBucket(value: unknown): value is MetaLocationBuckets {
   if (!isRecord(value)) return false;
   const allowed = ["countries", "regionKeys", "cityKeys", "zipKeys"];
   if (Object.keys(value).some((key) => !allowed.includes(key))) return false;
-  return allowed.every((key) => Array.isArray(value[key])
-    && (value[key] as unknown[]).length <= 200
-    && (value[key] as unknown[]).every((item) =>
-      typeof item === "string" && item.trim().length > 0 && item.length <= 160
-      && !/[\u0000-\u001f]/.test(item),
-    ))
-    && (value.countries as string[]).every((country) => /^[A-Z]{2}$/.test(country));
+  const validStrings = (items: unknown) => Array.isArray(items)
+    && items.length <= 200
+    && items.every((item) => typeof item === "string"
+      && item.trim().length > 0
+      && item.length <= 160
+      && !/[\u0000-\u001f]/.test(item));
+  return allowed.every((key) => validStrings(value[key]))
+    && (value.countries as string[]).every((country) => /^[A-Z]{2}$/.test(country))
+    && (value.regionKeys as string[]).every((key) => /^\d+$/.test(key))
+    && (value.cityKeys as string[]).every((key) => /^\d+$/.test(key))
+    && (value.zipKeys as string[]).every((key) => /^[A-Za-z0-9:_-]+$/.test(key));
 }
 
 export function isMetaCampaignLocationPatchValue(value: unknown): value is MetaCampaignLocationPatchValue {
@@ -145,10 +149,13 @@ export function mergeMetaCampaignLocationMatches(
       const countryCode = key.toUpperCase();
       if (!/^[A-Z]{2}$/.test(countryCode)) continue;
       if (!destination.countries.includes(countryCode)) destination.countries.push(countryCode);
-    } else {
-      const bucket = match.kind === "region" ? destination.regionKeys
-        : match.kind === "city" ? destination.cityKeys : destination.zipKeys;
+    } else if (match.kind === "region" || match.kind === "city") {
+      if (!/^\d+$/.test(key)) continue;
+      const bucket = match.kind === "region" ? destination.regionKeys : destination.cityKeys;
       if (!bucket.includes(key)) bucket.push(key);
+    } else {
+      if (!/^[A-Za-z0-9:_-]+$/.test(key)) continue;
+      if (!destination.zipKeys.includes(key)) destination.zipKeys.push(key);
     }
   }
 

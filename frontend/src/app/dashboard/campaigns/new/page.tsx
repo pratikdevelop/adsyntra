@@ -3109,6 +3109,8 @@ function CampaignBuilder({
   } | null>(null);
   const [isGeneratingObjectiveRecommendation, setIsGeneratingObjectiveRecommendation] = useState(false);
   const [objectiveRecommendationError, setObjectiveRecommendationError] = useState("");
+  const objectiveRecommendationRequestStartedRef = useRef(false);
+  const objectiveRecommendationInFlightRef = useRef(false);
   const aiObjectiveSuggestionValue = start.kind === "legacy"
     ? start.params.get("aiObjectiveSuggestion")
     : null;
@@ -3241,12 +3243,19 @@ function CampaignBuilder({
           signal: controller.signal,
           headers: { Accept: "application/json" },
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+          if (!controller.signal.aborted) setBusinessProfilePrefillLoaded(true);
+          return;
+        }
         const payload = await response.json().catch(() => null);
         const profile = payload?.success === true && payload.profile && typeof payload.profile === "object"
           ? payload.profile as SavedBusinessProfile
           : null;
-        if (!profile || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
+        if (!profile) {
+          setBusinessProfilePrefillLoaded(true);
+          return;
+        }
 
         setSavedBusinessProfile(profile);
         const profileBusinessName = profile.businessName?.trim() || profile.brandName?.trim();
@@ -3271,6 +3280,7 @@ function CampaignBuilder({
         setBusinessProfilePrefillLoaded(true);
       } catch {
         // Business-profile prefill is best-effort; campaign creation remains usable.
+        if (!controller.signal.aborted) setBusinessProfilePrefillLoaded(true);
       }
     }
     void loadSavedBusinessProfile();
@@ -14099,13 +14109,9 @@ function CampaignBuilder({
     });
   };
 
-  const requestFreshAiObjectiveRecommendation = async () => {
-    if (isGeneratingObjectiveRecommendation) return;
-    if (!savedBusinessProfile) {
-      setObjectiveRecommendationError("Save your Business Profile before requesting an evidence-backed AI objective recommendation.");
-      return;
-    }
-
+  const requestFreshAiObjectiveRecommendation = useCallback(async () => {
+    if (objectiveRecommendationInFlightRef.current) return;
+    objectiveRecommendationInFlightRef.current = true;
     setIsGeneratingObjectiveRecommendation(true);
     setObjectiveRecommendationError("");
     try {
@@ -14166,9 +14172,34 @@ function CampaignBuilder({
           : "Unable to generate an AI objective recommendation right now.",
       );
     } finally {
+      objectiveRecommendationInFlightRef.current = false;
       setIsGeneratingObjectiveRecommendation(false);
     }
-  };
+  }, [getToken]);
+
+  useEffect(() => {
+    if (
+      start.kind !== "manual" ||
+      isOnboardingAiDraft ||
+      !businessProfilePrefillLoaded ||
+      !isLoaded ||
+      !isSignedIn ||
+      objectiveRecommendationRequestStartedRef.current
+    ) {
+      return;
+    }
+
+    // Generate once on fresh Campaign Builder entry; Strict Mode replays are guarded.
+    objectiveRecommendationRequestStartedRef.current = true;
+    void requestFreshAiObjectiveRecommendation();
+  }, [
+    start.kind,
+    isOnboardingAiDraft,
+    businessProfilePrefillLoaded,
+    isLoaded,
+    isSignedIn,
+    requestFreshAiObjectiveRecommendation,
+  ]);
 
   const prepareBusinessObjectivePatch = (suggestedObjective: SharedBusinessObjective) => {
     if (!isSharedBusinessObjective(suggestedObjective)) {
@@ -16834,35 +16865,36 @@ function CampaignBuilder({
               Choose the business outcome. The selected objective is mapped to
               each provider's own campaign model.
             </p>
-            {!isOnboardingAiDraft && (
-              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+            {!isOnboardingAiDraft && start.kind === "manual" && !aiObjectiveSuggestion && !freshAiObjectiveRecommendation && (
+              <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <CircularProgress size={18} />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">Need help choosing an objective?</p>
+                  <p className="text-sm font-semibold text-slate-900">AI is reviewing your business</p>
                   <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Ask AI to review your saved Business Profile and available public website evidence. It will suggest an objective without selecting it automatically.
+                    {isGeneratingObjectiveRecommendation
+                      ? "Checking your saved Business Profile and available public website evidence for the best-supported campaign objective..."
+                      : "Preparing an evidence-based objective recommendation from your saved Business Profile..."}
                   </p>
-                  {!savedBusinessProfile && (
-                    <p className="mt-1 text-xs text-amber-700">Save your Business Profile to enable an evidence-backed recommendation.</p>
-                  )}
                 </div>
-                <Button
-                  type="button"
-                  variant="outlined"
-                  size="small"
-                  disabled={!savedBusinessProfile || isGeneratingObjectiveRecommendation}
-                  onClick={() => void requestFreshAiObjectiveRecommendation()}
-                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
-                >
-                  {isGeneratingObjectiveRecommendation ? (
-                    <span className="inline-flex items-center gap-2">
-                      <CircularProgress size={15} /> Analysing business...
-                    </span>
-                  ) : freshAiObjectiveRecommendation ? "Refresh AI recommendation" : "Recommend with AI"}
-                </Button>
               </div>
             )}
             {objectiveRecommendationError && (
-              <Alert severity="error" sx={{ mt: 2 }}>{objectiveRecommendationError}</Alert>
+              <Alert
+                severity="error"
+                sx={{ mt: 2 }}
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => void requestFreshAiObjectiveRecommendation()}
+                    disabled={isGeneratingObjectiveRecommendation}
+                  >
+                    Retry
+                  </Button>
+                }
+              >
+                {objectiveRecommendationError}
+              </Alert>
             )}
             {aiObjectiveSuggestion && (
               <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 sm:flex sm:items-start sm:justify-between sm:gap-5">

@@ -193,6 +193,17 @@ type SavedBusinessProfile = {
   marketingContext?: { productOrService?: string; targetCustomer?: string; differentiator?: string; workflow?: string };
 };
 
+type ProfileBudgetFxRate = {
+  fromCurrency: string;
+  toCurrency: string;
+  rate: number;
+  provider: string;
+  providerUrl: string;
+  documentationUrl: string;
+  rateUpdatedAtUtc: string | null;
+  fetchedAt: string;
+};
+
 type NormalizedGoogleImage = {
   blob: Blob;
   mimeType: "image/jpeg" | "image/png";
@@ -3231,6 +3242,10 @@ function CampaignBuilder({
 
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
   const [businessProfilePrefillLoaded, setBusinessProfilePrefillLoaded] = useState(false);
+  const [profileBudgetFxRates, setProfileBudgetFxRates] = useState<Record<string, ProfileBudgetFxRate>>({});
+  const [profileBudgetFxErrors, setProfileBudgetFxErrors] = useState<Record<string, string>>({});
+  const [profileBudgetFxLoading, setProfileBudgetFxLoading] = useState(false);
+  const profileBudgetFxRequestsRef = useRef(new Set<string>());
   const campaignNameTouchedRef = useRef(false);
   const businessBriefTouchedRef = useRef({ businessName: false, websiteUrl: false, description: false });
 
@@ -3458,19 +3473,130 @@ function CampaignBuilder({
   const googleAccountCurrency = getAccountCurrency(selectedAccount(connections.googleAds));
   const metaAccountCurrency = getAccountCurrency(selectedAccount(connections.metaAds));
   const selectedProviderCount = Math.max(1, selectedPlatforms.length);
-  const getProfileDailyBudgetSuggestion = (accountCurrency: string | null | undefined) => {
+
+  const loadProfileBudgetFxRate = useCallback(async (targetCurrency: string, force = false) => {
+    const fromCurrency = profileBudgetCurrency;
+    const toCurrency = String(targetCurrency ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(fromCurrency) || !/^[A-Z]{3}$/.test(toCurrency) || fromCurrency === toCurrency) return;
+    const key = `${fromCurrency}:${toCurrency}`;
+    if (profileBudgetFxRequestsRef.current.has(key)) return;
+    if (!force && profileBudgetFxRates[key]) return;
+
+    profileBudgetFxRequestsRef.current.add(key);
+    setProfileBudgetFxLoading(true);
+    setProfileBudgetFxErrors((current) => ({ ...current, [key]: "" }));
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Unable to retrieve your authentication token.");
+      const query = new URLSearchParams({ from: fromCurrency, to: toCurrency });
+      const response = await fetch(
+        `${API_BASE_URL}/api/onboarding/business-profile/currency-rate?${query.toString()}`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => null);
+      const exchangeRate = payload?.exchangeRate as ProfileBudgetFxRate | undefined;
+      if (
+        !response.ok ||
+        payload?.success !== true ||
+        !exchangeRate ||
+        exchangeRate.fromCurrency !== fromCurrency ||
+        exchangeRate.toCurrency !== toCurrency ||
+        !Number.isFinite(exchangeRate.rate) ||
+        exchangeRate.rate <= 0
+      ) {
+        throw new Error(
+          typeof payload?.message === "string"
+            ? payload.message
+            : `Unable to get the ${fromCurrency} to ${toCurrency} exchange rate.`,
+        );
+      }
+      setProfileBudgetFxRates((current) => ({ ...current, [key]: exchangeRate }));
+      setProfileBudgetFxErrors((current) => ({ ...current, [key]: "" }));
+    } catch (rateError) {
+      setProfileBudgetFxErrors((current) => ({
+        ...current,
+        [key]: rateError instanceof Error
+          ? rateError.message
+          : "Unable to retrieve a currency conversion rate.",
+      }));
+    } finally {
+      profileBudgetFxRequestsRef.current.delete(key);
+      setProfileBudgetFxLoading(profileBudgetFxRequestsRef.current.size > 0);
+    }
+  }, [getToken, profileBudgetCurrency, profileBudgetFxRates]);
+
+  useEffect(() => {
+    if (
+      !businessProfilePrefillLoaded ||
+      !Number.isFinite(profileMonthlyBudget) ||
+      profileMonthlyBudget <= 0 ||
+      !/^[A-Z]{3}$/.test(profileBudgetCurrency)
+    ) return;
+
+    const targetCurrencies = [...new Set([
+      ...(selectedPlatforms.includes("googleAds") && googleAccountCurrency ? [googleAccountCurrency] : []),
+      ...(selectedPlatforms.includes("metaAds") && metaAccountCurrency ? [metaAccountCurrency] : []),
+    ])].filter((currency) => currency !== profileBudgetCurrency);
+
+    for (const targetCurrency of targetCurrencies) {
+      const key = `${profileBudgetCurrency}:${targetCurrency}`;
+      if (!profileBudgetFxRates[key] && !profileBudgetFxErrors[key]) {
+        void loadProfileBudgetFxRate(targetCurrency);
+      }
+    }
+  }, [
+    businessProfilePrefillLoaded,
+    profileMonthlyBudget,
+    profileBudgetCurrency,
+    selectedPlatforms.join(","),
+    googleAccountCurrency,
+    metaAccountCurrency,
+    profileBudgetFxRates,
+    profileBudgetFxErrors,
+    loadProfileBudgetFxRate,
+  ]);
+
+  const getProfileBudgetExchangeRate = (accountCurrency: string | null | undefined) => {
+    if (!accountCurrency || !/^[A-Z]{3}$/.test(profileBudgetCurrency)) return null;
+    if (accountCurrency === profileBudgetCurrency) return 1;
+    return profileBudgetFxRates[`${profileBudgetCurrency}:${accountCurrency}`]?.rate ?? null;
+  };
+  const googleProfileBudgetExchangeRate = getProfileBudgetExchangeRate(googleAccountCurrency);
+  const metaProfileBudgetExchangeRate = getProfileBudgetExchangeRate(metaAccountCurrency);
+
+  const getProfileDailyBudgetSuggestion = (accountCurrency: string | null | undefined, exchangeRate: number | null) => {
     if (
       !Number.isFinite(profileMonthlyBudget) ||
       profileMonthlyBudget <= 0 ||
-      !/^[A-Z]{3}$/.test(profileBudgetCurrency) ||
-      !accountCurrency ||
-      profileBudgetCurrency !== accountCurrency
+      !exchangeRate ||
+      exchangeRate <= 0 ||
+      !accountCurrency
     ) return "";
-    const amount = Math.round((profileMonthlyBudget / selectedProviderCount / 30.4) * 100) / 100;
+    const monthlyBudgetInAccountCurrency = profileMonthlyBudget * exchangeRate;
+    const amount = Math.round((monthlyBudgetInAccountCurrency / selectedProviderCount / 30.4) * 100) / 100;
     return amount >= 0.01 ? amount.toFixed(2) : "";
   };
-  const googleProfileDailyBudgetSuggestion = getProfileDailyBudgetSuggestion(googleAccountCurrency);
-  const metaProfileDailyBudgetSuggestion = getProfileDailyBudgetSuggestion(metaAccountCurrency);
+  const googleProfileDailyBudgetSuggestion = getProfileDailyBudgetSuggestion(googleAccountCurrency, googleProfileBudgetExchangeRate);
+  const metaProfileDailyBudgetSuggestion = getProfileDailyBudgetSuggestion(metaAccountCurrency, metaProfileBudgetExchangeRate);
+  const googleProfileMonthlyBudgetInAccountCurrency = googleProfileBudgetExchangeRate
+    ? profileMonthlyBudget * googleProfileBudgetExchangeRate
+    : null;
+  const metaProfileMonthlyBudgetInAccountCurrency = metaProfileBudgetExchangeRate
+    ? profileMonthlyBudget * metaProfileBudgetExchangeRate
+    : null;
+  const googleProfileFxRate = googleAccountCurrency && googleAccountCurrency !== profileBudgetCurrency
+    ? profileBudgetFxRates[`${profileBudgetCurrency}:${googleAccountCurrency}`]
+    : null;
+  const metaProfileFxRate = metaAccountCurrency && metaAccountCurrency !== profileBudgetCurrency
+    ? profileBudgetFxRates[`${profileBudgetCurrency}:${metaAccountCurrency}`]
+    : null;
 
   useEffect(() => {
     if (
@@ -8048,7 +8174,7 @@ function CampaignBuilder({
     setMetaAiLocationApplied(false);
     setMetaAiLocationError("");
     try {
-      await recordBuilderEvent({
+      void recordBuilderEvent({
         eventType: "PATCH_PROPOSED",
         source,
         taskId: proposal.taskId,
@@ -15387,7 +15513,7 @@ function CampaignBuilder({
     setAiCreativeNotice(`${label} added to the editable Builder fields automatically. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
-    const patchEventRecorded = await recordBuilderEvent({
+    void recordBuilderEvent({
       eventType: "PATCH_APPLIED",
       source: eventSource,
       taskId: proposal.taskId,
@@ -15398,11 +15524,12 @@ function CampaignBuilder({
       campaignType: proposal.campaignType,
       changes: result.receipt.changes,
       correlationId: proposal.patchId,
+    }).then((recorded) => {
+      if (!recorded) {
+        reportPatchError("The location/campaign value was applied to this Builder draft, but its audit event could not be saved. The editable value remains in place.");
+      }
     });
-    if (!patchEventRecorded) {
-      reportPatchError("The patch was applied to this Builder draft, but its revision event could not be saved. Undo remains available in this tab; the audit history may be incomplete.");
-    }
-    await recordBuilderEvent({
+    void recordBuilderEvent({
       eventType: "SUGGESTION_ACCEPTED",
       source: eventSource,
       taskId: proposal.taskId,
@@ -15410,7 +15537,6 @@ function CampaignBuilder({
       fieldPath,
       decision: "ACCEPTED",
     });
-    return true;
   };
 
   const dismissPendingCapabilityCopyPatch = () => {
@@ -19704,14 +19830,45 @@ function CampaignBuilder({
                         className={inputClass}
                       />
                       {googleProfileDailyBudgetSuggestion && (
-                        <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50/60 p-2 text-xs leading-5 text-blue-800">
-                          Prefilled from your Business Profile monthly budget ({profileBudgetCurrency} {profileMonthlyBudget.toLocaleString()}). Your share across {selectedProviderCount} selected provider{selectedProviderCount === 1 ? "" : "s"} is {googleAccountCurrency} {googleProfileDailyBudgetSuggestion}/day. This is an editable planning estimate using 30.4 days per month.
-                        </p>
+                        <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-indigo-950">Business Profile budget applied as a draft estimate</span>
+                            <span className="rounded-full bg-white px-2 py-1 text-[10px] font-semibold text-indigo-700">Editable</span>
+                          </div>
+                          <div className="mt-2 grid grid-cols-2 gap-3">
+                            <div>
+                              <p className="text-[11px] text-slate-500">Monthly profile budget</p>
+                              <p className="text-sm font-semibold text-slate-900">{profileBudgetCurrency} {profileMonthlyBudget.toLocaleString()}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">Google share / month</p>
+                              <p className="text-sm font-semibold text-slate-900">{googleAccountCurrency} {googleProfileMonthlyBudgetInAccountCurrency !== null ? (googleProfileMonthlyBudgetInAccountCurrency / selectedProviderCount).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}</p>
+                            </div>
+                          </div>
+                          <p className="mt-2 text-xs leading-5 text-indigo-900">
+                            Daily field prefilled with {googleAccountCurrency} {googleProfileDailyBudgetSuggestion}/day using 30.4 days per month. You can change it at any time.
+                          </p>
+                          {googleProfileFxRate && (
+                            <p className="mt-1 text-[11px] leading-5 text-slate-600">
+                              Rate: 1 {googleProfileFxRate.fromCurrency} = {googleProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {googleProfileFxRate.toCurrency} · Updated {googleProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={googleProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
+                            </p>
+                          )}
+                        </div>
                       )}
-                      {savedBusinessProfile?.monthlyAdBudget && profileBudgetCurrency && googleAccountCurrency && profileBudgetCurrency !== googleAccountCurrency && selectedPlatforms.includes("googleAds") && (
-                        <p className="mt-2 rounded-lg border border-amber-100 bg-amber-50/60 p-2 text-xs leading-5 text-amber-800">
-                          Your profile budget is in {profileBudgetCurrency}, but this Google Ads account is in {googleAccountCurrency}. No automatic conversion was made; enter a budget in the account currency.
-                        </p>
+                      {profileMonthlyBudget > 0 && profileBudgetCurrency && googleAccountCurrency && profileBudgetCurrency !== googleAccountCurrency && selectedPlatforms.includes("googleAds") && !googleProfileDailyBudgetSuggestion && (
+                        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                          <p className="text-xs font-semibold text-amber-900">Currency conversion needed</p>
+                          <p className="mt-1 text-xs leading-5 text-amber-800">
+                            {profileBudgetFxLoading
+                              ? `Fetching the latest daily ${profileBudgetCurrency} to ${googleAccountCurrency} rate…`
+                              : profileBudgetFxErrors[`${profileBudgetCurrency}:${googleAccountCurrency}`] || "A rate is not available yet. Your budget has not been converted."}
+                          </p>
+                          {!profileBudgetFxLoading && profileBudgetFxErrors[`${profileBudgetCurrency}:${googleAccountCurrency}`] && (
+                            <Button size="small" sx={{ mt: 1, textTransform: "none" }} onClick={() => void loadProfileBudgetFxRate(googleAccountCurrency, true)}>
+                              Retry conversion
+                            </Button>
+                          )}
+                        </div>
                       )}
                       {googleCampaignType === "DEMAND_GEN" && (
                         <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
@@ -19920,14 +20077,45 @@ function CampaignBuilder({
                         className={inputClass}
                       />
                       {metaProfileDailyBudgetSuggestion && (
-                        <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50/60 p-2 text-xs leading-5 text-blue-800">
-                          Prefilled from your Business Profile monthly budget ({profileBudgetCurrency} {profileMonthlyBudget.toLocaleString()}). Your share across {selectedProviderCount} selected provider{selectedProviderCount === 1 ? "" : "s"} is {metaAccountCurrency} {metaProfileDailyBudgetSuggestion}/day. This is an editable planning estimate using 30.4 days per month.
-                        </p>
+                        <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-indigo-950">Business Profile budget applied as a draft estimate</span>
+                            <span className="rounded-full bg-white px-2 py-1 text-[10px] font-semibold text-indigo-700">Editable</span>
+                          </div>
+                          <div className="mt-2 grid grid-cols-2 gap-3">
+                            <div>
+                              <p className="text-[11px] text-slate-500">Monthly profile budget</p>
+                              <p className="text-sm font-semibold text-slate-900">{profileBudgetCurrency} {profileMonthlyBudget.toLocaleString()}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">Meta share / month</p>
+                              <p className="text-sm font-semibold text-slate-900">{metaAccountCurrency} {metaProfileMonthlyBudgetInAccountCurrency !== null ? (metaProfileMonthlyBudgetInAccountCurrency / selectedProviderCount).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}</p>
+                            </div>
+                          </div>
+                          <p className="mt-2 text-xs leading-5 text-indigo-900">
+                            Daily field prefilled with {metaAccountCurrency} {metaProfileDailyBudgetSuggestion}/day using 30.4 days per month. You can change it at any time.
+                          </p>
+                          {metaProfileFxRate && (
+                            <p className="mt-1 text-[11px] leading-5 text-slate-600">
+                              Rate: 1 {metaProfileFxRate.fromCurrency} = {metaProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {metaProfileFxRate.toCurrency} · Updated {metaProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={metaProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
+                            </p>
+                          )}
+                        </div>
                       )}
-                      {savedBusinessProfile?.monthlyAdBudget && profileBudgetCurrency && metaAccountCurrency && profileBudgetCurrency !== metaAccountCurrency && selectedPlatforms.includes("metaAds") && (
-                        <p className="mt-2 rounded-lg border border-amber-100 bg-amber-50/60 p-2 text-xs leading-5 text-amber-800">
-                          Your profile budget is in {profileBudgetCurrency}, but this Meta Ads account is in {metaAccountCurrency}. No automatic conversion was made; enter a budget in the account currency.
-                        </p>
+                      {profileMonthlyBudget > 0 && profileBudgetCurrency && metaAccountCurrency && profileBudgetCurrency !== metaAccountCurrency && selectedPlatforms.includes("metaAds") && !metaProfileDailyBudgetSuggestion && (
+                        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                          <p className="text-xs font-semibold text-amber-900">Currency conversion needed</p>
+                          <p className="mt-1 text-xs leading-5 text-amber-800">
+                            {profileBudgetFxLoading
+                              ? `Fetching the latest daily ${profileBudgetCurrency} to ${metaAccountCurrency} rate…`
+                              : profileBudgetFxErrors[`${profileBudgetCurrency}:${metaAccountCurrency}`] || "A rate is not available yet. Your budget has not been converted."}
+                          </p>
+                          {!profileBudgetFxLoading && profileBudgetFxErrors[`${profileBudgetCurrency}:${metaAccountCurrency}`] && (
+                            <Button size="small" sx={{ mt: 1, textTransform: "none" }} onClick={() => void loadProfileBudgetFxRate(metaAccountCurrency, true)}>
+                              Retry conversion
+                            </Button>
+                          )}
+                        </div>
                       )}
                       <p className="mt-2 text-xs text-slate-500">
                         Only one budget level is used: Campaign (CBO) or Ad Set

@@ -22,6 +22,38 @@ const EXCLUDED_AI_INPUT_DATA = [
   "Raw customer, user, audience-member, recipient or contact lists",
 ] as const;
 
+/**
+ * Non-text AI providers have their own processing path, but still need an
+ * explicit data contract. These tasks use the shared input-policy guard
+ * without being routed through the text completion gateway.
+ */
+export interface ExternalAiTaskDataContract {
+  modality: "image";
+  provider: "configured-image-provider";
+  allowedInputData: readonly string[];
+  excludedInputData: readonly string[];
+  inputRetention: "provider_terms";
+  outputRetention: "caller_managed";
+  applicationPromptLogging: "metadata_only";
+}
+
+export const EXTERNAL_AI_TASK_DATA_CONTRACTS = {
+  "ai-creative.image": {
+    modality: "image",
+    provider: "configured-image-provider",
+    allowedInputData: [
+      "Advertiser-entered creative brief and business or brand name",
+      "Advertiser-supplied product or service description and selected creative style",
+      "Selected campaign target, ad format, aspect ratio and approved creative instructions",
+      "Public destination URL only when supplied as creative context",
+    ],
+    excludedInputData: EXCLUDED_AI_INPUT_DATA,
+    inputRetention: "provider_terms",
+    outputRetention: "caller_managed",
+    applicationPromptLogging: "metadata_only",
+  },
+} as const satisfies Record<string, ExternalAiTaskDataContract>;
+
 function taskDataContract(allowedInputData: readonly string[]): AiTaskDataContract {
   return {
     allowedInputData,

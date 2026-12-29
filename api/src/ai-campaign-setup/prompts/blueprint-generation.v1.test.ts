@@ -41,6 +41,7 @@ test("blueprint prompt explicitly requires every schema section and both provide
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Meta SALES→OUTCOME_SALES, LEADS→OUTCOME_LEADS/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Never return a provider objective that contradicts the shared primary goal/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Google optimizationIntent must also fit the shared business outcome/i);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /set primaryGoalEvidenceIds to an empty array/);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Page Instant Form Leads uses LEAD_GENERATION/i);
   assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /ISO 639-1 codes only when the language is explicitly stated/i);
 });

@@ -207,12 +207,13 @@ export default function PrivacyPolicyPage() {
             instructions, limited public website evidence excerpts, creative
             brief and image-generation prompt, selected product or style
             details, template facts or aggregated campaign-performance
-            context needed to generate the requested result. AdSyntra does not intentionally send provider
-            access/refresh tokens, API keys, passwords or raw customer/contact
-            lists to text-AI tasks. Gateway checks reject common
-            credential fields, token formats and structured contact-list
-            inputs before model calls, and discard responses that contain
-            prohibited credentials or raw contact-list data. These checks
+            context needed to generate the requested result. AdSyntra does not
+            intentionally send provider access/refresh tokens, API keys,
+            passwords or raw customer/contact lists to text- or
+            image-generation tasks. Input screening rejects common credential
+            fields, token formats and structured contact-list inputs before
+            text or image requests. Text-AI responses containing prohibited
+            credentials or raw contact-list data are discarded. These checks
             cannot identify every secret pasted into ordinary text.
             Do not submit passwords, credentials, customer contact lists or
             information you are not authorized to share. The configured model

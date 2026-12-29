@@ -7499,7 +7499,15 @@ function CampaignBuilder({
       setMetaAiLocationError("The selected Meta account or campaign capability could not be verified.");
       return;
     }
+    const rawLocationInputs = [
+      metaCountries, metaRegionKeys, metaCityKeys, metaZipKeys,
+      metaExcludedCountries, metaExcludedRegionKeys, metaExcludedCityKeys, metaExcludedZipKeys,
+    ];
     const currentValue = context.currentValues[fieldPath];
+    if (currentValue === null && rawLocationInputs.some((value) => value.trim())) {
+      setMetaAiLocationError("Your current Meta location fields contain values that could not be safely normalized. Review or correct them manually before applying AI location suggestions.");
+      return;
+    }
     const current = currentValue && typeof currentValue === "object" && !Array.isArray(currentValue)
       && "included" in currentValue && "excluded" in currentValue
       ? currentValue as ReturnType<typeof buildMetaCampaignLocationPatchValue>

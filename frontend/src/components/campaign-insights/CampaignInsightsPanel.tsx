@@ -274,6 +274,10 @@ interface Props {
   campaignId: string;
   campaignName: string;
   backendUrl: string;
+  campaignStatus?: string | null;
+  campaignDailyBudgetAmount?: number | null;
+  campaignDailyBudgetPeriod?: string | null;
+  onCampaignUpdated?: () => Promise<void>;
 }
 
 const SUMMARY_SEVERITY: Record<SummaryVerdict, "error" | "warning" | "success" | "info"> = {
@@ -753,7 +757,16 @@ function DailyTrendChart({
   );
 }
 
-export default function CampaignInsightsPanel({ provider, campaignId, campaignName, backendUrl }: Props) {
+export default function CampaignInsightsPanel({
+  provider,
+  campaignId,
+  campaignName,
+  backendUrl,
+  campaignStatus = null,
+  campaignDailyBudgetAmount = null,
+  campaignDailyBudgetPeriod = null,
+  onCampaignUpdated,
+}: Props) {
   const [range, setRange] = useState<RangeKey>("30d");
   const [customSince, setCustomSince] = useState("");
   const [customUntil, setCustomUntil] = useState("");
@@ -774,6 +787,13 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const [budgetApplyApproved, setBudgetApplyApproved] = useState(false);
   const [budgetApplyComplete, setBudgetApplyComplete] = useState(false);
   const [budgetApplyError, setBudgetApplyError] = useState<string | null>(null);
+  const [enableCampaignDialogOpen, setEnableCampaignDialogOpen] = useState(false);
+  const [enableCampaignPreview, setEnableCampaignPreview] = useState<{ providerValidated: boolean; message: string } | null>(null);
+  const [enableCampaignLoading, setEnableCampaignLoading] = useState(false);
+  const [enableCampaignApplying, setEnableCampaignApplying] = useState(false);
+  const [enableCampaignApproved, setEnableCampaignApproved] = useState(false);
+  const [enableCampaignComplete, setEnableCampaignComplete] = useState(false);
+  const [enableCampaignError, setEnableCampaignError] = useState<string | null>(null);
   const requestSequence = useRef(0);
 
   const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
@@ -1007,6 +1027,84 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
         : requestError instanceof Error ? requestError.message : "The approved budget change could not be applied.");
     } finally {
       setBudgetApplyApplying(false);
+    }
+  };
+
+  const runEnableCampaignPreview = async () => {
+    setEnableCampaignLoading(true);
+    setEnableCampaignPreview(null);
+    setEnableCampaignError(null);
+    setEnableCampaignApproved(false);
+    setEnableCampaignComplete(false);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/enable-paused`,
+        { mode: "preview" },
+        { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
+      );
+      if (!response.data?.success || response.data?.providerValidated !== true) {
+        throw new Error(response.data?.message || "Google Ads could not validate enabling this campaign.");
+      }
+      setEnableCampaignPreview({
+        providerValidated: true,
+        message: String(response.data.message || "Google Ads validated the enable action. The campaign remains paused."),
+      });
+    } catch (requestError) {
+      setEnableCampaignError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "Campaign enable validation failed.");
+    } finally {
+      setEnableCampaignLoading(false);
+    }
+  };
+
+  const openEnableCampaignDialog = () => {
+    if (isDemoMode || provider !== "googleAds" || campaignStatus?.toUpperCase() !== "PAUSED") return;
+    setEnableCampaignDialogOpen(true);
+    void runEnableCampaignPreview();
+  };
+
+  const confirmEnableCampaign = async () => {
+    if (!enableCampaignPreview?.providerValidated || !enableCampaignApproved || enableCampaignApplying) return;
+    setEnableCampaignApplying(true);
+    setEnableCampaignError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.post(
+        `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/enable-paused`,
+        { mode: "apply", confirm: true },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": globalThis.crypto.randomUUID(),
+          },
+        },
+      );
+      if (!response.data?.success || response.data?.applied !== true) {
+        throw new Error(response.data?.message || "Google Ads did not confirm enabling this campaign.");
+      }
+      setEnableCampaignComplete(true);
+      setEnableCampaignApproved(false);
+      setEnableCampaignPreview({
+        providerValidated: true,
+        message: response.data.auditRecorded
+          ? "Campaign enabled successfully and recorded in campaign history."
+          : "Campaign enabled successfully. No matching AdSyntra campaign history record was available.",
+      });
+      await onCampaignUpdated?.();
+      await requestReport();
+    } catch (requestError) {
+      setEnableCampaignError(axios.isAxiosError(requestError)
+        ? String(requestError.response?.data?.message || requestError.message)
+        : requestError instanceof Error ? requestError.message : "The campaign could not be enabled.");
+    } finally {
+      setEnableCampaignApplying(false);
     }
   };
 
@@ -1622,6 +1720,29 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                     {isDemoMode ? " Demo recommendations are illustrative and cannot be applied to a live account." : " A live Apply action is shown only when a recommendation contains a concrete provider-supported change and passes fresh provider validation. Text-only creative, audience and placement advice remains review-only."}
                   </Typography>
                 </Box>
+                {!isDemoMode && provider === "googleAds" && campaignStatus?.toUpperCase() === "PAUSED" && (
+                  <Alert severity="warning" variant="outlined">
+                    <Typography variant="subtitle2" fontWeight={800}>Campaign is paused — no delivery can occur</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      This explains the zero-impression period. You can validate and review enabling the campaign without changing its budget, targeting, bidding or creative settings.
+                    </Typography>
+                    {campaignDailyBudgetAmount !== null && campaignDailyBudgetPeriod?.toUpperCase() === "DAILY" && (
+                      <Typography variant="body2" sx={{ mt: 0.5 }}>
+                        Existing daily budget: <strong>{formatMoney(campaignDailyBudgetAmount, currency)}</strong>. Enabling may start delivery and spend against this existing budget.
+                      </Typography>
+                    )}
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="warning"
+                      disableElevation
+                      sx={{ mt: 1, textTransform: "none" }}
+                      onClick={openEnableCampaignDialog}
+                    >
+                      Review &amp; enable campaign
+                    </Button>
+                  </Alert>
+                )}
                 {recommendationCount === 0 ? (
                   <Alert severity="info">No actionable recommendation is supported by the current evidence. Review additional research needed before deciding what to investigate next.</Alert>
                 ) : (
@@ -1787,6 +1908,73 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
               disabled={!budgetApplyPreview?.providerValidated || !budgetApplyApproved || budgetApplyLoading || budgetApplyApplying}
             >
               {budgetApplyApplying ? <CircularProgress size={16} color="inherit" /> : "Confirm & apply to Google Ads"}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={enableCampaignDialogOpen}
+        onClose={() => {
+          if (enableCampaignLoading || enableCampaignApplying) return;
+          setEnableCampaignDialogOpen(false);
+        }}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Review enabling this Google Ads campaign</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            <Alert severity="warning">
+              The campaign is currently paused. Enabling it may restart ad delivery and spend against the existing budget. No budget, targeting, bidding, creative or schedule values are changed by this action.
+            </Alert>
+            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
+              <Box>
+                <Typography variant="caption" color="text.secondary">Current status</Typography>
+                <Typography fontWeight={800}>PAUSED</Typography>
+              </Box>
+              <Box>
+                <Typography variant="caption" color="text.secondary">Requested status</Typography>
+                <Typography fontWeight={800}>ENABLED</Typography>
+              </Box>
+              {campaignDailyBudgetAmount !== null && campaignDailyBudgetPeriod?.toUpperCase() === "DAILY" && (
+                <Box sx={{ gridColumn: "1 / -1" }}>
+                  <Typography variant="caption" color="text.secondary">Existing daily budget (unchanged)</Typography>
+                  <Typography fontWeight={800}>{formatMoney(campaignDailyBudgetAmount, currency)}</Typography>
+                </Box>
+              )}
+            </Box>
+            {enableCampaignLoading && (
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <CircularProgress size={18} />
+                <Typography variant="body2">Validating the enable request with Google Ads…</Typography>
+              </Stack>
+            )}
+            {enableCampaignPreview && <Alert severity={enableCampaignComplete ? "success" : "info"}>{enableCampaignPreview.message}</Alert>}
+            {enableCampaignError && <Alert severity="error">{enableCampaignError}</Alert>}
+            {!enableCampaignComplete && enableCampaignPreview?.providerValidated && (
+              <FormControlLabel
+                control={<Checkbox checked={enableCampaignApproved} onChange={(event) => setEnableCampaignApproved(event.target.checked)} />}
+                label="I understand this may restart ad delivery and authorize enabling this paused campaign with its existing settings."
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button
+            onClick={() => setEnableCampaignDialogOpen(false)}
+            disabled={enableCampaignLoading || enableCampaignApplying}
+          >
+            {enableCampaignComplete ? "Close" : "Cancel"}
+          </Button>
+          {!enableCampaignComplete && (
+            <Button
+              variant="contained"
+              color="warning"
+              disableElevation
+              onClick={() => void confirmEnableCampaign()}
+              disabled={!enableCampaignPreview?.providerValidated || !enableCampaignApproved || enableCampaignLoading || enableCampaignApplying}
+            >
+              {enableCampaignApplying ? <CircularProgress size={16} color="inherit" /> : "Confirm & enable campaign"}
             </Button>
           )}
         </DialogActions>

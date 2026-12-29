@@ -16755,10 +16755,15 @@ function CampaignBuilder({
                 </div>
               </div>
               <div className="mt-6 grid gap-5 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>
-                    Google Marketing Objective *
-                  </label>
+                {aiObjectiveSuggestion && !objective ? (
+                  <p className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-sm leading-6 text-slate-700">
+                    Google’s marketing-objective preset will be mapped after you review and apply the AI business-objective suggestion above. No provider objective has been selected from that suggestion yet.
+                  </p>
+                ) : (
+                  <div>
+                    <label className={labelClass}>
+                      Google Marketing Objective *
+                    </label>
                   <select
                     value={googleMarketingObjective}
                     onChange={(e) => {
@@ -16788,6 +16793,7 @@ function CampaignBuilder({
                     </p>
                   )}
                 </div>
+                )}
                 <div>
                   <label className={labelClass}>
                     EU Political Advertising Declaration *

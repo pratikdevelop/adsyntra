@@ -6,6 +6,7 @@ import {
 } from "./campaign-builder-field-adapters.ts";
 
 const snapshot = {
+  objective: "SALES",
   campaignName: "",
   websiteUrl: "https://example.com",
   description: "A verified campaign description",
@@ -81,4 +82,15 @@ test("applying a field patch returns only that field's Builder state update", ()
     supported: true, updates: { googleEndDate: "" },
   });
   assert.equal(applyCampaignBuilderField("campaign.keywords", "metaAds", "CAMPAIGN", ["keyword"], snapshot).supported, false);
+});
+
+test("reads and applies the shared business objective while keeping Google mapping explicit", () => {
+  assert.deepEqual(readCampaignBuilderField("campaign.objective", "metaAds", "CAMPAIGN", snapshot), {
+    supported: true, value: "SALES",
+  });
+  assert.deepEqual(applyCampaignBuilderField("campaign.objective", "metaAds", "CAMPAIGN", "ENGAGEMENT", snapshot), {
+    supported: true,
+    updates: { objective: "ENGAGEMENT", googleMarketingObjective: "CONSIDERATION" },
+  });
+  assert.equal(applyCampaignBuilderField("campaign.objective", "googleAds", "SEARCH", "LOCAL_STORES_VISITS", snapshot).supported, false);
 });

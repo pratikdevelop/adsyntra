@@ -13789,45 +13789,6 @@ function CampaignBuilder({
         recommendationOnly: true,
       } : null;
     }
-    if (fieldPath === "campaign.targetAudience") {
-      if (value === null) {
-        if (provider === "googleAds") {
-          if (["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType)) setGoogleAdGroupUserLists("");
-          else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames("");
-          else if (googleCampaignType === "DEMAND_GEN") setGoogleDemandGenAudienceResources("");
-          else return false;
-          return true;
-        }
-        setMetaAudienceInterestIds("");
-        setMetaSelectedInterestOptions([]);
-        return true;
-      }
-      if (!isAccountAudiencePatchValue(value) || value.provider !== provider) return false;
-      if (provider === "googleAds") {
-        const expectedKind: AccountAudienceResourceKind | null =
-          ["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) ? "GOOGLE_USER_LIST"
-            : ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(googleCampaignType) ? "GOOGLE_AUDIENCE" : null;
-        if (value.resourceKind !== expectedKind) return false;
-        const options = expectedKind === "GOOGLE_USER_LIST" ? googleUserListOptions : googleAudienceOptions;
-        const verified = new Set(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean));
-        if (!value.values.every((resourceName) => verified.has(resourceName))) return false;
-        if (expectedKind === "GOOGLE_USER_LIST") setGoogleAdGroupUserLists(value.values.join("\n"));
-        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames(value.values.join("\n"));
-        else setGoogleDemandGenAudienceResources(value.values.join("\n"));
-        return true;
-      }
-      if (value.resourceKind !== "META_INTEREST") return false;
-      const currentIds = new Set(metaAudienceInterestIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean));
-      const verifiedIds = new Set([...metaAiAudienceMatches, ...metaTargetingOptions].map(getMetaLookupId));
-      if (!value.values.every((id) => currentIds.has(id) || verifiedIds.has(id))) return false;
-      setMetaAudienceInterestIds(value.values.join("\n"));
-      const selectedOptions = value.values.flatMap((id) => {
-        const option = [...metaAiAudienceMatches, ...metaTargetingOptions].find((candidate) => getMetaLookupId(candidate) === id);
-        return option ? [option] : [];
-      });
-      setMetaSelectedInterestOptions(selectedOptions);
-      return true;
-    }
     if (fieldPath === "campaign.locations" && provider === "metaAds") {
       return buildMetaCampaignLocationPatchValue({
         includedCountries: metaCountries,
@@ -14187,6 +14148,45 @@ function CampaignBuilder({
       if (updates.googleEndDate !== undefined) setGoogleEndDate(updates.googleEndDate);
       if (updates.googleKeywordLines !== undefined) setGoogleKeywordLines(updates.googleKeywordLines);
       if (updates.metaDailyBudget !== undefined) setMetaDailyBudget(updates.metaDailyBudget);
+      return true;
+    }
+    if (fieldPath === "campaign.targetAudience") {
+      if (value === null) {
+        if (provider === "googleAds") {
+          if (["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType)) setGoogleAdGroupUserLists("");
+          else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames("");
+          else if (googleCampaignType === "DEMAND_GEN") setGoogleDemandGenAudienceResources("");
+          else return false;
+          return true;
+        }
+        setMetaAudienceInterestIds("");
+        setMetaSelectedInterestOptions([]);
+        return true;
+      }
+      if (!isAccountAudiencePatchValue(value) || value.provider !== provider) return false;
+      if (provider === "googleAds") {
+        const expectedKind: AccountAudienceResourceKind | null =
+          ["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) ? "GOOGLE_USER_LIST"
+            : ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(googleCampaignType) ? "GOOGLE_AUDIENCE" : null;
+        if (value.resourceKind !== expectedKind) return false;
+        const options = expectedKind === "GOOGLE_USER_LIST" ? googleUserListOptions : googleAudienceOptions;
+        const verified = new Set(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean));
+        if (!value.values.every((resourceName) => verified.has(resourceName))) return false;
+        if (expectedKind === "GOOGLE_USER_LIST") setGoogleAdGroupUserLists(value.values.join("\n"));
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames(value.values.join("\n"));
+        else setGoogleDemandGenAudienceResources(value.values.join("\n"));
+        return true;
+      }
+      if (value.resourceKind !== "META_INTEREST") return false;
+      const currentIds = new Set(metaAudienceInterestIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean));
+      const verifiedIds = new Set([...metaAiAudienceMatches, ...metaTargetingOptions].map(getMetaLookupId));
+      if (!value.values.every((id) => currentIds.has(id) || verifiedIds.has(id))) return false;
+      setMetaAudienceInterestIds(value.values.join("\n"));
+      const selectedOptions = value.values.flatMap((id) => {
+        const option = [...metaAiAudienceMatches, ...metaTargetingOptions].find((candidate) => getMetaLookupId(candidate) === id);
+        return option ? [option] : [];
+      });
+      setMetaSelectedInterestOptions(selectedOptions);
       return true;
     }
     if (fieldPath === "campaign.locations" && provider === "metaAds") {
@@ -22390,8 +22390,8 @@ function CampaignBuilder({
                         </p>
                       </div>
                       <div>
+                        {renderGoogleAiAudienceSuggestionPanel()}
                         <label className={labelClass}>
-{renderGoogleAiAudienceSuggestionPanel()}
                           Audience Resource Names (optional)
                         </label>
                         <Autocomplete

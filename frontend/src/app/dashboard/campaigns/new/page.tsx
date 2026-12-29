@@ -14123,10 +14123,26 @@ function CampaignBuilder({
       setAiCreativeError(`Connect and select the intended ${unavailable.provider === "googleAds" ? "Google Ads" : "Meta Ads"} account before reviewing this objective.`);
       return;
     }
-    const blocked = candidates.find((item) => item.preview?.status !== "READY");
-    if (blocked) {
-      const reasons = [...(blocked.preview?.blockers ?? []), ...(blocked.preview?.conflicts ?? [])];
-      setAiCreativeError(`${blocked.provider === "googleAds" ? "Google Ads" : "Meta Ads"} cannot safely use this shared objective: ${reasons.join(" ")}`);
+    const blocked = candidates.filter((item) => item.preview?.status !== "READY");
+    if (blocked.length) {
+      const explanations = blocked.map((item) => {
+        const providerLabel = item.provider === "googleAds" ? "Google Ads" : "Meta Ads";
+        const providerObjective = mapSharedBusinessObjective(item.provider, suggestedObjective);
+        const details = [
+          ...(item.preview?.blockers ?? []),
+          ...(item.preview?.conflicts ?? []),
+        ].filter(Boolean);
+        const capabilityExplanation = details.length
+          ? details.join(" ")
+          : "The selected provider capability could not verify this objective mapping.";
+        return providerLabel + " maps " + suggestedObjective.replaceAll("_", " ")
+          + " to " + providerObjective.replaceAll("_", " ")
+          + " but cannot safely apply it: " + capabilityExplanation;
+      });
+      setAiCreativeError(
+        explanations.join(" ")
+          + " No alternate objective will be selected automatically. Keep the current objective unchanged or choose a campaign type/objective supported by each selected provider. No Builder values have been changed.",
+      );
       return;
     }
 

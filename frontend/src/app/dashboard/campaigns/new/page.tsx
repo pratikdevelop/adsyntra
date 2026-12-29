@@ -4137,7 +4137,7 @@ function CampaignBuilder({
       return;
     }
     prepareGoogleKeywordPatch([value]);
-    setKeywordAiNotice('Review "' + value + '" in the patch dialog before it is added to Search keywords.');
+    setKeywordAiNotice('"' + value + '" was added to the editable Search keyword list.');
     setKeywordAiError("");
   };
   const [aiCreativePrompt, setAiCreativePrompt] = useState(prefill.creativePrompt);
@@ -7828,13 +7828,7 @@ function CampaignBuilder({
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
     const copyKey = `meta-ai-location-suggestions:${accountId}:${proposal.patchId}`;
-    setPendingBuilderPatch({
-      proposal,
-      preview,
-      fieldPath,
-      copyKey,
-      label: metaAiLocationTargetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations",
-    });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: metaAiLocationTargetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations" });
     setMetaAiLocationError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -7938,7 +7932,7 @@ function CampaignBuilder({
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
     const copyKey = "google-ai-audience-suggestions:" + accountId + ":" + proposal.patchId;
-    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Google AI audience resources" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "Google AI audience resources" });
     setGoogleAiAudienceError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -8045,7 +8039,7 @@ function CampaignBuilder({
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
     const copyKey = "meta-ai-audience-suggestions:" + accountId + ":" + proposal.patchId;
-    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Meta AI interest suggestions" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "Meta AI interest suggestions" });
     setMetaAiAudienceError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -8087,7 +8081,7 @@ function CampaignBuilder({
             <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
               disabled={!googleSelectedAiAudienceMatches.length || googleAiAudienceLookupAccountId !== String(connections.googleAds.selectedAccountId ?? "").trim() || googleAiAudienceLookupCampaignType !== googleCampaignType}
               onClick={prepareGoogleAiAudiencePatch}>
-              Review {googleSelectedAiAudienceMatches.length} selected resource{googleSelectedAiAudienceMatches.length === 1 ? "" : "s"}
+              Use {googleSelectedAiAudienceMatches.length} selected resource{googleSelectedAiAudienceMatches.length === 1 ? "" : "s"}
             </Button>
           </Box>
         )}
@@ -8249,7 +8243,7 @@ function CampaignBuilder({
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
     const copyKey = `ai-blueprint-locations:${provider}:${accountId}`;
-    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "AI suggested locations" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "AI suggested locations" });
     setAiGoogleLocationError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -13924,8 +13918,8 @@ function CampaignBuilder({
     const supportsSharedTextFields = ["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "APP"].includes(copy.campaignType)
       || (copy.campaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET");
     if (!supportsSharedTextFields) return null;
-    if (item.field === "HEADLINE") return "Review Google headline";
-    if (item.field === "DESCRIPTION") return "Review Google description";
+    if (item.field === "HEADLINE") return "Use Google headline";
+    if (item.field === "DESCRIPTION") return "Use Google description";
     return null;
   };
 
@@ -14100,7 +14094,7 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue: current, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "preferred languages" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "preferred languages" });
     setAiCreativeError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -14254,10 +14248,10 @@ function CampaignBuilder({
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
     const copyKey = `google-keyword-suggestions:${accountId}:${proposal.patchId}`;
-    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey, label: "Google Search keywords" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "Google Search keywords" });
     setAiCreativeError("");
     setKeywordAiError("");
-    setKeywordAiNotice("Review the before/after keyword list and explicitly apply it to the draft.");
+    setKeywordAiNotice("AI keyword suggestions are added to the editable Search keyword list. Review or remove any terms you do not want.");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
       source: "AI",
@@ -14358,7 +14352,7 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    setPendingBuilderPatch({ proposal, preview, fieldPath, copyKey: key, label });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: label });
     setAiCreativeError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -14548,9 +14542,10 @@ function CampaignBuilder({
     return false;
   };
 
-  const commitCapabilityCopyPatch = async () => {
-    if (!pendingBuilderPatch) return;
-    const { proposal, fieldPath, copyKey, label } = pendingBuilderPatch;
+  const commitCapabilityCopyPatch = async (preparedPatch?: NonNullable<typeof pendingBuilderPatch>) => {
+    const activePatch = preparedPatch ?? pendingBuilderPatch;
+    if (!activePatch) return;
+    const { proposal, fieldPath, copyKey, label } = activePatch;
     if (fieldPath === "campaign.targetAudience" && proposal.provider === "metaAds" && metaHasRestrictedAudienceSpecialCategory) {
       setAiCreativeError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category. The AI audience patch was not applied.");
       return;
@@ -14567,7 +14562,7 @@ function CampaignBuilder({
     }
     const freshPreview = previewCampaignBuilderPatch(proposal, context);
     if (freshPreview.status !== "READY") {
-      setPendingBuilderPatch({ ...pendingBuilderPatch, preview: freshPreview });
+      setPendingBuilderPatch({ ...activePatch, preview: freshPreview });
       setAiCreativeError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
       return;
     }
@@ -14672,7 +14667,7 @@ function CampaignBuilder({
         setAiCreativeError("The patch was applied, but its local undo receipt could not be stored for refresh recovery.");
       }
     }
-    setAiCreativeNotice(`${label} applied after review. Undo remains available until the draft changes.`);
+    setAiCreativeNotice(`${label} added to the editable Builder fields automatically. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
     const patchEventRecorded = await recordBuilderEvent({
@@ -18245,7 +18240,7 @@ function CampaignBuilder({
                                     .map((option) => getGoogleLookupResourceName(option, "geoTargetConstants"))
                                     .filter(Boolean))}
                                 >
-                                  Review {selectedAiGoogleLocationOptions.length} selected location{selectedAiGoogleLocationOptions.length === 1 ? "" : "s"}
+                                  Apply {selectedAiGoogleLocationOptions.length} selected location{selectedAiGoogleLocationOptions.length === 1 ? "" : "s"}
                                 </Button>
                               </Box>
                             )}
@@ -19523,7 +19518,7 @@ function CampaignBuilder({
                                 <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
                                   disabled={!metaSelectedAiLocationMatches.length || metaAiLocationLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()}
                                   onClick={prepareMetaAiLocationPatch}>
-                                  Review {metaSelectedAiLocationMatches.length} selected Meta location{metaSelectedAiLocationMatches.length === 1 ? "" : "s"}
+                                  Apply {metaSelectedAiLocationMatches.length} selected Meta location{metaSelectedAiLocationMatches.length === 1 ? "" : "s"}
                                 </Button>
                               </Box>
                             )}
@@ -19933,7 +19928,7 @@ function CampaignBuilder({
                                     <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
                                       disabled={!metaSelectedAiAudienceMatches.length || metaAiAudienceLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()}
                                       onClick={prepareMetaAiAudiencePatch}>
-                                      Review {metaSelectedAiAudienceMatches.length} selected interest{metaSelectedAiAudienceMatches.length === 1 ? "" : "s"}
+                                      Use {metaSelectedAiAudienceMatches.length} selected interest{metaSelectedAiAudienceMatches.length === 1 ? "" : "s"}
                                     </Button>
                                   </Box>
                                 )}

@@ -3,7 +3,7 @@
 ## Review scope
 
 - Target source: `frontend/src/app/dashboard/campaigns/new/page.tsx` (the active Dashboard → Create Campaign route on `feature/ai-campaign-setup`). The current conversation has no attached file; the only saved `page.tsx` is the template picker, so this plan targets the live builder route.
-- Inventory: 135 error-producing `setError(...)` calls across the five requested validators, plus five `setError("")` success resets.
+- Inventory: 136 error-producing `setError(...)` calls across the five requested validators, plus five `setError("")` success resets.
 - Add `CampaignFieldKey`, `FieldErrors`, a ref registry and `InlineFieldError` in `frontend/src/features/campaign-builder/campaign-builder-field-errors.tsx`.
 - Use `fieldRefs.current.<key>` as the focus/scroll ref for each field or composite control. MUI `TextField` roots and non-TextField group wrappers will register refs; `InlineFieldError` will render immediately below non-TextField controls.
 - Keep API/network, connection, account capability/lookup and backend-support blockers in the top-level `error` alert. Do not modify payload construction, capability decisions, or provider validation predicates.

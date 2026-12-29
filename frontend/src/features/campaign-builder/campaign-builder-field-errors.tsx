@@ -94,6 +94,7 @@ export type CampaignFieldKey =
   | "googleAppDescriptions"
   | "metaInstagramActorId"
   | "metaDestinationType"
+  | "metaPlacementMode"
   | "metaCallToAction"
   | "metaCatalogEnabled"
   | "metaCatalogId"

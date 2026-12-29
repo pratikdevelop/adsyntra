@@ -3326,6 +3326,8 @@ function CampaignBuilder({
   const [googleBudgetMode, setGoogleBudgetMode] =
     useState<GoogleBudgetMode>(prefill.googleBudgetMode);
   const [googleDailyBudget, setGoogleDailyBudget] = useState(prefill.googleDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDailyBudget);
+  const googleDailyBudgetTouchedRef = useRef(Boolean(prefill.googleDailyBudget?.trim()));
+  const autoPrefilledGoogleDailyBudgetRef = useRef("");
   const [googleCampaignTotalBudget, setGoogleCampaignTotalBudget] =
     useState(prefill.googleCampaignTotalBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleCampaignTotalBudget);
   const [googleBiddingScope, setGoogleBiddingScope] =
@@ -3446,7 +3448,85 @@ function CampaignBuilder({
     useState(false);
   const [metaBudgetMode, setMetaBudgetMode] = useState<"DAILY" | "LIFETIME">(prefill.metaBudgetMode);
   const [metaDailyBudget, setMetaDailyBudget] = useState(prefill.metaDailyBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaDailyBudget);
+  const metaDailyBudgetTouchedRef = useRef(Boolean(prefill.metaDailyBudget?.trim()));
+  const autoPrefilledMetaDailyBudgetRef = useRef("");
   const [metaLifetimeBudget, setMetaLifetimeBudget] = useState(prefill.metaLifetimeBudget || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaLifetimeBudget);
+
+  const profileMonthlyBudget = Number(savedBusinessProfile?.monthlyAdBudget);
+  const profileBudgetCurrency = String(savedBusinessProfile?.currency ?? "").trim().toUpperCase();
+  const googleAccountCurrency = getAccountCurrency(selectedAccount(connections.googleAds));
+  const metaAccountCurrency = getAccountCurrency(selectedAccount(connections.metaAds));
+  const selectedProviderCount = Math.max(1, selectedPlatforms.length);
+  const getProfileDailyBudgetSuggestion = (accountCurrency: string | null | undefined) => {
+    if (
+      !Number.isFinite(profileMonthlyBudget) ||
+      profileMonthlyBudget <= 0 ||
+      !/^[A-Z]{3}$/.test(profileBudgetCurrency) ||
+      !accountCurrency ||
+      profileBudgetCurrency !== accountCurrency
+    ) return "";
+    const amount = Math.round((profileMonthlyBudget / selectedProviderCount / 30.4) * 100) / 100;
+    return amount >= 0.01 ? amount.toFixed(2) : "";
+  };
+  const googleProfileDailyBudgetSuggestion = getProfileDailyBudgetSuggestion(googleAccountCurrency);
+  const metaProfileDailyBudgetSuggestion = getProfileDailyBudgetSuggestion(metaAccountCurrency);
+
+  useEffect(() => {
+    if (
+      selectedPlatforms.includes("googleAds") &&
+      effectiveGoogleBudgetMode === "DAILY" &&
+      googleProfileDailyBudgetSuggestion
+    ) {
+      if (
+        !googleDailyBudgetTouchedRef.current &&
+        (!googleDailyBudget.trim() || googleDailyBudget === autoPrefilledGoogleDailyBudgetRef.current)
+      ) {
+        autoPrefilledGoogleDailyBudgetRef.current = googleProfileDailyBudgetSuggestion;
+        setGoogleDailyBudget(googleProfileDailyBudgetSuggestion);
+      }
+    } else if (
+      !googleDailyBudgetTouchedRef.current &&
+      autoPrefilledGoogleDailyBudgetRef.current &&
+      googleDailyBudget === autoPrefilledGoogleDailyBudgetRef.current
+    ) {
+      autoPrefilledGoogleDailyBudgetRef.current = "";
+      setGoogleDailyBudget("");
+    }
+
+    if (
+      selectedPlatforms.includes("metaAds") &&
+      metaBudgetMode === "DAILY" &&
+      metaProfileDailyBudgetSuggestion
+    ) {
+      if (
+        !metaDailyBudgetTouchedRef.current &&
+        (!metaDailyBudget.trim() || metaDailyBudget === autoPrefilledMetaDailyBudgetRef.current)
+      ) {
+        autoPrefilledMetaDailyBudgetRef.current = metaProfileDailyBudgetSuggestion;
+        setMetaDailyBudget(metaProfileDailyBudgetSuggestion);
+      }
+    } else if (
+      !metaDailyBudgetTouchedRef.current &&
+      autoPrefilledMetaDailyBudgetRef.current &&
+      metaDailyBudget === autoPrefilledMetaDailyBudgetRef.current
+    ) {
+      autoPrefilledMetaDailyBudgetRef.current = "";
+      setMetaDailyBudget("");
+    }
+  }, [
+    savedBusinessProfile?.monthlyAdBudget,
+    savedBusinessProfile?.currency,
+    selectedPlatforms.join(","),
+    googleAccountCurrency,
+    metaAccountCurrency,
+    selectedProviderCount,
+    effectiveGoogleBudgetMode,
+    metaBudgetMode,
+    googleProfileDailyBudgetSuggestion,
+    metaProfileDailyBudgetSuggestion,
+    googleDailyBudget,
+    metaDailyBudget,
+  ]);
   const [metaStartTime, setMetaStartTime] = useState(prefill.metaStartTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaStartTime);
   const [metaEndTime, setMetaEndTime] = useState(prefill.metaEndTime || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaEndTime);
   const [metaLocaleResourceIds, setMetaLocaleResourceIds] = useState(prefill.metaLocaleResourceIds);
@@ -3919,6 +3999,8 @@ function CampaignBuilder({
   const [metaAiLocationMatches, setMetaAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
   const [metaSelectedAiLocationMatches, setMetaSelectedAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
   const [metaAiLocationLoading, setMetaAiLocationLoading] = useState(false);
+  const [metaAiLocationApplying, setMetaAiLocationApplying] = useState(false);
+  const [metaAiLocationApplied, setMetaAiLocationApplied] = useState(false);
   const [metaAiLocationError, setMetaAiLocationError] = useState("");
   const [metaAiLocationTargetMode, setMetaAiLocationTargetMode] = useState<MetaLocationTargetMode>("INCLUDE");
   const [metaAiLocationLookupAccountId, setMetaAiLocationLookupAccountId] = useState("");
@@ -7843,6 +7925,7 @@ function CampaignBuilder({
       setMetaAiLocationError("");
       setMetaAiLocationMatches([]);
       setMetaSelectedAiLocationMatches([]);
+      setMetaAiLocationApplied(false);
       const token = await getToken();
       if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
       const matches = new Map<string, { kind: MetaLocationKind; option: MetaCampaignLookupOption }>();
@@ -7879,7 +7962,7 @@ function CampaignBuilder({
       });
       setMetaSelectedAiLocationMatches(exactUniqueMatches);
       if (exactUniqueMatches.length) {
-        prepareMetaAiLocationPatch(exactUniqueMatches, resolved, targetMode, accountId, source);
+        await prepareMetaAiLocationPatch(exactUniqueMatches, resolved, targetMode, accountId, source);
       }
       if (!resolved.length) {
         setMetaAiLocationError("Meta returned no matching locations for these AI suggestions. Use the normal Meta location search instead.");
@@ -7893,7 +7976,7 @@ function CampaignBuilder({
     }
   };
 
-  const prepareMetaAiLocationPatch = (
+  const prepareMetaAiLocationPatch = async (
     selectedMatches: Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }> = metaSelectedAiLocationMatches,
     verifiedMatches: Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }> = metaAiLocationMatches,
     targetMode: MetaLocationTargetMode = metaAiLocationTargetMode,
@@ -7904,7 +7987,7 @@ function CampaignBuilder({
     const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
     if (!accountId || accountId !== lookupAccountId || !selectedPlatforms.includes(provider)) {
       setMetaAiLocationError("The selected Meta account changed after lookup. Find the AI location matches again.");
-      return;
+      return false;
     }
     const matches = selectedMatches.flatMap(({ kind, option }) => {
       const rawKey = kind === "country"
@@ -7960,20 +8043,33 @@ function CampaignBuilder({
     const label = source === "MANUAL"
       ? "Business Profile preferred Meta locations"
       : targetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations";
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
+    setMetaAiLocationApplying(true);
+    setMetaAiLocationApplied(false);
     setMetaAiLocationError("");
-    void recordBuilderEvent({
-      eventType: "PATCH_PROPOSED",
-      source,
-      taskId: proposal.taskId,
-      suggestionId: copyKey,
-      fieldPath,
-      provider: proposal.provider,
-      providerAccountId: proposal.accountId,
-      campaignType: proposal.campaignType,
-      changes: proposal.changes,
-      correlationId: proposal.patchId,
-    });
+    try {
+      await recordBuilderEvent({
+        eventType: "PATCH_PROPOSED",
+        source,
+        taskId: proposal.taskId,
+        suggestionId: copyKey,
+        fieldPath,
+        provider: proposal.provider,
+        providerAccountId: proposal.accountId,
+        campaignType: proposal.campaignType,
+        changes: proposal.changes,
+        correlationId: proposal.patchId,
+      });
+      const applied = await commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
+      if (applied) {
+        setMetaAiLocationApplied(true);
+        setMetaAiLocationError("");
+      } else {
+        setMetaAiLocationError((current) => current || "Meta location changes were not applied. Review the account, campaign capability and any targeting conflicts, then try again.");
+      }
+      return applied;
+    } finally {
+      setMetaAiLocationApplying(false);
+    }
   };
 
   const findAiSuggestedGoogleAudiences = async () => {
@@ -15140,7 +15236,7 @@ function CampaignBuilder({
       commitCapabilityCopyPatchNow(preparedPatch),
     );
     builderPatchApplyQueueRef.current = queued.then(() => undefined, () => undefined);
-    await queued;
+    return queued;
   };
 
   const commitCapabilityCopyPatchNow = async (preparedPatch?: NonNullable<typeof pendingBuilderPatch>) => {
@@ -15149,9 +15245,15 @@ function CampaignBuilder({
     if (!activePatch) return;
     const { proposal, fieldPath, copyKey, label } = activePatch;
     const eventSource = activePatch.source ?? "AI";
+    const reportPatchError = (message: string) => {
+      reportPatchError(message);
+      if (proposal.provider === "metaAds" && fieldPath === "campaign.locations") {
+        setMetaAiLocationError(message);
+      }
+    };
     if (fieldPath === "campaign.targetAudience" && proposal.provider === "metaAds" && metaHasRestrictedAudienceSpecialCategory) {
-      setAiCreativeError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category. The AI audience patch was not applied.");
-      return;
+      reportPatchError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category. The AI audience patch was not applied.");
+      return false;
     }
     const context = buildCapabilityCopyPatchContext(
       proposal.provider,
@@ -15160,20 +15262,20 @@ function CampaignBuilder({
       fieldPath,
     );
     if (!context) {
-      setAiCreativeError("The provider account or campaign capability changed. Review a new patch before applying.");
+      reportPatchError("The provider account or campaign capability changed. Review a new patch before applying.");
       return;
     }
     const rebasedProposal = { ...proposal, expectedRevision: context.revision };
     const freshPreview = previewCampaignBuilderPatch(rebasedProposal, context);
     if (freshPreview.status !== "READY") {
       setPendingBuilderPatch({ ...activePatch, preview: freshPreview });
-      setAiCreativeError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
+      reportPatchError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
       return;
     }
     if (fieldPath === "campaign.objective") {
       const objectiveChange = proposal.changes.find((change) => change.fieldPath === "campaign.objective");
       if (!objectiveChange || !isSharedBusinessObjective(objectiveChange.afterValue)) {
-        setAiCreativeError("The proposed business objective is no longer valid. Nothing was applied.");
+        reportPatchError("The proposed business objective is no longer valid. Nothing was applied.");
         return;
       }
       const crossProviderIssues: string[] = [];
@@ -15212,7 +15314,7 @@ function CampaignBuilder({
         }
       }
       if (crossProviderIssues.length) {
-        setAiCreativeError(
+        reportPatchError(
           crossProviderIssues.join(" ")
             + " The objective was not applied to either provider. Review the account and capability selections, then prepare a new suggestion preview.",
         );
@@ -15225,12 +15327,12 @@ function CampaignBuilder({
       explicitlyApproved: true,
     });
     if (result.status !== "APPLIED") {
-      setAiCreativeError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
+      reportPatchError(result.reason + (result.conflicts.length ? ` ${result.conflicts.join(" ")}` : ""));
       return;
     }
     const nextValue = result.values[fieldPath];
     if (nextValue === undefined || !applyBuilderPatchFieldValue(fieldPath, proposal.provider, nextValue)) {
-      setAiCreativeError("The reviewed value could not be mapped safely to the current provider form fields.");
+      reportPatchError("The reviewed value could not be mapped safely to the current provider form fields.");
       return;
     }
     builderPatchRevisionsRef.current.set(
@@ -15271,7 +15373,7 @@ function CampaignBuilder({
       try {
         window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(nextAppliedHistory));
       } catch {
-        setAiCreativeError("The latest AI change was applied, but its undo history could not be saved for refresh recovery.");
+        reportPatchError("The latest AI change was applied, but its undo history could not be saved for refresh recovery.");
       }
     }
     setAiCreativeNotice(`${label} added to the editable Builder fields automatically. Undo remains available until the draft changes.`);
@@ -15290,7 +15392,7 @@ function CampaignBuilder({
       correlationId: proposal.patchId,
     });
     if (!patchEventRecorded) {
-      setAiCreativeError("The patch was applied to this Builder draft, but its revision event could not be saved. Undo remains available in this tab; the audit history may be incomplete.");
+      reportPatchError("The patch was applied to this Builder draft, but its revision event could not be saved. Undo remains available in this tab; the audit history may be incomplete.");
     }
     await recordBuilderEvent({
       eventType: "SUGGESTION_ACCEPTED",
@@ -15300,6 +15402,7 @@ function CampaignBuilder({
       fieldPath,
       decision: "ACCEPTED",
     });
+    return true;
   };
 
   const dismissPendingCapabilityCopyPatch = () => {
@@ -19583,6 +19686,8 @@ function CampaignBuilder({
                         step="0.01"
                         value={googleDailyBudget}
                         onChange={(e) => {
+                          googleDailyBudgetTouchedRef.current = true;
+                          autoPrefilledGoogleDailyBudgetRef.current = "";
                           markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.dailyBudget");
                           setGoogleDailyBudget(e.target.value);
                           clearPreview();
@@ -19590,6 +19695,16 @@ function CampaignBuilder({
                         placeholder="e.g. 500"
                         className={inputClass}
                       />
+                      {googleProfileDailyBudgetSuggestion && (
+                        <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50/60 p-2 text-xs leading-5 text-blue-800">
+                          Prefilled from your Business Profile monthly budget ({profileBudgetCurrency} {profileMonthlyBudget.toLocaleString()}). Your share across {selectedProviderCount} selected provider{selectedProviderCount === 1 ? "" : "s"} is {googleAccountCurrency} {googleProfileDailyBudgetSuggestion}/day. This is an editable planning estimate using 30.4 days per month.
+                        </p>
+                      )}
+                      {savedBusinessProfile?.monthlyAdBudget && profileBudgetCurrency && googleAccountCurrency && profileBudgetCurrency !== googleAccountCurrency && selectedPlatforms.includes("googleAds") && (
+                        <p className="mt-2 rounded-lg border border-amber-100 bg-amber-50/60 p-2 text-xs leading-5 text-amber-800">
+                          Your profile budget is in {profileBudgetCurrency}, but this Google Ads account is in {googleAccountCurrency}. No automatic conversion was made; enter a budget in the account currency.
+                        </p>
+                      )}
                       {googleCampaignType === "DEMAND_GEN" && (
                         <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                           Google Ads API enforces a minimum Demand Gen daily
@@ -19787,6 +19902,8 @@ function CampaignBuilder({
                         step="0.01"
                         value={metaDailyBudget}
                         onChange={(e) => {
+                          metaDailyBudgetTouchedRef.current = true;
+                          autoPrefilledMetaDailyBudgetRef.current = "";
                           markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.dailyBudget");
                           setMetaDailyBudget(e.target.value);
                           clearPreview();
@@ -19794,6 +19911,16 @@ function CampaignBuilder({
                         placeholder="e.g. 500"
                         className={inputClass}
                       />
+                      {metaProfileDailyBudgetSuggestion && (
+                        <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50/60 p-2 text-xs leading-5 text-blue-800">
+                          Prefilled from your Business Profile monthly budget ({profileBudgetCurrency} {profileMonthlyBudget.toLocaleString()}). Your share across {selectedProviderCount} selected provider{selectedProviderCount === 1 ? "" : "s"} is {metaAccountCurrency} {metaProfileDailyBudgetSuggestion}/day. This is an editable planning estimate using 30.4 days per month.
+                        </p>
+                      )}
+                      {savedBusinessProfile?.monthlyAdBudget && profileBudgetCurrency && metaAccountCurrency && profileBudgetCurrency !== metaAccountCurrency && selectedPlatforms.includes("metaAds") && (
+                        <p className="mt-2 rounded-lg border border-amber-100 bg-amber-50/60 p-2 text-xs leading-5 text-amber-800">
+                          Your profile budget is in {profileBudgetCurrency}, but this Meta Ads account is in {metaAccountCurrency}. No automatic conversion was made; enter a budget in the account currency.
+                        </p>
+                      )}
                       <p className="mt-2 text-xs text-slate-500">
                         Only one budget level is used: Campaign (CBO) or Ad Set
                         (ABO). Converted to the account currency's minor units.
@@ -20187,15 +20314,44 @@ function CampaignBuilder({
                                   value={metaSelectedAiLocationMatches}
                                   getOptionLabel={(entry) => `${entry.kind}: ${getMetaLookupLabel(entry.option)}`}
                                   isOptionEqualToValue={(option, value) => option.kind === value.kind && getMetaLookupId(option.option) === getMetaLookupId(value.option)}
-                                  onChange={(_, values) => setMetaSelectedAiLocationMatches(values)}
+                                  onChange={(_, values) => {
+                                    setMetaSelectedAiLocationMatches(values);
+                                    setMetaAiLocationApplied(false);
+                                    setMetaAiLocationError("");
+                                  }}
                                   renderInput={(params) => <TextField {...params} placeholder="Select verified Meta location matches…" />}
                                   sx={{ mt: 1 }}
                                 />
-                                <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
-                                  disabled={!metaSelectedAiLocationMatches.length || metaAiLocationLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()}
-                                  onClick={prepareMetaAiLocationPatch}>
-                                  Apply {metaSelectedAiLocationMatches.length} selected Meta location{metaSelectedAiLocationMatches.length === 1 ? "" : "s"}
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  sx={{ mt: 1, textTransform: "none", minWidth: 220, borderRadius: 2 }}
+                                  disabled={
+                                    !metaSelectedAiLocationMatches.length ||
+                                    metaAiLocationApplying ||
+                                    metaAiLocationApplied ||
+                                    metaAiLocationLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()
+                                  }
+                                  onClick={() => void prepareMetaAiLocationPatch()}
+                                  startIcon={
+                                    metaAiLocationApplying
+                                      ? <CircularProgress size={15} color="inherit" />
+                                      : metaAiLocationApplied
+                                        ? <CheckCircleIcon fontSize="small" />
+                                        : <AddIcon />
+                                  }
+                                >
+                                  {metaAiLocationApplying
+                                    ? "Applying locations…"
+                                    : metaAiLocationApplied
+                                      ? "Applied to Meta targeting"
+                                      : `Apply ${metaSelectedAiLocationMatches.length} selected location${metaSelectedAiLocationMatches.length === 1 ? "" : "s"}`}
                                 </Button>
+                                {metaAiLocationApplied && (
+                                  <Typography color="success.main" variant="caption" sx={{ display: "block", mt: 1, fontWeight: 600 }}>
+                                    Selected Meta locations are now in the editable Included / Excluded targeting fields.
+                                  </Typography>
+                                )}
                               </Box>
                             )}
                           </Box>

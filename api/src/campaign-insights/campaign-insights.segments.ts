@@ -7,13 +7,13 @@ import type {
 
 type JsonRecord = Record<string, unknown>;
 export type CampaignInsightSegmentCategory = "placement" | "audience" | "device" | "keyword";
-export type CampaignInsightSegmentStatus = "available" | "empty" | "unsupported" | "partial" | "error";
+export type CampaignInsightSegmentStatus = "available" | "empty" | "unsupported" | "not_applicable" | "unavailable" | "partial" | "error";
 type SegmentMetric = keyof CampaignInsightMetrics;
 
 export interface CampaignInsightSegmentSource {
   dimension: string;
   endpoint: string;
-  status: "available" | "unsupported" | "error";
+  status: "available" | "unsupported" | "not_applicable" | "unavailable" | "error";
   rows: Array<{ key: string; label: string; row: JsonRecord }>;
   partial?: boolean;
   limitation?: string;
@@ -392,13 +392,25 @@ function buildBreakdown(input: BuildBreakdownInput): CampaignInsightSegmentBreak
   ];
   const uniqueLimitations = [...new Set(limitations)];
   const currentAvailable = currentSources.some((source) => source.status === "available");
-  const currentErrors = currentSources.filter((source) => source.status === "error").length;
-  const currentUnsupported = currentSources.length > 0 && currentSources.every((source) => source.status === "unsupported");
-  const partial = currentSources.some((source) => source.partial || source.status === "error")
-    || previousSources.some((source) => source.partial || source.status === "error");
+  const currentApplicableSources = currentSources.filter((source) =>
+    source.status !== "unsupported" && source.status !== "not_applicable",
+  );
+  const currentErrors = currentApplicableSources.filter((source) => source.status === "error").length;
+  const currentUnavailable = currentApplicableSources.filter((source) => source.status === "unavailable").length;
+  const currentUnsupported = currentSources.length > 0
+    && currentSources.every((source) => source.status === "unsupported");
+  const currentNotApplicable = currentSources.length > 0
+    && currentSources.every((source) => source.status === "not_applicable");
+  const partial = currentSources.some((source) =>
+    source.partial || source.status === "error" || source.status === "unavailable",
+  ) || previousSources.some((source) =>
+    source.partial || source.status === "error" || source.status === "unavailable",
+  );
   let status: CampaignInsightSegmentStatus;
   if (currentUnsupported) status = "unsupported";
-  else if (currentErrors === currentSources.length && currentSources.length > 0) status = "error";
+  else if (currentNotApplicable) status = "not_applicable";
+  else if (!currentAvailable && currentUnavailable === currentApplicableSources.length && currentApplicableSources.length > 0) status = "unavailable";
+  else if (!currentAvailable && currentErrors === currentApplicableSources.length && currentApplicableSources.length > 0) status = "error";
   else if (partial) status = "partial";
   else if (!currentAvailable) status = "empty";
   else status = rankedRows.length > 0 ? "available" : "empty";

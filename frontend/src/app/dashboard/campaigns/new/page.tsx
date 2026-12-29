@@ -3967,8 +3967,8 @@ function CampaignBuilder({
       .map((value) => value.trim())
       .filter(Boolean),
   )];
-  const googleAiAudienceSuggestionValues = [...new Set(prefill.googleAudienceSuggestions.split(/[\\r\\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 10);
-  const metaAiAudienceSuggestionValues = [...new Set(prefill.metaAudienceSuggestions.split(/[\\r\\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 8);
+  const googleAiAudienceSuggestionValues = [...new Set(prefill.googleAudienceSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 10);
+  const metaAiAudienceSuggestionValues = [...new Set(prefill.metaAudienceSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 8);
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
@@ -7146,7 +7146,7 @@ function CampaignBuilder({
           const verifiedOptions = new Map<string, MetaCampaignLookupOption>();
           for (const option of options) {
             const id = getMetaLookupId(option);
-            if (/^\\d+$/.test(id)) verifiedOptions.set(id, option);
+            if (/^\d+$/.test(id)) verifiedOptions.set(id, option);
           }
           verifiedMetaLocaleOptionsRef.current.set(selectedAccountId, verifiedOptions);
           setMetaLocaleOptions(options);
@@ -8394,9 +8394,9 @@ function CampaignBuilder({
     };
 
     const splitLanguageSuggestions = (value: string) => [...new Set(
-      value.split(/[\\r\\n,;]+/).map((item) => item.trim()).filter(Boolean),
+      value.split(/[\r\n,;]+/).map((item) => item.trim()).filter(Boolean),
     )];
-    const normalizeLanguageLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+    const normalizeLanguageLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 
     const googleTasks: Array<() => Promise<void>> = [];
     if (selectedGoogleAccount && googleAccountLookupReady && selectedPlatforms.includes("googleAds")) {
@@ -8481,7 +8481,7 @@ function CampaignBuilder({
             const exactUniqueMatches = metaLanguageSuggestions.flatMap((suggestion) => {
               const exact = metaLocaleOptions.filter((option) =>
                 normalizeLanguageLabel(getMetaLookupLabel(option)) === normalizeLanguageLabel(suggestion)
-                && /^\\d+$/.test(getMetaLookupId(option)),
+                && /^\d+$/.test(getMetaLookupId(option)),
               );
               return exact.length === 1 ? exact : [];
             });
@@ -18468,7 +18468,7 @@ function CampaignBuilder({
                               AI campaign location suggestions
                             </Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                              From the saved AI campaign blueprint—not copied from your Business Profile. Match them against the selected Google Ads account, choose the exact locations, then review before applying.
+                              From the saved AI campaign blueprint. The Builder automatically adds unique exact matches from the selected Google Ads account. Ambiguous results remain selectable below.
                             </Typography>
                             <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
                               {googleAiLocationSuggestionValues.map((value) => (
@@ -18492,7 +18492,7 @@ function CampaignBuilder({
                             {aiGoogleLocationOptions.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
                                 <Typography variant="caption" fontWeight={700} color="text.secondary">
-                                  Provider matches · choose the locations to include
+                                  Unique exact provider matches are preselected and applied automatically
                                 </Typography>
                                 <Stack spacing={0.25} sx={{ mt: 0.5 }}>
                                   {aiGoogleLocationOptions.map((option) => {
@@ -19776,7 +19776,7 @@ function CampaignBuilder({
                           <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
                             <Typography variant="subtitle2" fontWeight={700}>AI campaign location suggestions</Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                              From the saved AI campaign draft. Match suggestions against the selected Meta account, choose exact provider results, then review before applying. Business address and service-area details are not used as targeting.
+                              From the saved AI campaign draft. The Builder automatically adds unique exact matches from the selected Meta account. Ambiguous results remain selectable below. Business address and service-area details are not used as targeting.
                             </Typography>
                             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
                               {!!prefill.metaLocationSuggestions && (
@@ -19792,7 +19792,7 @@ function CampaignBuilder({
                             {metaAiLocationError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>{metaAiLocationError}</Typography>}
                             {metaAiLocationMatches.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
-                                <Typography variant="caption" fontWeight={700}>Provider matches · select exact locations to {metaAiLocationTargetMode.toLowerCase()}</Typography>
+                                <Typography variant="caption" fontWeight={700}>Unique exact provider matches are applied automatically; select any ambiguous result below</Typography>
                                 <Autocomplete
                                   multiple
                                   size="small"
@@ -20195,7 +20195,7 @@ function CampaignBuilder({
                               <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
                                 <Typography variant="subtitle2" fontWeight={700}>AI audience suggestions</Typography>
                                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                                  Match AI audience themes against Meta detailed-targeting interests. Select exact provider-returned interests and review before applying.
+                                  The Builder automatically adds unique exact matches from Meta's detailed-targeting interests. Ambiguous or unmatched themes remain available to select; no IDs are guessed.
                                 </Typography>
                                 <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
                                   {metaAiAudienceSuggestionValues.map((item) => <Chip key={item} size="small" variant="outlined" label={item} />)}

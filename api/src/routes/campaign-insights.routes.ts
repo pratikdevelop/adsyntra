@@ -555,6 +555,242 @@ async function fetchGoogleInsightQuery(
   return { rows, partial: Boolean(pageToken) };
 }
 
+const GOOGLE_APPLYABLE_CAMPAIGN_RECOMMENDATION_TYPES = new Set([
+  "KEYWORD",
+  "KEYWORD_MATCH_TYPE",
+  "TEXT_AD",
+  "RESPONSIVE_SEARCH_AD",
+  "RESPONSIVE_SEARCH_AD_ASSET",
+  "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH",
+  "IMPROVE_PERFORMANCE_MAX_AD_STRENGTH",
+  "TARGET_CPA_OPT_IN",
+  "TARGET_ROAS_OPT_IN",
+  "MAXIMIZE_CLICKS_OPT_IN",
+  "MAXIMIZE_CONVERSIONS_OPT_IN",
+  "MAXIMIZE_CONVERSION_VALUE_OPT_IN",
+  "ENHANCED_CPC_OPT_IN",
+  "OPTIMIZE_AD_ROTATION",
+  "SEARCH_PARTNERS_OPT_IN",
+  "USE_BROAD_MATCH_KEYWORD",
+  "SET_TARGET_CPA",
+  "SET_TARGET_ROAS",
+  "RAISE_TARGET_CPA",
+  "LOWER_TARGET_ROAS",
+  "CALLOUT_ASSET",
+  "SITELINK_ASSET",
+  "CALL_ASSET",
+  "LEAD_FORM_ASSET",
+]);
+
+const GOOGLE_CAMPAIGN_RECOMMENDATION_COPY: Record<string, { title: string; description: string }> = {
+  KEYWORD: {
+    title: "Add Google-recommended keywords",
+    description: "Google Ads proposes new keywords for this campaign. Review the provider recommendation and its ad-group scope before applying.",
+  },
+  KEYWORD_MATCH_TYPE: {
+    title: "Broaden a recommended keyword match type",
+    description: "Google Ads proposes a keyword match-type change. Broader matching can change which searches may trigger your ads.",
+  },
+  TEXT_AD: {
+    title: "Add a Google-recommended text ad",
+    description: "Google Ads proposes a new text ad for this campaign. The provider applies its own current suggested ad content.",
+  },
+  RESPONSIVE_SEARCH_AD: {
+    title: "Add a Google-recommended responsive search ad",
+    description: "Google Ads proposes a responsive search ad for this campaign. The provider applies its current suggested assets and copy.",
+  },
+  RESPONSIVE_SEARCH_AD_ASSET: {
+    title: "Add Google-recommended responsive search ad assets",
+    description: "Google Ads proposes additional assets for an existing responsive search ad.",
+  },
+  RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH: {
+    title: "Improve responsive search ad strength",
+    description: "Google Ads proposes changes to improve this responsive search ad's strength.",
+  },
+  IMPROVE_PERFORMANCE_MAX_AD_STRENGTH: {
+    title: "Improve Performance Max asset group strength",
+    description: "Google Ads proposes changes to improve the asset strength of this Performance Max campaign.",
+  },
+  TARGET_CPA_OPT_IN: {
+    title: "Use Target CPA bidding",
+    description: "Google Ads proposes switching the campaign to Target CPA bidding using its provider-recommended configuration.",
+  },
+  TARGET_ROAS_OPT_IN: {
+    title: "Use Target ROAS bidding",
+    description: "Google Ads proposes switching the campaign to Target ROAS bidding using its provider-recommended configuration.",
+  },
+  MAXIMIZE_CLICKS_OPT_IN: {
+    title: "Use Maximize Clicks bidding",
+    description: "Google Ads proposes switching the campaign to Maximize Clicks bidding.",
+  },
+  MAXIMIZE_CONVERSIONS_OPT_IN: {
+    title: "Use Maximize Conversions bidding",
+    description: "Google Ads proposes switching the campaign to Maximize Conversions bidding.",
+  },
+  MAXIMIZE_CONVERSION_VALUE_OPT_IN: {
+    title: "Use Maximize Conversion Value bidding",
+    description: "Google Ads proposes switching the campaign to Maximize Conversion Value bidding.",
+  },
+  ENHANCED_CPC_OPT_IN: {
+    title: "Enable Enhanced CPC",
+    description: "Google Ads proposes enabling Enhanced CPC for this campaign.",
+  },
+  OPTIMIZE_AD_ROTATION: {
+    title: "Optimize ad rotation",
+    description: "Google Ads proposes using its optimized ad rotation setting for this campaign.",
+  },
+  SEARCH_PARTNERS_OPT_IN: {
+    title: "Include Google Search Partners",
+    description: "Google Ads proposes enabling Search Partners network distribution for this campaign.",
+  },
+  USE_BROAD_MATCH_KEYWORD: {
+    title: "Use broad-match keywords",
+    description: "Google Ads proposes broad-match keyword changes. Review the impact on eligible search matching before applying.",
+  },
+  SET_TARGET_CPA: {
+    title: "Set a provider-recommended Target CPA",
+    description: "Google Ads proposes a Target CPA value for this campaign.",
+  },
+  SET_TARGET_ROAS: {
+    title: "Set a provider-recommended Target ROAS",
+    description: "Google Ads proposes a Target ROAS value for this campaign.",
+  },
+  RAISE_TARGET_CPA: {
+    title: "Raise Target CPA",
+    description: "Google Ads proposes increasing the campaign's Target CPA.",
+  },
+  LOWER_TARGET_ROAS: {
+    title: "Lower Target ROAS",
+    description: "Google Ads proposes lowering the campaign's Target ROAS.",
+  },
+  CALLOUT_ASSET: {
+    title: "Add a callout asset",
+    description: "Google Ads proposes adding a callout asset to this campaign.",
+  },
+  SITELINK_ASSET: {
+    title: "Add a sitelink asset",
+    description: "Google Ads proposes adding a sitelink asset to this campaign.",
+  },
+  CALL_ASSET: {
+    title: "Add a call asset",
+    description: "Google Ads proposes adding a call asset to this campaign.",
+  },
+  LEAD_FORM_ASSET: {
+    title: "Add a lead form asset",
+    description: "Google Ads proposes adding a lead form asset to this campaign.",
+  },
+};
+
+function googleCampaignRecommendationResourceName(customerId: string, campaignId: string): string {
+  return `customers/${customerId}/campaigns/${campaignId}`;
+}
+
+function buildGoogleCampaignProviderRecommendationQuery(customerId: string, campaignId: string): string {
+  const campaignResourceName = googleCampaignRecommendationResourceName(customerId, campaignId);
+  return [
+    "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed",
+    "FROM recommendation",
+    "WHERE recommendation.campaign = '" + campaignResourceName + "'",
+    "AND recommendation.dismissed = FALSE",
+    "LIMIT 100",
+  ].join(" ");
+}
+
+function mapGoogleCampaignProviderRecommendation(
+  row: JsonRecord,
+  customerId: string,
+  campaignId: string,
+): JsonRecord | null {
+  const recommendation = asRecord(row.recommendation);
+  const resourceName = stringValue(recommendation.resourceName);
+  const type = stringValue(recommendation.type)?.toUpperCase() ?? "";
+  const expectedCampaign = googleCampaignRecommendationResourceName(customerId, campaignId);
+  if (
+    !resourceName
+    || !resourceName.startsWith(`customers/${customerId}/recommendations/`)
+    || stringValue(recommendation.campaign) !== expectedCampaign
+    || recommendation.dismissed === true
+    || !GOOGLE_APPLYABLE_CAMPAIGN_RECOMMENDATION_TYPES.has(type)
+  ) {
+    return null;
+  }
+  const copy = GOOGLE_CAMPAIGN_RECOMMENDATION_COPY[type] ?? {
+    title: type.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase()),
+    description: "Google Ads returned an active provider-native recommendation for this campaign.",
+  };
+  const adGroupResourceName = stringValue(recommendation.adGroup);
+  if (adGroupResourceName && !adGroupResourceName.startsWith(`customers/${customerId}/adGroups/`)) {
+    return null;
+  }
+  return {
+    resourceName,
+    type,
+    title: copy.title,
+    description: copy.description,
+    campaignId,
+    adGroupResourceName,
+    source: "google_ads_recommendation",
+    status: "active",
+    advisoryOnly: true,
+  };
+}
+
+async function loadGoogleCampaignProviderRecommendations(
+  userId: string,
+  externalAccountId: string,
+  campaignId: string,
+): Promise<JsonRecord[]> {
+  const context = await getGoogleAdsCreationContext(userId, externalAccountId);
+  const query = buildGoogleCampaignProviderRecommendationQuery(context.customerId, campaignId);
+  const result = await fetchGoogleInsightQuery(context, query);
+  return result.rows
+    .map((row) => mapGoogleCampaignProviderRecommendation(row, context.customerId, campaignId))
+    .filter((item): item is JsonRecord => item !== null);
+}
+
+async function getActiveGoogleCampaignProviderRecommendation(
+  context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
+  campaignId: string,
+  recommendationResourceName: string,
+): Promise<{ resourceName: string; type: string; adGroupResourceName: string | null }> {
+  const customerId = context.customerId.replace(/\D/g, "");
+  const expectedPrefix = `customers/${customerId}/recommendations/`;
+  if (!/^\d+$/.test(customerId) || !recommendationResourceName.startsWith(expectedPrefix)
+    || !/^customers\/\d+\/recommendations\/\d+$/.test(recommendationResourceName)) {
+    throw new CampaignInsightsRouteError("A valid Google Ads recommendation resource for the selected account is required.", 400);
+  }
+  const campaignResourceName = googleCampaignRecommendationResourceName(customerId, campaignId);
+  const query = [
+    "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed",
+    "FROM recommendation",
+    "WHERE recommendation.resource_name = '" + recommendationResourceName + "'",
+    "AND recommendation.campaign = '" + campaignResourceName + "'",
+    "AND recommendation.dismissed = FALSE",
+    "LIMIT 1",
+  ].join(" ");
+  const result = await fetchGoogleInsightQuery(context, query);
+  const row = result.rows[0];
+  if (!row) {
+    throw new CampaignInsightsRouteError("This Google Ads recommendation is no longer active for the selected campaign. Refresh the report and review the current recommendations.", 409);
+  }
+  const recommendation = asRecord(row.recommendation);
+  const type = stringValue(recommendation.type)?.toUpperCase() ?? "";
+  if (
+    stringValue(recommendation.resourceName) !== recommendationResourceName
+    || stringValue(recommendation.campaign) !== campaignResourceName
+    || recommendation.dismissed === true
+    || !GOOGLE_APPLYABLE_CAMPAIGN_RECOMMENDATION_TYPES.has(type)
+  ) {
+    throw new CampaignInsightsRouteError("The Google Ads recommendation scope or type changed. Refresh the report before applying it.", 409);
+  }
+  const adGroupResourceName = stringValue(recommendation.adGroup);
+  if (adGroupResourceName && !adGroupResourceName.startsWith(`customers/${customerId}/adGroups/`)) {
+    throw new CampaignInsightsRouteError("The recommendation's ad-group resource does not belong to the selected account.", 409);
+  }
+  return { resourceName: recommendationResourceName, type, adGroupResourceName };
+}
+
+
 async function fetchMetaInsightBreakdown(
   context: Awaited<ReturnType<typeof getMetaAdsCreationContext>>,
   campaignId: string,
@@ -1208,6 +1444,22 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
       },
     },
   );
+  let providerRecommendations: JsonRecord[] = [];
+  let providerRecommendationLimitations: string[] = [];
+  if (provider === "googleAds") {
+    try {
+      providerRecommendations = await loadGoogleCampaignProviderRecommendations(
+        userId,
+        account.externalAccountId,
+        campaignId,
+      );
+    } catch (error) {
+      providerRecommendationLimitations.push(
+        "Google Ads provider-native optimization recommendations could not be loaded: "
+        + (error instanceof Error ? error.message : "the provider request failed."),
+      );
+    }
+  }
   return {
     ...analysis,
     coverage: {
@@ -1217,6 +1469,8 @@ async function buildReport(userId: string, provider: CampaignInsightProvider, ca
     hierarchy,
     segments,
     budgetGuidance,
+    providerRecommendations,
+    providerRecommendationLimitations,
   };
 }
 
@@ -1530,6 +1784,156 @@ router.post("/:provider/:campaignId/apply-budget", async (req: Request, res: Res
     return res.status(statusCode).json({
       success: false,
       message: error instanceof Error ? error.message : "The campaign budget recommendation could not be processed.",
+    });
+  }
+});
+
+
+
+
+/**
+ * Apply one active, Google-authored campaign recommendation. RecommendationService
+ * has no validateOnly option, so preview only re-reads the selected-account
+ * recommendation and verifies that it is still active and campaign-scoped.
+ */
+router.post("/:provider/:campaignId/apply-provider-recommendation", async (req: Request, res: Response) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const provider = parseProvider(String(req.params.provider));
+    if (provider !== "googleAds") {
+      throw new CampaignInsightsRouteError(
+        "Provider-native recommendation application is currently supported only for Google Ads. Meta recommendations remain review-only.",
+        409,
+      );
+    }
+    const campaignId = parseCampaignId(String(req.params.campaignId), provider);
+    const body = asRecord(req.body);
+    const mode = stringValue(body.mode);
+    if (mode !== "preview" && mode !== "apply") {
+      throw new CampaignInsightsRouteError("mode must be preview or apply.");
+    }
+    if (mode === "apply" && body.confirm !== true) {
+      throw new CampaignInsightsRouteError("Explicit advertiser confirmation is required before applying this recommendation.", 400);
+    }
+    const requestId = stringValue(req.get("Idempotency-Key"));
+    if (mode === "apply" && !requestId) {
+      throw new CampaignInsightsRouteError("An Idempotency-Key is required when applying a provider recommendation.", 400);
+    }
+
+    const account = await getSelectedAccount(userId, provider);
+    const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+    const recommendationResourceName = stringValue(body.recommendationResourceName);
+    if (!recommendationResourceName) {
+      throw new CampaignInsightsRouteError("A Google Ads recommendation resource name is required.");
+    }
+    const activeRecommendation = await getActiveGoogleCampaignProviderRecommendation(
+      context,
+      campaignId,
+      recommendationResourceName,
+    );
+    const typeCopy = GOOGLE_CAMPAIGN_RECOMMENDATION_COPY[activeRecommendation.type] ?? {
+      title: activeRecommendation.type.replace(/_/g, " "),
+      description: "Google Ads returned an active provider-native recommendation for this campaign.",
+    };
+    const preview = {
+      provider: "googleAds" as const,
+      campaignId,
+      accountId: account.externalAccountId,
+      recommendationResourceName: activeRecommendation.resourceName,
+      recommendationType: activeRecommendation.type,
+      title: typeCopy.title,
+      description: typeCopy.description,
+      adGroupResourceName: activeRecommendation.adGroupResourceName,
+    };
+
+    if (mode === "preview") {
+      return res.status(200).json({
+        success: true,
+        mode: "preview",
+        previewValidated: true,
+        message: "Google Ads confirms this recommendation is still active for the selected campaign. This is a fresh availability check, not a mutate dry-run; Google does not expose validateOnly for ApplyRecommendation.",
+        preview,
+      });
+    }
+
+    // Re-fetch immediately before applying. A recommendation may be refreshed,
+    // invalidated or applied by another user between the preview and approval.
+    const latestRecommendation = await getActiveGoogleCampaignProviderRecommendation(
+      context,
+      campaignId,
+      recommendationResourceName,
+    );
+    if (latestRecommendation.type !== activeRecommendation.type) {
+      throw new CampaignInsightsRouteError("The recommendation type changed after preview. Refresh the report before applying.", 409);
+    }
+
+    const response = asRecord(await requestGoogleAdsJson<unknown>({
+      url: "https://googleads.googleapis.com/" + context.apiVersion + "/customers/" + context.customerId + "/recommendations:apply",
+      accessToken: context.accessToken,
+      loginCustomerId: process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || undefined,
+      method: "POST",
+      body: {
+        operations: [{ resourceName: activeRecommendation.resourceName }],
+        partialFailure: false,
+      },
+      timeoutMs: 30_000,
+    }));
+    const results = Array.isArray(response.results) ? response.results : [];
+    if (results.length === 0) {
+      throw new CampaignInsightsRouteError("Google Ads did not return an applied recommendation result. Refresh the report to verify the current campaign state.", 502, response);
+    }
+
+    let auditRecorded = false;
+    try {
+      const audit = await CampaignModel.updateOne(
+        {
+          ownerUserId: userId,
+          "providers.googleAds.providerCampaignId": campaignId,
+          "providers.googleAds.accountId": account.externalAccountId,
+        },
+        {
+          $set: { "providers.googleAds.lastSyncedAt": new Date() },
+          $push: {
+            auditTrail: {
+              at: new Date(),
+              actorUserId: userId,
+              action: "EDIT",
+              provider: "googleAds",
+              providerCampaignId: campaignId,
+              providerResourceNames: [activeRecommendation.resourceName],
+              requestId,
+              outcome: "SUCCEEDED",
+              detail: "Applied Google Ads provider-native " + activeRecommendation.type + " recommendation after explicit advertiser approval.",
+            },
+          },
+        },
+      ).exec();
+      auditRecorded = audit.matchedCount > 0;
+    } catch (auditError) {
+      console.error("[Campaign insight provider recommendation audit failed]", {
+        campaignId,
+        recommendationType: activeRecommendation.type,
+        requestId,
+        errorName: auditError instanceof Error ? auditError.name : "UnknownError",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      mode: "applied",
+      applied: true,
+      auditRecorded,
+      message: "Google Ads applied the provider-native recommendation. Refresh the report to see the updated recommendations and campaign state.",
+      preview,
+    });
+  } catch (error) {
+    const statusCode = error instanceof CampaignInsightsRouteError
+      ? error.statusCode
+      : (error && typeof error === "object" && "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 502);
+    return res.status(statusCode).json({
+      success: false,
+      message: error instanceof Error ? error.message : "The Google Ads recommendation could not be applied.",
     });
   }
 });

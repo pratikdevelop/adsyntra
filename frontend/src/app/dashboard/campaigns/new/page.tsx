@@ -19473,6 +19473,7 @@ function CampaignBuilder({
                               onInputChange={(_, value) => setGoogleLanguageSearch(value)}
                               onChange={(_, selectedOptions) => {
                                 setGoogleLanguageResources(selectedOptions);
+                                clearFieldError("googleLanguageTargets");
                                 markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.languages");
                                 clearPreview();
                               }}
@@ -21433,6 +21434,7 @@ function CampaignBuilder({
 
                           markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.targetAudience");
                           setGoogleAdGroupUserLists(selectedResources.join("\n"));
+                          clearFieldError("googleAdGroupUserLists");
                           clearPreview();
                         }}
                         getOptionLabel={(option) => getGoogleLookupLabel(option) || "Unknown List"}
@@ -24120,6 +24122,7 @@ function CampaignBuilder({
                           onChange={(_, options) => {
                             markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.targetAudience");
                             setPmaxAudienceResourceNames(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean).join("\n"));
+                            clearFieldError("googleAudienceSignals");
                             clearPreview();
                           }}
                           renderInput={(params) => <TextField {...params} size="small" placeholder="Search customer Audiences" {...muiFieldProps("googleAudienceSignals", params.inputProps)} />}
@@ -25001,14 +25004,22 @@ function CampaignBuilder({
                       onChange={(e) => {
                         const nextDestination = e.target.value as typeof metaDestinationType;
                         setMetaDestinationType(nextDestination);
-                        if (nextDestination === "MESSAGING") setMetaPlacementMode("AUTOMATIC");
+                        clearFieldError("metaDestinationType");
+                        clearFieldError("metaTemplateConfiguration");
+                        if (nextDestination === "MESSAGING") {
+                          setMetaPlacementMode("AUTOMATIC");
+                          clearFieldError("metaPlacementMode");
+                        }
                         if (nextDestination === "APP") {
                           // App Install is a destination-specific Meta flow.
                           setObjective("APP_PROMOTION");
                           setGoogleMarketingObjective(googleObjectiveFromShared["APP_PROMOTION"]);
                           setMetaOptimizationGoal("APP_INSTALLS");
+                          clearFieldError("metaOptimizationGoal");
                           setMetaBillingEvent("IMPRESSIONS");
+                          clearFieldError("metaBillingEvent");
                           setMetaPlacementMode("AUTOMATIC");
+                          clearFieldError("metaPlacementMode");
                           setMetaCallToAction("INSTALL_MOBILE_APP");
                         } else if (metaCallToAction === "INSTALL_MOBILE_APP") {
                           setMetaCallToAction("LEARN_MORE");
@@ -25075,9 +25086,14 @@ function CampaignBuilder({
                               setObjective("SALES");
                               setGoogleMarketingObjective(googleObjectiveFromShared["SALES"]);
                               setMetaDestinationType("WEBSITE");
+                              clearFieldError("metaDestinationType");
                               setMetaOptimizationGoal("LINK_CLICKS");
+                              clearFieldError("metaOptimizationGoal");
                               setMetaBillingEvent("LINK_CLICKS");
+                              clearFieldError("metaBillingEvent");
                               setMetaPlacementMode("AUTOMATIC");
+                              clearFieldError("metaPlacementMode");
+                              clearFieldError("metaTemplateConfiguration");
                               setMetaCallToAction("SHOP_NOW");
                             }
                             clearPreview();
@@ -25204,6 +25220,7 @@ function CampaignBuilder({
                           (page) => page.id === nextPageId,
                         );
                         setMetaPageId(nextPageId);
+                        clearFieldError("metaPageId");
                         setMetaInstagramActorId(
                           nextPage?.instagram_business_account?.id ?? "",
                         );

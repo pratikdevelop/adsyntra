@@ -78,6 +78,8 @@ test("Campaign Builder keeps the AI objective suggestion review-first and shows 
   assert.match(source, /explicitlyApproved: true/);
   assert.match(source, /const blocked = candidates\.filter/);
   assert.match(source, /No alternate objective will be selected automatically/);
+  assert.match(source, /objectiveProviderScopes: selectedPlatforms\.map/);
+  assert.match(source, /The selected provider or account changed after this objective was applied/);
   assert.match(source, /choose a campaign type\/objective supported by each selected provider/);
   assert.match(source, /markSharedBuilderFieldEdited\("campaign\.objective"\)/);
 });

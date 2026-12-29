@@ -4206,6 +4206,7 @@ function CampaignBuilder({
   } | null>(null);
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
   const autoMatchedAiBlueprintResourcesRef = useRef(new Set<string>());
+  const builderPatchApplyQueueRef = useRef<Promise<void>>(Promise.resolve());
   const verifiedGoogleAiAudienceResourcesRef = useRef(new Map<string, Map<string, GoogleAdsLookupOption>>());
   const verifiedMetaAiAudienceResourcesRef = useRef(new Map<string, Map<string, MetaCampaignLookupOption>>());
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
@@ -8398,7 +8399,10 @@ function CampaignBuilder({
     }
     if (googleTasks.length) {
       void (async () => {
-        for (const task of googleTasks) await task();
+        for (const task of googleTasks) {
+          await task();
+          await builderPatchApplyQueueRef.current;
+        }
       })();
     }
 
@@ -8419,7 +8423,10 @@ function CampaignBuilder({
     }
     if (metaTasks.length) {
       void (async () => {
-        for (const task of metaTasks) await task();
+        for (const task of metaTasks) {
+          await task();
+          await builderPatchApplyQueueRef.current;
+        }
       })();
     }
   }, [
@@ -14733,6 +14740,14 @@ function CampaignBuilder({
   };
 
   const commitCapabilityCopyPatch = async (preparedPatch?: NonNullable<typeof pendingBuilderPatch>) => {
+    const queued = builderPatchApplyQueueRef.current.then(() =>
+      commitCapabilityCopyPatchNow(preparedPatch),
+    );
+    builderPatchApplyQueueRef.current = queued.then(() => undefined, () => undefined);
+    await queued;
+  };
+
+  const commitCapabilityCopyPatchNow = async (preparedPatch?: NonNullable<typeof pendingBuilderPatch>) => {
     await Promise.resolve();
     const activePatch = preparedPatch ?? pendingBuilderPatch;
     if (!activePatch) return;

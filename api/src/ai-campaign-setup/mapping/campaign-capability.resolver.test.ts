@@ -146,9 +146,34 @@ test("requires user objective input when no evidence-supported shared business g
     objective: "OUTCOME_SALES",
     optimizationIntent: "CONVERSIONS",
   };
-  const result = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  const noGoalIntake: AiCampaignSetupIntake = {
+    businessName: intake.businessName,
+    websiteUrl: intake.websiteUrl,
+    industry: intake.industry,
+    selectedProviders: intake.selectedProviders,
+  };
+  const result = resolveBlueprintCampaignCapabilities(blueprint, noGoalIntake);
   assert.equal(result.providers.googleAds.status, "NEEDS_USER_INPUT");
   assert.equal(result.providers.googleAds.selectedObjective, null);
   assert.equal(result.providers.metaAds.status, "NEEDS_USER_INPUT");
   assert.equal(result.providers.metaAds.selectedObjective, null);
+});
+
+test("does not accept a registry-supported Google optimization goal when it contradicts Sales", () => {
+  const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CLICKS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "The optimization candidate conflicts with Sales.",
+  };
+  const result = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  assert.equal(result.providers.googleAds.status, "NEEDS_USER_INPUT");
+  assert.equal(result.providers.googleAds.selectedObjective, "SALES");
+  assert.equal(result.providers.googleAds.selectedOptimizationIntent, null);
+  assert.ok(result.providers.googleAds.reasons.some((reason) => reason.includes("conflicts with the shared business goal SALES")));
 });

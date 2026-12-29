@@ -28,13 +28,13 @@ export function isAccountAudiencePatchValue(value: unknown): value is AccountAud
 
   if (candidate.provider === "metaAds") {
     return candidate.resourceKind === "META_INTEREST"
-      && (candidate.values as string[]).every((id) => /^\\d+$/.test(id));
+      && (candidate.values as string[]).every((id) => /^\d+$/.test(id));
   }
   if (candidate.resourceKind === "META_INTEREST") return false;
   if (candidate.resourceKind === "GOOGLE_USER_LIST") {
-    return (candidate.values as string[]).every((name) => /^customers\\/\\d+\\/userLists\\/\\d+$/.test(name));
+    return (candidate.values as string[]).every((name) => /^customers\/\d+\/userLists\/\d+$/.test(name));
   }
-  return (candidate.values as string[]).every((name) => /^customers\\/\\d+\\/audiences\\/\\d+$/.test(name));
+  return (candidate.values as string[]).every((name) => /^customers\/\d+\/audiences\/\d+$/.test(name));
 }
 
 export function mergeAccountAudienceResources(

@@ -1525,29 +1525,29 @@ export default function CampaignInsightsPanel({
               <Tab value="analysis" label="Performance analysis" />
               <Tab value="recommendations" label={recommendationCount > 0 ? "Recommendations (" + recommendationCount + ")" : "Recommendations"} />
             </Tabs>
-                {!isDemoMode && provider === "googleAds" && campaignStatus?.toUpperCase() === "PAUSED" && (
-                  <Alert severity="warning" variant="outlined">
-                    <Typography variant="subtitle2" fontWeight={800}>Campaign is paused — no delivery can occur</Typography>
-                    <Typography variant="body2" sx={{ mt: 0.5 }}>
-                      This explains the zero-impression period. You can validate and review enabling the campaign without changing its budget, targeting, bidding or creative settings.
-                    </Typography>
-                    {campaignDailyBudgetAmount !== null && campaignDailyBudgetPeriod?.toUpperCase() === "DAILY" && (
-                      <Typography variant="body2" sx={{ mt: 0.5 }}>
-                        Existing daily budget: <strong>{formatMoney(campaignDailyBudgetAmount, currency)}</strong>. Enabling may start delivery and spend against this existing budget.
-                      </Typography>
-                    )}
-                    <Button
-                      size="small"
-                      variant="contained"
-                      color="warning"
-                      disableElevation
-                      sx={{ mt: 1, textTransform: "none" }}
-                      onClick={openEnableCampaignDialog}
-                    >
-                      Review &amp; enable campaign
-                    </Button>
-                  </Alert>
+            {!isDemoMode && provider === "googleAds" && campaignStatus?.toUpperCase() === "PAUSED" && (
+              <Alert severity="warning" variant="outlined">
+                <Typography variant="subtitle2" fontWeight={800}>Campaign is paused — no delivery can occur</Typography>
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  This explains the zero-impression period. You can validate and review enabling the campaign without changing its budget, targeting, bidding or creative settings.
+                </Typography>
+                {campaignDailyBudgetAmount !== null && campaignDailyBudgetPeriod?.toUpperCase() === "DAILY" && (
+                  <Typography variant="body2" sx={{ mt: 0.5 }}>
+                    Existing daily budget: <strong>{formatMoney(campaignDailyBudgetAmount, currency)}</strong>. Enabling may start delivery and spend against this existing budget.
+                  </Typography>
                 )}
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="warning"
+                  disableElevation
+                  sx={{ mt: 1, textTransform: "none" }}
+                  onClick={openEnableCampaignDialog}
+                >
+                  Review &amp; enable campaign
+                </Button>
+              </Alert>
+            )}
             {activeReportTab === "analysis" && (
               <>
             <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, fontWeight: 800 }}>All metrics</Typography>

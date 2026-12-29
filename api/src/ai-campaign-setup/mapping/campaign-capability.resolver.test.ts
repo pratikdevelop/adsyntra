@@ -79,6 +79,7 @@ test("requires user input when the AI does not select an exact registry optimiza
 
 test("maps Meta leads to the Page lead-generation goal for Instant Form campaigns", () => {
   const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "LEADS";
   blueprint.providerRecommendations.metaAds = {
     ...blueprint.providerRecommendations.metaAds,
     recommended: true,
@@ -91,4 +92,63 @@ test("maps Meta leads to the Page lead-generation goal for Instant Form campaign
   const result = resolveBlueprintCampaignCapabilities(blueprint, intake);
   assert.equal(result.providers.metaAds.selectedOptimizationIntent, "LEAD_GENERATION");
   assert.equal(result.providers.metaAds.status, "PARTIAL");
+});
+
+test("derives Google provider objective from the shared business goal instead of a conflicting AI candidate", () => {
+  const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "LEADS";
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "RESPONSIVE_SEARCH",
+    rationale: "The separate candidate did not match the shared goal.",
+  };
+  const result = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  assert.equal(result.providers.googleAds.selectedObjective, "LEADS");
+  assert.equal(result.providers.googleAds.status, "READY");
+  assert.ok(result.providers.googleAds.reasons.some((reason) => reason.includes("maps to Google Ads objective LEADS")));
+});
+
+test("derives Meta objective and conversion focus from the shared business goal", () => {
+  const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "LEADS";
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_SALES",
+    destination: "INSTANT_FORM",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "A separate AI candidate conflicts with the shared objective.",
+  };
+  const result = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  assert.equal(result.providers.metaAds.selectedObjective, "OUTCOME_LEADS");
+  assert.equal(result.providers.metaAds.selectedOptimizationIntent, "LEAD_GENERATION");
+  assert.ok(result.providers.metaAds.reasons.some((reason) => reason.includes("maps to Meta objective OUTCOME_LEADS")));
+});
+
+test("requires user objective input when no evidence-supported shared business goal exists", () => {
+  const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "UNKNOWN";
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+    businessObjective: "SALES",
+    optimizationIntent: "CONVERSIONS",
+  };
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_SALES",
+    optimizationIntent: "CONVERSIONS",
+  };
+  const result = resolveBlueprintCampaignCapabilities(blueprint, intake);
+  assert.equal(result.providers.googleAds.status, "NEEDS_USER_INPUT");
+  assert.equal(result.providers.googleAds.selectedObjective, null);
+  assert.equal(result.providers.metaAds.status, "NEEDS_USER_INPUT");
+  assert.equal(result.providers.metaAds.selectedObjective, null);
 });

@@ -3744,6 +3744,7 @@ function CampaignBuilder({
   const [campaignListRefresh, setCampaignListRefresh] = useState(0);
   const [googleLocationQuery, setGoogleLocationQuery] = useState("");
   const googleLocationQueryTouchedRef = useRef(false);
+  const googleLocationSearchRequestRef = useRef(0);
   const [googleLocationOptions, setGoogleLocationOptions] = useState<
     GoogleAdsLookupOption[]
   >([]);
@@ -8589,6 +8590,8 @@ function CampaignBuilder({
       return;
     }
 
+    const requestId = ++googleLocationSearchRequestRef.current;
+
     try {
       setGoogleLocationLoading(true);
       setGoogleLocationError("");
@@ -8612,12 +8615,14 @@ function CampaignBuilder({
         },
       );
 
+      if (requestId !== googleLocationSearchRequestRef.current) return;
       setGoogleLocationOptions(locations);
 
       if (!locations.length) {
         setGoogleLocationError("No matching Google Ads locations were found.");
       }
     } catch (err) {
+      if (requestId !== googleLocationSearchRequestRef.current) return;
       setGoogleLocationOptions([]);
       setGoogleLocationError(
         err instanceof Error
@@ -8625,7 +8630,9 @@ function CampaignBuilder({
           : "Unable to search Google Ads locations.",
       );
     } finally {
-      setGoogleLocationLoading(false);
+      if (requestId === googleLocationSearchRequestRef.current) {
+        setGoogleLocationLoading(false);
+      }
     }
   };
 
@@ -18559,6 +18566,8 @@ function CampaignBuilder({
                             onChange={(e) => {
                               googleLocationQueryTouchedRef.current = true;
                               setGoogleLocationQuery(e.target.value);
+                              setGoogleLocationOptions([]);
+                              setGoogleLocationError("");
                               setLocationOpen(true);
                               setGoogleLocationOptionsOpen(true);
                             }}

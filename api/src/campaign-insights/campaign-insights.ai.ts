@@ -668,16 +668,16 @@ function hasMismatchedCurrency(explanation: string, currency: string | null): bo
 }
 
 const METRIC_CLAIM_PATTERNS: Array<{ metric: CampaignInsightMetricName; pattern: RegExp }> = [
-  { metric: "ctr", pattern: /\\b(?:ctr|click[- ]through rate)\\b/i },
-  { metric: "cpa", pattern: /\\b(?:cpa|cost per (?:conversion|acquisition))\\b/i },
-  { metric: "roas", pattern: /\\b(?:roas|return on ad spend)\\b/i },
-  { metric: "cpc", pattern: /\\b(?:cpc|cost per click)\\b/i },
-  { metric: "cpm", pattern: /\\b(?:cpm|cost per mille)\\b/i },
-  { metric: "conversions", pattern: /\\bconversions?\\b/i },
-  { metric: "conversionValue", pattern: /\\bconversion value\\b/i },
-  { metric: "clicks", pattern: /\\bclicks?\\b/i },
-  { metric: "impressions", pattern: /\\bimpressions?\\b/i },
-  { metric: "spend", pattern: /\\bspend\\b/i },
+  { metric: "ctr", pattern: /\b(?:ctr|click[- ]through rate)\b/i },
+  { metric: "cpa", pattern: /\b(?:cpa|cost per (?:conversion|acquisition))\b/i },
+  { metric: "roas", pattern: /\b(?:roas|return on ad spend)\b/i },
+  { metric: "cpc", pattern: /\b(?:cpc|cost per click)\b/i },
+  { metric: "cpm", pattern: /\b(?:cpm|cost per mille)\b/i },
+  { metric: "conversions", pattern: /\bconversions?\b/i },
+  { metric: "conversionValue", pattern: /\bconversion value\b/i },
+  { metric: "clicks", pattern: /\bclicks?\b/i },
+  { metric: "impressions", pattern: /\bimpressions?\b/i },
+  { metric: "spend", pattern: /\bspend\b/i },
 ];
 
 function evidenceSupportsMetricClaim(
@@ -687,8 +687,8 @@ function evidenceSupportsMetricClaim(
   const mentions = METRIC_CLAIM_PATTERNS.filter(({ pattern }) => pattern.test(text));
   if (mentions.length === 0) return true;
 
-  const positiveMovement = /\\b(improved|improvement|higher|increased|rose|risen|grew|growth|is up|was up)\\b/i.test(text);
-  const negativeMovement = /\\b(worsened|worse|lower|decreased|declined|dropped|fell|is down|was down)\\b/i.test(text);
+  const positiveMovement = /\b(improved|improvement|higher|increased|rose|risen|grew|growth|is up|was up)\b/i.test(text);
+  const negativeMovement = /\b(worsened|worse|lower|decreased|declined|dropped|fell|is down|was down)\b/i.test(text);
   if (!positiveMovement && !negativeMovement) {
     return mentions.every(({ metric }) => evidence.some((item) => evidenceMetric(item) === metric));
   }

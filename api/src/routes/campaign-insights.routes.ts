@@ -1428,16 +1428,19 @@ router.post("/:provider/:campaignId/apply-budget", async (req: Request, res: Res
       );
     }
 
-    const execution = await updateGoogleAdsCampaignConfiguration(
+    const applyInput = {
+      budgetAmount: amount,
+      expectedCurrentBudgetAmount: expectedCurrent,
+      ...(requestId ? { idempotencyKey: requestId } : {}),
+    };
+    // Always rerun provider-side validateOnly immediately before returning a preview
+    // or attempting the explicitly confirmed mutation.
+    await updateGoogleAdsCampaignConfiguration(
       userId,
       campaignId,
       account.externalAccountId,
-      {
-        budgetAmount: amount,
-        expectedCurrentBudgetAmount: expectedCurrent,
-        ...(requestId ? { idempotencyKey: requestId } : {}),
-      },
-      mode === "preview",
+      applyInput,
+      true,
     );
 
     const change = {
@@ -1457,9 +1460,16 @@ router.post("/:provider/:campaignId/apply-budget", async (req: Request, res: Res
         providerValidated: true,
         message: "Google Ads validated this budget change. The campaign has not been modified.",
         change,
-        providerResponse: execution.googleResponse,
       });
     }
+
+    await updateGoogleAdsCampaignConfiguration(
+      userId,
+      campaignId,
+      account.externalAccountId,
+      applyInput,
+      false,
+    );
 
     let auditRecorded = false;
     try {

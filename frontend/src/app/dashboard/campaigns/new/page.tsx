@@ -7907,32 +7907,49 @@ function CampaignBuilder({
     }
     const matches = exactAudienceLabelMatches(googleAiAudienceSuggestionValues, options, getGoogleLookupLabel)
       .filter((option) => Boolean(getGoogleLookupResourceName(option)));
+    const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+    const exactUniqueMatches = googleAiAudienceSuggestionValues.flatMap((suggestion) => {
+      const exact = options.filter((option) =>
+        normalizeSuggestionLabel(getGoogleLookupLabel(option)) === normalizeSuggestionLabel(suggestion)
+        && Boolean(getGoogleLookupResourceName(option)),
+      );
+      return exact.length === 1 ? exact : [];
+    });
     setGoogleAiAudienceMatches(matches);
-    setGoogleSelectedAiAudienceMatches([]);
+    setGoogleSelectedAiAudienceMatches(exactUniqueMatches);
     setGoogleAiAudienceLookupAccountId(accountId);
     setGoogleAiAudienceLookupCampaignType(googleCampaignType);
     setGoogleAiAudienceResourceKind(resourceKind);
+    if (exactUniqueMatches.length) {
+      prepareGoogleAiAudiencePatch(exactUniqueMatches, matches, accountId, googleCampaignType, resourceKind);
+    }
     setGoogleAiAudienceError(matches.length ? "" : "No exact label match was found in this account's provider resources. Nothing was selected; use the existing account resource picker below to choose a verified audience.");
   };
 
-  const prepareGoogleAiAudiencePatch = () => {
+  const prepareGoogleAiAudiencePatch = (
+    selectedMatches: GoogleAdsLookupOption[] = googleSelectedAiAudienceMatches,
+    verifiedMatches: GoogleAdsLookupOption[] = googleAiAudienceMatches,
+    lookupAccountId: string = googleAiAudienceLookupAccountId,
+    lookupCampaignType: string = googleAiAudienceLookupCampaignType,
+    lookupResourceKind: AccountAudienceResourceKind | null = googleAiAudienceResourceKind,
+  ) => {
     const provider = "googleAds" as const;
     const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
     const campaignType = googleCampaignType;
-    if (!accountId || accountId !== googleAiAudienceLookupAccountId || campaignType !== googleAiAudienceLookupCampaignType || !selectedPlatforms.includes(provider)) {
+    if (!accountId || accountId !== lookupAccountId || campaignType !== lookupCampaignType || !selectedPlatforms.includes(provider)) {
       setGoogleAiAudienceError("The Google account or campaign type changed after lookup. Match the AI suggestions again.");
       return;
     }
     const expectedKind: AccountAudienceResourceKind | null =
       ["SEARCH", "DISPLAY", "SHOPPING"].includes(campaignType) ? "GOOGLE_USER_LIST"
         : ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(campaignType) ? "GOOGLE_AUDIENCE" : null;
-    if (!expectedKind || expectedKind !== googleAiAudienceResourceKind) {
+    if (!expectedKind || expectedKind !== lookupResourceKind) {
       setGoogleAiAudienceError("The selected Google campaign type does not support this audience resource.");
       return;
     }
-    const selectedResources = googleSelectedAiAudienceMatches.flatMap((option) => {
+    const selectedResources = selectedMatches.flatMap((option) => {
       const resourceName = getGoogleLookupResourceName(option);
-      return resourceName && googleAiAudienceMatches.some((candidate) => getGoogleLookupResourceName(candidate) === resourceName)
+      return resourceName && verifiedMatches.some((candidate) => getGoogleLookupResourceName(candidate) === resourceName)
         ? [resourceName] : [];
     });
     if (!selectedResources.length) {
@@ -8015,8 +8032,21 @@ function CampaignBuilder({
         if (/^\d+$/.test(id) && option.targetable !== false) matches.set(id, option);
       }
       const resolved = [...matches.values()];
+      const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+      const exactUniqueMatches = metaAiAudienceSuggestionValues.flatMap((suggestion, index) => {
+        const exact = (results[index] ?? []).filter((option) =>
+          normalizeSuggestionLabel(getMetaLookupLabel(option)) === normalizeSuggestionLabel(suggestion)
+          && /^\d+$/.test(getMetaLookupId(option))
+          && option.targetable !== false,
+        );
+        return exact.length === 1 ? exact : [];
+      });
       setMetaAiAudienceMatches(resolved);
+      setMetaSelectedAiAudienceMatches(exactUniqueMatches);
       setMetaAiAudienceLookupAccountId(accountId);
+      if (exactUniqueMatches.length) {
+        prepareMetaAiAudiencePatch(exactUniqueMatches, resolved, accountId);
+      }
       if (!resolved.length) setMetaAiAudienceError("Meta returned no usable interest resources for these AI themes. No audience values were changed.");
     } catch (lookupError) {
       setMetaAiAudienceMatches([]);
@@ -8027,10 +8057,14 @@ function CampaignBuilder({
     }
   };
 
-  const prepareMetaAiAudiencePatch = () => {
+  const prepareMetaAiAudiencePatch = (
+    selectedMatches: MetaCampaignLookupOption[] = metaSelectedAiAudienceMatches,
+    verifiedMatches: MetaCampaignLookupOption[] = metaAiAudienceMatches,
+    lookupAccountId: string = metaAiAudienceLookupAccountId,
+  ) => {
     const provider = "metaAds" as const;
     const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
-    if (!accountId || accountId !== metaAiAudienceLookupAccountId || !selectedPlatforms.includes(provider)) {
+    if (!accountId || accountId !== lookupAccountId || !selectedPlatforms.includes(provider)) {
       setMetaAiAudienceError("The Meta account changed after lookup. Find the AI audience matches again.");
       return;
     }
@@ -8038,9 +8072,9 @@ function CampaignBuilder({
       setMetaAiAudienceError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category.");
       return;
     }
-    const selectedIds = metaSelectedAiAudienceMatches.flatMap((option) => {
+    const selectedIds = selectedMatches.flatMap((option) => {
       const id = getMetaLookupId(option);
-      return /^\d+$/.test(id) && metaAiAudienceMatches.some((candidate) => getMetaLookupId(candidate) === id) ? [id] : [];
+      return /^\d+$/.test(id) && verifiedMatches.some((candidate) => getMetaLookupId(candidate) === id) ? [id] : [];
     });
     if (!selectedIds.length) {
       setMetaAiAudienceError("Select at least one Meta interest returned by the authenticated lookup.");
@@ -19970,7 +20004,7 @@ function CampaignBuilder({
                                 {metaAiAudienceError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>{metaAiAudienceError}</Typography>}
                                 {metaAiAudienceMatches.length > 0 && (
                                   <Box sx={{ mt: 1.25 }}>
-                                    <Typography variant="caption" fontWeight={700}>Meta provider interests · select exact resources to review</Typography>
+                                    <Typography variant="caption" fontWeight={700}>Meta provider interests · unique exact matches are preselected and used</Typography>
                                     <Autocomplete multiple size="small" options={metaAiAudienceMatches} value={metaSelectedAiAudienceMatches}
                                       getOptionLabel={getMetaLookupLabel}
                                       isOptionEqualToValue={(option, value) => getMetaLookupId(option) === getMetaLookupId(value)}

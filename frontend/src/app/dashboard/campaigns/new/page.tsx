@@ -19260,6 +19260,38 @@ function CampaignBuilder({
                             <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass} />
                           </div>
                           <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3">
+                            {metaAiAudienceSuggestionValues.length > 0 && (
+                              <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
+                                <Typography variant="subtitle2" fontWeight={700}>AI audience suggestions</Typography>
+                                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+                                  Match AI audience themes against Meta detailed-targeting interests. Select exact provider-returned interests and review before applying.
+                                </Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                                  {metaAiAudienceSuggestionValues.map((item) => <Chip key={item} size="small" variant="outlined" label={item} />)}
+                                </Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 1.25, textTransform: "none" }}
+                                  disabled={metaAiAudienceLoading || !connections.metaAds.selectedAccountId || metaHasRestrictedAudienceSpecialCategory}
+                                  onClick={() => void findAiSuggestedMetaAudiences()}>
+                                  {metaAiAudienceLoading ? "Matching AI audience themes…" : "Find matching Meta interests"}
+                                </Button>
+                                {metaAiAudienceError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>{metaAiAudienceError}</Typography>}
+                                {metaAiAudienceMatches.length > 0 && (
+                                  <Box sx={{ mt: 1.25 }}>
+                                    <Typography variant="caption" fontWeight={700}>Meta provider interests · select exact resources to review</Typography>
+                                    <Autocomplete multiple size="small" options={metaAiAudienceMatches} value={metaSelectedAiAudienceMatches}
+                                      getOptionLabel={getMetaLookupLabel}
+                                      isOptionEqualToValue={(option, value) => getMetaLookupId(option) === getMetaLookupId(value)}
+                                      onChange={(_, options) => setMetaSelectedAiAudienceMatches(options)}
+                                      renderInput={(params) => <TextField {...params} placeholder="Select matching Meta interests…" />} sx={{ mt: 1 }} />
+                                    <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
+                                      disabled={!metaSelectedAiAudienceMatches.length || metaAiAudienceLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()}
+                                      onClick={prepareMetaAiAudiencePatch}>
+                                      Review {metaSelectedAiAudienceMatches.length} selected interest{metaSelectedAiAudienceMatches.length === 1 ? "" : "s"}
+                                    </Button>
+                                  </Box>
+                                )}
+                              </Box>
+                            )}
                             <label className={labelClass}>Search Meta interests</label>
                             <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                               <input value={metaTargetingQuery} onChange={(event) => setMetaTargetingQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchMetaDetailedTargetingOptions(); } }} placeholder="e.g. online shopping, fitness, travel" className={inputClass} />

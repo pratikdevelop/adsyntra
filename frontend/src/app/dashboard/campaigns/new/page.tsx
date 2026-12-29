@@ -20690,7 +20690,11 @@ function CampaignBuilder({
                       <p className="text-sm font-semibold text-slate-800">Included locations *</p>
                       <p className="mt-1 text-xs text-slate-500">People in at least one of these selected areas can be eligible for delivery.</p>
                     </div>
-                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <div
+                      className="mt-3 grid gap-4 sm:grid-cols-2"
+                      ref={bindFieldRef("metaIncludedLocations")}
+                      {...nativeFieldProps("metaIncludedLocations")}
+                    >
                       <div>
                         <label className={labelClass}>Included Countries *</label>
                         <input
@@ -20792,11 +20796,16 @@ function CampaignBuilder({
                         />
                       </div>
                     </div>
+                    {fieldError("metaIncludedLocations")}
                     <div className="mt-5 rounded-xl border border-rose-100 bg-rose-50/40 p-3">
                       <p className="text-sm font-semibold text-slate-800">Excluded locations (optional)</p>
                       <p className="mt-1 text-xs text-slate-500">These areas are excluded from delivery, even when they fall inside a broader included area. Use the Include / Exclude selector above to add searched locations here.</p>
                     </div>
-                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <div
+                      className="mt-3 grid gap-4 sm:grid-cols-2"
+                      ref={bindFieldRef("metaExcludedLocations")}
+                      {...nativeFieldProps("metaExcludedLocations")}
+                    >
                       <div>
                         <label className={labelClass}>Excluded Countries</label>
                         <input
@@ -20885,6 +20894,7 @@ function CampaignBuilder({
                         />
                       </div>
                     </div>
+                    {fieldError("metaExcludedLocations")}
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       {metaHasRestrictedAudienceSpecialCategory ? (
                         <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

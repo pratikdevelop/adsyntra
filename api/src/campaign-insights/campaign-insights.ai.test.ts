@@ -545,6 +545,41 @@ test("AI metric claims must match cited metric scope and direction", () => {
   assert.doesNotMatch(unsupportedMetric.deepAnalysis.overallAssessment, /Reach improved/i);
 });
 
+test("AI recommendations cannot reverse a cited metric trend", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [{
+      id: "creative-trend-check",
+      category: "creative",
+      title: "Review creative performance",
+      rationale: "CTR increased in the current period and supports reviewing the creative.",
+      priority: "medium",
+      actionSteps: ["Compare the delivered creative variants across equivalent reporting periods."],
+      expectedOutcome: "A controlled review can identify a useful creative testing direction.",
+      validationPlan: ["Compare the next reporting period using the same attribution settings."],
+      prerequisites: [],
+      risk: "low",
+      confidence: "low",
+      evidenceRefs: ["campaign:ctr"],
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.recommendations.length, 0);
+});
+
 test("AI hypotheses cannot reverse a cited metric trend", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({

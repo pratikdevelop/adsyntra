@@ -2032,6 +2032,10 @@ export default function CampaignDetailPage() {
               campaignId={campaign.id}
               campaignName={campaign.name}
               backendUrl={backendUrl}
+              campaignStatus={campaignStatus}
+              campaignDailyBudgetAmount={budget.amount}
+              campaignDailyBudgetPeriod={budget.period}
+              onCampaignUpdated={loadCampaign}
             />
           </Box>
 

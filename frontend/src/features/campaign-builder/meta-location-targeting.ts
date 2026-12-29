@@ -19,9 +19,9 @@ const PLACEHOLDER_META_GEO_KEYS = new Set([
 ]);
 
 export function splitMetaLocationValues(value: string | readonly string[]): string[] {
-  const values = Array.isArray(value)
-    ? value.flatMap((item) => String(item).split(/[\r\n,]+/))
-    : String(value ?? "").split(/[\r\n,]+/);
+  const values = typeof value === "string"
+    ? value.split(/[\r\n,]+/)
+    : value.flatMap((item) => String(item).split(/[\r\n,]+/));
   return [...new Set(values.map((item) => item.trim()).filter(Boolean))];
 }
 

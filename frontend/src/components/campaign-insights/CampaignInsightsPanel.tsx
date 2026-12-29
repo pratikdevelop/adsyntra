@@ -950,8 +950,8 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       || provider !== "googleAds"
       || guidance?.status !== "recommended"
       || guidance.source !== "google_ads_recommendation"
-      || guidance.currentDailyAmount === null
-      || guidance.recommendedDailyAmount === null
+      || typeof guidance.currentDailyAmount !== "number"
+      || typeof guidance.recommendedDailyAmount !== "number"
     ) return;
     const change = {
       currentAmount: guidance.currentDailyAmount,
@@ -1710,7 +1710,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                         </Typography>
                       ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
                       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{isDemoMode ? "Demo preview only. Demo recommendations cannot be applied to a live advertising account." : "No change is made until Google validates the proposal and you explicitly confirm it."}</Typography>
-                      {!isDemoMode && provider === "googleAds" && report.budgetGuidance.status === "recommended" && report.budgetGuidance.source === "google_ads_recommendation" && report.budgetGuidance.currentDailyAmount !== null && report.budgetGuidance.recommendedDailyAmount !== null && (
+                      {!isDemoMode && provider === "googleAds" && report.budgetGuidance.status === "recommended" && report.budgetGuidance.source === "google_ads_recommendation" && typeof report.budgetGuidance.currentDailyAmount === "number" && typeof report.budgetGuidance.recommendedDailyAmount === "number" && (
                         <Box sx={{ mt: 1.25 }}>
                           <Typography variant="body2">
                             Current daily budget: <strong>{formatMoney(report.budgetGuidance.currentDailyAmount, report.budgetGuidance.currency ?? currency)}</strong>

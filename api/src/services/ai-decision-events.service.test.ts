@@ -35,7 +35,9 @@ function createRepository() {
       list: async (ownerHash: string, draftId: string, draftType: AiDecisionEvent["draftType"], limit: number) =>
         events.filter((item) =>
           item.ownerUserIdHash === ownerHash && item.draftId === draftId && item.draftType === draftType,
-        ).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).slice(0, limit),
+        ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .slice(0, limit)
+          .reverse(),
     },
   };
 }

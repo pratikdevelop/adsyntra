@@ -8360,9 +8360,13 @@ function CampaignBuilder({
   };
 
   useEffect(() => {
-    if (!isOnboardingAiDraft) return;
+    if (!isOnboardingAiDraft || !campaignCapabilityRegistry || campaignCapabilityRegistryLoading) return;
 
     const selectedGoogleAccount = String(connections.googleAds.selectedAccountId ?? "").trim();
+    const selectedGoogleCustomerId = normalizeGoogleCustomerId(selectedGoogleAccount);
+    const googleAccountLookupReady = Boolean(
+      selectedGoogleCustomerId && googleLookupAccountRef.current === selectedGoogleCustomerId,
+    );
     const selectedMetaAccount = String(connections.metaAds.selectedAccountId ?? "").trim();
     const markOnce = (key: string) => {
       if (autoMatchedAiBlueprintResourcesRef.current.has(key)) return false;
@@ -8371,7 +8375,7 @@ function CampaignBuilder({
     };
 
     const googleTasks: Array<() => Promise<void>> = [];
-    if (selectedGoogleAccount && selectedPlatforms.includes("googleAds")) {
+    if (selectedGoogleAccount && googleAccountLookupReady && selectedPlatforms.includes("googleAds")) {
       if (googleAiLocationSuggestionValues.length) {
         const key = [
           "google-locations", selectedGoogleAccount, googleCampaignType,
@@ -8431,6 +8435,8 @@ function CampaignBuilder({
     }
   }, [
     isOnboardingAiDraft,
+    campaignCapabilityRegistry,
+    campaignCapabilityRegistryLoading,
     selectedPlatforms.join(","),
     connections.googleAds.selectedAccountId,
     connections.metaAds.selectedAccountId,

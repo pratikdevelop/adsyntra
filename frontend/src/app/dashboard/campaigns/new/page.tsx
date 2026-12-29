@@ -22137,6 +22137,7 @@ function CampaignBuilder({
                       </div>
                       <div>
                         <label className={labelClass}>
+{renderGoogleAiAudienceSuggestionPanel()}
                           Audience Resource Names (optional)
                         </label>
                         <Autocomplete

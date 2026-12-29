@@ -192,7 +192,7 @@ interface SegmentOutlier {
 }
 interface SegmentBreakdown {
   category: "placement" | "audience" | "device" | "keyword";
-  status: "available" | "empty" | "unsupported" | "partial" | "error";
+  status: "available" | "empty" | "unsupported" | "not_applicable" | "unavailable" | "partial" | "error";
   rankingMetric: keyof Metrics;
   rankingLabel: string;
   rows: SegmentPerformanceRow[];
@@ -958,16 +958,18 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
         <Typography variant="subtitle2" fontWeight={800}>{title}</Typography>
         <Chip size="small" variant="outlined" label={isDemoMode
-          ? breakdown.status === "available" ? "Sample rows" : breakdown.status === "partial" ? "Partial sample" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No sample rows"
-          : breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No rows returned"} />
+          ? breakdown.status === "available" ? "Sample rows" : breakdown.status === "partial" ? "Partial sample" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "not_applicable" ? "Not applicable" : breakdown.status === "unavailable" || breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No sample rows"
+          : breakdown.status === "available" ? "Provider data available" : breakdown.status === "partial" ? "Partial data" : breakdown.status === "unsupported" ? "Not supported" : breakdown.status === "not_applicable" ? "Not applicable" : breakdown.status === "unavailable" || breakdown.status === "error" ? "Unavailable" : googleHasNoDelivery ? "No delivery" : "No rows returned"} />
       </Stack>
       {breakdown.rows.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
           {breakdown.status === "unsupported"
-            ? "This breakdown is not exposed by the selected provider or campaign type."
-            : breakdown.status === "error"
-              ? "The provider could not return this breakdown for the selected period."
-              : isDemoMode
+            ? "This breakdown is not exposed by the selected provider."
+            : breakdown.status === "not_applicable"
+              ? "This breakdown does not apply to the selected campaign type."
+              : breakdown.status === "unavailable" || breakdown.status === "error"
+                ? "The provider data for this applicable breakdown could not be retrieved for the selected period."
+                : isDemoMode
                 ? "The selected zero-delivery demo scenario intentionally has no illustrative rows for this dimension."
                 : googleHasNoDelivery
                   ? "Campaign totals confirm 0 spend, 0 impressions and 0 clicks. Google Ads omits all-zero rows from segmented reports, so no delivery is recorded for this segment in the selected period."

@@ -5,23 +5,23 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useEffect, useState } from "react";
 import {
-  ArrowForwardRounded,
-  AutoAwesomeRounded,
-  CheckCircleOutlineRounded,
-  EditNoteRounded,
-} from "@mui/icons-material";
-import {
   Box,
-  Breadcrumbs,
   Button,
   Card,
-  CardContent,
-  Chip,
-  Stack,
+  Container,
+  GlobalStyles,
+  Skeleton,
   Typography,
 } from "@mui/material";
+import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
+import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
+import AutoFixHighRoundedIcon from "@mui/icons-material/AutoFixHighRounded";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
 type LatestAiCampaignDraft = {
   runId: string;
@@ -32,50 +32,884 @@ type LatestAiCampaignDraft = {
       strategy?: { primaryGoal?: string; summary?: string };
       campaignDefaults?: { campaignName?: string };
     };
-    providerDrafts?: { providers?: Record<string, { status?: string; label?: string | null; readiness?: { state?: string } }> };
+    providerDrafts?: {
+      providers?: Record<
+        string,
+        { status?: string; label?: string | null; readiness?: { state?: string } }
+      >;
+    };
   };
 };
 
-type LatestAiCampaignDraftResponse = { success?: boolean; message?: string; run?: LatestAiCampaignDraft | null };
+type LatestAiCampaignDraftResponse = {
+  success?: boolean;
+  message?: string;
+  run?: LatestAiCampaignDraft | null;
+};
 
-const startOptions = [
-  {
-    title: "Start with a template",
-    description:
-      "Answer a few questions about your business and choose a campaign blueprint that fits your goal.",
-    icon: AutoAwesomeRounded,
-    accent: "primary" as const,
-    badge: "Template-assisted setup",
-    features: [
-      "Business-personalized template suggestions",
-      "Suggested campaign structure and ad copy",
-      "Creative formats and targeting ideas",
-    ],
-    action: "Browse templates",
-    onChoose: (router: ReturnType<typeof useRouter>) =>
-      router.push("/dashboard/campaigns/template-picker"),
+/* ========================================================================== */
+/*  Animations                                                                */
+/* ========================================================================== */
+
+const GLOBAL_ANIMATIONS = {
+  "@keyframes csFadeUp": {
+    from: { opacity: 0, transform: "translateY(14px)" },
+    to: { opacity: 1, transform: "translateY(0)" },
   },
-  {
-    title: "Build from scratch",
-    description:
-      "Create your campaign manually and choose the provider settings and details you want to use.",
-    icon: EditNoteRounded,
-    accent: "default" as const,
-    badge: "Full manual control",
-    features: [
-      "Choose Google Ads, Meta Ads or both",
-      "Configure budget, bidding and targeting",
-      "Add your own ad copy and creative assets",
-    ],
-    action: "Open campaign builder",
-    onChoose: (router: ReturnType<typeof useRouter>) =>
-      router.push("/dashboard/campaigns/new"),
+  "@keyframes csFadeIn": {
+    from: { opacity: 0 },
+    to: { opacity: 1 },
   },
-];
+  "@keyframes csPulse": {
+    "0%, 100%": { opacity: 1 },
+    "50%": { opacity: 0.55 },
+  },
+  "@keyframes csBlink": {
+    "0%, 50%": { opacity: 1 },
+    "51%, 100%": { opacity: 0 },
+  },
+  "@media (prefers-reduced-motion: reduce)": {
+    "*, *::before, *::after": {
+      animationDuration: "0.01ms !important",
+      animationIterationCount: "1 !important",
+      transitionDuration: "0.01ms !important",
+    },
+  },
+};
+
+const reveal = (delay = 0) => ({
+  animation: "csFadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both",
+  animationDelay: `${delay}ms`,
+});
+
+/* ========================================================================== */
+/*  Template option card — the card IS a mini ad preview                      */
+/* ========================================================================== */
+
+function TemplateOptionCard({
+  isRecommended,
+  delay,
+  onClick,
+}: {
+  isRecommended: boolean;
+  delay: number;
+  onClick: () => void;
+}) {
+  return (
+    <Box
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      sx={{
+        ...reveal(delay),
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        borderRadius: 3,
+        overflow: "hidden",
+        border: "1px solid",
+        borderColor: isRecommended ? "#C7D2FE" : "#E2E8F0",
+        bgcolor: "#FFFFFF",
+        cursor: "pointer",
+        transition:
+          "transform .35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .35s, border-color .35s",
+        boxShadow: isRecommended
+          ? "0 8px 28px -10px rgba(79,70,229,.15)"
+          : "0 2px 10px rgba(15,23,42,.04)",
+        "&:hover": {
+          transform: "translateY(-6px)",
+          borderColor: isRecommended ? "#A5B4FC" : "#CBD5E1",
+          boxShadow: isRecommended
+            ? "0 24px 48px -12px rgba(79,70,229,.22)"
+            : "0 24px 48px -12px rgba(15,23,42,.12)",
+        },
+      }}
+    >
+      {/* ── Preview: mock ad ─────────────────────────── */}
+      <Box
+        sx={{
+          position: "relative",
+          minHeight: 280,
+          p: 3,
+          bgcolor: "#EEF2FF",
+          background:
+            "linear-gradient(160deg, #EEF2FF 0%, #F5F3FF 100%)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        {/* Recommended badge */}
+        {isRecommended && (
+          <Box
+            sx={{
+              position: "absolute",
+              top: 16,
+              left: 16,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.5,
+              px: 1.25,
+              py: 0.4,
+              borderRadius: 999,
+              bgcolor: "#4F46E5",
+              color: "#FFFFFF",
+              fontSize: 10,
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              boxShadow: "0 2px 6px rgba(79,70,229,.35)",
+              zIndex: 2,
+            }}
+          >
+            <AutoFixHighRoundedIcon sx={{ fontSize: 11 }} />
+            Recommended
+          </Box>
+        )}
+
+        {/* Mock ad card */}
+        <Box
+          sx={{
+            width: "72%",
+            maxWidth: 260,
+            borderRadius: 2,
+            overflow: "hidden",
+            bgcolor: "#FFFFFF",
+            boxShadow:
+              "0 8px 24px rgba(79,70,229,.15), 0 2px 6px rgba(15,23,42,.06)",
+            transition: "transform .35s",
+            ".MuiBox-root:hover > &": {
+              transform: "scale(1.03) rotate(-1deg)",
+            },
+          }}
+        >
+          {/* Mock ad image */}
+          <Box
+            sx={{
+              height: 100,
+              background:
+                "linear-gradient(135deg, #6366F1 0%, #8B5CF6 55%, #A78BFA 100%)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              position: "relative",
+            }}
+          >
+            <Box
+              sx={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "radial-gradient(circle at 75% 30%, rgba(255,255,255,.25) 0%, transparent 55%)",
+              }}
+            />
+            <Typography
+              sx={{
+                color: "rgba(255,255,255,.85)",
+                fontSize: 10,
+                fontWeight: 800,
+                letterSpacing: "0.15em",
+                textTransform: "uppercase",
+                position: "relative",
+                zIndex: 1,
+              }}
+            >
+              Ad Image
+            </Typography>
+          </Box>
+
+          {/* Mock ad copy */}
+          <Box sx={{ p: 1.75 }}>
+            <Typography
+              sx={{
+                fontSize: 12,
+                fontWeight: 800,
+                color: "#0F172A",
+                lineHeight: 1.3,
+              }}
+            >
+              Summer Sale — 30% Off
+            </Typography>
+            <Typography
+              sx={{
+                mt: 0.5,
+                fontSize: 10.5,
+                color: "#64748B",
+                lineHeight: 1.4,
+              }}
+            >
+              Shop our biggest sale of the year.
+            </Typography>
+            <Box
+              sx={{
+                mt: 1.5,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 0.5,
+                px: 1.25,
+                py: 0.35,
+                borderRadius: 1,
+                bgcolor: "#EEF2FF",
+                color: "#4338CA",
+                fontSize: 9.5,
+                fontWeight: 800,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+              }}
+            >
+              Learn more
+              <ArrowForwardRoundedIcon sx={{ fontSize: 11 }} />
+            </Box>
+          </Box>
+        </Box>
+      </Box>
+
+      {/* ── Content ──────────────────────────────────── */}
+      <Box
+        sx={{
+          p: 3,
+          pt: 2.75,
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+        }}
+      >
+        <Typography
+          sx={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "#4F46E5",
+            mb: 1,
+          }}
+        >
+          Guided setup
+        </Typography>
+        <Typography
+          component="h3"
+          sx={{
+            fontSize: 20,
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            color: "#0F172A",
+            lineHeight: 1.25,
+          }}
+        >
+          Start with a template
+        </Typography>
+        <Typography
+          sx={{
+            mt: 1.25,
+            fontSize: 13,
+            color: "#64748B",
+            lineHeight: 1.65,
+          }}
+        >
+          Answer 3 quick questions about your business. Get a complete campaign
+          blueprint you can review and edit.
+        </Typography>
+        <Typography
+          sx={{
+            mt: 2,
+            fontSize: 11.5,
+            color: "#94A3B8",
+            fontStyle: "italic",
+            lineHeight: 1.5,
+          }}
+        >
+          Best if you want AI suggestions for structure, copy, and creative.
+        </Typography>
+
+        <Box sx={{ flex: 1 }} />
+
+        <Button
+          fullWidth
+          variant="contained"
+          disableElevation
+          endIcon={
+            <ArrowForwardRoundedIcon
+              sx={{
+                fontSize: 16,
+                transition: "transform .25s",
+                ".MuiButton-root:hover &": { transform: "translateX(3px)" },
+              }}
+            />
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            onClick();
+          }}
+          sx={{
+            mt: 3,
+            minHeight: 46,
+            borderRadius: 1.5,
+            textTransform: "none",
+            fontWeight: 700,
+            fontSize: 13.5,
+            bgcolor: "#4F46E5",
+            boxShadow: "0 1px 2px rgba(15,23,42,.08)",
+            "&:hover": {
+              bgcolor: "#4338CA",
+              boxShadow: "0 4px 12px rgba(79,70,229,.3)",
+            },
+          }}
+        >
+          Browse templates
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+/* ========================================================================== */
+/*  Scratch option card — the card IS a mini form preview                     */
+/* ========================================================================== */
+
+function MockFormField({
+  label,
+  value,
+  placeholder,
+  withCursor = false,
+}: {
+  label: string;
+  value?: string;
+  placeholder?: string;
+  withCursor?: boolean;
+}) {
+  return (
+    <Box>
+      <Typography
+        sx={{
+          fontSize: 9,
+          fontWeight: 700,
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+          color: "#94A3B8",
+          mb: 0.5,
+        }}
+      >
+        {label}
+      </Typography>
+      <Box
+        sx={{
+          px: 1.25,
+          py: 1,
+          borderRadius: 1,
+          bgcolor: "#FFFFFF",
+          border: withCursor ? "1px solid #A5B4FC" : "1px solid #E2E8F0",
+          fontSize: 11.5,
+          color: value ? "#0F172A" : "#94A3B8",
+          fontWeight: value ? 600 : 500,
+          display: "flex",
+          alignItems: "center",
+          gap: 0.5,
+          boxShadow: withCursor ? "0 0 0 3px rgba(79,70,229,.08)" : "none",
+        }}
+      >
+        {value || placeholder}
+        {withCursor && (
+          <Box
+            component="span"
+            sx={{
+              display: "inline-block",
+              width: "1px",
+              height: 12,
+              bgcolor: "#4F46E5",
+              animation: "csBlink 1.1s steps(1) infinite",
+            }}
+          />
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+function ScratchOptionCard({
+  delay,
+  onClick,
+}: {
+  delay: number;
+  onClick: () => void;
+}) {
+  return (
+    <Box
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      sx={{
+        ...reveal(delay),
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        borderRadius: 3,
+        overflow: "hidden",
+        border: "1px solid #E2E8F0",
+        bgcolor: "#FFFFFF",
+        cursor: "pointer",
+        transition:
+          "transform .35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .35s, border-color .35s",
+        boxShadow: "0 2px 10px rgba(15,23,42,.04)",
+        "&:hover": {
+          transform: "translateY(-6px)",
+          borderColor: "#CBD5E1",
+          boxShadow: "0 24px 48px -12px rgba(15,23,42,.12)",
+        },
+      }}
+    >
+      {/* ── Preview: mock form ───────────────────────── */}
+      <Box
+        sx={{
+          position: "relative",
+          minHeight: 280,
+          p: 3,
+          bgcolor: "#F8FAFC",
+          background: "linear-gradient(160deg, #F8FAFC 0%, #F1F5F9 100%)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        <Box
+          sx={{
+            width: "84%",
+            maxWidth: 280,
+            display: "flex",
+            flexDirection: "column",
+            gap: 1.5,
+            p: 2.25,
+            borderRadius: 2,
+            bgcolor: "#FFFFFF",
+            border: "1px solid #E2E8F0",
+            boxShadow: "0 4px 16px rgba(15,23,42,.06)",
+            transition: "transform .35s",
+            ".MuiBox-root:hover > &": { transform: "scale(1.02)" },
+          }}
+        >
+          <MockFormField
+            label="Campaign name"
+            placeholder="Summer Sale — Search"
+            withCursor
+          />
+
+          <Box>
+            <Typography
+              sx={{
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                color: "#94A3B8",
+                mb: 0.75,
+              }}
+            >
+              Platforms
+            </Typography>
+            <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap" }}>
+              <Box
+                component="span"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  px: 1,
+                  py: 0.4,
+                  borderRadius: 1,
+                  bgcolor: "#EFF6FF",
+                  color: "#1D4ED8",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                }}
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: "50%",
+                    bgcolor: "#3B82F6",
+                  }}
+                />
+                Google Ads
+              </Box>
+              <Box
+                component="span"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  px: 1,
+                  py: 0.4,
+                  borderRadius: 1,
+                  bgcolor: "#F1F5F9",
+                  color: "#64748B",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                }}
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: "50%",
+                    bgcolor: "#94A3B8",
+                  }}
+                />
+                Meta Ads
+              </Box>
+            </Box>
+          </Box>
+
+          <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
+            <MockFormField label="Daily budget" value="$50" />
+            <MockFormField label="Bid strategy" value="Max clicks" />
+          </Box>
+        </Box>
+      </Box>
+
+      {/* ── Content ──────────────────────────────────── */}
+      <Box
+        sx={{
+          p: 3,
+          pt: 2.75,
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+        }}
+      >
+        <Typography
+          sx={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "#64748B",
+            mb: 1,
+          }}
+        >
+          Full manual control
+        </Typography>
+        <Typography
+          component="h3"
+          sx={{
+            fontSize: 20,
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            color: "#0F172A",
+            lineHeight: 1.25,
+          }}
+        >
+          Build from scratch
+        </Typography>
+        <Typography
+          sx={{
+            mt: 1.25,
+            fontSize: 13,
+            color: "#64748B",
+            lineHeight: 1.65,
+          }}
+        >
+          Configure every field yourself — platform, budget, bidding, targeting,
+          copy, and creative. Complete control from the first step.
+        </Typography>
+        <Typography
+          sx={{
+            mt: 2,
+            fontSize: 11.5,
+            color: "#94A3B8",
+            fontStyle: "italic",
+            lineHeight: 1.5,
+          }}
+        >
+          Best if you already know the campaign structure you want to build.
+        </Typography>
+
+        <Box sx={{ flex: 1 }} />
+
+        <Button
+          fullWidth
+          variant="outlined"
+          endIcon={
+            <ArrowForwardRoundedIcon
+              sx={{
+                fontSize: 16,
+                transition: "transform .25s",
+                ".MuiButton-root:hover &": { transform: "translateX(3px)" },
+              }}
+            />
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            onClick();
+          }}
+          sx={{
+            mt: 3,
+            minHeight: 46,
+            borderRadius: 1.5,
+            textTransform: "none",
+            fontWeight: 700,
+            fontSize: 13.5,
+            borderColor: "#E2E8F0",
+            color: "#334155",
+            "&:hover": {
+              borderColor: "#CBD5E1",
+              bgcolor: "#F8FAFC",
+            },
+          }}
+        >
+          Open campaign builder
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+/* ========================================================================== */
+/*  AI draft resume bar                                                       */
+/* ========================================================================== */
+
+function AiDraftResumeBar({
+  latestDraft,
+  providerDrafts,
+  onContinue,
+}: {
+  latestDraft: LatestAiCampaignDraft;
+  providerDrafts: Array<[string, any]>;
+  onContinue: () => void;
+}) {
+  const aiBlueprint = latestDraft.aiCampaignDraft?.blueprint;
+  const campaignName =
+    aiBlueprint?.campaignDefaults?.campaignName ||
+    aiBlueprint?.businessProfile?.businessName ||
+    "Your AI campaign plan";
+
+  return (
+    <Box
+      sx={{
+        position: "relative",
+        borderRadius: 2.5,
+        overflow: "hidden",
+        p: "1px",
+        background:
+          "linear-gradient(135deg, #C7D2FE 0%, #DDD6FE 50%, #C7D2FE 100%)",
+        mb: 3,
+      }}
+    >
+      <Box
+        sx={{
+          borderRadius: 2.4,
+          bgcolor: "#FFFFFF",
+          background: "linear-gradient(135deg, #FFFFFF 0%, #FAFBFF 100%)",
+          p: { xs: 2.25, md: 2.5 },
+          position: "relative",
+        }}
+      >
+        <Box
+          sx={{
+            position: "absolute",
+            right: -50,
+            top: -50,
+            width: 140,
+            height: 140,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(circle, rgba(79,70,229,.09) 0%, transparent 70%)",
+            pointerEvents: "none",
+          }}
+        />
+
+        <Box
+          sx={{
+            position: "relative",
+            display: "flex",
+            flexDirection: { xs: "column", md: "row" },
+            alignItems: { md: "center" },
+            gap: 2,
+          }}
+        >
+          <Box sx={{ display: "flex", gap: 1.75, minWidth: 0, flex: 1 }}>
+            <Box
+              sx={{
+                width: 44,
+                height: 44,
+                borderRadius: 1.5,
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                bgcolor: "#4F46E5",
+                color: "#FFFFFF",
+                boxShadow: "0 3px 10px rgba(79,70,229,.3)",
+                position: "relative",
+                "&::after": {
+                  content: '""',
+                  position: "absolute",
+                  inset: -3,
+                  borderRadius: 2,
+                  border: "2px solid rgba(79,70,229,.18)",
+                  animation: "csPulse 2.2s ease-in-out infinite",
+                },
+              }}
+            >
+              <AutoAwesomeRoundedIcon sx={{ fontSize: 22 }} />
+            </Box>
+
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.75,
+                  mb: 0.5,
+                }}
+              >
+                <Typography
+                  sx={{
+                    fontSize: 10,
+                    fontWeight: 800,
+                    letterSpacing: "0.1em",
+                    textTransform: "uppercase",
+                    color: "#4F46E5",
+                  }}
+                >
+                  Resume saved draft
+                </Typography>
+                <VerifiedRoundedIcon sx={{ fontSize: 11, color: "#4F46E5" }} />
+              </Box>
+              <Typography
+                sx={{
+                  fontSize: 15,
+                  fontWeight: 800,
+                  color: "#0F172A",
+                  letterSpacing: "-0.01em",
+                  overflowWrap: "anywhere",
+                  lineHeight: 1.3,
+                }}
+              >
+                {campaignName}
+              </Typography>
+              <Box
+                sx={{
+                  mt: 1,
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 0.6,
+                }}
+              >
+                {aiBlueprint?.businessProfile?.businessName && (
+                  <Box
+                    component="span"
+                    sx={{
+                      px: 0.9,
+                      py: 0.25,
+                      borderRadius: 999,
+                      bgcolor: "#F8FAFC",
+                      border: "1px solid #E2E8F0",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      color: "#475569",
+                    }}
+                  >
+                    {aiBlueprint.businessProfile.businessName}
+                  </Box>
+                )}
+                {aiBlueprint?.strategy?.primaryGoal && (
+                  <Box
+                    component="span"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 0.4,
+                      px: 0.9,
+                      py: 0.25,
+                      borderRadius: 999,
+                      bgcolor: "#F8FAFC",
+                      border: "1px solid #E2E8F0",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      color: "#475569",
+                    }}
+                  >
+                    <InsightsRoundedIcon sx={{ fontSize: 11 }} />
+                    {aiBlueprint.strategy.primaryGoal.replaceAll("_", " ")}
+                  </Box>
+                )}
+                {providerDrafts.map(([provider]) => (
+                  <Box
+                    key={provider}
+                    component="span"
+                    sx={{
+                      px: 0.9,
+                      py: 0.25,
+                      borderRadius: 999,
+                      bgcolor:
+                        provider === "googleAds" ? "#EFF6FF" : "#EEF2FF",
+                      color:
+                        provider === "googleAds" ? "#1D4ED8" : "#4338CA",
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {provider === "googleAds" ? "Google Ads" : "Meta Ads"}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </Box>
+
+          <Button
+            variant="contained"
+            disableElevation
+            onClick={onContinue}
+            endIcon={<ArrowForwardRoundedIcon sx={{ fontSize: 15 }} />}
+            sx={{
+              textTransform: "none",
+              fontWeight: 700,
+              fontSize: 13,
+              borderRadius: 1.5,
+              px: 2.25,
+              py: 1,
+              bgcolor: "#4F46E5",
+              boxShadow: "0 2px 8px rgba(79,70,229,.25)",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+              "&:hover": {
+                bgcolor: "#4338CA",
+                boxShadow: "0 4px 12px rgba(79,70,229,.35)",
+              },
+            }}
+          >
+            Continue draft
+          </Button>
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+/* ========================================================================== */
+/*  Main page                                                                 */
+/* ========================================================================== */
 
 export default function CampaignStartPage() {
   const router = useRouter();
   const { getToken, isLoaded, isSignedIn } = useAuth();
+
   const [latestDraft, setLatestDraft] = useState<LatestAiCampaignDraft | null>(null);
   const [latestDraftLoading, setLatestDraftLoading] = useState(true);
   const [latestDraftError, setLatestDraftError] = useState("");
@@ -90,363 +924,266 @@ export default function CampaignStartPage() {
       }
       try {
         const token = await getToken();
-        if (!token) throw new Error("Sign in again to load your saved AI campaign draft.");
-        const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/latest-ai-campaign-draft`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-          cache: "no-store",
-        });
-        const payload = await response.json().catch(() => ({})) as LatestAiCampaignDraftResponse;
-        if (!response.ok || !payload.success) throw new Error(payload.message || "Unable to load the saved AI campaign draft.");
+        if (!token)
+          throw new Error("Sign in again to load your saved AI campaign draft.");
+        const response = await fetch(
+          `${API_BASE_URL}/api/onboarding/runs/latest-ai-campaign-draft`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+            },
+            cache: "no-store",
+          },
+        );
+        const payload = (await response
+          .json()
+          .catch(() => ({}))) as LatestAiCampaignDraftResponse;
+        if (!response.ok || !payload.success)
+          throw new Error(
+            payload.message || "Unable to load the saved AI campaign draft.",
+          );
         if (active) setLatestDraft(payload.run ?? null);
       } catch (error) {
-        if (active) setLatestDraftError(error instanceof Error ? error.message : "Unable to load the saved AI campaign draft.");
+        if (active)
+          setLatestDraftError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load the saved AI campaign draft.",
+          );
       } finally {
         if (active) setLatestDraftLoading(false);
       }
     };
     void loadLatestDraft();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [getToken, isLoaded, isSignedIn]);
 
   const aiDraft = latestDraft?.aiCampaignDraft;
-  const aiBlueprint = aiDraft?.blueprint;
-  const providerDrafts = Object.entries(aiDraft?.providerDrafts?.providers ?? {})
-    .filter(([, draft]) => draft && draft.status !== "NOT_SELECTED" && draft.status !== "NOT_RECOMMENDED" && draft.status !== "BLOCKED");
+  const providerDrafts = Object.entries(
+    aiDraft?.providerDrafts?.providers ?? {},
+  ).filter(
+    ([, draft]) =>
+      draft &&
+      draft.status !== "NOT_SELECTED" &&
+      draft.status !== "NOT_RECOMMENDED" &&
+      draft.status !== "BLOCKED",
+  );
+  const hasAiDraft = !latestDraftLoading && Boolean(latestDraft);
+
   const continueWithAiDraft = () => {
     if (!latestDraft?.runId) return;
-    router.push(`/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(latestDraft.runId)}`);
+    router.push(
+      `/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(latestDraft.runId)}`,
+    );
   };
 
   return (
-      <Box
-        className="campaign-start-page min-h-full w-full px-3 py-5 sm:px-5 lg:px-7"
+    <>
+      <GlobalStyles styles={GLOBAL_ANIMATIONS} />
+      <Container
+        maxWidth="md"
         sx={{
-          width: "100%",
-          maxWidth: 1800,
-          mx: "auto",
-          boxSizing: "border-box",
-          background:
-            "radial-gradient(circle at 88% 0%, rgba(99,102,241,.07), transparent 25%), var(--mui-palette-background-default)",
+          px: { xs: 2, sm: 3 },
+          py: { xs: 3, sm: 4, md: 5 },
         }}
       >
-        <Stack spacing={{ xs: 3, md: 4 }}>
-        <Breadcrumbs
-          separator="›"
-          aria-label="Breadcrumb"
-          sx={{
-            "& .MuiBreadcrumbs-separator": { color: "text.disabled", mx: 1 },
-          }}
-        >
-          <Link
+        {/* ── Back link ────────────────────────────────── */}
+        <Box sx={{ ...reveal(0), mb: 3 }}>
+          <Box
+            component={Link}
             href="/dashboard/campaigns"
-            className="text-sm font-medium text-slate-500 no-underline hover:text-slate-800"
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.75,
+              px: 1,
+              py: 0.5,
+              ml: -1,
+              borderRadius: 1,
+              fontSize: 12,
+              fontWeight: 600,
+              color: "#64748B",
+              textDecoration: "none",
+              transition: "background-color .15s, color .15s",
+              "&:hover": { bgcolor: "#F1F5F9", color: "#0F172A" },
+            }}
           >
-            Campaigns
-          </Link>
-          <Typography color="text.primary" sx={{ fontSize: 13, fontWeight: 600 }}>
-            New campaign
-          </Typography>
-        </Breadcrumbs>
+            <ArrowBackRoundedIcon sx={{ fontSize: 15 }} />
+            All campaigns
+          </Box>
+        </Box>
 
-        <Card
-          className="campaign-start-hero"
-          variant="outlined"
+        {/* ── Compact hero ─────────────────────────────── */}
+        <Box
           sx={{
-            position: "relative",
-            overflow: "hidden",
-            borderRadius: { xs: 3, md: 4 },
-            borderColor: "var(--adsyntra-border)",
-            background:
-              "linear-gradient(120deg, rgba(79,70,229,.08), var(--mui-palette-background-paper) 68%)",
-            boxShadow: "var(--adsyntra-shadow-hover)",
+            ...reveal(60),
+            textAlign: "center",
+            mb: 4,
+            maxWidth: 560,
+            mx: "auto",
           }}
         >
-          <Box
-            sx={{
-              position: "absolute",
-              width: 260,
-              height: 260,
-              right: -150,
-              top: -170,
-              borderRadius: "50%",
-              border: "1px solid",
-              borderColor: "rgba(99,102,241,.18)",
-              boxShadow:
-                "0 0 0 34px rgba(99,102,241,.035), 0 0 0 68px rgba(99,102,241,.025)",
-              pointerEvents: "none",
-            }}
-          />
-          <CardContent sx={{ position: "relative", p: { xs: 2.5, sm: 3.25, md: 4 } }}>
-            <Chip
-              size="small"
-              label="CAMPAIGN SETUP"
-              sx={{
-                mb: 1.5,
-                height: 24,
-                fontSize: 10,
-                fontWeight: 800,
-                letterSpacing: "0.11em",
-                color: "var(--adsyntra-accent-strong)",
-                bgcolor: "rgba(79,70,229,.08)",
-                border: "1px solid",
-                borderColor: "rgba(79,70,229,.16)",
-              }}
-            />
-            <Typography
-              className="campaign-start-title"
-              component="h1"
-              variant="h4"
-              sx={{
-                maxWidth: 720,
-                fontSize: { xs: "1.65rem", md: "2.15rem" },
-                fontWeight: 850,
-                letterSpacing: "-0.04em",
-                color: "text.primary",
-              }}
-            >
-              Create a campaign
-            </Typography>
-            <Typography
-              className="campaign-start-muted"
-              color="text.secondary"
-              sx={{ mt: 1, maxWidth: 660, fontSize: { xs: 13.5, md: 14.5 }, lineHeight: 1.75 }}
-            >
-              Choose a guided workflow or take full control. You can review every
-              campaign detail before anything goes live.
-            </Typography>
-          </CardContent>
-        </Card>
-
-        {!latestDraftLoading && latestDraft && (
-          <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
-            <Card
-              className="campaign-start-draft"
-              variant="outlined"
-              sx={{
-                borderRadius: 3,
-                borderColor: "rgba(79,70,229,.22)",
-                background:
-                  "linear-gradient(120deg, rgba(79,70,229,.065), var(--mui-palette-background-paper) 72%)",
-                boxShadow: "var(--adsyntra-shadow-soft)",
-              }}
-            >
-              <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <Box sx={{ minWidth: 0 }}>
-                    <Chip size="small" icon={<AutoAwesomeRounded />} color="primary" label="Saved AI campaign draft" sx={{ mb: 1 }} />
-                    <Typography className="campaign-start-card-title" variant="h6" sx={{ fontWeight: 800 }}>
-                      {aiBlueprint?.campaignDefaults?.campaignName || aiBlueprint?.businessProfile?.businessName || "Your AI campaign plan"}
-                    </Typography>
-                    <Typography className="campaign-start-muted" color="text.secondary" sx={{ mt: 0.5, fontSize: 13, lineHeight: 1.6 }}>
-                      {aiBlueprint?.businessProfile?.businessName || "Your business"} · {aiBlueprint?.strategy?.primaryGoal?.replaceAll("_", " ") || "Campaign objective not specified"}
-                      {providerDrafts.length ? ` · ${providerDrafts.map(([provider]) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(" + ")}` : ""}
-                    </Typography>
-                    <Typography className="campaign-start-muted" color="text.secondary" sx={{ mt: 0.75, fontSize: 12 }}>
-                      {aiBlueprint?.strategy?.summary || "Continue with your saved AI planning draft, or start a separate campaign from scratch."}
-                    </Typography>
-                  </Box>
-                  <Stack  className="flex-shrink-0 flex-wrap gap-2" direction="row" spacing={1}>
-                    <Button variant="contained" onClick={continueWithAiDraft} endIcon={<ArrowForwardRounded />} sx={{ textTransform: "none", fontWeight: 750, borderRadius: 2 }}>
-                      Continue with AI draft
-                    </Button>
-                    <Button variant="outlined" color="inherit" onClick={() => router.push("/dashboard/campaigns/new")} sx={{ textTransform: "none", fontWeight: 700, borderRadius: 2 }}>
-                      Start a new campaign
-                    </Button>
-                  </Stack>
-                </div>
-              </CardContent>
-            </Card>
-          </Box>
-        )}
-        {latestDraftError && (
-          <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
-            <Typography color="text.secondary" sx={{ fontSize: 12 }}>{latestDraftError}</Typography>
-          </Box>
-        )}
-
-        <Box sx={{ width: "100%", maxWidth: 1120, mx: "auto" }}>
-          <Box sx={{ mb: 2.5 }}>
-            <Typography className="campaign-start-card-title" variant="h6" sx={{ fontWeight: 750, fontSize: 17 }}>
-              Choose a starting point
-            </Typography>
-            <Typography className="campaign-start-muted" color="text.secondary" sx={{ mt: 0.5, fontSize: 13 }}>
-              Select the workflow that best matches how you want to create your campaign.
-            </Typography>
-          </Box>
-
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "minmax(0, 1fr)",
-                md: "repeat(2, minmax(0, 1fr))",
-              },
-              gap: 2.5,
-              alignItems: "stretch",
-            }}
-          >
-            {startOptions.map((option) => {
-              const OptionIcon = option.icon;
-              return (
-                <Card
-                  key={option.title}
-                  className="campaign-start-option"
-                  variant="outlined"
-                  sx={{
-                    display: "flex",
-                    height: "100%",
-                    minHeight: { xs: 0, md: 340 },
-                    position: "relative",
-                    overflow: "hidden",
-                    borderRadius: 3.5,
-                    borderColor: "var(--adsyntra-border)",
-                    bgcolor: "background.paper",
-                    boxShadow: "var(--adsyntra-shadow-soft)",
-                    transition:
-                      "border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease",
-                    "&:hover": {
-                      borderColor: option.accent === "primary"
-                        ? "var(--adsyntra-accent)"
-                        : "var(--adsyntra-border)",
-                      boxShadow: "var(--adsyntra-shadow-hover)",
-                      transform: "translateY(-4px)",
-                    },
-                    "&::before":
-                      option.accent === "primary"
-                        ? {
-                            content: '""',
-                            position: "absolute",
-                            left: 0,
-                            top: 0,
-                            width: "100%",
-                            height: 3,
-                            bgcolor: "primary.main",
-                          }
-                        : {},
-                  }}
-                >
-                  <CardContent
-                    sx={{
-                      display: "flex",
-                      flex: 1,
-                      flexDirection: "column",
-                      alignItems: "stretch",
-                      p: { xs: 2.5, md: 3 },
-                      "&:last-child": { pb: { xs: 2.5, md: 3 } },
-                    }}
-                  >
-                    <Stack
-                      direction="row"
-                      alignItems="center"
-                      justifyContent="space-between"
-                      spacing={2}
-                      sx={{ mb: 2.5 }}
-                    >
-                      <Box
-                        sx={{
-                          display: "grid",
-                          placeItems: "center",
-                          width: 46,
-                          height: 46,
-                          borderRadius: 2.5,
-                          color:
-                            option.accent === "primary"
-                              ? "primary.main"
-                              : "text.secondary",
-                          bgcolor:
-                            option.accent === "primary"
-                              ? "action.selected"
-                              : "action.hover",
-                        }}
-                      >
-                        <OptionIcon sx={{ fontSize: 23 }} />
-                      </Box>
-                      <Chip
-                        size="small"
-                        label={option.badge}
-                        variant="outlined"
-                        color={option.accent === "primary" ? "primary" : "default"}
-                        sx={{ fontWeight: 600, fontSize: 11 }}
-                      />
-                    </Stack>
-
-                    <Typography
-                      className="campaign-start-card-title"
-                      component="h2"
-                      variant="h6"
-                      sx={{ fontSize: 18, fontWeight: 800, color: "text.primary" }}
-                    >
-                      {option.title}
-                    </Typography>
-                    <Typography
-                      className="campaign-start-muted"
-                      color="text.secondary"
-                      sx={{ mt: 1, minHeight: { md: 48 }, fontSize: 13.5, lineHeight: 1.7 }}
-                    >
-                      {option.description}
-                    </Typography>
-
-                    <Stack spacing={1.35} sx={{ mt: 2.5, mb: 3, flex: 1 }}>
-                      {option.features.map((feature) => (
-                        <Stack
-                          key={feature}
-                          direction="row"
-                          spacing={1.1}
-                          alignItems="flex-start"
-                        >
-                          <CheckCircleOutlineRounded
-                            sx={{
-                              mt: "2px",
-                              flexShrink: 0,
-                              fontSize: 17,
-                              color:
-                                option.accent === "primary"
-                                  ? "primary.main"
-                                  : "success.main",
-                            }}
-                          />
-                          <Typography
-                            className="campaign-start-muted"
-                            color="text.secondary"
-                            sx={{ fontSize: 13, lineHeight: 1.5 }}
-                          >
-                            {feature}
-                          </Typography>
-                        </Stack>
-                      ))}
-                    </Stack>
-
-                    <Button
-                      fullWidth
-                      variant={option.accent === "primary" ? "contained" : "outlined"}
-                      color={option.accent === "primary" ? "primary" : "inherit"}
-                      endIcon={<ArrowForwardRounded />}
-                      onClick={() => option.onChoose(router)}
-                      disableElevation
-                      sx={{
-                        minHeight: 44,
-                        borderRadius: 2,
-                        textTransform: "none",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {option.action}
-                    </Button>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </Box>
-
           <Typography
-            className="campaign-start-muted"
-            color="text.secondary"
-            sx={{ mt: 2.5, textAlign: "center", fontSize: 12 }}
+            component="h1"
+            sx={{
+              fontSize: { xs: 24, sm: 30 },
+              fontWeight: 800,
+              letterSpacing: "-0.035em",
+              color: "#0F172A",
+              lineHeight: 1.15,
+            }}
           >
-            Both options let you review campaign details before launch.
+            Create a campaign
+          </Typography>
+          <Typography
+            sx={{
+              mt: 1.25,
+              fontSize: 14,
+              color: "#64748B",
+              lineHeight: 1.65,
+            }}
+          >
+            Two ways to build. Pick the one that matches how you work — you can
+            review everything before launch.
           </Typography>
         </Box>
-        </Stack>
-      </Box>
+
+        {/* ── AI draft loading ─────────────────────────── */}
+        {latestDraftLoading && (
+          <Box
+            sx={{
+              ...reveal(120),
+              mb: 3,
+              p: 2.5,
+              borderRadius: 2.5,
+              border: "1px solid #E2E8F0",
+              bgcolor: "#FFFFFF",
+              display: "flex",
+              alignItems: "center",
+              gap: 2,
+            }}
+          >
+            <Skeleton variant="rounded" width={44} height={44} />
+            <Box sx={{ flex: 1 }}>
+              <Skeleton variant="text" width={140} height={12} />
+              <Skeleton
+                variant="text"
+                width="45%"
+                height={20}
+                sx={{ mt: 0.5 }}
+              />
+            </Box>
+            <Skeleton variant="rounded" width={140} height={40} />
+          </Box>
+        )}
+
+        {/* ── AI draft resume bar ──────────────────────── */}
+        {hasAiDraft && latestDraft && (
+          <Box sx={reveal(120)}>
+            <AiDraftResumeBar
+              latestDraft={latestDraft}
+              providerDrafts={providerDrafts}
+              onContinue={continueWithAiDraft}
+            />
+          </Box>
+        )}
+
+        {latestDraftError && (
+          <Typography
+            sx={{
+              ...reveal(120),
+              fontSize: 12,
+              color: "#64748B",
+              textAlign: "center",
+              mb: 3,
+            }}
+          >
+            {latestDraftError}
+          </Typography>
+        )}
+
+        {/* ── Divider between draft and new ────────────── */}
+        {hasAiDraft && (
+          <Box
+            sx={{
+              ...reveal(160),
+              display: "flex",
+              alignItems: "center",
+              gap: 2,
+              mb: 3,
+            }}
+          >
+            <Box sx={{ flex: 1, height: "1px", bgcolor: "#E2E8F0" }} />
+            <Typography
+              sx={{
+                fontSize: 10.5,
+                fontWeight: 700,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: "#64748B",
+              }}
+            >
+              Or start a new campaign
+            </Typography>
+            <Box sx={{ flex: 1, height: "1px", bgcolor: "#E2E8F0" }} />
+          </Box>
+        )}
+
+        {/* ── Two option cards ─────────────────────────── */}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+            gap: 3,
+            alignItems: "stretch",
+          }}
+        >
+          <TemplateOptionCard
+            isRecommended
+            delay={hasAiDraft ? 200 : 120}
+            onClick={() => router.push("/dashboard/campaigns/template-picker")}
+          />
+          <ScratchOptionCard
+            delay={hasAiDraft ? 260 : 180}
+            onClick={() => router.push("/dashboard/campaigns/new")}
+          />
+        </Box>
+
+        {/* ── Helper note ──────────────────────────────── */}
+        <Box
+          sx={{
+            ...reveal(hasAiDraft ? 340 : 260),
+            mt: 4,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 1.25,
+          }}
+        >
+          <Box
+            sx={{
+              width: 24,
+              height: 24,
+              borderRadius: 1,
+              bgcolor: "#EEF2FF",
+              color: "#4F46E5",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <AutoFixHighRoundedIcon sx={{ fontSize: 13 }} />
+          </Box>
+          <Typography sx={{ fontSize: 12.5, color: "#64748B" }}>
+            Not sure? Start with a template — you can always switch to full
+            manual control later.
+          </Typography>
+        </Box>
+      </Container>
+    </>
   );
 }

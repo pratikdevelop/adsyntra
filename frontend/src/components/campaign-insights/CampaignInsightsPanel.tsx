@@ -233,6 +233,9 @@ interface ProviderNativeRecommendation {
   description: string;
   campaignId: string;
   adGroupResourceName: string | null;
+  details: string[];
+  impactEstimate: Array<{ metric: string; baseline: number; potential: number }>;
+  impactEstimateNote: string | null;
   source: "google_ads_recommendation";
   status: "active";
   advisoryOnly: true;
@@ -1208,6 +1211,26 @@ export default function CampaignInsightsPanel({
       if (!response.data?.success || response.data.previewValidated !== true) {
         throw new Error(response.data?.message || "The Google Ads recommendation could not be rechecked.");
       }
+      const verifiedPreview = response.data.preview && typeof response.data.preview === "object"
+        ? response.data.preview as Record<string, unknown>
+        : {};
+      setSelectedProviderRecommendation((current) => current ? {
+        ...current,
+        details: Array.isArray(verifiedPreview.details)
+          ? verifiedPreview.details.filter((item): item is string => typeof item === "string")
+          : current.details,
+        impactEstimate: Array.isArray(verifiedPreview.impactEstimate)
+          ? verifiedPreview.impactEstimate.filter((item): item is { metric: string; baseline: number; potential: number } =>
+              Boolean(item)
+              && typeof item === "object"
+              && typeof (item as { metric?: unknown }).metric === "string"
+              && typeof (item as { baseline?: unknown }).baseline === "number"
+              && typeof (item as { potential?: unknown }).potential === "number")
+          : current.impactEstimate,
+        impactEstimateNote: typeof verifiedPreview.impactEstimateNote === "string"
+          ? verifiedPreview.impactEstimateNote
+          : current.impactEstimateNote,
+      } : current);
       setProviderRecommendationPreview({
         previewValidated: true,
         message: response.data.message || "Google Ads confirms the recommendation is still active.",
@@ -2024,6 +2047,29 @@ export default function CampaignInsightsPanel({
                               {item.adGroupResourceName && <Chip size="small" variant="outlined" label="Ad-group scoped" />}
                             </Stack>
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{item.description}</Typography>
+                            {item.details.length > 0 && (
+                              <Box sx={{ mt: 1 }}>
+                                <Typography variant="caption" color="text.secondary" fontWeight={700}>What Google proposes</Typography>
+                                {item.details.map((detail, index) => (
+                                  <Typography key={index} variant="body2" sx={{ mt: 0.35, overflowWrap: "anywhere" }}>{detail}</Typography>
+                                ))}
+                              </Box>
+                            )}
+                            {item.impactEstimate.length > 0 && (
+                              <Box sx={{ mt: 1 }}>
+                                <Typography variant="caption" color="text.secondary" fontWeight={700}>Google's estimated impact</Typography>
+                                {item.impactEstimate.map((estimate) => (
+                                  <Typography key={estimate.metric} variant="body2" sx={{ mt: 0.35 }}>
+                                    {estimate.metric}: {new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(estimate.baseline)}
+                                    {" → "}
+                                    {new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(estimate.potential)}
+                                  </Typography>
+                                ))}
+                                {item.impactEstimateNote && (
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.4 }}>{item.impactEstimateNote}</Typography>
+                                )}
+                              </Box>
+                            )}
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
                               Resource: {item.resourceName}
                             </Typography>
@@ -2239,6 +2285,31 @@ export default function CampaignInsightsPanel({
                   <Box>
                     <Typography variant="caption" color="text.secondary">Affected ad group</Typography>
                     <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{selectedProviderRecommendation.adGroupResourceName}</Typography>
+                  </Box>
+                )}
+                {selectedProviderRecommendation.details.length > 0 && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>What Google proposes</Typography>
+                    {selectedProviderRecommendation.details.map((detail, index) => (
+                      <Typography key={index} variant="body2" sx={{ mt: 0.35, overflowWrap: "anywhere" }}>{detail}</Typography>
+                    ))}
+                  </Box>
+                )}
+                {selectedProviderRecommendation.impactEstimate.length > 0 && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>Google's estimated impact</Typography>
+                    {selectedProviderRecommendation.impactEstimate.map((estimate) => (
+                      <Typography key={estimate.metric} variant="body2" sx={{ mt: 0.35 }}>
+                        {estimate.metric}: {new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(estimate.baseline)}
+                        {" → "}
+                        {new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(estimate.potential)}
+                      </Typography>
+                    ))}
+                    {selectedProviderRecommendation.impactEstimateNote && (
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.4 }}>
+                        {selectedProviderRecommendation.impactEstimateNote}
+                      </Typography>
+                    )}
                   </Box>
                 )}
                 <Box>

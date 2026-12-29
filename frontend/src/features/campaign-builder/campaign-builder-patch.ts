@@ -1,5 +1,6 @@
 import { isAccountAudiencePatchValue } from "./account-audience-patch";
 import { isMetaCampaignLocationPatchValue } from "./meta-location-patch";
+import { inspectSharedObjectiveSupport, isSharedBusinessObjective } from "./objective-mapping";
 import type {
   CampaignCapabilityDefinition,
   CampaignCapabilityProvider,
@@ -140,6 +141,7 @@ const TASK_WRITABLE_FIELDS: Record<CampaignBuilderPatchTask, readonly CampaignBu
   "campaign-insights.deep-analysis": [],
   "campaign-setup.blueprint-generation": [
     "campaign.name",
+    "campaign.objective",
     "campaign.websiteUrl",
     "campaign.description",
     "campaign.dailyBudget",
@@ -260,6 +262,7 @@ function validStructuredFieldValue(
   fieldPath: CampaignBuilderPatchFieldPath,
   value: CampaignPatchValue,
 ): boolean {
+  if (fieldPath === "campaign.objective") return isSharedBusinessObjective(value);
   if (fieldPath === "campaign.locations") {
     if (isMetaCampaignLocationPatchValue(value)) return true;
     if (!isPlainRecord(value)) return false;
@@ -303,7 +306,7 @@ function validPatchBaselineValue(
   value: CampaignPatchValue,
 ): boolean {
   // Empty draft fields are valid baselines for proposals, but not valid proposed values.
-  if (value === null && ["campaign.name", "campaign.dailyBudget"].includes(fieldPath)) return true;
+  if (value === null && ["campaign.name", "campaign.objective", "campaign.dailyBudget"].includes(fieldPath)) return true;
   if (fieldPath === "campaign.languages" && Array.isArray(value) && value.length === 0) return true;
   return validPrimitiveForField(fieldPath, value);
 }
@@ -325,6 +328,7 @@ function validPrimitiveForField(
       "campaign.endDate",
     ].includes(fieldPath);
   }
+  if (fieldPath === "campaign.objective") return isSharedBusinessObjective(value);
   if (["campaign.locations", "campaign.languages", "campaign.targetAudience", "campaign.keywords"].includes(fieldPath)) {
     // Keep legacy free-text audience values readable while validating all structured targeting values.
     if (fieldPath === "campaign.targetAudience" && typeof value === "string") return value.trim().length > 0 && value.length <= 2_000;
@@ -356,6 +360,7 @@ function validPrimitiveForField(
 function addCapabilityWarningsOrBlockers(
   context: CampaignBuilderPatchContext,
   fieldPath: CampaignBuilderPatchFieldPath,
+  proposedValue: CampaignPatchValue,
   blockers: string[],
   warnings: string[],
 ): void {
@@ -389,6 +394,16 @@ function addCapabilityWarningsOrBlockers(
     }
     if (createStatus === "PARTIAL") warnings.push(capability.operations.create.summary);
     if (fieldPath === "campaign.name") return;
+  }
+
+  if (fieldPath === "campaign.objective") {
+    if (!isSharedBusinessObjective(proposedValue)) {
+      blockers.push("The proposed business objective is not a supported AdSyntra objective.");
+      return;
+    }
+    const objectiveSupport = inspectSharedObjectiveSupport(capability, proposedValue);
+    if (!objectiveSupport.supported) blockers.push(objectiveSupport.reason ?? "The provider capability does not support this business objective.");
+    return;
   }
 
   if (fieldPath === "campaign.keywords") {
@@ -471,7 +486,7 @@ export function previewCampaignBuilderPatch(
       blockers.push(fieldPath + " has an invalid value type or format.");
     } else {
       const beforeCapabilityBlockers = blockers.length;
-      addCapabilityWarningsOrBlockers(context, fieldPath, blockers, warnings);
+      addCapabilityWarningsOrBlockers(context, fieldPath, change.afterValue, blockers, warnings);
       if (blockers.length > beforeCapabilityBlockers) {
         status = "BLOCKED";
         reason = blockers[blockers.length - 1] ?? "The Campaign Capability Registry blocks this field.";

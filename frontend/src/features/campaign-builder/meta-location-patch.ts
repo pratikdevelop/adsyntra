@@ -44,7 +44,7 @@ export interface MetaCampaignLocationUpdates {
 }
 
 function splitValues(value: string, uppercase = false): string[] {
-  const values = value.split(/[\\n,]+/).map((item) => item.trim()).filter(Boolean);
+  const values = value.split(/[\r\n,]+/).map((item) => item.trim()).filter(Boolean);
   const normalized = uppercase ? values.map((item) => item.toUpperCase()) : values;
   return [...new Set(normalized)];
 }

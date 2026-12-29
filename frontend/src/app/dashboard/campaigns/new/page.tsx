@@ -16778,16 +16778,16 @@ function CampaignBuilder({
                 </Button>
               </div>
             )}
-            {!aiObjectiveSuggestion && !objective && aiObjectiveUnavailableReason && (
+            {!aiObjectiveSuggestion && !objective && isOnboardingAiDraft && (
               <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
                   AI objective recommendation needs more information
                 </p>
                 <p className="mt-1 text-sm leading-6 text-amber-900">
-                  {aiObjectiveUnavailableReason}
+                  {aiObjectiveUnavailableReason || "The saved AI draft did not include a supported, evidence-backed business objective."}
                 </p>
                 <p className="mt-2 text-xs leading-5 text-amber-800">
-                  Add a clear product or service description, target customer, or business differentiator to your Business Profile, then generate a fresh AI campaign draft. You can also select an objective manually below.
+                  Add or verify your product/service, customer and purchase or enquiry workflow in your Business Profile, then generate a fresh AI campaign draft. You can also select an objective manually below.
                 </p>
               </div>
             )}

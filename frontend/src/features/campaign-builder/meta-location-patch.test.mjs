@@ -10,25 +10,25 @@ import {
 test("builds typed Meta location snapshots with distinct included and excluded categories", () => {
   const value = buildMetaCampaignLocationPatchValue({
     includedCountries: "in, US",
-    includedRegionKeys: "region-1",
-    includedCityKeys: "city-1",
+    includedRegionKeys: "123",
+    includedCityKeys: "456",
     includedZipKeys: "US:94103",
     excludedCountries: "GB",
     excludedRegionKeys: "",
-    excludedCityKeys: "city-2",
+    excludedCityKeys: "789",
     excludedZipKeys: "",
   });
   assert.ok(value);
   assert.deepEqual(value.included, {
     countries: ["IN", "US"],
-    regionKeys: ["region-1"],
-    cityKeys: ["city-1"],
+    regionKeys: ["123"],
+    cityKeys: ["456"],
     zipKeys: ["US:94103"],
   });
   assert.deepEqual(value.excluded, {
     countries: ["GB"],
     regionKeys: [],
-    cityKeys: ["city-2"],
+    cityKeys: ["789"],
     zipKeys: [],
   });
 });
@@ -45,22 +45,22 @@ test("merges only verified selected Meta location matches into the requested inc
     excludedZipKeys: "",
   });
   const included = mergeMetaCampaignLocationMatches(current, [
-    { kind: "city", key: "city-100" },
+    { kind: "city", key: "45600" },
     { kind: "country", key: "us" },
   ], "INCLUDE");
   assert.deepEqual(included?.included, {
     countries: ["IN", "US"],
     regionKeys: [],
-    cityKeys: ["city-100"],
+    cityKeys: ["45600"],
     zipKeys: [],
   });
   assert.deepEqual(included?.excluded, current?.excluded);
 
   const excluded = mergeMetaCampaignLocationMatches(included, [
-    { kind: "region", key: "region-9" },
+    { kind: "region", key: "999" },
   ], "EXCLUDE");
   assert.deepEqual(excluded?.included, included?.included);
-  assert.deepEqual(excluded?.excluded.regionKeys, ["region-9"]);
+  assert.deepEqual(excluded?.excluded.regionKeys, ["999"]);
 });
 
 test("rejects unverified or malformed Meta location identifiers and empty snapshots", () => {
@@ -89,22 +89,22 @@ test("rejects unverified or malformed Meta location identifiers and empty snapsh
 test("converts Meta location patch values back to only the eight targeting inputs", () => {
   const value = buildMetaCampaignLocationPatchValue({
     includedCountries: "IN",
-    includedRegionKeys: "region-1",
+    includedRegionKeys: "123",
     includedCityKeys: "",
     includedZipKeys: "",
     excludedCountries: "",
     excludedRegionKeys: "",
-    excludedCityKeys: "city-2",
+    excludedCityKeys: "789",
     excludedZipKeys: "",
   });
   assert.deepEqual(applyMetaCampaignLocationPatchValue(value), {
     metaCountries: "IN",
-    metaRegionKeys: "region-1",
+    metaRegionKeys: "123",
     metaCityKeys: "",
     metaZipKeys: "",
     metaExcludedCountries: "",
     metaExcludedRegionKeys: "",
-    metaExcludedCityKeys: "city-2",
+    metaExcludedCityKeys: "789",
     metaExcludedZipKeys: "",
   });
 });

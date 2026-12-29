@@ -897,7 +897,7 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
   const seenRecommendationTokens: string[][] = [];
   function collectUniqueRecommendations<T extends { title: string }>(items: T[]): T[] {
     return items.filter((item) => {
-      const tokens = item.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\\s+/)
+      const tokens = item.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/)
         .filter((token) => token.length > 2 && !["the", "and", "for", "with", "from", "into", "your"].includes(token));
       if (tokens.length === 0) return false;
       const tokenSet = new Set(tokens);

@@ -18768,6 +18768,11 @@ function CampaignBuilder({
                             }}
                           />
                         </Box>
+                        {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length > 0 && (
+                          <Alert severity="info" sx={{ mt: 1.5 }}>
+                            Preferred locations from your Business Profile are matched against the selected Google Ads account. Unique exact matches are included automatically; remove any location chip above to change them.
+                          </Alert>
+                        )}
                         {googleAiLocationSuggestionValues.length > 0 ? (
                           <Box sx={{ mt: 1.5, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
                             <Typography variant="subtitle2" fontWeight={700}>
@@ -20082,13 +20087,30 @@ function CampaignBuilder({
                           </Typography>
                         </Stack>
 
-                        {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions) && (
+                        {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions || savedBusinessProfile?.targetLocations?.length > 0) && (
                           <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
-                            <Typography variant="subtitle2" fontWeight={700}>AI campaign location suggestions</Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                              From the saved AI campaign draft. The Builder automatically adds unique exact matches from the selected Meta account. Ambiguous results remain selectable below. Business address and service-area details are not used as targeting.
+                            <Typography variant="subtitle2" fontWeight={700}>
+                              {savedBusinessProfile?.targetLocations?.length && !isOnboardingAiDraft
+                                ? "Business Profile preferred locations"
+                                : "AI campaign location suggestions"}
                             </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+                              {savedBusinessProfile?.targetLocations?.length && !isOnboardingAiDraft
+                                ? "Your explicitly saved preferred locations are matched against the selected Meta account. Unique exact matches are included automatically; ambiguous matches remain selectable below. Business address and service-area details are not used."
+                                : "From the saved AI campaign draft. The Builder automatically adds unique exact matches from the selected Meta account. Ambiguous results remain selectable below. Business address and service-area details are not used as targeting."}
+                            </Typography>
+                            {savedBusinessProfile?.targetLocations?.length > 0 && !isOnboardingAiDraft && (
+                              <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                                {savedBusinessProfile.targetLocations.slice(0, 10).map((value) => (
+                                  <Chip key={value} size="small" variant="outlined" label={value} />
+                                ))}
+                              </Stack>
+                            )}
                             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                              {savedBusinessProfile?.targetLocations?.length > 0 && !isOnboardingAiDraft && (
+                                <Button size="small" variant="outlined" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
+                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE", savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Refresh Business Profile matches</Button>
+                              )}
                               {!!prefill.metaLocationSuggestions && (
                                 <Button size="small" variant="outlined" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
                                   onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Refresh included matches</Button>
@@ -20098,11 +20120,11 @@ function CampaignBuilder({
                                   onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Refresh excluded matches</Button>
                               )}
                             </Stack>
-                            {metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching AI suggestions with Meta…</Typography>}
+                            {metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching location preferences with Meta…</Typography>}
                             {metaAiLocationError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>{metaAiLocationError}</Typography>}
                             {metaAiLocationMatches.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
-                                <Typography variant="caption" fontWeight={700}>Unique exact provider matches are applied automatically; select any ambiguous result below</Typography>
+                                <Typography variant="caption" fontWeight={700}>Unique exact provider matches are included automatically; select any ambiguous result below</Typography>
                                 <Autocomplete
                                   multiple
                                   size="small"

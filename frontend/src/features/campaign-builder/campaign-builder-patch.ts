@@ -1,3 +1,4 @@
+import { isAccountAudiencePatchValue } from "./account-audience-patch";
 import { isMetaCampaignLocationPatchValue } from "./meta-location-patch";
 import type {
   CampaignCapabilityDefinition,
@@ -275,6 +276,7 @@ function validStructuredFieldValue(
     return isNonEmptyStringArray(value, 64);
   }
   if (fieldPath === "campaign.targetAudience") {
+    if (isAccountAudiencePatchValue(value)) return true;
     if (typeof value === "string") return value.trim().length > 0 && value.length <= 2_000;
     return Array.isArray(value)
       && value.length > 0
@@ -457,7 +459,13 @@ export function previewCampaignBuilderPatch(
       status = "BLOCKED";
       reason = "This AI task is not permitted to write " + fieldPath + ".";
       blockers.push(reason);
-    } else if (!validPatchBaselineValue(fieldPath, change.beforeValue) || !validPrimitiveForField(fieldPath, change.afterValue)) {
+    } else if (
+      !validPatchBaselineValue(fieldPath, change.beforeValue)
+      || !validPrimitiveForField(fieldPath, change.afterValue)
+      || (fieldPath === "campaign.targetAudience"
+        && isAccountAudiencePatchValue(change.afterValue)
+        && change.afterValue.provider !== proposal.provider)
+    ) {
       status = "BLOCKED";
       reason = "The proposed field value has an invalid type or format.";
       blockers.push(fieldPath + " has an invalid value type or format.");

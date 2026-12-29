@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.2.0",
   "status": "NEEDS_USER_INPUT",
   "businessProfile": {
     "businessName": "Acme Demo Store",
@@ -55,7 +55,9 @@
     "audiences": [],
     "keywordThemes": [],
     "negativeKeywordThemes": [],
-    "confidence": 0.24
+    "confidence": 0.24,
+    "primaryGoalRationale": "The advertiser selected Sales as the desired business outcome; AdSyntra preserves that choice for review.",
+    "primaryGoalEvidenceIds": []
   },
   "targeting": {
     "geoStatus": "UNKNOWN",

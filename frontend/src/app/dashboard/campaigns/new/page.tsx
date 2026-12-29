@@ -14650,6 +14650,51 @@ function CampaignBuilder({
     });
   };
 
+  const autoApplyGeneratedCapabilityCopySuggestions = async (
+    copies: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>,
+  ): Promise<number> => {
+    const selectedFieldKeys = new Set<string>();
+    const candidates: Array<{
+      copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number];
+      item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number];
+    }> = [];
+
+    for (const copy of copies) {
+      if (!selectedPlatforms.includes(copy.platform)) continue;
+      if (copy.platform === "metaAds" && metaUseExistingPagePost) continue;
+
+      const orderedItems = [...copy.texts].sort((left, right) =>
+        Number(left.textIndex ?? 0) - Number(right.textIndex ?? 0),
+      );
+      for (const item of orderedItems) {
+        if (!item.text?.trim() || !getCapabilityCopyActionLabel(copy, item)) continue;
+        const fieldKey = copy.platform + ":" + (
+          copy.platform === "googleAds" ? copy.campaignType : "CAMPAIGN"
+        ) + ":" + item.field;
+        if (selectedFieldKeys.has(fieldKey)) continue;
+        selectedFieldKeys.add(fieldKey);
+        candidates.push({ copy, item });
+      }
+    }
+
+    let appliedCount = 0;
+    for (const candidate of candidates) {
+      prepareCapabilityCopyPatch(candidate.copy, candidate.item);
+      await builderPatchApplyQueueRef.current;
+      const key = getCapabilityCopyKey(candidate.copy, candidate.item);
+      if (appliedCapabilityCopyKeys[key] !== true) {
+        // The queue may have completed a state update that has not rendered yet.
+        // The applied receipt is also the authoritative success indicator.
+        if (appliedBuilderPatchHistoryRef.current.some((receipt) => receipt.copyKey === key)) {
+          appliedCount += 1;
+        }
+      } else {
+        appliedCount += 1;
+      }
+    }
+    return appliedCount;
+  };
+
   const applyBuilderPatchFieldValue = (
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
@@ -14871,7 +14916,8 @@ function CampaignBuilder({
       setAiCreativeError("The provider account or campaign capability changed. Review a new patch before applying.");
       return;
     }
-    const freshPreview = previewCampaignBuilderPatch(proposal, context);
+    const rebasedProposal = { ...proposal, expectedRevision: context.revision };
+    const freshPreview = previewCampaignBuilderPatch(rebasedProposal, context);
     if (freshPreview.status !== "READY") {
       setPendingBuilderPatch({ ...activePatch, preview: freshPreview });
       setAiCreativeError("The draft or capability settings changed after preview. Review the updated conflict before continuing.");
@@ -16034,6 +16080,7 @@ function CampaignBuilder({
       setSelectedCreativeId(validVariations[0]?.id ?? null);
       setCampaignGeneratedAssets(validAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
+      const autoAppliedCopyCount = await autoApplyGeneratedCapabilityCopySuggestions(validCapabilityCopies);
       for (const capabilityCopy of validCapabilityCopies) {
         for (const textItem of capabilityCopy.texts) {
           const fieldPath = capabilityCopy.platform === "metaAds"
@@ -16079,6 +16126,9 @@ function CampaignBuilder({
 
       setAiCreativeNotice([
         data.message || `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`,
+        autoAppliedCopyCount > 0
+          ? `${autoAppliedCopyCount} AI-recommended ad-copy field(s) were added to the editable campaign form. You can change any of them.`
+          : "",
         ...templateGenerationNotes,
       ].filter(Boolean).join(" "));
 

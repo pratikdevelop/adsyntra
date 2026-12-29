@@ -74,6 +74,7 @@ test("Campaign Builder keeps the AI objective suggestion review-first and shows 
   assert.match(source, /prepareBusinessObjectivePatch\(aiObjectiveSuggestion\)/);
   assert.match(source, /taskId: "campaign-setup\.blueprint-generation"/);
   assert.match(source, /Provider-specific mapping from the shared business goal/);
+  assert.match(source, /Google’s marketing-objective preset will be mapped after you review and apply the AI business-objective suggestion above/);
   assert.match(source, /explicitlyApproved: true/);
   assert.match(source, /const blocked = candidates\.filter/);
   assert.match(source, /No alternate objective will be selected automatically/);

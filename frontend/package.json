@@ -14,7 +14,7 @@
     "check:campaign-template-types": "node scripts/check-campaign-template-type-errors.mjs",
     "test:templates:provenance": "node --test src/features/campaign-template-picker/campaign-template-personalization-provenance.test.mjs",
     "test:campaign-insights-summary": "node --test src/components/campaign-insights/campaign-insights-summary.test.mjs",
-    "test:campaign-builder-patch": "node --test src/features/campaign-builder/campaign-builder-patch.test.mjs src/features/campaign-builder/campaign-builder-field-adapters.test.mjs src/features/campaign-builder/ai-location-suggestions.test.mjs"
+    "test:campaign-builder-patch": "node --test src/features/campaign-builder/campaign-builder-patch.test.mjs src/features/campaign-builder/campaign-builder-field-adapters.test.mjs src/features/campaign-builder/ai-location-suggestions.test.mjs src/features/campaign-builder/meta-location-patch.test.mjs src/features/campaign-builder/account-audience-patch.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.22",

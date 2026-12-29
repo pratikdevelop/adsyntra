@@ -13,7 +13,8 @@
     "test:campaign-template-backlog": "node --test src/features/campaign-template-picker/campaign-template-personalization.test.mjs src/features/campaign-template-picker/campaign-template-handoff.test.mjs src/features/campaign-builder/template-platform-selection.test.mjs src/features/campaign-template-picker/campaign-template-query-params.test.mjs src/features/campaign-template-picker/campaign-template-personalization-provenance.test.mjs",
     "check:campaign-template-types": "node scripts/check-campaign-template-type-errors.mjs",
     "test:templates:provenance": "node --test src/features/campaign-template-picker/campaign-template-personalization-provenance.test.mjs",
-    "test:campaign-insights-summary": "node --test src/components/campaign-insights/campaign-insights-summary.test.mjs"
+    "test:campaign-insights-summary": "node --test src/components/campaign-insights/campaign-insights-summary.test.mjs",
+    "test:campaign-builder-patch": "node --test src/features/campaign-builder/campaign-builder-patch.test.mjs src/features/campaign-builder/campaign-builder-field-adapters.test.mjs src/features/campaign-builder/ai-location-suggestions.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.22",

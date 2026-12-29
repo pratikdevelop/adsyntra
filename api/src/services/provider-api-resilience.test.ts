@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   classifyProviderHttpError,
+  parseRetryAfterSeconds,
   ProviderHttpError,
   requestProviderResponse,
   withProviderRetry,
@@ -16,11 +17,7 @@ test("parses Retry-After headers", () => {
     status: 429,
     headers: { "retry-after": "8" },
   });
-  assert.equal(
-    // Use the public helper through the same provider-facing API.
-    response.headers.get("retry-after"),
-    "8",
-  );
+  assert.equal(parseRetryAfterSeconds(response), 8);
 });
 
 test("does not retry a Google Ads 429 in a short exponential loop", async () => {

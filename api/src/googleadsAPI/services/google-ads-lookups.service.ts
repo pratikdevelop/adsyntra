@@ -133,7 +133,7 @@ async function searchGoogleAds(
             rows: Array.isArray(data.results) ? data.results : [],
             nextPageToken: data.nextPageToken ?? null,
         };
-    }, /FROM\\s+language_constant/i.test(query) ? 24 * 60 * 60_000 : undefined);
+    }, /FROM\s+language_constant/i.test(query) ? 24 * 60 * 60_000 : undefined);
 }
 
 // ==========================================

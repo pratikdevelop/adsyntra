@@ -1,4 +1,5 @@
-import { isSharedBusinessObjective, mapSharedBusinessObjective } from "./objective-mapping";
+import { isSharedBusinessObjective, mapSharedGoogleMarketingObjective } from "./objective-mapping";
+import type { GoogleMarketingObjective } from "../../types/campaign-creation.type";
 import type {
   CampaignBuilderPatchFieldPath,
   CampaignPatchValue,
@@ -27,7 +28,7 @@ export type CampaignBuilderFieldRead =
 
 export type CampaignBuilderFieldUpdate = Partial<{
   objective: string;
-  googleMarketingObjective: string;
+  googleMarketingObjective: GoogleMarketingObjective;
   campaignName: string;
   websiteUrl: string;
   description: string;
@@ -126,7 +127,7 @@ export function applyCampaignBuilderField(
       supported: true,
       updates: {
         objective: value,
-        googleMarketingObjective: mapSharedBusinessObjective("googleAds", value),
+        googleMarketingObjective: mapSharedGoogleMarketingObjective(value),
       },
     };
   }

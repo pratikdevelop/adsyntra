@@ -15557,6 +15557,7 @@ function CampaignBuilder({
       fieldPath,
       decision: "ACCEPTED",
     });
+    return true;
   };
 
   const dismissPendingCapabilityCopyPatch = () => {

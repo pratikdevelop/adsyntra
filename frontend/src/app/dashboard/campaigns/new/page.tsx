@@ -4021,6 +4021,33 @@ function CampaignBuilder({
     if (skipped > 0) setKeywordAiError(skipped + " invalid template keyword theme(s) were excluded.");
   };
 
+  const autoAddedTemplateKeywordSuggestionsRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (
+      !templatePositiveKeywordThemes.length ||
+      !selectedPlatforms.includes("googleAds") ||
+      googleCampaignType !== "SEARCH"
+    ) return;
+
+    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+    if (!accountId) return;
+    const key = [
+      accountId,
+      googleCampaignType,
+      templatePositiveKeywordThemes.join("|"),
+    ].join(":");
+    if (autoAddedTemplateKeywordSuggestionsRef.current.has(key)) return;
+
+    autoAddedTemplateKeywordSuggestionsRef.current.add(key);
+    addTemplateKeywordSuggestions();
+  }, [
+    templatePositiveKeywordThemes.join("|"),
+    selectedPlatforms.join(","),
+    connections.googleAds.selectedAccountId,
+    googleCampaignType,
+  ]);
+
   const requestAiKeywordAssistance = async (
     mode: "REFINE_TEMPLATE_KEYWORDS" | "SUGGEST_MORE_KEYWORDS",
   ) => {
@@ -14667,6 +14694,11 @@ function CampaignBuilder({
         Number(left.textIndex ?? 0) - Number(right.textIndex ?? 0),
       );
       for (const item of orderedItems) {
+        if (
+          copy.platform === "metaAds" &&
+          item.field === "CALL_TO_ACTION" &&
+          (metaCatalogCreativeEnabled || metaDestinationType === "APP" || metaDestinationType === "MESSAGING")
+        ) continue;
         if (!item.text?.trim() || !getCapabilityCopyActionLabel(copy, item)) continue;
         const fieldKey = copy.platform + ":" + (
           copy.platform === "googleAds" ? copy.campaignType : "CAMPAIGN"
@@ -20866,7 +20898,7 @@ function CampaignBuilder({
                                     disabled={keywordAiLoading}
                                     className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
                                   >
-                                    Review valid positive themes
+                                    AI themes added to keywords
                                   </button>
                                 )}
                               </div>

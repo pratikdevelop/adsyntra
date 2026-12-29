@@ -42,6 +42,10 @@ function capability(provider = "googleAds", campaignType = "SEARCH", overrides =
       ...overrides.operations,
     },
     features,
+    options: overrides.options ?? {
+      businessObjectives: ["SALES", "LEAD", "WEBSITE_TRAFFIC", "AWARENESS", "CONSIDERATION", "APP_PROMOTION"].map((value) => ({ value, label: value })),
+      providerObjectives: ["OUTCOME_SALES", "OUTCOME_LEADS", "OUTCOME_TRAFFIC", "OUTCOME_AWARENESS", "OUTCOME_ENGAGEMENT", "OUTCOME_APP_PROMOTION"].map((value) => ({ value, label: value })),
+    },
   };
 }
 
@@ -753,4 +757,82 @@ test("account audience patches block provider mismatches, malformed resources an
     { fieldPath: "campaign.targetAudience", beforeValue: null, afterValue: googleAccountAudience },
   ], { provider: "googleAds", campaignType: "SEARCH", accountId: "1234567890" }), manuallyEdited);
   assert.equal(conflict.status, "CONFLICT");
+});
+
+test("business objective patch uses provider-specific capability mapping and can be undone", () => {
+  const draft = context({
+    currentValues: {
+      ...context().currentValues,
+      "campaign.objective": "SALES",
+    },
+  });
+  const businessObjectivePatch = proposal([
+    { fieldPath: "campaign.objective", beforeValue: "SALES", afterValue: "LEADS" },
+  ]);
+  const preview = previewCampaignBuilderPatch(businessObjectivePatch, draft);
+  assert.equal(preview.status, "READY");
+  assert.equal(preview.changes[0].status, "READY");
+
+  const withoutApproval = applyCampaignBuilderPatch({
+    preview,
+    context: draft,
+    explicitlyApproved: false,
+  });
+  assert.equal(withoutApproval.status, "REVIEW_REQUIRED");
+
+  const applied = applyCampaignBuilderPatch({
+    preview,
+    context: draft,
+    explicitlyApproved: true,
+  });
+  assert.equal(applied.status, "APPLIED");
+  assert.equal(applied.values["campaign.objective"], "LEADS");
+  assert.equal(applied.values["campaign.dailyBudget"], 40);
+  assert.equal(applied.receipt.changes.length, 1);
+
+  const afterApply = {
+    ...draft,
+    revision: applied.revision,
+    currentValues: { ...applied.values },
+  };
+  const undone = undoCampaignBuilderPatch(applied.receipt, afterApply);
+  assert.equal(undone.status, "UNDONE");
+  assert.equal(undone.values["campaign.objective"], "SALES");
+  assert.equal(undone.values["campaign.dailyBudget"], 40);
+});
+
+test("business objective patch blocks provider-unsupported values with an explicit reason", () => {
+  const limitedCapability = capability("googleAds", "SEARCH", {
+    options: {
+      businessObjectives: [{ value: "SALES", label: "Sales" }],
+      providerObjectives: [],
+    },
+  });
+  const draft = context({
+    capability: limitedCapability,
+    currentValues: { ...context().currentValues, "campaign.objective": "SALES" },
+  });
+  const preview = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.objective", beforeValue: "SALES", afterValue: "LEADS" },
+  ]), draft);
+  assert.equal(preview.status, "BLOCKED");
+  assert.ok(preview.blockers.some((reason) => reason.includes("maps to LEAD") && reason.includes("not supported")));
+});
+
+test("business objective patch respects manual edits and is limited to blueprint generation", () => {
+  const draft = context({
+    currentValues: { ...context().currentValues, "campaign.objective": "SALES" },
+    userEditedFieldPaths: ["campaign.objective"],
+  });
+  const manualConflict = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.objective", beforeValue: "SALES", afterValue: "LEADS" },
+  ]), draft);
+  assert.equal(manualConflict.status, "CONFLICT");
+
+  const wrongTask = previewCampaignBuilderPatch(proposal([
+    { fieldPath: "campaign.objective", beforeValue: "SALES", afterValue: "LEADS" },
+  ], { taskId: "campaign-setup.section-refinement" }), context({
+    currentValues: { ...context().currentValues, "campaign.objective": "SALES" },
+  }));
+  assert.equal(wrongTask.status, "BLOCKED");
 });

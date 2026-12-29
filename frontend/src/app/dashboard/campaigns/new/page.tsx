@@ -133,7 +133,7 @@ import {
   type MetaLocationTargetMode,
 } from "@/features/campaign-builder/meta-location-patch";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
-import { isSharedBusinessObjective, type SharedBusinessObjective } from "@/features/campaign-builder/objective-mapping";
+import { isSharedBusinessObjective, mapSharedBusinessObjective, type SharedBusinessObjective } from "@/features/campaign-builder/objective-mapping";
 import {
   applyCampaignBuilderField,
   readCampaignBuilderField,
@@ -4147,6 +4147,7 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath;
     copyKey: string;
     label: string;
+    objectiveMappings?: Array<{ provider: "googleAds" | "metaAds"; label: string; objective: string }>;
   } | null>(null);
   const [appliedBuilderPatch, setAppliedBuilderPatch] = useState<{
     receipt: CampaignBuilderPatchReceipt;
@@ -14138,6 +14139,11 @@ function CampaignBuilder({
       fieldPath: "campaign.objective",
       copyKey,
       label: "business objective",
+      objectiveMappings: candidates.map((item) => ({
+        provider: item.provider,
+        label: item.context?.capability.label ?? (item.provider === "googleAds" ? "Google Ads" : "Meta Ads"),
+        objective: mapSharedBusinessObjective(item.provider, suggestedObjective),
+      })),
     });
     setAiCreativeError("");
     setAiCreativeNotice("Review the suggested objective and provider mapping. Nothing changes until you explicitly apply it.");
@@ -21408,6 +21414,20 @@ function CampaignBuilder({
                     <Typography variant="body2" color="text.secondary">
                       {pendingBuilderPatch.proposal.provider === "googleAds" ? "Google Ads" : "Meta Ads"} · {pendingBuilderPatch.proposal.campaignType.replaceAll("_", " ")} · {pendingBuilderPatch.label}
                     </Typography>
+                    {pendingBuilderPatch.fieldPath === "campaign.objective" && pendingBuilderPatch.objectiveMappings?.length ? (
+                      <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                        <Typography variant="caption" color="text.secondary">Provider-specific mapping from the shared business goal</Typography>
+                        <Stack spacing={1} sx={{ mt: 1 }}>
+                          {pendingBuilderPatch.objectiveMappings.map((mapping) => (
+                            <Box key={mapping.provider}>
+                              <Typography variant="body2" fontWeight={700}>{mapping.label}</Typography>
+                              <Typography variant="body2">{mapping.provider === "googleAds" ? "Google business objective" : "Meta campaign objective"}: {mapping.objective.replaceAll("_", " ")}</Typography>
+                            </Box>
+                          ))}
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary">Meta conversion focus remains a separate provider setting and is validated against the selected Meta objective.</Typography>
+                      </Box>
+                    ) : null}
                     <Alert severity={pendingBuilderPatch.preview.status === "READY" ? "info" : "warning"}>
                       {pendingBuilderPatch.preview.status === "READY"
                         ? "Review the before and after values. Nothing changes until you confirm Apply."

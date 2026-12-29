@@ -688,7 +688,7 @@ function googleCampaignRecommendationResourceName(customerId: string, campaignId
 function buildGoogleCampaignProviderRecommendationQuery(customerId: string, campaignId: string): string {
   const campaignResourceName = googleCampaignRecommendationResourceName(customerId, campaignId);
   return [
-    "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed, recommendation.impact, recommendation.keyword_recommendation, recommendation.keyword_match_type_recommendation, recommendation.target_cpa_opt_in_recommendation, recommendation.target_roas_opt_in_recommendation, recommendation.set_target_cpa_recommendation, recommendation.set_target_roas_recommendation, recommendation.lower_target_roas_recommendation, recommendation.responsive_search_ad_recommendation, recommendation.text_ad_recommendation, recommendation.responsive_search_ad_improve_ad_strength_recommendation, recommendation.responsive_search_ad_asset_recommendation",
+    "SELECT customer.currency_code, recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.ad_group, recommendation.dismissed, recommendation.impact, recommendation.keyword_recommendation, recommendation.keyword_match_type_recommendation, recommendation.target_cpa_opt_in_recommendation, recommendation.target_roas_opt_in_recommendation, recommendation.set_target_cpa_recommendation, recommendation.set_target_roas_recommendation, recommendation.lower_target_roas_recommendation, recommendation.lower_target_roas_performance_bid_too_low_recommendation, recommendation.raise_target_cpa_recommendation, recommendation.raise_target_cpa_bid_too_low_recommendation, recommendation.raise_target_cpa_performance_bid_too_low_recommendation, recommendation.responsive_search_ad_recommendation, recommendation.text_ad_recommendation, recommendation.responsive_search_ad_improve_ad_strength_recommendation, recommendation.responsive_search_ad_asset_recommendation, recommendation.callout_asset_recommendation, recommendation.sitelink_asset_recommendation, recommendation.call_asset_recommendation, recommendation.lead_form_asset_recommendation, recommendation.use_broad_match_keyword_recommendation",
     "FROM recommendation",
     "WHERE recommendation.campaign = '" + campaignResourceName + "'",
     "AND recommendation.dismissed = FALSE",
@@ -809,6 +809,21 @@ function buildGoogleRecommendationDetails(
     details.push("Minimum campaign budget associated with this target: " + providerMicrosAmount(requiredBudgetMicros, currency));
   }
 
+  if (["RAISE_TARGET_CPA", "RAISE_TARGET_CPA_BID_TOO_LOW", "RAISE_TARGET_CPA_PERFORMANCE_BID_TOO_LOW"].includes(type)) {
+    const adjustment = asRecord(
+      asRecord(recommendation.raiseTargetCpaRecommendation).targetAdjustment
+      ?? asRecord(recommendation.raiseTargetCpaBidTooLowRecommendation).targetAdjustment
+      ?? asRecord(recommendation.raiseTargetCpaPerformanceBidTooLowRecommendation).targetAdjustment,
+    );
+    const currentTarget = providerNumber(adjustment.currentAverageTargetMicros);
+    const multiplier = providerNumber(adjustment.recommendedTargetMultiplier);
+    if (currentTarget !== null && multiplier !== null && multiplier > 0) {
+      details.push("Current average target CPA: " + providerMicrosAmount(currentTarget, currency));
+      details.push("Google-recommended target multiplier: " + multiplier.toFixed(3) + "x");
+      details.push("Approximate proposed target CPA: " + providerMicrosAmount(currentTarget * multiplier, currency));
+    }
+  }
+
   const responsiveAd = asRecord(recommendation.responsiveSearchAdRecommendation);
   const textAd = asRecord(recommendation.textAdRecommendation);
   const responsiveAdStrength = asRecord(recommendation.responsiveSearchAdImproveAdStrengthRecommendation);
@@ -826,6 +841,51 @@ function buildGoogleRecommendationDetails(
   const recommendedAssets = asRecord(responsiveAssets.recommendedAssets);
   if (Object.keys(recommendedAssets).length) {
     details.push(...collectAdCopyDetails(recommendedAssets, "New recommended assets"));
+  }
+
+  const collectAssetText = (value: unknown, prefix: string): string[] => {
+    const result: string[] = [];
+    const visited = new Set<object>();
+    const allowedKeys = new Set([
+      "text", "callouttext", "linktext", "headline", "description",
+      "description1", "description2", "phonenumber", "businessname",
+      "finalurl", "finalmobileurl", "calltoaction",
+    ]);
+    const visit = (node: unknown, depth: number): void => {
+      if (depth > 5 || node === null || node === undefined || typeof node !== "object") return;
+      if (visited.has(node as object)) return;
+      visited.add(node as object);
+      if (Array.isArray(node)) {
+        for (const item of node.slice(0, 10)) visit(item, depth + 1);
+        return;
+      }
+      for (const [key, child] of Object.entries(node as JsonRecord)) {
+        const normalizedKey = key.toLowerCase().replace(/[_-]/g, "");
+        if (allowedKeys.has(normalizedKey) && typeof child === "string" && child.trim()) {
+          result.push(prefix + ": " + child.trim());
+        } else if (typeof child === "object" && child !== null) {
+          visit(child, depth + 1);
+        }
+        if (result.length >= 8) return;
+      }
+    };
+    visit(value, 0);
+    return [...new Set(result)].slice(0, 8);
+  };
+  for (const [key, label] of [
+    ["calloutAssetRecommendation", "Recommended callout"],
+    ["sitelinkAssetRecommendation", "Recommended sitelink"],
+    ["callAssetRecommendation", "Recommended call asset"],
+    ["leadFormAssetRecommendation", "Recommended lead form"],
+  ] as const) {
+    const assetRecommendation = asRecord(recommendation[key]);
+    const assetDetails = collectAssetText(assetRecommendation, label);
+    if (assetDetails.length) details.push(...assetDetails);
+  }
+  const broadMatchRecommendation = asRecord(recommendation.useBroadMatchKeywordRecommendation);
+  const broadMatchKeyword = asRecord(broadMatchRecommendation.keyword);
+  if (providerText(broadMatchKeyword.text)) {
+    details.push("Keyword recommended for broad match: " + providerText(broadMatchKeyword.text));
   }
 
   const impact = asRecord(recommendation.impact);
@@ -924,7 +984,14 @@ async function getActiveGoogleCampaignProviderRecommendation(
   context: Awaited<ReturnType<typeof getGoogleAdsCreationContext>>,
   campaignId: string,
   recommendationResourceName: string,
-): Promise<{ resourceName: string; type: string; adGroupResourceName: string | null }> {
+): Promise<{
+  resourceName: string;
+  type: string;
+  adGroupResourceName: string | null;
+  details: string[];
+  impactEstimate: Array<{ metric: string; baseline: number; potential: number }>;
+  impactEstimateNote: string | null;
+}> {
   const customerId = context.customerId.replace(/\D/g, "");
   const expectedPrefix = `customers/${customerId}/recommendations/`;
   if (!/^\d+$/.test(customerId) || !recommendationResourceName.startsWith(expectedPrefix)
@@ -959,7 +1026,21 @@ async function getActiveGoogleCampaignProviderRecommendation(
   if (adGroupResourceName && !adGroupResourceName.startsWith(`customers/${customerId}/adGroups/`)) {
     throw new CampaignInsightsRouteError("The recommendation's ad-group resource does not belong to the selected account.", 409);
   }
-  return { resourceName: recommendationResourceName, type, adGroupResourceName };
+  const proposal = buildGoogleRecommendationDetails(
+    recommendation,
+    type,
+    stringValue(asRecord(result.rows[0]?.customer).currencyCode),
+  );
+  return {
+    resourceName: recommendationResourceName,
+    type,
+    adGroupResourceName,
+    details: proposal.details,
+    impactEstimate: proposal.impactEstimate,
+    impactEstimateNote: proposal.impactEstimate.length
+      ? "Google Ads provider estimate. Recommendation metrics are weekly and may be averaged over a 90-day period for some recommendation types; this is not a guaranteed outcome."
+      : null,
+  };
 }
 
 
@@ -2018,6 +2099,9 @@ router.post("/:provider/:campaignId/apply-provider-recommendation", async (req: 
       title: typeCopy.title,
       description: typeCopy.description,
       adGroupResourceName: activeRecommendation.adGroupResourceName,
+      details: activeRecommendation.details,
+      impactEstimate: activeRecommendation.impactEstimate,
+      impactEstimateNote: activeRecommendation.impactEstimateNote,
     };
 
     if (mode === "preview") {

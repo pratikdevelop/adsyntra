@@ -14,7 +14,7 @@ export interface JsonSchemaNode {
   maximum?: number;
 }
 
-export const AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION = "1.1.0" as const;
+export const AI_CAMPAIGN_BLUEPRINT_SCHEMA_VERSION = "1.2.0" as const;
 export interface JsonSchemaValidationResult {
   valid: boolean;
   issues: string[];

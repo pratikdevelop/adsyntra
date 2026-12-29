@@ -126,6 +126,11 @@ import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-l
 import { resolveAiBlueprintLocationSuggestions } from "@/features/campaign-builder/ai-location-suggestions";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import {
+  applyCampaignBuilderField,
+  readCampaignBuilderField,
+  type CampaignBuilderFieldSnapshot,
+} from "@/features/campaign-builder/campaign-builder-field-adapters";
+import {
   applyCampaignBuilderPatch,
   previewCampaignBuilderPatch,
   undoCampaignBuilderPatch,
@@ -4028,6 +4033,15 @@ function CampaignBuilder({
     const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
     userEditedBuilderFieldsRef.current.add(`${scopeKey}::${fieldPath}`);
     builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
+  };
+  const markSharedBuilderFieldEdited = (fieldPath: CampaignBuilderPatchFieldPath) => {
+    for (const provider of selectedPlatforms) {
+      markBuilderFieldEdited(
+        provider,
+        provider === "googleAds" ? googleCampaignType : "CAMPAIGN",
+        fieldPath,
+      );
+    }
   };
   type TemplateAdCopyDraft = {
     primaryTexts: string[];
@@ -13252,6 +13266,21 @@ function CampaignBuilder({
       }
       return [...new Set(metaLocaleResourceIds.split(/[\s,;]+/).map((id) => id.trim()).filter((id) => /^\d+$/.test(id)))];
     }
+    const fieldSnapshot: CampaignBuilderFieldSnapshot = {
+      campaignName,
+      websiteUrl,
+      description,
+      googleBudgetMode: String(googleBudgetMode),
+      googleDailyBudget,
+      googleStartDate,
+      googleEndDate,
+      googleKeywordLines,
+      metaBudgetLevel,
+      metaBudgetMode,
+      metaDailyBudget,
+    };
+    const adaptedField = readCampaignBuilderField(fieldPath, provider, googleCampaignType, fieldSnapshot);
+    if (adaptedField.supported) return adaptedField.value;
     if (fieldPath === "campaign.messaging.primaryText") return provider === "metaAds" ? metaPrimaryText : null;
     if (fieldPath === "campaign.messaging.headline") {
       if (provider === "metaAds") return metaAdHeadline;
@@ -13462,6 +13491,47 @@ function CampaignBuilder({
     provider: "googleAds" | "metaAds",
     value: CampaignPatchValue,
   ): boolean => {
+    const fieldSnapshot: CampaignBuilderFieldSnapshot = {
+      campaignName,
+      websiteUrl,
+      description,
+      googleBudgetMode: String(googleBudgetMode),
+      googleDailyBudget,
+      googleStartDate,
+      googleEndDate,
+      googleKeywordLines,
+      metaBudgetLevel,
+      metaBudgetMode,
+      metaDailyBudget,
+    };
+    const adaptedField = applyCampaignBuilderField(
+      fieldPath,
+      provider,
+      googleCampaignType,
+      value,
+      fieldSnapshot,
+    );
+    if (adaptedField.supported) {
+      const updates = adaptedField.updates;
+      if (updates.campaignName !== undefined) {
+        campaignNameTouchedRef.current = true;
+        setCampaignName(updates.campaignName);
+      }
+      if (updates.websiteUrl !== undefined) {
+        businessBriefTouchedRef.current.websiteUrl = true;
+        setWebsiteUrl(updates.websiteUrl);
+      }
+      if (updates.description !== undefined) {
+        businessBriefTouchedRef.current.description = true;
+        setDescription(updates.description);
+      }
+      if (updates.googleDailyBudget !== undefined) setGoogleDailyBudget(updates.googleDailyBudget);
+      if (updates.googleStartDate !== undefined) setGoogleStartDate(updates.googleStartDate);
+      if (updates.googleEndDate !== undefined) setGoogleEndDate(updates.googleEndDate);
+      if (updates.googleKeywordLines !== undefined) setGoogleKeywordLines(updates.googleKeywordLines);
+      if (updates.metaDailyBudget !== undefined) setMetaDailyBudget(updates.metaDailyBudget);
+      return true;
+    }
     if (fieldPath === "campaign.locations") {
       if (provider !== "googleAds") return false;
       if (value === null) {
@@ -13606,7 +13676,7 @@ function CampaignBuilder({
     void recordBuilderEvent({
       eventType: "SUGGESTION_REJECTED",
       source: "AI",
-      taskId: "ai-creative.copy",
+      taskId: pendingBuilderPatch.proposal.taskId,
       suggestionId: pendingBuilderPatch.copyKey,
       fieldPath: pendingBuilderPatch.fieldPath,
       decision: "REJECTED",
@@ -15571,7 +15641,11 @@ function CampaignBuilder({
                 <TextField
                   label="Campaign Name *"
                   value={campaignName}
-                  onChange={(e) => { campaignNameTouchedRef.current = true; setCampaignName(e.target.value); }}
+                  onChange={(e) => {
+                    campaignNameTouchedRef.current = true;
+                    markSharedBuilderFieldEdited("campaign.name");
+                    setCampaignName(e.target.value);
+                  }}
                   placeholder="e.g. October Product Launch"
                   size="small"
                   fullWidth
@@ -15583,7 +15657,11 @@ function CampaignBuilder({
                   type="url"
                   label="Website URL"
                   value={websiteUrl}
-                  onChange={(e) => { businessBriefTouchedRef.current.websiteUrl = true; setWebsiteUrl(e.target.value); }}
+                  onChange={(e) => {
+                    businessBriefTouchedRef.current.websiteUrl = true;
+                    markSharedBuilderFieldEdited("campaign.websiteUrl");
+                    setWebsiteUrl(e.target.value);
+                  }}
                   placeholder="https://www.example.com"
                   size="small"
                   fullWidth
@@ -15594,7 +15672,11 @@ function CampaignBuilder({
                 <TextField
                   label="Campaign Description"
                   value={description}
-                  onChange={(e) => { businessBriefTouchedRef.current.description = true; setDescription(e.target.value); }}
+                  onChange={(e) => {
+                    businessBriefTouchedRef.current.description = true;
+                    markSharedBuilderFieldEdited("campaign.description");
+                    setDescription(e.target.value);
+                  }}
                   placeholder="Describe your product, offer or campaign..."
                   multiline
                   minRows={3}
@@ -16761,6 +16843,7 @@ function CampaignBuilder({
                         type="date"
                         value={googleStartDate}
                         onChange={(e) => {
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.startDate");
                           setGoogleStartDate(e.target.value);
                           clearPreview();
                         }}
@@ -16778,6 +16861,7 @@ function CampaignBuilder({
                         type="date"
                         value={googleEndDate}
                         onChange={(e) => {
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.endDate");
                           setGoogleEndDate(e.target.value);
                           clearPreview();
                         }}
@@ -17677,6 +17761,7 @@ function CampaignBuilder({
                         step="0.01"
                         value={googleDailyBudget}
                         onChange={(e) => {
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.dailyBudget");
                           setGoogleDailyBudget(e.target.value);
                           clearPreview();
                         }}
@@ -17880,6 +17965,7 @@ function CampaignBuilder({
                         step="0.01"
                         value={metaDailyBudget}
                         onChange={(e) => {
+                          markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.dailyBudget");
                           setMetaDailyBudget(e.target.value);
                           clearPreview();
                         }}
@@ -19105,6 +19191,7 @@ function CampaignBuilder({
                           rows={5}
                           value={googleKeywordLines}
                           onChange={(e) => {
+                            markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.keywords");
                             setGoogleKeywordLines(e.target.value);
                             clearPreview();
                           }}

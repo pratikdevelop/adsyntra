@@ -24,7 +24,7 @@ function googleMetrics(input: {
 function source(
   dimension: string,
   rows: Array<{ key: string; label: string; row: Record<string, unknown> }>,
-  status: "available" | "unsupported" | "error" = "available",
+  status: "available" | "unsupported" | "not_applicable" | "unavailable" | "error" = "available",
 ): CampaignInsightSegmentSource {
   return { dimension, endpoint: "Google Ads API test fixture", status, rows };
 }
@@ -139,6 +139,38 @@ test("reports unsupported provider dimensions explicitly", () => {
 
   assert.equal(result.keyword.status, "unsupported");
   assert.equal(result.keyword.rows.length, 0);
+});
+
+test("reports not-applicable dimensions without marking the report incomplete", () => {
+  const current = emptySources();
+  current.keyword = [source("keyword", [], "not_applicable")];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics(),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(result.keyword.status, "not_applicable");
+  assert.equal(result.keyword.partial, false);
+});
+
+test("reports unavailable applicable dimensions and reduces segment coverage", () => {
+  const current = emptySources();
+  current.device = [source("device", [], "unavailable")];
+  current.device[0]!.limitation = "Account context is unavailable.";
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics(),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(result.device.status, "unavailable");
+  assert.equal(result.device.partial, true);
+  assert.ok(result.device.limitations.includes("Account context is unavailable."));
 });
 
 test("falls back to impressions when Performance Max placement rows do not expose clicks or conversions", () => {

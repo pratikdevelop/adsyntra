@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   inspectSharedObjectiveSupport,
   isSharedBusinessObjective,
@@ -56,4 +57,15 @@ test("accepts only an exact objective present in the selected provider capabilit
   assert.equal(result.supported, true);
   assert.equal(result.providerObjective, "LEAD");
   assert.equal(result.reason, null);
+});
+
+test("Campaign Builder keeps the AI objective suggestion review-first and shows provider mappings", () => {
+  const source = readFileSync(new URL("../../app/dashboard/campaigns/new/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /AI business objective recommendation/);
+  assert.match(source, /Review AI suggestion/);
+  assert.match(source, /prepareBusinessObjectivePatch\(aiObjectiveSuggestion\)/);
+  assert.match(source, /taskId: "campaign-setup\.blueprint-generation"/);
+  assert.match(source, /Provider-specific mapping from the shared business goal/);
+  assert.match(source, /explicitlyApproved: true/);
+  assert.match(source, /markSharedBuilderFieldEdited\("campaign\.objective"\)/);
 });

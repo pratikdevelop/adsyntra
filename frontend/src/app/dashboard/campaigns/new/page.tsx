@@ -16909,7 +16909,8 @@ function CampaignBuilder({
                   {aiObjectiveEvidence.length > 0 && (
                     <p className="mt-2 text-xs text-slate-500">Evidence used: {aiObjectiveEvidence.join(" · ")}</p>
                   )}
-                  <p className="mt-2 text-xs text-slate-500">Suggestion only. It will not change the Builder until you review and apply it.</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">Would you like to use this campaign objective?</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">Review how it maps to your selected ad platforms. The Builder will change only after you confirm the proposed values.</p>
                 </div>
                 <Button
                   variant="outlined"
@@ -16918,7 +16919,7 @@ function CampaignBuilder({
                   onClick={() => prepareBusinessObjectivePatch(aiObjectiveSuggestion)}
                   sx={{ mt: { xs: 2, sm: 0 }, flexShrink: 0, whiteSpace: "nowrap" }}
                 >
-                  Review AI suggestion
+                  Review & confirm objective
                 </Button>
               </div>
             )}
@@ -21669,7 +21670,11 @@ function CampaignBuilder({
               fullWidth
               maxWidth="sm"
             >
-              <DialogTitle>Review AI campaign change</DialogTitle>
+              <DialogTitle>
+                {pendingBuilderPatch?.fieldPath === "campaign.objective"
+                  ? "Confirm campaign objective"
+                  : "Review AI campaign change"}
+              </DialogTitle>
               <DialogContent dividers>
                 {pendingBuilderPatch && (
                   <Stack spacing={1.5}>
@@ -21728,13 +21733,15 @@ function CampaignBuilder({
                 )}
               </DialogContent>
               <DialogActions>
-                <Button onClick={rejectPendingCapabilityCopyPatch}>Reject suggestion</Button>
+                <Button onClick={rejectPendingCapabilityCopyPatch}>
+                  {pendingBuilderPatch?.fieldPath === "campaign.objective" ? "Choose another objective" : "Reject suggestion"}
+                </Button>
                 <Button
                   variant="contained"
                   onClick={() => void commitCapabilityCopyPatch()}
                   disabled={pendingBuilderPatch?.preview.status !== "READY"}
                 >
-                  Apply reviewed change
+                  {pendingBuilderPatch?.fieldPath === "campaign.objective" ? "Confirm and use objective" : "Apply reviewed change"}
                 </Button>
               </DialogActions>
             </Dialog>

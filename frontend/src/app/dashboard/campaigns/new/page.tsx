@@ -7772,6 +7772,17 @@ function CampaignBuilder({
       setMetaAiLocationMatches(resolved);
       setMetaAiLocationTargetMode(targetMode);
       setMetaAiLocationLookupAccountId(accountId);
+      const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+      const exactUniqueMatches = suggestions.flatMap((suggestion) => {
+        const exact = resolved.filter((entry) =>
+          normalizeSuggestionLabel(getMetaLookupLabel(entry.option)) === normalizeSuggestionLabel(suggestion),
+        );
+        return exact.length === 1 ? exact : [];
+      });
+      setMetaSelectedAiLocationMatches(exactUniqueMatches);
+      if (exactUniqueMatches.length) {
+        prepareMetaAiLocationPatch(exactUniqueMatches, resolved, targetMode, accountId);
+      }
       if (!resolved.length) {
         setMetaAiLocationError("Meta returned no matching locations for these AI suggestions. Use the normal Meta location search instead.");
       }
@@ -7784,19 +7795,24 @@ function CampaignBuilder({
     }
   };
 
-  const prepareMetaAiLocationPatch = () => {
+  const prepareMetaAiLocationPatch = (
+    selectedMatches: Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }> = metaSelectedAiLocationMatches,
+    verifiedMatches: Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }> = metaAiLocationMatches,
+    targetMode: MetaLocationTargetMode = metaAiLocationTargetMode,
+    lookupAccountId: string = metaAiLocationLookupAccountId,
+  ) => {
     const provider = "metaAds" as const;
     const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
-    if (!accountId || accountId !== metaAiLocationLookupAccountId || !selectedPlatforms.includes(provider)) {
+    if (!accountId || accountId !== lookupAccountId || !selectedPlatforms.includes(provider)) {
       setMetaAiLocationError("The selected Meta account changed after lookup. Find the AI location matches again.");
       return;
     }
-    const matches = metaSelectedAiLocationMatches.flatMap(({ kind, option }) => {
+    const matches = selectedMatches.flatMap(({ kind, option }) => {
       const rawKey = kind === "country"
         ? option.country_code ?? option.countryCode ?? option.key ?? option.id
         : option.key ?? option.id;
       const key = String(rawKey ?? "").trim();
-      if (!key || !metaAiLocationMatches.some((candidate) =>
+      if (!key || !verifiedMatches.some((candidate) =>
         candidate.kind === kind && getMetaLookupId(candidate.option) === getMetaLookupId(option),
       )) return [];
       return [{ kind, key }];
@@ -7824,7 +7840,7 @@ function CampaignBuilder({
       && "included" in currentValue && "excluded" in currentValue
       ? currentValue as ReturnType<typeof buildMetaCampaignLocationPatchValue>
       : null;
-    const afterValue = mergeMetaCampaignLocationMatches(current, matches, metaAiLocationTargetMode);
+    const afterValue = mergeMetaCampaignLocationMatches(current, matches, targetMode);
     if (!afterValue) {
       setMetaAiLocationError("The selected Meta location results could not be converted into a safe targeting patch.");
       return;
@@ -7840,7 +7856,7 @@ function CampaignBuilder({
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
     const copyKey = `meta-ai-location-suggestions:${accountId}:${proposal.patchId}`;
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: metaAiLocationTargetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: targetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations" });
     setMetaAiLocationError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -8188,9 +8204,26 @@ function CampaignBuilder({
       }
       const resolved = [...matches.values()];
       setAiGoogleLocationOptions(resolved);
+      const normalizeSuggestionLabel = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+      const lookupAccountId = String(connections.googleAds.selectedAccountId ?? "").trim();
+      const exactUniqueMatches = suggestions.flatMap((suggestion) => {
+        const exact = resolved.filter((option) =>
+          normalizeSuggestionLabel(getGoogleLookupLabel(option)) === normalizeSuggestionLabel(suggestion),
+        );
+        return exact.length === 1 ? exact : [];
+      });
+      setSelectedAiGoogleLocationOptions(exactUniqueMatches);
       if (resolved.length) {
-        setAiGoogleLocationLookupAccountId(String(connections.googleAds.selectedAccountId ?? "").trim());
+        setAiGoogleLocationLookupAccountId(lookupAccountId);
         setAiGoogleLocationLookupCampaignType(googleCampaignType);
+      }
+      if (exactUniqueMatches.length) {
+        prepareAiLocationPatch(
+          exactUniqueMatches.map((option) => getGoogleLookupResourceName(option, "geoTargetConstants")).filter(Boolean),
+          resolved,
+          lookupAccountId,
+          googleCampaignType,
+        );
       }
       if (!resolved.length) {
         setAiGoogleLocationError("Google Ads did not return a matching location for the AI proposal. Use the normal location search or refine the campaign brief.");
@@ -8205,22 +8238,27 @@ function CampaignBuilder({
     }
   };
 
-  const prepareAiLocationPatch = (resourceNames: string[]) => {
+  const prepareAiLocationPatch = (
+    resourceNames: string[],
+    verifiedOptions: GoogleAdsLookupOption[] = aiGoogleLocationOptions,
+    lookupAccountId: string = aiGoogleLocationLookupAccountId,
+    lookupCampaignType: string = aiGoogleLocationLookupCampaignType,
+  ) => {
     const provider = "googleAds" as const;
     const campaignType = googleCampaignType;
     const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
     const fieldPath: CampaignBuilderPatchFieldPath = "campaign.locations";
     if (
       !accountId
-      || aiGoogleLocationLookupAccountId !== accountId
-      || aiGoogleLocationLookupCampaignType !== campaignType
+      || lookupAccountId !== accountId
+      || lookupCampaignType !== campaignType
     ) {
       setAiGoogleLocationError("The Google Ads account or campaign type changed after location lookup. Find the AI matches again before reviewing them.");
       return;
     }
     const verifiedResources = [...new Set(resourceNames.filter((resourceName) =>
       /^geoTargetConstants\/\d+$/.test(resourceName)
-      && aiGoogleLocationOptions.some((option) =>
+      && verifiedOptions.some((option) =>
         getGoogleLookupResourceName(option, "geoTargetConstants") === resourceName,
       ),
     ))];

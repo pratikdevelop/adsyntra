@@ -4917,6 +4917,7 @@ function CampaignBuilder({
     if (
       !isSignedIn ||
       !connections.googleAds.connected ||
+      !selectedPlatforms.includes("googleAds") ||
       !selectedAccountId ||
       googleCampaignType !== "HOTEL"
     ) {
@@ -5004,6 +5005,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
+    selectedPlatforms,
     googleCampaignType,
   ]);
 
@@ -5037,6 +5039,7 @@ function CampaignBuilder({
     if (
       !isSignedIn ||
       !connections.googleAds.connected ||
+      !selectedPlatforms.includes("googleAds") ||
       !selectedAccountId ||
       !needsMerchantCenter
     ) {
@@ -5132,6 +5135,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
+    selectedPlatforms,
   ]);
 
 
@@ -5140,6 +5144,7 @@ function CampaignBuilder({
       !isLoaded ||
       !isSignedIn ||
       !connections.googleAds.connected ||
+      !selectedPlatforms.includes("googleAds") ||
       !connections.googleAds.selectedAccountId ||
       googleCampaignType !== "SHOPPING"
     ) {
@@ -5193,6 +5198,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
+    selectedPlatforms,
     googleCampaignType,
     googleMerchantCenterId,
   ]);
@@ -5207,6 +5213,7 @@ function CampaignBuilder({
     if (
       !isLoaded ||
       !isSignedIn ||
+      !selectedPlatforms.includes("googleAds") ||
       !connections.googleAds.selectedAccountId ||
       !googleMerchantCenterId ||
       !needsMerchantCenter
@@ -5374,6 +5381,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     connections.googleAds.selectedAccountId,
+    selectedPlatforms,
     googleMerchantCenterId,
   ]);
 
@@ -5389,6 +5397,7 @@ function CampaignBuilder({
     if (
       !isLoaded ||
       !isSignedIn ||
+      !selectedPlatforms.includes("googleAds") ||
       !connections.googleAds.selectedAccountId ||
       !needsMerchantProducts ||
       !googleMerchantCenterId ||
@@ -5461,6 +5470,7 @@ function CampaignBuilder({
     isLoaded,
     isSignedIn,
     connections.googleAds.selectedAccountId,
+    selectedPlatforms,
     googleCampaignType,
     googleDemandGenFormat,
     googleMerchantCenterId,
@@ -6704,6 +6714,7 @@ function CampaignBuilder({
       !isLoaded ||
       !isSignedIn ||
       !connections.googleAds.connected ||
+      !selectedPlatforms.includes("googleAds") ||
       !/^\d+$/.test(accountId) ||
       googleLookupAccountRef.current !== accountId
     ) return [];
@@ -6865,6 +6876,7 @@ function CampaignBuilder({
       isLoaded &&
       isSignedIn &&
       connections.googleAds.connected &&
+      selectedPlatforms.includes("googleAds") &&
       selectedAccountId,
     );
 
@@ -6993,16 +7005,16 @@ function CampaignBuilder({
     setGooglePortfolioStrategyError("");
     setGoogleMerchantCenterError("");
 
-    // Languages are the only general-purpose lookup needed by the initial
-    // targeting form. User lists, audiences, conversion resources and
-    // portfolio strategies are fetched on demand.
-    void loadGoogleAccountLookup("languages");
+    // Do not query Google Ads merely because an account was selected.
+    // Each provider resource loads only when its corresponding Builder field
+    // is opened, so Meta-only and unused setups do not spend Google quota.
   }, [
     getToken,
     isLoaded,
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
+    selectedPlatforms,
     prefill.googleLanguageResourceNames,
   ]);
 
@@ -18261,6 +18273,7 @@ function CampaignBuilder({
                               multiple
                               openOnFocus
                               disableCloseOnSelect
+                              onOpen={() => { void loadGoogleAccountLookup("languages"); }}
                               options={googleLanguageOptions}
                               loading={googleLanguageLoading}
                               value={googleLanguageResources.filter((selectedOption) => {

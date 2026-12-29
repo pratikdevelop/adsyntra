@@ -8166,7 +8166,7 @@ function CampaignBuilder({
       <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
         <Typography variant="subtitle2" fontWeight={700}>AI audience suggestions</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-          From the saved AI campaign blueprint. AdSyntra matches only exact labels in this selected account's existing provider resources; free-text personas are never converted into resource IDs.
+          From the saved AI campaign blueprint. Unique exact matches from this selected account are preselected and applied automatically; ambiguous free-text themes remain available to choose. No resource IDs are guessed.
         </Typography>
         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
           {googleAiAudienceSuggestionValues.map((item) => <Chip key={item} size="small" variant="outlined" label={item} />)}
@@ -8177,7 +8177,7 @@ function CampaignBuilder({
         {googleAiAudienceError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>{googleAiAudienceError}</Typography>}
         {googleAiAudienceMatches.length > 0 && (
           <Box sx={{ mt: 1.25 }}>
-            <Typography variant="caption" fontWeight={700}>Provider resources · select exact matches to review</Typography>
+            <Typography variant="caption" fontWeight={700}>Unique exact provider matches are preselected and applied; choose only ambiguous matches below</Typography>
             <Autocomplete multiple size="small" options={googleAiAudienceMatches} value={googleSelectedAiAudienceMatches}
               getOptionLabel={(option) => getGoogleLookupLabel(option)}
               isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
@@ -16665,9 +16665,9 @@ function CampaignBuilder({
 
       {isOnboardingAiDraft && reviewableAiRecommendations.length > 0 && (
         <Alert severity="info" sx={{ mt: 2, borderRadius: 2 }}>
-          <p className="font-semibold">Saved AI recommendations to review</p>
+          <p className="font-semibold">AI recommendations loaded into your editable draft</p>
           <p className="mt-1 text-sm">
-            These proposals are not active targeting. Confirm locations and account-owned resources through the provider controls before using them.
+            Unique exact matches from the selected ad accounts are added to the Builder automatically. Ambiguous matches remain available for you to choose. Review or change the editable fields below; nothing is submitted or published until you continue with campaign creation.
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
             {reviewableAiRecommendations.map(([label, value]) => (
@@ -17206,7 +17206,7 @@ function CampaignBuilder({
               <div className="mt-6 grid gap-5 sm:grid-cols-2">
                 {aiObjectiveSuggestion && !objective ? (
                   <p className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-sm leading-6 text-slate-700">
-                    Google’s marketing-objective preset will be mapped after you review and apply the AI business-objective suggestion above. No provider objective has been selected from that suggestion yet.
+                    Applying the AI-recommended business objective to Google’s marketing-objective preset…
                   </p>
                 ) : (
                   <div>
@@ -21743,7 +21743,7 @@ function CampaignBuilder({
                 <div>
                   <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Review the before/after values before applying supported copy to the shared campaign fields; unsupported fields remain available as template-ad copy only. Nothing is published automatically.
+                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Use a supported copy item to add it directly to the editable campaign field; unsupported fields remain available as template-ad copy only. Nothing is submitted or published automatically.
                   </p>
                 </div>
                 {creativeBrandIdentity && (

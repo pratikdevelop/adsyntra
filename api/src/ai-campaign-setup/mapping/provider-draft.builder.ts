@@ -1020,9 +1020,11 @@ function metaFields(
       required: true,
       note: "Resolve from the selected Meta Ad Account. API budget values are converted to account minor currency units.",
     }),
-    field("adSets[0].optimizationGoal", "Optimization goal", "AD_SET", "AI_PROPOSABLE", resolution.selectedOptimizationIntent, {
+    field("adSets[0].optimizationGoal", "Conversion focus / optimization goal", "AD_SET", "AI_PROPOSABLE", resolution.selectedOptimizationIntent, {
       required: true,
       constraints: { acceptedValues: resolution.allowedOptimizationOptions.map((item) => item.value) },
+      note: "This is separate from the Meta campaign objective and is selected only from options compatible with the mapped objective and destination.",
+      requiresConfirmation: true,
     }),
     field("adSets[0].billingEvent", "Billing event", "AD_SET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,

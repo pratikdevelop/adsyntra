@@ -7421,7 +7421,7 @@ function CampaignBuilder({
     const sourceText = targetMode === "INCLUDE"
       ? prefill.metaLocationSuggestions
       : prefill.metaExcludedLocationSuggestions;
-    const suggestions = [...new Set(sourceText.split(/[\\r\\n]+/).map((item) => item.trim()).filter(Boolean))].slice(0, 10);
+    const suggestions = [...new Set(sourceText.split(/[\r\n]+/).map((item) => item.trim()).filter(Boolean))].slice(0, 10);
     if (!suggestions.length) {
       setMetaAiLocationError(targetMode === "INCLUDE"
         ? "This AI draft does not contain included Meta location recommendations."
@@ -7443,7 +7443,7 @@ function CampaignBuilder({
             API_BASE_URL,
             token,
             "meta/targeting/locations",
-            { query: suggestion.replace(/,\\s*[A-Z]{2}$/, "").trim(), type: kind, limit: "25" },
+            { query: suggestion.replace(/,\s*[A-Z]{2}$/, "").trim(), type: kind, limit: "25" },
           );
           for (const option of options) {
             const rawKey = kind === "country"
@@ -18739,6 +18739,7 @@ function CampaignBuilder({
                         <input
                           value={metaCountries}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaCountries(e.target.value);
                             clearPreview();
                           }}
@@ -18759,6 +18760,7 @@ function CampaignBuilder({
                           rows={2}
                           value={metaRegionKeys}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaRegionKeys(e.target.value);
                             clearPreview();
                           }}
@@ -18774,6 +18776,7 @@ function CampaignBuilder({
                           rows={2}
                           value={metaCityKeys}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaCityKeys(e.target.value);
                             clearPreview();
                           }}
@@ -18823,6 +18826,7 @@ function CampaignBuilder({
                           rows={2}
                           value={metaZipKeys}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaZipKeys(e.target.value);
                             clearPreview();
                           }}
@@ -18841,6 +18845,7 @@ function CampaignBuilder({
                         <input
                           value={metaExcludedCountries}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaExcludedCountries(e.target.value);
                             clearPreview();
                           }}
@@ -18854,6 +18859,7 @@ function CampaignBuilder({
                           rows={2}
                           value={metaExcludedRegionKeys}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaExcludedRegionKeys(e.target.value);
                             clearPreview();
                           }}
@@ -18867,6 +18873,7 @@ function CampaignBuilder({
                           rows={2}
                           value={metaExcludedCityKeys}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaExcludedCityKeys(e.target.value);
                             clearPreview();
                           }}
@@ -18912,6 +18919,7 @@ function CampaignBuilder({
                           rows={2}
                           value={metaExcludedZipKeys}
                           onChange={(e) => {
+                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
                             setMetaExcludedZipKeys(e.target.value);
                             clearPreview();
                           }}

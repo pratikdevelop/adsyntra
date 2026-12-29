@@ -4195,7 +4195,7 @@ function CampaignBuilder({
     label: string;
     objectiveMappings?: Array<{ provider: "googleAds" | "metaAds"; label: string; objective: string }>;
   } | null>(null);
-  const [appliedBuilderPatch, setAppliedBuilderPatch] = useState<{
+  type AppliedBuilderPatchRecord = {
     receipt: CampaignBuilderPatchReceipt;
     fieldPath: CampaignBuilderPatchFieldPath;
     provider: "googleAds" | "metaAds";
@@ -4203,7 +4203,10 @@ function CampaignBuilder({
     accountId: string;
     copyKey: string;
     objectiveProviderScopes?: Array<{ provider: "googleAds" | "metaAds"; campaignType: string; accountId: string }>;
-  } | null>(null);
+  };
+  const [appliedBuilderPatchHistory, setAppliedBuilderPatchHistory] = useState<AppliedBuilderPatchRecord[]>([]);
+  const [appliedBuilderPatchStorageReady, setAppliedBuilderPatchStorageReady] = useState(false);
+  const appliedBuilderPatch = appliedBuilderPatchHistory[appliedBuilderPatchHistory.length - 1] ?? null;
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
   const autoMatchedAiBlueprintResourcesRef = useRef(new Set<string>());
   const builderPatchApplyQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -4223,52 +4226,76 @@ function CampaignBuilder({
     ? `adsyntra:campaign-builder:${decisionDraftId}:applied-patch`
     : "";
   useEffect(() => {
-    if (!appliedBuilderPatchStorageKey) return;
+    if (!appliedBuilderPatchStorageKey) {
+      setAppliedBuilderPatchHistory([]);
+      setAppliedBuilderPatchStorageReady(true);
+      return;
+    }
     try {
       const raw = window.sessionStorage.getItem(appliedBuilderPatchStorageKey);
       if (!raw) {
-        setAppliedBuilderPatch(null);
+        setAppliedBuilderPatchHistory([]);
+        setAppliedBuilderPatchStorageReady(true);
         return;
       }
-      const stored = JSON.parse(raw) as {
-        receipt?: CampaignBuilderPatchReceipt;
-        fieldPath?: CampaignBuilderPatchFieldPath;
-        provider?: "googleAds" | "metaAds";
-        campaignType?: string;
-        accountId?: string;
-        copyKey?: string;
-      };
-      if (
-        stored.receipt
-        && typeof stored.receipt.patchId === "string"
-        && typeof stored.receipt.revisionAfter === "number"
-        && typeof stored.receipt.revisionBefore === "number"
-        && Array.isArray(stored.receipt.changes)
-        && typeof stored.fieldPath === "string"
-        && (stored.provider === "googleAds" || stored.provider === "metaAds")
-        && typeof stored.campaignType === "string"
-        && typeof stored.accountId === "string"
-        && typeof stored.copyKey === "string"
-      ) {
-        setAppliedBuilderPatch({
-          receipt: stored.receipt,
-          fieldPath: stored.fieldPath,
-          provider: stored.provider,
-          campaignType: stored.campaignType,
-          accountId: stored.accountId,
-          copyKey: stored.copyKey,
-        });
-        builderPatchRevisionsRef.current.set(
-          builderPatchScopeKey(stored.provider, stored.campaignType, stored.accountId),
-          stored.receipt.revisionAfter,
-        );
+      const parsed = JSON.parse(raw) as unknown;
+      const storedRecords = Array.isArray(parsed) ? parsed : [parsed];
+      const validRecords: AppliedBuilderPatchRecord[] = [];
+      for (const value of storedRecords) {
+        if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+        const stored = value as Record<string, unknown>;
+        const receipt = stored.receipt as CampaignBuilderPatchReceipt | undefined;
+        if (
+          receipt
+          && typeof receipt.patchId === "string"
+          && typeof receipt.revisionAfter === "number"
+          && typeof receipt.revisionBefore === "number"
+          && Array.isArray(receipt.changes)
+          && typeof stored.fieldPath === "string"
+          && (stored.provider === "googleAds" || stored.provider === "metaAds")
+          && typeof stored.campaignType === "string"
+          && typeof stored.accountId === "string"
+          && typeof stored.copyKey === "string"
+        ) {
+          const record: AppliedBuilderPatchRecord = {
+            receipt,
+            fieldPath: stored.fieldPath as CampaignBuilderPatchFieldPath,
+            provider: stored.provider,
+            campaignType: stored.campaignType,
+            accountId: stored.accountId,
+            copyKey: stored.copyKey,
+            ...(Array.isArray(stored.objectiveProviderScopes)
+              ? { objectiveProviderScopes: stored.objectiveProviderScopes as AppliedBuilderPatchRecord["objectiveProviderScopes"] }
+              : {}),
+          };
+          validRecords.push(record);
+          builderPatchRevisionsRef.current.set(
+            builderPatchScopeKey(record.provider, record.campaignType, record.accountId),
+            record.receipt.revisionAfter,
+          );
+        }
+      }
+      setAppliedBuilderPatchHistory(validRecords);
+    } catch {
+      try { window.sessionStorage.removeItem(appliedBuilderPatchStorageKey); } catch { /* storage unavailable */ }
+      setAppliedBuilderPatchHistory([]);
+    } finally {
+      setAppliedBuilderPatchStorageReady(true);
+    }
+  }, [appliedBuilderPatchStorageKey]);
+
+  useEffect(() => {
+    if (!appliedBuilderPatchStorageReady || !appliedBuilderPatchStorageKey) return;
+    try {
+      if (appliedBuilderPatchHistory.length) {
+        window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(appliedBuilderPatchHistory));
       } else {
         window.sessionStorage.removeItem(appliedBuilderPatchStorageKey);
       }
     } catch {
-      try { window.sessionStorage.removeItem(appliedBuilderPatchStorageKey); } catch { /* storage unavailable */ }
+      setAiCreativeError("The latest AI change was applied, but its undo history could not be saved for refresh recovery.");
     }
-  }, [appliedBuilderPatchStorageKey]);
+  }, [appliedBuilderPatchHistory, appliedBuilderPatchStorageReady, appliedBuilderPatchStorageKey]);
   const currentBuilderPatchRevision = (scopeKey: string) =>
     builderPatchRevisionsRef.current.get(scopeKey) ?? 1;
   const markBuilderFieldEdited = (
@@ -14956,14 +14983,7 @@ function CampaignBuilder({
         })),
       } : {}),
     };
-    setAppliedBuilderPatch(appliedReceipt);
-    if (appliedBuilderPatchStorageKey) {
-      try {
-        window.sessionStorage.setItem(appliedBuilderPatchStorageKey, JSON.stringify(appliedReceipt));
-      } catch {
-        setAiCreativeError("The patch was applied, but its local undo receipt could not be stored for refresh recovery.");
-      }
-    }
+    setAppliedBuilderPatchHistory((current) => [...current, appliedReceipt]);
     setAiCreativeNotice(`${label} added to the editable Builder fields automatically. Undo remains available until the draft changes.`);
     setPendingBuilderPatch(null);
     clearPreview();
@@ -15073,10 +15093,7 @@ function CampaignBuilder({
       `${builderPatchScopeKey(provider, campaignType, accountId)}::${fieldPath}`,
     );
     setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
-    setAppliedBuilderPatch(null);
-    if (appliedBuilderPatchStorageKey) {
-      try { window.sessionStorage.removeItem(appliedBuilderPatchStorageKey); } catch { /* storage unavailable */ }
-    }
+    setAppliedBuilderPatchHistory((current) => current.slice(0, -1));
     setAiCreativeNotice(`${fieldPath.split(".").pop()?.replace(/([A-Z])/g, " $1") ?? "Field"} restored to its previous value.`);
     clearPreview();
     const undoEventRecorded = await recordBuilderEvent({
@@ -21811,12 +21828,12 @@ function CampaignBuilder({
                 severity="success"
                 action={(
                   <Button color="inherit" size="small" onClick={() => void undoCapabilityCopyPatch()}>
-                    Undo
+                    Undo latest
                   </Button>
                 )}
                 sx={{ borderRadius: 2, alignItems: "center" }}
               >
-                Reviewed AI suggestion is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
+                Latest AI suggestion is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
               </Alert>
             )}
             {builderPatchHistory.some((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")) && (

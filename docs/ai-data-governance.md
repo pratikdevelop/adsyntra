@@ -1,6 +1,6 @@
 # AdSyntra AI data governance and retention
 
-Last reviewed: 28 December 2026
+Last reviewed: 29 December 2026
 
 This policy describes the application-side controls for registered text-AI tasks and the separately governed image-generation task in `api/src/ai/ai-task-registry.ts`. It is an implementation contract, not a promise about retention performed independently by a configured model provider.
 
@@ -19,7 +19,7 @@ Every registered text task declares its permitted input categories and exclusion
 | Google keyword assistance | Advertiser business/campaign context, reviewed template keyword themes, advertiser-entered positive keywords needed for duplicate avoidance and provider keyword constraints. |
 | Creative image generation | Advertiser creative brief, brand/business name, product/service description, selected style and campaign target, creative instructions, image dimensions and aspect ratio. The image provider receives the composed prompt; no raw customer/contact list or credentials are permitted. |
 
-The following categories are prohibited for every task: OAuth access/refresh tokens, provider credentials, API keys, client secrets, passwords, authorization headers/bearer tokens, private keys, and raw customer/user/audience-member/recipient/contact lists.
+The following categories are prohibited in AI prompt and task-payload content for every task: OAuth access/refresh tokens, provider credentials, API keys, client secrets, passwords, authorization headers/bearer tokens, private keys, and raw customer/user/audience-member/recipient/contact lists. Provider credentials required to authenticate an outbound request are injected by the server in provider authorization headers; they are not prompt content and must never be copied into prompts, application logs or user-visible output.
 
 The text gateway rejects known prohibited object keys, common secret/token formats, and structured raw contact-list shapes in both the system and user prompt parts before it looks up a cache entry, consumes quota or calls the model provider. It also rejects text inputs containing multiple email addresses as a basic raw-contact-list safeguard. Text model responses are checked before they can be returned, cached or reused in a repair prompt; a response containing prohibited credentials or raw contact-list data is discarded. The Pollinations image-generation path applies the same input guard to its composed prompt and image settings before dispatch. Binary image responses are validated separately for supported content type, byte size and dimensions. This is a fail-closed guard for known shapes, not a general DLP system: arbitrary secrets embedded in prose cannot be reliably detected. Task callers must continue to minimize inputs and must never put credentials or raw contact lists into free text.
 
@@ -48,7 +48,7 @@ The per-user website-evidence cache stores only extracted evidence (never raw HT
 |---|---|
 | AI request prompt/input | Passed to the configured model provider for the requested generation; not persisted in the shared gateway's usage ledger or structured outcome logs. |
 | AI response | Text response is returned to the calling feature; the gateway itself does not save the generated content. The calling feature owns any draft, report, creative asset or other persistence. |
-| Image-generation prompt | Sent to the configured image provider (currently Pollinations in the active image path) as part of the generation request. The application image-generation log records request metadata, not prompt text. Provider-side request logging, retention and deletion are governed by that provider's terms and settings; AdSyntra does not promise immediate provider-side deletion. |
+| Image-generation prompt | Sent to the configured image provider (currently Pollinations in the active image path) as part of the generation request. The current Pollinations transport places the composed prompt in the request URL path, so the provider receives it as URL content and may process or log that URL under its own terms. The application image-generation log records request metadata, not prompt text. Provider-side request logging, retention and deletion are governed by that provider's terms and settings; AdSyntra does not promise immediate provider-side deletion. |
 | Generated image | Returned to the creative workflow as image data. Any later saved asset or campaign-draft copy is owned by the caller's asset/workspace store and follows that store's lifecycle. |
 | Gateway usage metadata | Task/prompt/schema/model identifiers, hashed user identifier, request ID, outcome, latency, attempt/retry count, cache state, token counts and optional cost estimate; raw prompt and response text are excluded. The in-memory ledger has a 30-day expiry cap and is cleared earlier if the API process restarts. Daily quota keys, the gateway ledger, burst windows and cache owner keys use one-way hashed owner identifiers rather than raw Clerk user IDs. |
 | Operational logs | Structured gateway outcome logs contain metadata only. Runtime/hosting log retention is controlled by the deployed logging platform and must be configured separately. |

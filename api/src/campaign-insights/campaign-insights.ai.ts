@@ -728,6 +728,39 @@ function safeEvidenceBackedCopy(
   );
 }
 
+function normalizeEvidenceSubject(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+}
+
+function evidenceSupportsNamedEntities(
+  text: string,
+  evidence: CampaignInsightEvidenceReference[],
+  analysis: EnrichedCampaignInsightAnalysis,
+): boolean {
+  const normalizedText = " " + normalizeEvidenceSubject(text) + " ";
+  const citedIds = evidence.map((item) => item.id);
+  const subjects: Array<{ label: string; evidencePrefix: string }> = [];
+
+  if (analysis.hierarchy) {
+    for (const row of [...analysis.hierarchy.adSets, ...analysis.hierarchy.ads, ...analysis.hierarchy.assetGroups]) {
+      subjects.push({ label: row.name, evidencePrefix: "entity:" + row.level + ":" + row.id + ":" });
+    }
+  }
+  if (analysis.segments) {
+    for (const [category, breakdown] of Object.entries(analysis.segments)) {
+      for (const row of breakdown.rows) {
+        subjects.push({ label: row.label, evidencePrefix: "segment:" + category + ":" + row.id + ":" });
+      }
+    }
+  }
+
+  return subjects.every(({ label, evidencePrefix }) => {
+    const normalizedLabel = normalizeEvidenceSubject(label);
+    if (normalizedLabel.length < 3 || !normalizedText.includes(" " + normalizedLabel + " ")) return true;
+    return citedIds.some((id) => id.startsWith(evidencePrefix));
+  });
+}
+
 function evidenceMetric(reference: CampaignInsightEvidenceReference): CampaignInsightMetricName | null {
   const tail = reference.id.split(":").slice(-1)[0];
   if (tail && EVIDENCE_METRICS.includes(tail as CampaignInsightMetricName)) return tail as CampaignInsightMetricName;
@@ -855,6 +888,7 @@ export function validateCampaignInsightNarrative(
   const rawOverallAssessment = boundedText(rawDeep.overallAssessment, 900);
   const overallAssessment = rawOverallAssessment
     && safeEvidenceBackedCopy(rawOverallAssessment, evidenceCatalog, analysis.current.period.currency)
+    && evidenceSupportsNamedEntities(rawOverallAssessment, evidenceCatalog, analysis)
     ? rawOverallAssessment
     : buildDeterministicExecutiveSummary(analysis);
 
@@ -870,6 +904,7 @@ export function validateCampaignInsightNarrative(
       if (
         !title || !interpretation || !evidence
         || !safeEvidenceBackedCopy(title + " " + interpretation, evidence, analysis.current.period.currency)
+        || !evidenceSupportsNamedEntities(title + " " + interpretation, evidence, analysis)
         || !["positive", "negative", "mixed", "neutral"].includes(String(direction))
         || !evidenceDirectionSupports(direction as CampaignInsightDeepAnalysis["keyDrivers"][number]["direction"], evidence)
         || !["moderate", "low"].includes(String(confidence))
@@ -898,6 +933,7 @@ export function validateCampaignInsightNarrative(
       if (
         !title || !hypothesis || !alternativeExplanations || !verificationSteps || !evidence
         || !safeEvidenceBackedCopy(hypothesisCopy, evidence, analysis.current.period.currency)
+        || !evidenceSupportsNamedEntities(hypothesisCopy, evidence, analysis)
         || !["moderate", "low"].includes(String(confidence))
       ) continue;
       hypotheses.push({
@@ -937,6 +973,7 @@ export function validateCampaignInsightNarrative(
         || typeof category !== "string" || !allowedCategories.includes(category)
         || !title || !rationale || !actionSteps || !expectedOutcome || !validationPlan || !prerequisites || !evidence
         || !safeEvidenceBackedCopy(recommendationCopy, evidence, analysis.current.period.currency)
+        || !evidenceSupportsNamedEntities(recommendationCopy, evidence, analysis)
         || !recommendationEvidenceMatchesCategory(category as CampaignInsightAiRecommendation["category"], evidence)
         || !["high", "medium", "low"].includes(String(priority))
         || !["high", "medium", "low"].includes(String(risk))

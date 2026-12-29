@@ -19593,6 +19593,7 @@ function CampaignBuilder({
 
                   {["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) && (
                     <Box sx={{ gridColumn: "1 / -1", width: "100%" }}>
+                      {renderGoogleAiAudienceSuggestionPanel()}
                       <Typography
                         variant="subtitle2"
                         fontWeight={600}

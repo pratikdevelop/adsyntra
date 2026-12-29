@@ -135,11 +135,12 @@ export function InlineFieldError({
     <Typography
       key={`${fieldKey}-${animationKey}`}
       id={campaignFieldErrorId(fieldKey)}
-      component="p"
+      component="span"
       role="alert"
       aria-live="polite"
       aria-atomic="true"
       sx={{
+        display: "block",
         mt: 0.5,
         mb: 0,
         color: "error.main",
@@ -172,6 +173,7 @@ export function campaignFieldInputProps(
   error?: string,
   animationKey = 0,
   shake = false,
+  existingInputProps: Record<string, unknown> = {},
 ) {
   return {
     error: Boolean(error),
@@ -184,6 +186,7 @@ export function campaignFieldInputProps(
       />
     ) : undefined,
     inputProps: {
+      ...existingInputProps,
       "aria-invalid": Boolean(error),
       "aria-describedby": error ? campaignFieldErrorId(fieldKey) : undefined,
       "data-campaign-field-key": fieldKey,

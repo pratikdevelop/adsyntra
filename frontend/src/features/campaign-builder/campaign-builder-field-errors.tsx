@@ -170,14 +170,23 @@ export function campaignFieldInputProps(
   fieldKey: CampaignFieldKey,
   error?: string,
   animationKey = 0,
+  shake = false,
 ) {
   return {
     error: Boolean(error),
     helperText: error ? (
-      <InlineFieldError fieldKey={fieldKey} error={error} animationKey={animationKey} />
+      <InlineFieldError
+        fieldKey={fieldKey}
+        error={error}
+        animationKey={animationKey}
+        shake={shake}
+      />
     ) : undefined,
-    "aria-invalid": Boolean(error),
-    "aria-describedby": error ? campaignFieldErrorId(fieldKey) : undefined,
+    inputProps: {
+      "aria-invalid": Boolean(error),
+      "aria-describedby": error ? campaignFieldErrorId(fieldKey) : undefined,
+      "data-campaign-field-key": fieldKey,
+    },
     "data-campaign-field-key": fieldKey,
   };
 }

@@ -3101,21 +3101,32 @@ function CampaignBuilder({
   decisionSource: AiDecisionEventSource;
 }) {
   const [prefill] = useState(() => templatePrefill(start));
+  const [freshAiObjectiveRecommendation, setFreshAiObjectiveRecommendation] = useState<{
+    objective: SharedBusinessObjective | null;
+    rationale: string;
+    evidence: string[];
+    unavailableReason: string;
+  } | null>(null);
+  const [isGeneratingObjectiveRecommendation, setIsGeneratingObjectiveRecommendation] = useState(false);
+  const [objectiveRecommendationError, setObjectiveRecommendationError] = useState("");
   const aiObjectiveSuggestionValue = start.kind === "legacy"
     ? start.params.get("aiObjectiveSuggestion")
     : null;
-  const aiObjectiveSuggestion = isSharedBusinessObjective(aiObjectiveSuggestionValue)
+  const handoffAiObjectiveSuggestion = isSharedBusinessObjective(aiObjectiveSuggestionValue)
     ? aiObjectiveSuggestionValue
     : null;
-  const aiObjectiveReason = start.kind === "legacy"
-    ? start.params.get("aiObjectiveReason")?.trim() ?? ""
-    : "";
-  const aiObjectiveEvidence = start.kind === "legacy"
-    ? (start.params.get("aiObjectiveEvidence") ?? "").split(/[\r\n]+/).map((item) => item.trim()).filter(Boolean)
-    : [];
-  const aiObjectiveUnavailableReason = start.kind === "legacy"
-    ? start.params.get("aiObjectiveUnavailableReason")?.trim() ?? ""
-    : "";
+  const aiObjectiveSuggestion = freshAiObjectiveRecommendation?.objective ?? handoffAiObjectiveSuggestion;
+  const aiObjectiveReason = freshAiObjectiveRecommendation?.rationale ?? (
+    start.kind === "legacy" ? start.params.get("aiObjectiveReason")?.trim() ?? "" : ""
+  );
+  const aiObjectiveEvidence = freshAiObjectiveRecommendation?.evidence ?? (
+    start.kind === "legacy"
+      ? (start.params.get("aiObjectiveEvidence") ?? "").split(/[\r\n]+/).map((item) => item.trim()).filter(Boolean)
+      : []
+  );
+  const aiObjectiveUnavailableReason = freshAiObjectiveRecommendation?.unavailableReason ?? (
+    start.kind === "legacy" ? start.params.get("aiObjectiveUnavailableReason")?.trim() ?? "" : ""
+  );
   const isOnboardingAiDraft = isOnboardingAiDraftStart(start);
   const [aiDraftConsumption, setAiDraftConsumption] = useState(
     () => start.kind === "legacy" ? start.aiCampaignDraftConsumption : undefined,
@@ -14088,6 +14099,77 @@ function CampaignBuilder({
     });
   };
 
+  const requestFreshAiObjectiveRecommendation = async () => {
+    if (isGeneratingObjectiveRecommendation) return;
+    if (!savedBusinessProfile) {
+      setObjectiveRecommendationError("Save your Business Profile before requesting an evidence-backed AI objective recommendation.");
+      return;
+    }
+
+    setIsGeneratingObjectiveRecommendation(true);
+    setObjectiveRecommendationError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Unable to retrieve your authentication token.");
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/onboarding/business-profile/ai-objective-recommendation`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+          cache: "no-store",
+        },
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.success !== true || !payload?.recommendation) {
+        throw new Error(
+          typeof payload?.message === "string"
+            ? payload.message
+            : `AI objective recommendation failed (${response.status}).`,
+        );
+      }
+
+      const recommendation = payload.recommendation as {
+        status?: string;
+        objective?: string | null;
+        rationale?: string;
+        evidence?: unknown[];
+        unavailableReason?: string | null;
+      };
+      const normalizedObjective = recommendation.objective === "APP_INSTALLS"
+        ? "APP_PROMOTION"
+        : recommendation.objective ?? "";
+      const hasSupportedRecommendation =
+        recommendation.status === "RECOMMENDED" &&
+        isSharedBusinessObjective(normalizedObjective);
+      const evidence = Array.isArray(recommendation.evidence)
+        ? recommendation.evidence.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : [];
+
+      setFreshAiObjectiveRecommendation({
+        objective: hasSupportedRecommendation ? normalizedObjective : null,
+        rationale: typeof recommendation.rationale === "string" ? recommendation.rationale.trim() : "",
+        evidence,
+        unavailableReason: hasSupportedRecommendation
+          ? ""
+          : typeof recommendation.unavailableReason === "string" && recommendation.unavailableReason.trim()
+            ? recommendation.unavailableReason.trim()
+            : "The saved Business Profile and available website evidence did not support a specific objective. Add your product or service, target customer, and purchase or enquiry workflow, then try again.",
+      });
+    } catch (requestError) {
+      setObjectiveRecommendationError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to generate an AI objective recommendation right now.",
+      );
+    } finally {
+      setIsGeneratingObjectiveRecommendation(false);
+    }
+  };
+
   const prepareBusinessObjectivePatch = (suggestedObjective: SharedBusinessObjective) => {
     if (!isSharedBusinessObjective(suggestedObjective)) {
       setAiCreativeError("The AI business objective is not a supported AdSyntra objective.");
@@ -16752,6 +16834,36 @@ function CampaignBuilder({
               Choose the business outcome. The selected objective is mapped to
               each provider's own campaign model.
             </p>
+            {!isOnboardingAiDraft && (
+              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900">Need help choosing an objective?</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    Ask AI to review your saved Business Profile and available public website evidence. It will suggest an objective without selecting it automatically.
+                  </p>
+                  {!savedBusinessProfile && (
+                    <p className="mt-1 text-xs text-amber-700">Save your Business Profile to enable an evidence-backed recommendation.</p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="small"
+                  disabled={!savedBusinessProfile || isGeneratingObjectiveRecommendation}
+                  onClick={() => void requestFreshAiObjectiveRecommendation()}
+                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                >
+                  {isGeneratingObjectiveRecommendation ? (
+                    <span className="inline-flex items-center gap-2">
+                      <CircularProgress size={15} /> Analysing business...
+                    </span>
+                  ) : freshAiObjectiveRecommendation ? "Refresh AI recommendation" : "Recommend with AI"}
+                </Button>
+              </div>
+            )}
+            {objectiveRecommendationError && (
+              <Alert severity="error" sx={{ mt: 2 }}>{objectiveRecommendationError}</Alert>
+            )}
             {aiObjectiveSuggestion && (
               <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 sm:flex sm:items-start sm:justify-between sm:gap-5">
                 <div className="min-w-0">
@@ -16778,7 +16890,9 @@ function CampaignBuilder({
                 </Button>
               </div>
             )}
-            {!aiObjectiveSuggestion && !objective && isOnboardingAiDraft && (
+            {!aiObjectiveSuggestion && (
+              (isOnboardingAiDraft && !objective) || freshAiObjectiveRecommendation !== null
+            ) && (
               <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
                   AI objective recommendation needs more information

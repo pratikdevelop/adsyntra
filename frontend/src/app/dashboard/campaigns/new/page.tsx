@@ -124,6 +124,13 @@ import {
 import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { resolveAiBlueprintLocationSuggestions } from "@/features/campaign-builder/ai-location-suggestions";
+import {
+  applyMetaCampaignLocationPatchValue,
+  buildMetaCampaignLocationPatchValue,
+  mergeMetaCampaignLocationMatches,
+  type MetaLocationKind,
+  type MetaLocationTargetMode,
+} from "@/features/campaign-builder/meta-location-patch";
 import { EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS } from "@/features/campaign-builder/campaign-builder-defaults";
 import {
   applyCampaignBuilderField,
@@ -3730,6 +3737,12 @@ function CampaignBuilder({
   const [metaLocationLoading, setMetaLocationLoading] = useState(false);
   const [metaLocationError, setMetaLocationError] = useState("");
   const [metaSelectedLocationOptions, setMetaSelectedLocationOptions] = useState<MetaCampaignLookupOption[]>([]);
+  const [metaAiLocationMatches, setMetaAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
+  const [metaSelectedAiLocationMatches, setMetaSelectedAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
+  const [metaAiLocationLoading, setMetaAiLocationLoading] = useState(false);
+  const [metaAiLocationError, setMetaAiLocationError] = useState("");
+  const [metaAiLocationTargetMode, setMetaAiLocationTargetMode] = useState<MetaLocationTargetMode>("INCLUDE");
+  const [metaAiLocationLookupAccountId, setMetaAiLocationLookupAccountId] = useState("");
 
   const [campaignSearch, setCampaignSearch] = useState("");
   const [campaignPlatformFilter, setCampaignPlatformFilter] =
@@ -7393,6 +7406,137 @@ function CampaignBuilder({
 
     setMetaSelectedLocationOptions([]);
     clearPreview();
+  };
+
+  const findAiSuggestedMetaLocations = async (targetMode: MetaLocationTargetMode) => {
+    if (!selectedPlatforms.includes("metaAds")) {
+      setMetaAiLocationError("Select Meta Ads before matching Meta location recommendations.");
+      return;
+    }
+    const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+    if (!accountId) {
+      setMetaAiLocationError("Connect Meta Ads and select the account that will own this campaign.");
+      return;
+    }
+    const sourceText = targetMode === "INCLUDE"
+      ? prefill.metaLocationSuggestions
+      : prefill.metaExcludedLocationSuggestions;
+    const suggestions = [...new Set(sourceText.split(/[\\r\\n]+/).map((item) => item.trim()).filter(Boolean))].slice(0, 10);
+    if (!suggestions.length) {
+      setMetaAiLocationError(targetMode === "INCLUDE"
+        ? "This AI draft does not contain included Meta location recommendations."
+        : "This AI draft does not contain excluded Meta location recommendations.");
+      return;
+    }
+    try {
+      setMetaAiLocationLoading(true);
+      setMetaAiLocationError("");
+      setMetaAiLocationMatches([]);
+      setMetaSelectedAiLocationMatches([]);
+      const token = await getToken();
+      if (!token) throw new Error("Unable to retrieve your Clerk authentication token.");
+      const matches = new Map<string, { kind: MetaLocationKind; option: MetaCampaignLookupOption }>();
+      const kinds: MetaLocationKind[] = ["country", "region", "city", "zip"];
+      for (const suggestion of suggestions) {
+        for (const kind of kinds) {
+          const options = await fetchMetaCampaignLookupOptions(
+            API_BASE_URL,
+            token,
+            "meta/targeting/locations",
+            { query: suggestion.replace(/,\\s*[A-Z]{2}$/, "").trim(), type: kind, limit: "25" },
+          );
+          for (const option of options) {
+            const rawKey = kind === "country"
+              ? option.country_code ?? option.countryCode ?? option.key ?? option.id
+              : option.key ?? option.id;
+            const key = String(rawKey ?? "").trim();
+            if (!key) continue;
+            const identity = kind + ":" + key;
+            matches.set(identity, { kind, option });
+          }
+        }
+      }
+      const resolved = [...matches.values()];
+      setMetaAiLocationMatches(resolved);
+      setMetaAiLocationTargetMode(targetMode);
+      setMetaAiLocationLookupAccountId(accountId);
+      if (!resolved.length) {
+        setMetaAiLocationError("Meta returned no matching locations for these AI suggestions. Use the normal Meta location search instead.");
+      }
+    } catch (lookupError) {
+      setMetaAiLocationMatches([]);
+      setMetaAiLocationLookupAccountId("");
+      setMetaAiLocationError(lookupError instanceof Error ? lookupError.message : "Unable to match Meta location suggestions.");
+    } finally {
+      setMetaAiLocationLoading(false);
+    }
+  };
+
+  const prepareMetaAiLocationPatch = () => {
+    const provider = "metaAds" as const;
+    const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+    if (!accountId || accountId !== metaAiLocationLookupAccountId || !selectedPlatforms.includes(provider)) {
+      setMetaAiLocationError("The selected Meta account changed after lookup. Find the AI location matches again.");
+      return;
+    }
+    const matches = metaSelectedAiLocationMatches.flatMap(({ kind, option }) => {
+      const rawKey = kind === "country"
+        ? option.country_code ?? option.countryCode ?? option.key ?? option.id
+        : option.key ?? option.id;
+      const key = String(rawKey ?? "").trim();
+      if (!key || !metaAiLocationMatches.some((candidate) =>
+        candidate.kind === kind && getMetaLookupId(candidate.option) === getMetaLookupId(option),
+      )) return [];
+      return [{ kind, key }];
+    });
+    if (!matches.length) {
+      setMetaAiLocationError("Select at least one location returned by the selected Meta account.");
+      return;
+    }
+    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.locations";
+    const context = buildCapabilityCopyPatchContext(provider, "CAMPAIGN", accountId, fieldPath);
+    if (!context) {
+      setMetaAiLocationError("The selected Meta account or campaign capability could not be verified.");
+      return;
+    }
+    const currentValue = context.currentValues[fieldPath];
+    const current = currentValue && typeof currentValue === "object" && !Array.isArray(currentValue)
+      && "included" in currentValue && "excluded" in currentValue
+      ? currentValue as ReturnType<typeof buildMetaCampaignLocationPatchValue>
+      : null;
+    const afterValue = mergeMetaCampaignLocationMatches(current, matches, metaAiLocationTargetMode);
+    if (!afterValue) {
+      setMetaAiLocationError("The selected Meta location results could not be converted into a safe targeting patch.");
+      return;
+    }
+    const proposal: CampaignBuilderPatchProposal = {
+      patchId: window.crypto?.randomUUID?.() ?? `meta-ai-location-patch:${Date.now().toString(36)}`,
+      taskId: "campaign-setup.blueprint-generation",
+      provider,
+      campaignType: "CAMPAIGN",
+      accountId,
+      expectedRevision: context.revision,
+      changes: [{ fieldPath, beforeValue: currentValue ?? null, afterValue }],
+    };
+    const preview = previewCampaignBuilderPatch(proposal, context);
+    const copyKey = `meta-ai-location-suggestions:${accountId}:${proposal.patchId}`;
+    setPendingBuilderPatch({
+      proposal,
+      preview,
+      fieldPath,
+      copyKey,
+      label: metaAiLocationTargetMode === "EXCLUDE" ? "AI suggested Meta location exclusions" : "AI suggested Meta locations",
+    });
+    setMetaAiLocationError("");
+    void recordBuilderEvent({
+      eventType: "PATCH_PROPOSED",
+      source: "AI",
+      taskId: proposal.taskId,
+      suggestionId: copyKey,
+      fieldPath,
+      changes: proposal.changes,
+      correlationId: proposal.patchId,
+    });
   };
 
   const applyMetaSavedAudience = (option: MetaCampaignLookupOption | null) => {
@@ -13243,6 +13387,18 @@ function CampaignBuilder({
         recommendationOnly: true,
       } : null;
     }
+    if (fieldPath === "campaign.locations" && provider === "metaAds") {
+      return buildMetaCampaignLocationPatchValue({
+        includedCountries: metaCountries,
+        includedRegionKeys: metaRegionKeys,
+        includedCityKeys: metaCityKeys,
+        includedZipKeys: metaZipKeys,
+        excludedCountries: metaExcludedCountries,
+        excludedRegionKeys: metaExcludedRegionKeys,
+        excludedCityKeys: metaExcludedCityKeys,
+        excludedZipKeys: metaExcludedZipKeys,
+      });
+    }
     if (fieldPath === "campaign.languages") {
       if (provider === "googleAds") {
         return googleLanguageResources
@@ -13581,6 +13737,19 @@ function CampaignBuilder({
       if (updates.googleEndDate !== undefined) setGoogleEndDate(updates.googleEndDate);
       if (updates.googleKeywordLines !== undefined) setGoogleKeywordLines(updates.googleKeywordLines);
       if (updates.metaDailyBudget !== undefined) setMetaDailyBudget(updates.metaDailyBudget);
+      return true;
+    }
+    if (fieldPath === "campaign.locations" && provider === "metaAds") {
+      const updates = applyMetaCampaignLocationPatchValue(value);
+      if (!updates) return false;
+      setMetaCountries(updates.metaCountries);
+      setMetaRegionKeys(updates.metaRegionKeys);
+      setMetaCityKeys(updates.metaCityKeys);
+      setMetaZipKeys(updates.metaZipKeys);
+      setMetaExcludedCountries(updates.metaExcludedCountries);
+      setMetaExcludedRegionKeys(updates.metaExcludedRegionKeys);
+      setMetaExcludedCityKeys(updates.metaExcludedCityKeys);
+      setMetaExcludedZipKeys(updates.metaExcludedZipKeys);
       return true;
     }
     if (fieldPath === "campaign.locations") {
@@ -18370,6 +18539,48 @@ function CampaignBuilder({
                             Target Meta Locations
                           </Typography>
                         </Stack>
+
+                        {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions) && (
+                          <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
+                            <Typography variant="subtitle2" fontWeight={700}>AI campaign location suggestions</Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+                              From the saved AI campaign draft. Match suggestions against the selected Meta account, choose exact provider results, then review before applying. Business address and service-area details are not used as targeting.
+                            </Typography>
+                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                              {!!prefill.metaLocationSuggestions && (
+                                <Button size="small" variant="outlined" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
+                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Find included location matches</Button>
+                              )}
+                              {!!prefill.metaExcludedLocationSuggestions && (
+                                <Button size="small" variant="outlined" color="warning" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
+                                  onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Find excluded location matches</Button>
+                              )}
+                            </Stack>
+                            {metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching AI suggestions with Meta…</Typography>}
+                            {metaAiLocationError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>{metaAiLocationError}</Typography>}
+                            {metaAiLocationMatches.length > 0 && (
+                              <Box sx={{ mt: 1.25 }}>
+                                <Typography variant="caption" fontWeight={700}>Provider matches · select exact locations to {metaAiLocationTargetMode.toLowerCase()}</Typography>
+                                <Autocomplete
+                                  multiple
+                                  size="small"
+                                  options={metaAiLocationMatches}
+                                  value={metaSelectedAiLocationMatches}
+                                  getOptionLabel={(entry) => `${entry.kind}: ${getMetaLookupLabel(entry.option)}`}
+                                  isOptionEqualToValue={(option, value) => option.kind === value.kind && getMetaLookupId(option.option) === getMetaLookupId(value.option)}
+                                  onChange={(_, values) => setMetaSelectedAiLocationMatches(values)}
+                                  renderInput={(params) => <TextField {...params} placeholder="Select verified Meta location matches…" />}
+                                  sx={{ mt: 1 }}
+                                />
+                                <Button size="small" variant="contained" sx={{ mt: 1, textTransform: "none" }}
+                                  disabled={!metaSelectedAiLocationMatches.length || metaAiLocationLookupAccountId !== String(connections.metaAds.selectedAccountId ?? "").trim()}
+                                  onClick={prepareMetaAiLocationPatch}>
+                                  Review {metaSelectedAiLocationMatches.length} selected Meta location{metaSelectedAiLocationMatches.length === 1 ? "" : "s"}
+                                </Button>
+                              </Box>
+                            )}
+                          </Box>
+                        )}
 
                         <div className="mb-3 flex flex-wrap items-center gap-2">
                           <span className="text-xs font-semibold text-slate-600">Apply searched locations as:</span>

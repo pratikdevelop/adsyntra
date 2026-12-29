@@ -117,7 +117,7 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
       "Limited public website evidence excerpts and source metadata",
     ]),
     promptId: "ai-campaign-setup.blueprint",
-    promptVersion: "2.0.0",
+    promptVersion: "2.2.0",
     modelEnvVar: "AI_TEXT_MODEL",
     inputSchemaId: "ai-campaign-intake-and-evidence.v1",
     outputSchemaId: "ai-campaign-blueprint.1.1.0",

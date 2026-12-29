@@ -11,7 +11,9 @@ import {
 } from "../ai-campaign-setup.schema.js";
 
 test("blueprint prompt explicitly requires every schema section and both provider recommendations", () => {
-  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "2.1.0");
+  assert.equal(AI_CAMPAIGN_SETUP_PROMPT_VERSION, "2.2.0");
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /online storefront\/product catalogue.*Recommend LEADS/is);
+  assert.match(AI_CAMPAIGN_BLUEPRINT_SYSTEM_PROMPT_V1, /Do not infer Sales from “e-commerce” or a retail industry label alone/i);
   for (const key of [
     "schemaVersion",
     "status",

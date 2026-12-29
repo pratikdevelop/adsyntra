@@ -10,6 +10,7 @@ import {
 } from "../ai-campaign-setup/ai-draft-quota.js";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
+import { getLatestCurrencyExchangeRate } from "../services/onboarding/currency-exchange-rate.service.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import CampaignModel from "../models/campaign.model.js";
 import {
@@ -1052,6 +1053,39 @@ router.get("/business-profile", async (req: Request, res: Response) => {
     return sendError(res, 500, "Unable to load the business profile right now.");
   }
 });
+
+router.get(
+  "/business-profile/currency-rate",
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+  async (req: Request, res: Response) => {
+    const clerkUserId = getAuthenticatedUserId(req);
+    if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+    const fromCurrency = String(req.query.from ?? "").trim().toUpperCase();
+    const toCurrency = String(req.query.to ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(fromCurrency) || !/^[A-Z]{3}$/.test(toCurrency)) {
+      return sendError(res, 400, "Provide valid three-letter source and target currency codes.");
+    }
+
+    res.setHeader("Cache-Control", "private, max-age=900");
+    try {
+      const exchangeRate = await getLatestCurrencyExchangeRate(fromCurrency, toCurrency);
+      return res.status(200).json({ success: true, exchangeRate });
+    } catch (error) {
+      console.error("Unable to retrieve a campaign budget exchange rate:", error);
+      return sendError(
+        res,
+        502,
+        "A current exchange rate could not be retrieved. You can still enter the provider account budget manually.",
+      );
+    }
+  },
+);
 
 /**
  * Fresh Campaign Builder entry point: return only the evidence-backed business

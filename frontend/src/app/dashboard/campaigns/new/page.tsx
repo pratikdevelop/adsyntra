@@ -14130,6 +14130,7 @@ function CampaignBuilder({
     fieldPath: CampaignBuilderPatchFieldPath,
     provider: "googleAds" | "metaAds",
     value: CampaignPatchValue,
+    undoBaselineValue?: CampaignPatchValue,
   ): boolean => {
     const fieldSnapshot: CampaignBuilderFieldSnapshot = {
       campaignName,
@@ -14193,6 +14194,11 @@ function CampaignBuilder({
         if (value.resourceKind !== expectedKind) return false;
         const options = expectedKind === "GOOGLE_USER_LIST" ? googleUserListOptions : googleAudienceOptions;
         const verified = new Set(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean));
+        if (
+          isAccountAudiencePatchValue(undoBaselineValue)
+          && undoBaselineValue.provider === "googleAds"
+          && undoBaselineValue.resourceKind === expectedKind
+        ) undoBaselineValue.values.forEach((resourceName) => verified.add(resourceName));
         if (!value.values.every((resourceName) => verified.has(resourceName))) return false;
         if (expectedKind === "GOOGLE_USER_LIST") setGoogleAdGroupUserLists(value.values.join("\n"));
         else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames(value.values.join("\n"));
@@ -14202,6 +14208,11 @@ function CampaignBuilder({
       if (value.resourceKind !== "META_INTEREST") return false;
       const currentIds = new Set(metaAudienceInterestIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean));
       const verifiedIds = new Set([...metaAiAudienceMatches, ...metaTargetingOptions].map(getMetaLookupId));
+      if (
+        isAccountAudiencePatchValue(undoBaselineValue)
+        && undoBaselineValue.provider === "metaAds"
+        && undoBaselineValue.resourceKind === "META_INTEREST"
+      ) undoBaselineValue.values.forEach((id) => verifiedIds.add(id));
       if (!value.values.every((id) => currentIds.has(id) || verifiedIds.has(id))) return false;
       setMetaAudienceInterestIds(value.values.join("\n"));
       const selectedOptions = value.values.flatMap((id) => {
@@ -14405,7 +14416,8 @@ function CampaignBuilder({
       return;
     }
     const restored = result.values[fieldPath];
-    if (restored === undefined || !applyBuilderPatchFieldValue(fieldPath, provider, restored)) {
+    const undoBaselineValue = receipt.changes.find((change) => change.fieldPath === fieldPath)?.beforeValue;
+    if (restored === undefined || !applyBuilderPatchFieldValue(fieldPath, provider, restored, undoBaselineValue)) {
       setAiCreativeError("The original field value could not be restored safely to the current provider form.");
       return;
     }

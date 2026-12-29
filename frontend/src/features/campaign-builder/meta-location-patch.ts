@@ -158,6 +158,18 @@ export function mergeMetaCampaignLocationMatches(
 export function applyMetaCampaignLocationPatchValue(
   value: unknown,
 ): MetaCampaignLocationUpdates | null {
+  if (value === null) {
+    return {
+      metaCountries: "",
+      metaRegionKeys: "",
+      metaCityKeys: "",
+      metaZipKeys: "",
+      metaExcludedCountries: "",
+      metaExcludedRegionKeys: "",
+      metaExcludedCityKeys: "",
+      metaExcludedZipKeys: "",
+    };
+  }
   if (!isMetaCampaignLocationPatchValue(value)) return null;
   return {
     metaCountries: value.included.countries.join(", "),

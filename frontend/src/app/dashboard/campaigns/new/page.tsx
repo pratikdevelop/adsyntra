@@ -24155,16 +24155,17 @@ function CampaignBuilder({
                         value={googleDisplayFinalUrl}
                         onChange={(e) => {
                           setGoogleDisplayFinalUrl(e.target.value);
+                          clearFieldError("googleDemandGenFinalUrl");
                           clearPreview();
                         }}
                         placeholder={
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayFinalUrl")}
-                  {...nativeFieldProps("googleDisplayFinalUrl")}
+                  ref={bindFieldRef("googleDemandGenFinalUrl")}
+                  {...nativeFieldProps("googleDemandGenFinalUrl")}
                 />
-                  {fieldError("googleDisplayFinalUrl")}
+                  {fieldError("googleDemandGenFinalUrl")}
                 
                     </div>
                     <div>
@@ -24458,13 +24459,14 @@ function CampaignBuilder({
                     </div>
                     <div
                       className="sm:col-span-2"
-                      ref={bindFieldRef("googleDemandGenAssets")}
+                      ref={bindFieldRefs("googleDemandGenAssets", "googleDemandGenLogoResources")}
                       {...nativeFieldProps("googleDemandGenAssets")}
                     >
                     <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
                       Account assets carried from AI Campaign Setup: {googleDemandGenLogoResources.length} logo(s), {googleDemandGenLandscapeImageResources.length + googleDemandGenSquareImageResources.length} marketing image(s), {googleDemandGenVideoResources.length} YouTube video(s), and {googleDemandGenCarouselCardResources.length} carousel card(s). Live Demand Gen creation requires account-owned assets; logo and format-specific assets must be selected and confirmed in AI Campaign Setup.
                     </p>
                     {fieldError("googleDemandGenAssets")}
+                    {fieldError("googleDemandGenLogoResources")}
                     </div>
                     {googleDemandGenFormat === "MULTI_ASSET" && (
                       <>

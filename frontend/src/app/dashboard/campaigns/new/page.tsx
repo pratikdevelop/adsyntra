@@ -20707,7 +20707,8 @@ function CampaignBuilder({
                           placeholder="Select countries from Meta location search"
                           className={inputClass}
                         />
-                        {metaSpecialAdCategories.length > 0 && (
+                        {fieldError("metaPlacementPositions")}
+                    {metaSpecialAdCategories.length > 0 && (
                           <p className="mt-1 text-xs text-amber-700">
                             These included country codes are also sent as Meta's special_ad_category_country values. Use Meta API country codes such as IN, US or GB (not UK). Add each applicable country even when the rest of your targeting uses only regions, cities or ZIP codes.
                           </p>
@@ -20985,7 +20986,11 @@ function CampaignBuilder({
                       <div>
                         <Autocomplete multiple size="small" options={metaCustomAudienceOptions} loading={metaAudienceLoading} value={metaCustomAudienceOptions.filter((option) => metaExcludedCustomAudienceIds.split(/[\n,]+/).map((value) => value.trim()).includes(getMetaLookupId(option)))} getOptionLabel={getMetaLookupLabel} isOptionEqualToValue={(option, value) => getMetaLookupId(option) === getMetaLookupId(value)} onChange={(_, options) => { setMetaExcludedCustomAudienceIds(options.map(getMetaLookupId).filter(Boolean).join("\n")); clearPreview(); }} renderInput={(params) => <TextField {...params} label="Exclude Custom Audiences" placeholder="Search account audiences" />} />
                       </div>
-                      <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3">
+                      <div
+                        className="sm:col-span-2 rounded-lg border border-slate-200 p-3"
+                        ref={bindFieldRef("metaPlacementPositions")}
+                        {...nativeFieldProps("metaPlacementPositions")}
+                      >
                         <label className={labelClass}>Placements *</label>
                         <select
                           value={metaPlacementMode}

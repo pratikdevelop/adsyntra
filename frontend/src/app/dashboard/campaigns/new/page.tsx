@@ -13513,6 +13513,7 @@ function CampaignBuilder({
             ? current
             : [...current, compatibleAsset.id],
         );
+        clearFieldError("googleDisplayImages");
         if (expectedRole === "LANDSCAPE") {
           setGoogleDisplayImageUrl(
             compatibleAsset.url || compatibleAsset.contentUrl || "",
@@ -13651,6 +13652,10 @@ function CampaignBuilder({
       setAttachedCreativeAssetIds((current) =>
         current.includes(asset.id) ? current : [...current, asset.id],
       );
+      if (config.requirementId === GOOGLE_PMAX_REQUIREMENTS.LOGO) clearFieldError("pmaxLogoAssets");
+      if (config.requirementId === GOOGLE_PMAX_REQUIREMENTS.LANDSCAPE) clearFieldError("pmaxLandscapeAssets");
+      if (config.requirementId === GOOGLE_PMAX_REQUIREMENTS.SQUARE) clearFieldError("pmaxSquareAssets");
+      clearFieldError("pmaxAssetSlots");
       setAssetNotice(
         `${asset.name} is attached as a Performance Max ${config.label}. The backend will prepare a provider-compatible derivative and upload it to the selected Google Ads account during LIVE execution.`,
       );

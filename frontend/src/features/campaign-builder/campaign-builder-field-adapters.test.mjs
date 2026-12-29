@@ -92,5 +92,9 @@ test("reads and applies the shared business objective while keeping Google mappi
     supported: true,
     updates: { objective: "ENGAGEMENT", googleMarketingObjective: "CONSIDERATION" },
   });
+  assert.deepEqual(applyCampaignBuilderField("campaign.objective", "googleAds", "SEARCH", "LEADS", snapshot), {
+    supported: true,
+    updates: { objective: "LEADS", googleMarketingObjective: "LEAD" },
+  });
   assert.equal(applyCampaignBuilderField("campaign.objective", "googleAds", "SEARCH", "LOCAL_STORES_VISITS", snapshot).supported, false);
 });

@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const lastUpdated = "28 December 2026";
+const lastUpdated = "29 December 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -208,11 +208,13 @@ export default function PrivacyPolicyPage() {
             brief and image-generation prompt, selected product or style
             details, template facts or aggregated campaign-performance
             context needed to generate the requested result. AdSyntra does not
-            intentionally send provider access/refresh tokens, API keys,
-            passwords or raw customer/contact lists to text- or
-            image-generation tasks. Input screening rejects common credential
-            fields, token formats and structured contact-list inputs before
-            text or image requests. Text-AI responses containing prohibited
+            intentionally include provider access/refresh tokens, API keys, passwords
+            or raw customer/contact lists in AI prompt or task-payload content.
+            Server-side provider credentials used to authenticate outbound
+            requests are supplied only in provider authorization headers and
+            are not included in prompts. Input screening rejects common
+            credential fields, token formats and structured contact-list
+            inputs before text or image requests. Text-AI responses containing prohibited
             credentials or raw contact-list data are discarded. These checks
             cannot identify every secret pasted into ordinary text.
             Do not submit passwords, credentials, customer contact lists or

@@ -51,23 +51,27 @@ export function parseGoogleAdsRetryDelayMs(
         }
     }
 
-    let retryDelay: number | null = null;
+    const retryDelays: number[] = [];
     const visit = (value: unknown): void => {
-        if (retryDelay !== null || !value || typeof value !== "object") return;
+        if (!value || typeof value !== "object" || retryDelays.length > 0) return;
         if (Array.isArray(value)) {
             for (const item of value) visit(item);
             return;
         }
         for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
             if (key.toLowerCase() === "retrydelay") {
-                retryDelay = parseDelayValue(nested);
-                if (retryDelay !== null) return;
+                const parsed = parseDelayValue(nested);
+                if (parsed !== null) {
+                    retryDelays.push(parsed);
+                    return;
+                }
             }
             visit(nested);
+            if (retryDelays.length > 0) return;
         }
     };
     visit(payload);
-    if (retryDelay !== null) return retryDelay;
+    if (retryDelays.length > 0) return retryDelays[0];
 
     const message = (() => {
         try {

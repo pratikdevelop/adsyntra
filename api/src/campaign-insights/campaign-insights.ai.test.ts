@@ -506,6 +506,74 @@ test("AI audience recommendations must cite audience-segment evidence", () => {
   assert.equal(result.recommendations.length, 0);
 });
 
+test("AI metric claims must match cited metric scope and direction", () => {
+  const finding = analysis.findings[0]!;
+  const base = {
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  };
+
+  const contradictory = validateCampaignInsightNarrative({
+    ...base,
+    deepAnalysis: {
+      ...base.deepAnalysis,
+      overallAssessment: "CTR increased in the selected period.",
+    },
+  }, analysis);
+  assert.ok(contradictory);
+  assert.doesNotMatch(contradictory.deepAnalysis.overallAssessment, /CTR increased/i);
+
+  const unsupportedMetric = validateCampaignInsightNarrative({
+    ...base,
+    deepAnalysis: {
+      ...base.deepAnalysis,
+      overallAssessment: "Reach improved in the selected period.",
+    },
+  }, analysis);
+  assert.ok(unsupportedMetric);
+  assert.doesNotMatch(unsupportedMetric.deepAnalysis.overallAssessment, /Reach improved/i);
+});
+
+test("AI hypotheses cannot reverse a cited metric trend", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [],
+      hypotheses: [{
+        title: "CTR recovery opportunity",
+        hypothesis: "CTR increased and this may indicate that the creative is becoming more relevant.",
+        alternativeExplanations: ["The reporting mix may have changed."],
+        verificationSteps: ["Compare the same creative across an equivalent reporting period."],
+        confidence: "low",
+        evidenceRefs: ["campaign:ctr"],
+      }],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.hypotheses.length, 0);
+});
+
 test("AI key-driver direction must agree with its cited trend", () => {
   const finding = analysis.findings[0]!;
   const result = validateCampaignInsightNarrative({

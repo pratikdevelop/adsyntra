@@ -8440,7 +8440,7 @@ function CampaignBuilder({
               .map((option) => getGoogleLookupResourceName(option, "languageConstants"))
               .filter((value): value is string => Boolean(value));
             if (resourceNames.length) {
-              prepareProfileLanguagePatch("googleAds", resourceNames);
+              prepareProfileLanguagePatch("googleAds", resourceNames, "campaign-setup.blueprint-generation", "AI recommended Google languages");
             }
           });
         }
@@ -8486,7 +8486,7 @@ function CampaignBuilder({
               return exact.length === 1 ? exact : [];
             });
             const ids = exactUniqueMatches.map(getMetaLookupId);
-            if (ids.length) prepareProfileLanguagePatch("metaAds", ids);
+            if (ids.length) prepareProfileLanguagePatch("metaAds", ids, "campaign-setup.blueprint-generation", "AI recommended Meta languages");
           });
         }
       }
@@ -14324,6 +14324,8 @@ function CampaignBuilder({
   const prepareProfileLanguagePatch = (
     provider: "googleAds" | "metaAds",
     proposedResourceIds: string[],
+    taskId: "campaign-template.personalization" | "campaign-setup.blueprint-generation" = "campaign-template.personalization",
+    label = "preferred languages",
   ) => {
     const campaignType = provider === "googleAds" ? googleCampaignType : "CAMPAIGN";
     const accountId = String(connections[provider].selectedAccountId ?? "").trim();
@@ -14344,7 +14346,7 @@ function CampaignBuilder({
     const copyKey = `profile-languages:${provider}:${accountId}`;
     const proposal: CampaignBuilderPatchProposal = {
       patchId: window.crypto?.randomUUID?.() ?? `profile-language-patch:${Date.now().toString(36)}`,
-      taskId: "campaign-template.personalization",
+      taskId,
       provider,
       campaignType,
       accountId,
@@ -14352,7 +14354,7 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue: current, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "preferred languages" });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label });
     setAiCreativeError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",

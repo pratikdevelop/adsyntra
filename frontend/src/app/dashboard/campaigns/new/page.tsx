@@ -3716,6 +3716,10 @@ function CampaignBuilder({
     useState(false);
   const [googleShoppingReadinessError, setGoogleShoppingReadinessError] =
     useState("");
+  const googleLookupAccountRef = useRef("");
+  const googleLookupLoadedRef = useRef(new Set<string>());
+  const googleLookupValuesRef = useRef(new Map<string, GoogleAdsLookupOption[]>());
+  const googleLookupPendingRef = useRef(new Map<string, Promise<GoogleAdsLookupOption[]>>());
 
   const [googleMerchantCenterLinks, setGoogleMerchantCenterLinks] =
     useState<GoogleMerchantCenterLink[]>([]);
@@ -4881,7 +4885,8 @@ function CampaignBuilder({
     if (
       !isSignedIn ||
       !connections.googleAds.connected ||
-      !selectedAccountId
+      !selectedAccountId ||
+      googleCampaignType !== "HOTEL"
     ) {
       resetHotelCenter();
       return () => {
@@ -4967,6 +4972,7 @@ function CampaignBuilder({
     isSignedIn,
     connections.googleAds.connected,
     connections.googleAds.selectedAccountId,
+    googleCampaignType,
   ]);
 
   useEffect(() => {
@@ -4985,6 +4991,9 @@ function CampaignBuilder({
     const resetMerchantCenter = () => {
       setGoogleMerchantCenterId("");
       setGoogleMerchantCenterLinks([]);
+      setGoogleMerchantCenterOptions([]);
+      setGoogleMerchantCenterError("");
+      setGoogleMerchantCenterLoading(false);
       setGoogleMerchantCenterLinksError("");
       setGoogleMerchantCenterLinksLoading(false);
 
@@ -5009,7 +5018,10 @@ function CampaignBuilder({
     const loadMerchantCenterLinks = async () => {
       try {
         setGoogleMerchantCenterLinksLoading(true);
+        setGoogleMerchantCenterLoading(true);
         setGoogleMerchantCenterLinksError("");
+        setGoogleMerchantCenterError("");
+        setGoogleMerchantCenterOptions([]);
         setGoogleMerchantCenterId("");
 
         const token = await getToken();
@@ -5037,11 +5049,20 @@ function CampaignBuilder({
         );
 
         setGoogleMerchantCenterLinks(links);
+        setGoogleMerchantCenterOptions(links.map((link) => {
+          const merchantCenterId = getMerchantCenterLinkId(link);
+          return {
+            id: merchantCenterId,
+            merchantCenterId,
+            name: link.name || `Merchant Center ${merchantCenterId}`,
+            resourceName: link.resourceName,
+          };
+        }));
 
         if (links.length === 0) {
-          setGoogleMerchantCenterLinksError(
-            "No Merchant Center account is linked to the selected Google Ads customer.",
-          );
+          const message = "No Merchant Center account is linked to the selected Google Ads customer.";
+          setGoogleMerchantCenterLinksError(message);
+          setGoogleMerchantCenterError(message);
           return;
         }
 
@@ -5052,17 +5073,18 @@ function CampaignBuilder({
       } catch (err) {
         if (!cancelled) {
           setGoogleMerchantCenterLinks([]);
+          setGoogleMerchantCenterOptions([]);
           setGoogleMerchantCenterId("");
-
-          setGoogleMerchantCenterLinksError(
-            err instanceof Error
-              ? err.message
-              : "Unable to load linked Merchant Center accounts.",
-          );
+          const message = err instanceof Error
+            ? err.message
+            : "Unable to load linked Merchant Center accounts.";
+          setGoogleMerchantCenterLinksError(message);
+          setGoogleMerchantCenterError(message);
         }
       } finally {
         if (!cancelled) {
           setGoogleMerchantCenterLinksLoading(false);
+          setGoogleMerchantCenterLoading(false);
         }
       }
     };
@@ -6634,20 +6656,191 @@ function CampaignBuilder({
     };
   }, [assetLibrary, getToken, isLoaded, isSignedIn]);
 
+  const loadGoogleAccountLookup = async (
+    endpoint:
+      | "languages"
+      | "user-lists"
+      | "conversion-goals"
+      | "audiences"
+      | "conversion-actions"
+      | "portfolio-strategies",
+  ): Promise<GoogleAdsLookupOption[]> => {
+    const accountId = normalizeGoogleCustomerId(
+      String(connections.googleAds.selectedAccountId ?? ""),
+    );
+    if (
+      !isLoaded ||
+      !isSignedIn ||
+      !connections.googleAds.connected ||
+      !/^\d+$/.test(accountId) ||
+      googleLookupAccountRef.current !== accountId
+    ) return [];
+
+    const cacheKey = `${accountId}:${endpoint}`;
+    if (googleLookupLoadedRef.current.has(cacheKey)) {
+      return googleLookupValuesRef.current.get(cacheKey) ?? [];
+    }
+    const existingRequest = googleLookupPendingRef.current.get(cacheKey);
+    if (existingRequest) return existingRequest;
+
+    const setLoading = (value: boolean) => {
+      switch (endpoint) {
+        case "languages": setGoogleLanguageLoading(value); break;
+        case "user-lists": setGoogleUserListLoading(value); break;
+        case "conversion-goals": setGoogleConversionGoalLoading(value); break;
+        case "audiences": setGoogleAudienceLoading(value); break;
+        case "conversion-actions": setGoogleConversionActionLoading(value); break;
+        case "portfolio-strategies": setGooglePortfolioStrategyLoading(value); break;
+      }
+    };
+    const setLookupError = (message: string) => {
+      switch (endpoint) {
+        case "languages": setGoogleLanguageError(message); break;
+        case "user-lists": setGoogleUserListError(message); break;
+        case "conversion-goals": setGoogleConversionGoalError(message); break;
+        case "audiences": setGoogleAudienceError(message); break;
+        case "conversion-actions": setGoogleConversionActionError(message); break;
+        case "portfolio-strategies": setGooglePortfolioStrategyError(message); break;
+      }
+    };
+    const lookupConfig = {
+      languages: { responseKeys: ["languages"], resourcePrefix: "languageConstants" },
+      "user-lists": { responseKeys: ["userLists", "user_lists"] },
+      "conversion-goals": { responseKeys: ["goals", "conversionGoals", "customConversionGoals"] },
+      audiences: { responseKeys: ["audiences"] },
+      "conversion-actions": { responseKeys: ["conversionActions", "conversion_actions"] },
+      "portfolio-strategies": { responseKeys: ["biddingStrategies", "portfolioStrategies", "strategies"] },
+    }[endpoint];
+
+    setLoading(true);
+    setLookupError("");
+
+    let requestPromise!: Promise<GoogleAdsLookupOption[]>;
+    requestPromise = (async () => {
+      try {
+        const token = await getToken();
+        if (!token) {
+          throw new Error("Unable to retrieve your Clerk authentication token.");
+        }
+
+        const options = await fetchGoogleLookupOptions(
+          API_BASE_URL,
+          token,
+          accountId,
+          endpoint,
+          lookupConfig.responseKeys,
+          lookupConfig.resourcePrefix,
+        );
+
+        // Do not let a late response from a previous account populate the
+        // currently selected account's Builder state.
+        if (googleLookupAccountRef.current !== accountId) return [];
+
+        googleLookupValuesRef.current.set(cacheKey, options);
+        googleLookupLoadedRef.current.add(cacheKey);
+
+        switch (endpoint) {
+          case "languages": {
+            setGoogleLanguageOptions(options);
+            const confirmed = new Set(
+              prefill.googleLanguageResourceNames
+                .split(/[\n,]+/)
+                .map((value) => value.trim())
+                .filter(Boolean),
+            );
+            setGoogleLanguageResources(options.filter((option) => {
+              const resourceName = getGoogleLookupResourceName(option, "languageConstants");
+              return Boolean(resourceName && confirmed.has(resourceName));
+            }));
+            break;
+          }
+          case "user-lists": {
+            setGoogleUserListOptions(options);
+            const confirmed = new Set(
+              prefill.googleAdGroupUserLists
+                .split(/[\n,]+/)
+                .map((value) => value.trim())
+                .filter(Boolean),
+            );
+            setGoogleAdGroupUserLists(options
+              .map((option) => getGoogleLookupResourceName(option))
+              .filter((resourceName): resourceName is string =>
+                Boolean(resourceName && confirmed.has(resourceName)),
+              )
+              .join("\n"));
+            break;
+          }
+          case "conversion-goals":
+            setGoogleConversionGoalOptions(options);
+            break;
+          case "audiences": {
+            setGoogleAudienceOptions(options);
+            const confirmed = new Set(
+              prefill.googlePmaxAudienceResourceNames
+                .split(/[\n,]+/)
+                .map((value) => value.trim())
+                .filter(Boolean),
+            );
+            setPmaxAudienceResourceNames(options
+              .map((option) => getGoogleLookupResourceName(option))
+              .filter((resourceName): resourceName is string =>
+                Boolean(resourceName && confirmed.has(resourceName)),
+              )
+              .join("\n"));
+            break;
+          }
+          case "conversion-actions":
+            setGoogleConversionActionOptions(options);
+            break;
+          case "portfolio-strategies":
+            setGooglePortfolioStrategyOptions(options);
+            break;
+        }
+        return options;
+      } catch (error) {
+        if (googleLookupAccountRef.current === accountId) {
+          setLookupError(
+            error instanceof Error
+              ? error.message
+              : `Unable to load Google Ads ${endpoint}.`,
+          );
+        }
+        return [];
+      } finally {
+        if (googleLookupAccountRef.current === accountId) {
+          setLoading(false);
+        }
+        if (googleLookupPendingRef.current.get(cacheKey) === requestPromise) {
+          googleLookupPendingRef.current.delete(cacheKey);
+        }
+      }
+    })();
+
+    googleLookupPendingRef.current.set(cacheKey, requestPromise);
+    return requestPromise;
+  };
+
   useEffect(() => {
     const selectedAccountId = connections.googleAds.selectedAccountId;
+    const customerId = normalizeGoogleCustomerId(String(selectedAccountId ?? ""));
+    const hasSelectedAccount = Boolean(
+      isLoaded &&
+      isSignedIn &&
+      connections.googleAds.connected &&
+      selectedAccountId &&
+      /^\d+$/.test(customerId),
+    );
 
-    if (!isLoaded || !isSignedIn || !selectedAccountId) {
+    if (!hasSelectedAccount) {
+      googleLookupAccountRef.current = "";
+      googleLookupLoadedRef.current.clear();
+      googleLookupValuesRef.current.clear();
+      googleLookupPendingRef.current.clear();
       setGoogleLanguageResources([]);
       setGoogleLanguageOptions([]);
       setGoogleUserListOptions([]);
       setGoogleConversionGoalOptions([]);
       setGoogleAudienceOptions([]);
-      setGoogleAiAudienceMatches([]);
-      setGoogleSelectedAiAudienceMatches([]);
-      setGoogleAiAudienceLookupAccountId("");
-      setGoogleAiAudienceLookupCampaignType("");
-      setGoogleAiAudienceResourceKind("");
       setGoogleAiAudienceMatches([]);
       setGoogleSelectedAiAudienceMatches([]);
       setGoogleAiAudienceLookupAccountId("");
@@ -6681,60 +6874,34 @@ function CampaignBuilder({
       return;
     }
 
-    const customerId = normalizeGoogleCustomerId(selectedAccountId);
-
     if (!/^\d+$/.test(customerId)) {
-      const message = "Invalid selected Google Ads customer ID.";
-
-      setGoogleLanguageResources([]);
-      setGoogleLanguageOptions([]);
-      setGoogleUserListOptions([]);
-      setGoogleConversionGoalOptions([]);
-      setGoogleAudienceOptions([]);
-      setGoogleConversionActionOptions([]);
-      setGooglePortfolioStrategyOptions([]);
-      setGoogleMerchantCenterOptions([]);
-      setGoogleMerchantCenterId("");
-      setGoogleAdGroupUserLists("");
-      setGoogleCustomConversionGoalResourceName("");
-      setGooglePortfolioStrategyResourceName("");
-      setGoogleAppEngagementAudienceResource("");
-      setGoogleAppSelectiveConversionActions("");
-      setGoogleDemandGenAudienceResources("");
-      setPmaxAudienceResourceNames("");
-      setGoogleLanguageLoading(false);
-      setGoogleUserListLoading(false);
-      setGoogleConversionGoalLoading(false);
-      setGoogleAudienceLoading(false);
-      setGoogleConversionActionLoading(false);
-      setGooglePortfolioStrategyLoading(false);
-      setGoogleMerchantCenterLoading(false);
-      setGoogleLanguageError(message);
-      setGoogleUserListError(message);
-      setGoogleConversionGoalError(message);
-      setGoogleAudienceError(message);
-      setGoogleConversionActionError(message);
-      setGooglePortfolioStrategyError(message);
-      setGoogleMerchantCenterError(message);
+      setGoogleLanguageError("Invalid selected Google Ads customer ID.");
       return;
     }
 
-    let cancelled = false;
+    if (googleLookupAccountRef.current === customerId) return;
 
-    // Never carry account-specific selections into another Google account.
+    // Clear account-scoped lookup data on account change. Optional resources
+    // are loaded later, only when their corresponding field is opened.
+    googleLookupAccountRef.current = customerId;
+    googleLookupLoadedRef.current.clear();
+    googleLookupValuesRef.current.clear();
+    googleLookupPendingRef.current.clear();
+
     setGoogleLanguageResources([]);
     setGoogleLanguageOptions([]);
     setGoogleUserListOptions([]);
+    setGoogleConversionGoalOptions([]);
     setGoogleAudienceOptions([]);
     setGoogleAiAudienceMatches([]);
     setGoogleSelectedAiAudienceMatches([]);
     setGoogleAiAudienceLookupAccountId("");
     setGoogleAiAudienceLookupCampaignType("");
     setGoogleAiAudienceResourceKind("");
+    setGoogleConversionActionOptions([]);
+    setGooglePortfolioStrategyOptions([]);
     setGoogleMerchantCenterOptions([]);
     setGoogleMerchantCenterId("");
-    setGoogleMerchantCenterLoading(true);
-    setGoogleMerchantCenterError("");
     setGoogleAdGroupUserLists("");
     setGoogleCustomConversionGoalResourceName("");
     setGooglePortfolioStrategyResourceName("");
@@ -6742,211 +6909,26 @@ function CampaignBuilder({
     setGoogleAppSelectiveConversionActions("");
     setGoogleDemandGenAudienceResources("");
     setPmaxAudienceResourceNames("");
-    setGoogleAudienceLoading(true);
-    setGoogleConversionActionLoading(true);
-    setGooglePortfolioStrategyLoading(true);
-
-    setGoogleLanguageLoading(true);
-    setGoogleUserListLoading(true);
-    setGoogleConversionGoalLoading(true);
-
     setGoogleLanguageError("");
     setGoogleUserListError("");
-    setGoogleConversionGoalError("");
     setGoogleConversionGoalError("");
     setGoogleAudienceError("");
     setGoogleConversionActionError("");
     setGooglePortfolioStrategyError("");
+    setGoogleMerchantCenterError("");
 
-    const loadGoogleLookups = async () => {
-      try {
-        const token = await getToken();
-
-        if (!token) {
-          throw new Error(
-            "Unable to retrieve your Clerk authentication token.",
-          );
-        }
-
-        const results = await Promise.allSettled([
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "languages",
-            ["languages"],
-            "languageConstants",
-          ),
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "user-lists",
-            ["userLists", "user_lists"],
-          ),
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "conversion-goals",
-            ["goals", "conversionGoals", "customConversionGoals"],
-          ),
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "audiences",
-            ["audiences"],
-          ),
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "conversion-actions",
-            ["conversionActions", "conversion_actions"],
-          ),
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "portfolio-strategies",
-            ["biddingStrategies", "portfolioStrategies", "strategies"],
-          ),
-          fetchGoogleLookupOptions(
-            API_BASE_URL,
-            token,
-            customerId,
-            "merchant-center-links",
-            ["merchantCenterLinks"],
-          ),
-        ]);
-
-        if (cancelled) return;
-
-        const [languages, userLists, goals, audiences, actions, strategies, merchantCenters] = results;
-
-        if (languages.status === "fulfilled") {
-          setGoogleLanguageOptions(languages.value);
-          const confirmedLanguageResources = new Set(
-            prefill.googleLanguageResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
-          );
-          setGoogleLanguageResources(languages.value.filter((option) => {
-            const resourceName = getGoogleLookupResourceName(option, "languageConstants");
-            return Boolean(resourceName && confirmedLanguageResources.has(resourceName));
-          }));
-        } else {
-          setGoogleLanguageOptions([]);
-          setGoogleLanguageError(
-            languages.reason instanceof Error
-              ? languages.reason.message
-              : "Unable to load Google Ads languages.",
-          );
-        }
-
-        if (audiences.status === "fulfilled") {
-          setGoogleAudienceOptions(audiences.value);
-          const confirmedAudienceResources = new Set(
-            prefill.googlePmaxAudienceResourceNames.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
-          );
-          setPmaxAudienceResourceNames(audiences.value
-            .map((option) => getGoogleLookupResourceName(option))
-            .filter((resourceName): resourceName is string =>
-              Boolean(resourceName && confirmedAudienceResources.has(resourceName)),
-            )
-            .join("\n"));
-        } else {
-          setGoogleAudienceOptions([]);
-          setGoogleAudienceError(audiences.reason instanceof Error ? audiences.reason.message : "Unable to load Google Ads Audiences.");
-        }
-        if (actions.status === "fulfilled") {
-          setGoogleConversionActionOptions(actions.value);
-        } else {
-          setGoogleConversionActionOptions([]);
-          setGoogleConversionActionError(actions.reason instanceof Error ? actions.reason.message : "Unable to load Google Ads Conversion Actions.");
-        }
-        if (strategies.status === "fulfilled") {
-          setGooglePortfolioStrategyOptions(strategies.value);
-        } else {
-          setGooglePortfolioStrategyOptions([]);
-          setGooglePortfolioStrategyError(strategies.reason instanceof Error ? strategies.reason.message : "Unable to load Google Ads portfolio strategies.");
-        }
-
-        if (merchantCenters.status === "fulfilled") {
-          setGoogleMerchantCenterOptions(merchantCenters.value);
-        } else {
-          setGoogleMerchantCenterOptions([]);
-          setGoogleMerchantCenterError(
-            merchantCenters.reason instanceof Error
-              ? merchantCenters.reason.message
-              : "Unable to load linked Merchant Center accounts.",
-          );
-        }
-
-        if (userLists.status === "fulfilled") {
-          setGoogleUserListOptions(userLists.value);
-          const confirmedUserLists = new Set(
-            prefill.googleAdGroupUserLists.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
-          );
-          setGoogleAdGroupUserLists(userLists.value
-            .map((option) => getGoogleLookupResourceName(option))
-            .filter((resourceName): resourceName is string =>
-              Boolean(resourceName && confirmedUserLists.has(resourceName)),
-            )
-            .join("\n"));
-        } else {
-          setGoogleUserListOptions([]);
-          setGoogleUserListError(
-            userLists.reason instanceof Error
-              ? userLists.reason.message
-              : "Unable to load Google Ads user lists.",
-          );
-        }
-
-        if (goals.status === "fulfilled") {
-          setGoogleConversionGoalOptions(goals.value);
-        } else {
-          setGoogleConversionGoalOptions([]);
-          setGoogleConversionGoalError(
-            goals.reason instanceof Error
-              ? goals.reason.message
-              : "Unable to load Google Ads conversion goals.",
-          );
-        }
-      } catch (err) {
-        if (!cancelled) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : "Unable to load Google Ads lookup data.";
-
-          setGoogleLanguageError(message);
-          setGoogleUserListError(message);
-          setGoogleConversionGoalError(message);
-          setGoogleAudienceError(message);
-          setGoogleConversionActionError(message);
-          setGooglePortfolioStrategyError(message);
-          setGoogleMerchantCenterOptions([]);
-          setGoogleMerchantCenterError(message);
-        }
-      } finally {
-        if (!cancelled) {
-          setGoogleLanguageLoading(false);
-          setGoogleUserListLoading(false);
-          setGoogleConversionGoalLoading(false);
-          setGoogleAudienceLoading(false);
-          setGoogleConversionActionLoading(false);
-          setGooglePortfolioStrategyLoading(false);
-          setGoogleMerchantCenterLoading(false);
-        }
-      }
-    };
-
-    void loadGoogleLookups();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [getToken, isLoaded, isSignedIn, connections.googleAds.selectedAccountId, prefill.googleLanguageResourceNames]);
+    // Languages are the only general-purpose lookup needed by the initial
+    // targeting form. User lists, audiences, conversion resources and
+    // portfolio strategies are fetched on demand.
+    void loadGoogleAccountLookup("languages");
+  }, [
+    getToken,
+    isLoaded,
+    isSignedIn,
+    connections.googleAds.connected,
+    connections.googleAds.selectedAccountId,
+    prefill.googleLanguageResourceNames,
+  ]);
 
   useEffect(() => {
     const selectedAccountId = connections.metaAds.selectedAccountId;
@@ -7700,7 +7682,7 @@ function CampaignBuilder({
     });
   };
 
-  const findAiSuggestedGoogleAudiences = () => {
+  const findAiSuggestedGoogleAudiences = async () => {
     const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
     if (!selectedPlatforms.includes("googleAds") || !accountId) {
       setGoogleAiAudienceError("Connect Google Ads and select the account that will own this campaign.");
@@ -7712,16 +7694,18 @@ function CampaignBuilder({
     }
     let options: GoogleAdsLookupOption[];
     let resourceKind: AccountAudienceResourceKind;
+    let lookupEndpoint: "user-lists" | "audiences";
     if (["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType)) {
-      options = googleUserListOptions;
+      lookupEndpoint = "user-lists";
       resourceKind = "GOOGLE_USER_LIST";
     } else if (["PERFORMANCE_MAX", "DEMAND_GEN"].includes(googleCampaignType)) {
-      options = googleAudienceOptions;
+      lookupEndpoint = "audiences";
       resourceKind = "GOOGLE_AUDIENCE";
     } else {
       setGoogleAiAudienceError("This Google campaign type has no supported audience-resource adapter in the current Builder.");
       return;
     }
+    options = await loadGoogleAccountLookup(lookupEndpoint);
     if (!options.length) {
       setGoogleAiAudienceMatches([]);
       setGoogleSelectedAiAudienceMatches([]);
@@ -16739,6 +16723,7 @@ function CampaignBuilder({
                             Portfolio Bidding Strategy Resource Name *
                           </label>
                           <Autocomplete
+                            onOpen={() => { void loadGoogleAccountLookup("portfolio-strategies"); }}
                             options={googlePortfolioStrategyOptions}
                             value={googlePortfolioStrategyOptions.find((option) => getGoogleLookupResourceName(option) === googlePortfolioStrategyResourceName) ?? null}
                             loading={googlePortfolioStrategyLoading}
@@ -18341,6 +18326,7 @@ function CampaignBuilder({
                       </label>
 
                       <select
+                        onFocus={() => { void loadGoogleAccountLookup("conversion-goals"); }}
                         value={googleCustomConversionGoalResourceName}
                         onChange={(e) => {
                           setGoogleCustomConversionGoalResourceName(
@@ -19853,6 +19839,7 @@ function CampaignBuilder({
                         multiple
                         openOnFocus
                         disableCloseOnSelect
+                        onOpen={() => { void loadGoogleAccountLookup("user-lists"); }}
                         options={googleUserListOptions}
                         loading={googleUserListLoading}
                         // Parse the string state into selected option objects for the Autocomplete
@@ -19965,6 +19952,7 @@ function CampaignBuilder({
                       </label>
                       <Autocomplete
                         multiple
+                        onOpen={() => { void loadGoogleAccountLookup("audiences"); }}
                         options={googleAudienceOptions}
                         value={googleAudienceOptions.filter((option) => googleDemandGenAudienceResources.split(/[\n,]+/).map((value) => value.trim()).includes(getGoogleLookupResourceName(option)))}
                         loading={googleAudienceLoading}
@@ -23057,6 +23045,7 @@ function CampaignBuilder({
                             Eligible App-User Audience Resource *
                           </label>
                           <Autocomplete
+                            onOpen={() => { void loadGoogleAccountLookup("audiences"); }}
                             options={googleAudienceOptions}
                             value={googleAudienceOptions.find((option) => getGoogleLookupResourceName(option) === googleAppEngagementAudienceResource) ?? null}
                             loading={googleAudienceLoading}
@@ -23077,6 +23066,7 @@ function CampaignBuilder({
                           </label>
                           <Autocomplete
                             multiple
+                            onOpen={() => { void loadGoogleAccountLookup("conversion-actions"); }}
                             options={googleConversionActionOptions}
                             value={googleConversionActionOptions.filter((option) => googleAppSelectiveConversionActions.split(/[\n,]+/).map((value) => value.trim()).includes(getGoogleLookupResourceName(option)))}
                             loading={googleConversionActionLoading}

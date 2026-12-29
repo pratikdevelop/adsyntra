@@ -6530,6 +6530,16 @@ function CampaignBuilder({
       setGoogleUserListOptions([]);
       setGoogleConversionGoalOptions([]);
       setGoogleAudienceOptions([]);
+      setGoogleAiAudienceMatches([]);
+      setGoogleSelectedAiAudienceMatches([]);
+      setGoogleAiAudienceLookupAccountId("");
+      setGoogleAiAudienceLookupCampaignType("");
+      setGoogleAiAudienceResourceKind("");
+      setGoogleAiAudienceMatches([]);
+      setGoogleSelectedAiAudienceMatches([]);
+      setGoogleAiAudienceLookupAccountId("");
+      setGoogleAiAudienceLookupCampaignType("");
+      setGoogleAiAudienceResourceKind("");
       setGoogleConversionActionOptions([]);
       setGooglePortfolioStrategyOptions([]);
       setGoogleMerchantCenterOptions([]);
@@ -6601,6 +6611,13 @@ function CampaignBuilder({
     // Never carry account-specific selections into another Google account.
     setGoogleLanguageResources([]);
     setGoogleLanguageOptions([]);
+    setGoogleUserListOptions([]);
+    setGoogleAudienceOptions([]);
+    setGoogleAiAudienceMatches([]);
+    setGoogleSelectedAiAudienceMatches([]);
+    setGoogleAiAudienceLookupAccountId("");
+    setGoogleAiAudienceLookupCampaignType("");
+    setGoogleAiAudienceResourceKind("");
     setGoogleMerchantCenterOptions([]);
     setGoogleMerchantCenterId("");
     setGoogleMerchantCenterLoading(true);
@@ -6850,6 +6867,9 @@ function CampaignBuilder({
       setMetaCustomAudienceOptions([]);
       setMetaSavedAudienceOptions([]);
       setMetaSelectedSavedAudience(null);
+      setMetaAiAudienceMatches([]);
+      setMetaSelectedAiAudienceMatches([]);
+      setMetaAiAudienceLookupAccountId("");
       setMetaIncludedCustomAudienceIds("");
       setMetaExcludedCustomAudienceIds("");
       setMetaSelectedInterestOptions([]);
@@ -6862,6 +6882,9 @@ function CampaignBuilder({
     setMetaCustomAudienceOptions([]);
     setMetaSavedAudienceOptions([]);
     setMetaSelectedSavedAudience(null);
+    setMetaAiAudienceMatches([]);
+    setMetaSelectedAiAudienceMatches([]);
+    setMetaAiAudienceLookupAccountId("");
     setMetaIncludedCustomAudienceIds("");
     setMetaExcludedCustomAudienceIds("");
     setMetaSelectedInterestOptions([]);
@@ -14114,6 +14137,10 @@ function CampaignBuilder({
   const commitCapabilityCopyPatch = async () => {
     if (!pendingBuilderPatch) return;
     const { proposal, fieldPath, copyKey, label } = pendingBuilderPatch;
+    if (fieldPath === "campaign.targetAudience" && proposal.provider === "metaAds" && metaHasRestrictedAudienceSpecialCategory) {
+      setAiCreativeError("Meta detailed-interest targeting is unavailable for the selected restricted Special Ad Category. The AI audience patch was not applied.");
+      return;
+    }
     const context = buildCapabilityCopyPatchContext(
       proposal.provider,
       proposal.campaignType,

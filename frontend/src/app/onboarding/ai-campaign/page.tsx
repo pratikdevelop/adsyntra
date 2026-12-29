@@ -53,9 +53,12 @@ interface Blueprint {
   research: {
     status: "COMPLETE" | "PARTIAL" | "UNAVAILABLE";
     limitations?: string[];
+    sources?: Array<{ id: string; kind: string; title: string | null }>;
   };
   strategy: {
     primaryGoal: string;
+    primaryGoalRationale?: string;
+    primaryGoalEvidenceIds?: string[];
     funnelStage?: string;
     summary: string;
     recommendedChannels?: Array<{ provider: string; priority: number; rationale: string }>;
@@ -932,6 +935,38 @@ export default function OnboardingAiCampaignPage() {
                 <div className="rounded-xl border border-slate-200 p-4">
                   <h3 className="text-sm font-bold text-slate-900">Campaign strategy</h3>
                   <p className="mt-2 text-sm leading-6 text-slate-700">{blueprint.strategy.summary}</p>
+                  <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
+                      {blueprint.strategy.primaryGoalEvidenceIds?.length
+                        ? "AI-recommended business objective"
+                        : blueprint.strategy.primaryGoal === "UNKNOWN"
+                          ? "Business objective needs your input"
+                          : "Advertiser-selected business objective"}
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-slate-900">{goal}</p>
+                    <p className="mt-2 text-xs leading-5 text-slate-700">
+                      {blueprint.strategy.primaryGoalRationale
+                        || "Review this business objective against your intended outcome before continuing."}
+                    </p>
+                    {blueprint.strategy.primaryGoalEvidenceIds?.length ? (
+                      <div className="mt-2">
+                        <p className="text-[10px] font-semibold text-slate-600">Evidence used</p>
+                        <ul className="mt-1 space-y-1">
+                          {blueprint.strategy.primaryGoalEvidenceIds.slice(0, 4).map((id) => {
+                            const source = blueprint.research.sources?.find((item) => item.id === id);
+                            return (
+                              <li key={id} className="text-[11px] leading-4 text-slate-600">
+                                {source?.title || source?.kind.replaceAll("_", " ") || id}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ) : null}
+                    <p className="mt-2 text-[10px] leading-4 text-slate-500">
+                      Suggestion only. AdSyntra does not publish or force this objective; you can review and change it in Campaign Builder.
+                    </p>
+                  </div>
                   {blueprint.strategy.funnelStage && <p className="mt-2 text-xs text-slate-500">Funnel stage: {statusLabel(blueprint.strategy.funnelStage)}</p>}
                   <p className="mt-1 text-xs text-slate-500">Research: {statusLabel(blueprint.research.status)} · Targeting: {statusLabel(blueprint.targeting.geoStatus)}</p>
                   {profile?.monthlyAdBudget !== undefined && (

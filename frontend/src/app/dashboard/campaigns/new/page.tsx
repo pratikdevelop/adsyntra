@@ -4235,6 +4235,10 @@ function CampaignBuilder({
   const [appliedBuilderPatchHistory, setAppliedBuilderPatchHistory] = useState<AppliedBuilderPatchRecord[]>([]);
   const appliedBuilderPatch = appliedBuilderPatchHistory[appliedBuilderPatchHistory.length - 1] ?? null;
   const builderPatchRevisionsRef = useRef(new Map<string, number>());
+  const metaAiLocationBuilderValueRef = useRef<{
+    accountId: string;
+    value: NonNullable<ReturnType<typeof buildMetaCampaignLocationPatchValue>>;
+  } | null>(null);
   const autoMatchedAiBlueprintResourcesRef = useRef(new Set<string>());
   const builderPatchApplyQueueRef = useRef<Promise<void>>(Promise.resolve());
   const verifiedGoogleAiAudienceResourcesRef = useRef(new Map<string, Map<string, GoogleAdsLookupOption>>());
@@ -14255,9 +14259,24 @@ function CampaignBuilder({
       } satisfies AccountAudiencePatchValue : null;
     }
     if (fieldPath === "campaign.locations") {
+      if (provider === "metaAds") {
+        const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+        const liveSnapshot = metaAiLocationBuilderValueRef.current;
+        if (accountId && liveSnapshot?.accountId === accountId) return liveSnapshot.value;
+        return buildMetaCampaignLocationPatchValue({
+          includedCountries: metaCountries,
+          includedRegionKeys: metaRegionKeys,
+          includedCityKeys: metaCityKeys,
+          includedZipKeys: metaZipKeys,
+          excludedCountries: metaExcludedCountries,
+          excludedRegionKeys: metaExcludedRegionKeys,
+          excludedCityKeys: metaExcludedCityKeys,
+          excludedZipKeys: metaExcludedZipKeys,
+        });
+      }
       if (provider !== "googleAds") return null;
       const includedResources = [...new Set(googleGeoTargetResources
-        .split(/[\n,]+/)
+        .split(/[\\n,]+/)
         .map((resourceName) => resourceName.trim())
         .filter(Boolean))];
       return includedResources.length ? {
@@ -14266,18 +14285,6 @@ function CampaignBuilder({
         values: includedResources,
         recommendationOnly: true,
       } : null;
-    }
-    if (fieldPath === "campaign.locations" && provider === "metaAds") {
-      return buildMetaCampaignLocationPatchValue({
-        includedCountries: metaCountries,
-        includedRegionKeys: metaRegionKeys,
-        includedCityKeys: metaCityKeys,
-        includedZipKeys: metaZipKeys,
-        excludedCountries: metaExcludedCountries,
-        excludedRegionKeys: metaExcludedRegionKeys,
-        excludedCityKeys: metaExcludedCityKeys,
-        excludedZipKeys: metaExcludedZipKeys,
-      });
     }
     if (fieldPath === "campaign.languages") {
       if (provider === "googleAds") {
@@ -14323,6 +14330,35 @@ function CampaignBuilder({
     if (fieldPath === "campaign.callToAction") return provider === "metaAds" ? metaCallToAction : null;
     return null;
   };
+
+  useEffect(() => {
+    const accountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+    if (!accountId) {
+      metaAiLocationBuilderValueRef.current = null;
+      return;
+    }
+    const value = buildMetaCampaignLocationPatchValue({
+      includedCountries: metaCountries,
+      includedRegionKeys: metaRegionKeys,
+      includedCityKeys: metaCityKeys,
+      includedZipKeys: metaZipKeys,
+      excludedCountries: metaExcludedCountries,
+      excludedRegionKeys: metaExcludedRegionKeys,
+      excludedCityKeys: metaExcludedCityKeys,
+      excludedZipKeys: metaExcludedZipKeys,
+    });
+    metaAiLocationBuilderValueRef.current = value ? { accountId, value } : null;
+  }, [
+    connections.metaAds.selectedAccountId,
+    metaCountries,
+    metaRegionKeys,
+    metaCityKeys,
+    metaZipKeys,
+    metaExcludedCountries,
+    metaExcludedRegionKeys,
+    metaExcludedCityKeys,
+    metaExcludedZipKeys,
+  ]);
 
   const campaignCapabilityForPatch = (
     provider: "googleAds" | "metaAds",
@@ -14847,6 +14883,13 @@ function CampaignBuilder({
     if (fieldPath === "campaign.locations" && provider === "metaAds") {
       const updates = applyMetaCampaignLocationPatchValue(value);
       if (!updates) return false;
+      const metaAccountId = String(connections.metaAds.selectedAccountId ?? "").trim();
+      if (metaAccountId && value && typeof value === "object" && !Array.isArray(value)) {
+        metaAiLocationBuilderValueRef.current = {
+          accountId: metaAccountId,
+          value: value as NonNullable<ReturnType<typeof buildMetaCampaignLocationPatchValue>>,
+        };
+      }
       setMetaCountries(updates.metaCountries);
       setMetaRegionKeys(updates.metaRegionKeys);
       setMetaCityKeys(updates.metaCityKeys);

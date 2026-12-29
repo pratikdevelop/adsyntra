@@ -13649,6 +13649,45 @@ function CampaignBuilder({
         recommendationOnly: true,
       } : null;
     }
+    if (fieldPath === "campaign.targetAudience") {
+      if (value === null) {
+        if (provider === "googleAds") {
+          if (["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType)) setGoogleAdGroupUserLists("");
+          else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames("");
+          else if (googleCampaignType === "DEMAND_GEN") setGoogleDemandGenAudienceResources("");
+          else return false;
+          return true;
+        }
+        setMetaAudienceInterestIds("");
+        setMetaSelectedInterestOptions([]);
+        return true;
+      }
+      if (!isAccountAudiencePatchValue(value) || value.provider !== provider) return false;
+      if (provider === "googleAds") {
+        const expectedKind: AccountAudienceResourceKind | null =
+          ["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) ? "GOOGLE_USER_LIST"
+            : ["PERFORMANCE_MAX", "DEMAND_GEN"].includes(googleCampaignType) ? "GOOGLE_AUDIENCE" : null;
+        if (value.resourceKind !== expectedKind) return false;
+        const options = expectedKind === "GOOGLE_USER_LIST" ? googleUserListOptions : googleAudienceOptions;
+        const verified = new Set(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean));
+        if (!value.values.every((resourceName) => verified.has(resourceName))) return false;
+        if (expectedKind === "GOOGLE_USER_LIST") setGoogleAdGroupUserLists(value.values.join("\n"));
+        else if (googleCampaignType === "PERFORMANCE_MAX") setPmaxAudienceResourceNames(value.values.join("\n"));
+        else setGoogleDemandGenAudienceResources(value.values.join("\n"));
+        return true;
+      }
+      if (value.resourceKind !== "META_INTEREST") return false;
+      const currentIds = new Set(metaAudienceInterestIds.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean));
+      const verifiedIds = new Set([...metaAiAudienceMatches, ...metaTargetingOptions].map(getMetaLookupId));
+      if (!value.values.every((id) => currentIds.has(id) || verifiedIds.has(id))) return false;
+      setMetaAudienceInterestIds(value.values.join("\n"));
+      const selectedOptions = value.values.flatMap((id) => {
+        const option = [...metaAiAudienceMatches, ...metaTargetingOptions].find((candidate) => getMetaLookupId(candidate) === id);
+        return option ? [option] : [];
+      });
+      setMetaSelectedInterestOptions(selectedOptions);
+      return true;
+    }
     if (fieldPath === "campaign.locations" && provider === "metaAds") {
       return buildMetaCampaignLocationPatchValue({
         includedCountries: metaCountries,
@@ -19227,7 +19266,7 @@ function CampaignBuilder({
                               <Button variant="contained" size="small" onClick={searchMetaDetailedTargetingOptions} disabled={metaTargetingLoading} sx={{ borderRadius: "8px", textTransform: "none", minWidth: 110 }}>{metaTargetingLoading ? "Searching..." : "Search"}</Button>
                             </div>
                             {metaTargetingOptions.length > 0 && <div className="mt-3">
-                              <Autocomplete multiple size="small" options={metaTargetingOptions} value={metaSelectedInterestOptions} getOptionLabel={getMetaLookupLabel} isOptionEqualToValue={(option, value) => getMetaLookupId(option) === getMetaLookupId(value)} onChange={(_, options) => { setMetaSelectedInterestOptions(options); setMetaAudienceInterestIds(options.map(getMetaLookupId).filter(Boolean).join("\n")); clearPreview(); }} renderInput={(params) => <TextField {...params} label="Selected interests" placeholder="Select Meta interests" />} />
+                              <Autocomplete multiple size="small" options={metaTargetingOptions} value={metaSelectedInterestOptions} getOptionLabel={getMetaLookupLabel} isOptionEqualToValue={(option, value) => getMetaLookupId(option) === getMetaLookupId(value)} onChange={(_, options) => { markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.targetAudience"); setMetaSelectedInterestOptions(options); setMetaAudienceInterestIds(options.map(getMetaLookupId).filter(Boolean).join("\n")); clearPreview(); }} renderInput={(params) => <TextField {...params} label="Selected interests" placeholder="Select Meta interests" />} />
                               <p className="mt-1 text-xs text-slate-500">Selected interest IDs: {metaAudienceInterestIds.split(/[\n,]+/).filter(Boolean).length}</p>
                             </div>}
                             {metaTargetingError && <p className="mt-2 text-xs text-red-600">{metaTargetingError}</p>}
@@ -19586,6 +19625,7 @@ function CampaignBuilder({
                             .map((option) => getGoogleLookupResourceName(option))
                             .filter((resourceName): resourceName is string => Boolean(resourceName));
 
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.targetAudience");
                           setGoogleAdGroupUserLists(selectedResources.join("\n"));
                           clearPreview();
                         }}
@@ -19685,6 +19725,7 @@ function CampaignBuilder({
                         getOptionLabel={(option) => getGoogleLookupLabel(option)}
                         isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
                         onChange={(_, options) => {
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.targetAudience");
                           setGoogleDemandGenAudienceResources(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean).join("\n"));
                           clearPreview();
                         }}
@@ -22104,6 +22145,7 @@ function CampaignBuilder({
                           getOptionLabel={(option) => `${getGoogleLookupLabel(option)}${option.description ? ` — ${option.description}` : ""}`}
                           isOptionEqualToValue={(option, value) => getGoogleLookupResourceName(option) === getGoogleLookupResourceName(value)}
                           onChange={(_, options) => {
+                            markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.targetAudience");
                             setPmaxAudienceResourceNames(options.map((option) => getGoogleLookupResourceName(option)).filter(Boolean).join("\n"));
                             clearPreview();
                           }}

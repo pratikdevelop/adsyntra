@@ -10422,7 +10422,10 @@ function CampaignBuilder({
         if (stepToValidate === 2) isValid = validatePlatformSettings();
         if (stepToValidate === 3) isValid = validateAdStructure();
         if (stepToValidate === 4) isValid = validateAdCreation();
-        if (!isValid) return;
+        if (!isValid) {
+          setStep(stepToValidate);
+          return;
+        }
       }
     }
 

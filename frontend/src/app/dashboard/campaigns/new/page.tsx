@@ -2952,7 +2952,7 @@ function CampaignEntry({ search }: { search: string }) {
       ? target
       : target.querySelector<HTMLElement>("input, textarea, select, button, [tabindex]");
     focusTarget?.focus({ preventScroll: true });
-  }, [submitAttemptCount, lastInvalidField]);
+  }, [submitAttemptCount, lastInvalidField, step]);
 
   useEffect(() => {
     let active = true;
@@ -10471,13 +10471,20 @@ function CampaignBuilder({
 
   const prepareCampaign = () => {
     try {
-      if (
-        !validateBasics() ||
-        !validatePlatformSettings() ||
-        !validateAdStructure() ||
-        !validateAdCreation() ||
-        !objective
-      ) {
+      if (!validateBasics()) {
+        setStep(1);
+        return;
+      }
+      if (!validatePlatformSettings()) {
+        setStep(2);
+        return;
+      }
+      if (!validateAdStructure()) {
+        setStep(3);
+        return;
+      }
+      if (!validateAdCreation() || !objective) {
+        setStep(4);
         return;
       }
     } catch (validationError) {
@@ -13221,7 +13228,14 @@ function CampaignBuilder({
   };
 
   const saveCurrentDraft = async () => {
-    if (!validateBasics() || !validatePlatformSettings()) return;
+    if (!validateBasics()) {
+      setStep(1);
+      return;
+    }
+    if (!validatePlatformSettings()) {
+      setStep(2);
+      return;
+    }
     const savedAt = new Date().toLocaleString();
     const recordId = `LOCAL-DRAFT-${String(Date.now()).slice(-7)}`;
     const groupId = recordId;

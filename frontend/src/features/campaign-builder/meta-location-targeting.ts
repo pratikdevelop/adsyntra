@@ -43,29 +43,29 @@ function getGeoBucketError(input: MetaGeoLocationInput, label: string): string |
   const countries = splitMetaLocationValues(input.countries);
   const invalidCountries = countries.filter((country) => !/^[A-Za-z]{2}$/.test(country));
   if (invalidCountries.length) {
-    return \`\${label}: choose countries from Meta location search; country values must be two-letter codes such as IN or US.\`;
+    return `${label}: choose countries from Meta location search; country values must be two-letter codes such as IN or US.`;
   }
 
   const regionKeys = splitMetaLocationValues(input.regionKeys);
   const cityKeys = splitMetaLocationValues(input.cityKeys);
   const zipKeys = splitMetaLocationValues(input.zipKeys);
   if (regionKeys.some((key) => !isRealMetaGeoResourceKey(key))) {
-    return \`\${label}: one or more region selections are not valid Meta provider keys. Search and select a region result instead of entering a name.\`;
+    return `${label}: one or more region selections are not valid Meta provider keys. Search and select a region result instead of entering a name.`;
   }
   if (cityKeys.some((key) => !isRealMetaGeoResourceKey(key))) {
-    return \`\${label}: one or more city selections are not valid Meta provider keys. Search and select a city result instead of entering a name.\`;
+    return `${label}: one or more city selections are not valid Meta provider keys. Search and select a city result instead of entering a name.`;
   }
   if (zipKeys.some((key) => !isValidMetaZipLocationKey(key))) {
-    return \`\${label}: one or more ZIP / postal selections are not valid Meta provider keys. Search and select a postal result instead of entering free-form text.\`;
+    return `${label}: one or more ZIP / postal selections are not valid Meta provider keys. Search and select a postal result instead of entering free-form text.`;
   }
 
   if (cityKeys.length) {
     const radius = Number(input.cityRadius);
     if (!Number.isFinite(radius) || radius < 1 || radius > 80) {
-      return \`\${label}: city targeting requires a radius between 1 and 80 with a valid distance unit.\`;
+      return `${label}: city targeting requires a radius between 1 and 80 with a valid distance unit.`;
     }
     if (input.cityDistanceUnit !== "kilometer" && input.cityDistanceUnit !== "mile") {
-      return \`\${label}: choose kilometers or miles for city targeting.\`;
+      return `${label}: choose kilometers or miles for city targeting.`;
     }
   }
   return null;

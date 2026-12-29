@@ -102,8 +102,8 @@ router.post("/", async (req: Request, res: Response) => {
             const change = asRecord(item);
             return {
               fieldPath: typeof change.fieldPath === "string" ? change.fieldPath : "",
-              beforeValue: change.beforeValue as string | number | boolean | null,
-              afterValue: change.afterValue as string | number | boolean | null,
+              beforeValue: change.beforeValue,
+              afterValue: change.afterValue,
             };
           })
         : [],

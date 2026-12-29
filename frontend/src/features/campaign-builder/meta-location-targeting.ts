@@ -1,0 +1,121 @@
+export type MetaCityDistanceUnit = "kilometer" | "mile";
+
+export interface MetaGeoLocationInput {
+  countries: string;
+  regionKeys: string | readonly string[];
+  cityKeys: string | readonly string[];
+  zipKeys: string | readonly string[];
+  cityRadius: string;
+  cityDistanceUnit: MetaCityDistanceUnit;
+}
+
+const PLACEHOLDER_META_GEO_KEYS = new Set([
+  "123456789012345",
+  "123456789",
+  "987654321",
+  "600000000000001",
+  "600000000000002",
+  "600000000000003",
+]);
+
+export function splitMetaLocationValues(value: string | readonly string[]): string[] {
+  const values = Array.isArray(value)
+    ? value.flatMap((item) => String(item).split(/[\r\n,]+/))
+    : String(value ?? "").split(/[\r\n,]+/);
+  return [...new Set(values.map((item) => item.trim()).filter(Boolean))];
+}
+
+export function normalizeMetaCountryCodes(value: string): string[] {
+  return [...new Set(splitMetaLocationValues(value).map((item) => item.toUpperCase()))];
+}
+
+export function isRealMetaGeoResourceKey(value: string): boolean {
+  const key = value.trim();
+  return /^\d+$/.test(key) && !PLACEHOLDER_META_GEO_KEYS.has(key);
+}
+
+export function isValidMetaZipLocationKey(value: string): boolean {
+  const key = value.trim();
+  return key.length > 0 && key.length <= 100 && /^[A-Za-z0-9:_-]+$/.test(key);
+}
+
+function getGeoBucketError(input: MetaGeoLocationInput, label: string): string | null {
+  const countries = splitMetaLocationValues(input.countries);
+  const invalidCountries = countries.filter((country) => !/^[A-Za-z]{2}$/.test(country));
+  if (invalidCountries.length) {
+    return \`\${label}: choose countries from Meta location search; country values must be two-letter codes such as IN or US.\`;
+  }
+
+  const regionKeys = splitMetaLocationValues(input.regionKeys);
+  const cityKeys = splitMetaLocationValues(input.cityKeys);
+  const zipKeys = splitMetaLocationValues(input.zipKeys);
+  if (regionKeys.some((key) => !isRealMetaGeoResourceKey(key))) {
+    return \`\${label}: one or more region selections are not valid Meta provider keys. Search and select a region result instead of entering a name.\`;
+  }
+  if (cityKeys.some((key) => !isRealMetaGeoResourceKey(key))) {
+    return \`\${label}: one or more city selections are not valid Meta provider keys. Search and select a city result instead of entering a name.\`;
+  }
+  if (zipKeys.some((key) => !isValidMetaZipLocationKey(key))) {
+    return \`\${label}: one or more ZIP / postal selections are not valid Meta provider keys. Search and select a postal result instead of entering free-form text.\`;
+  }
+
+  if (cityKeys.length) {
+    const radius = Number(input.cityRadius);
+    if (!Number.isFinite(radius) || radius < 1 || radius > 80) {
+      return \`\${label}: city targeting requires a radius between 1 and 80 with a valid distance unit.\`;
+    }
+    if (input.cityDistanceUnit !== "kilometer" && input.cityDistanceUnit !== "mile") {
+      return \`\${label}: choose kilometers or miles for city targeting.\`;
+    }
+  }
+  return null;
+}
+
+export function getMetaLocationTargetingError(
+  included: MetaGeoLocationInput,
+  excluded: MetaGeoLocationInput,
+  requireIncludedCountry = false,
+): string | null {
+  const includedError = getGeoBucketError(included, "Included locations");
+  if (includedError) return includedError;
+
+  const excludedError = getGeoBucketError(excluded, "Excluded locations");
+  if (excludedError) return excludedError;
+
+  const includedCount =
+    splitMetaLocationValues(included.countries).length +
+    splitMetaLocationValues(included.regionKeys).length +
+    splitMetaLocationValues(included.cityKeys).length +
+    splitMetaLocationValues(included.zipKeys).length;
+  if (!includedCount) {
+    return "Add at least one included Meta location using the location search. Excluded locations alone are not enough.";
+  }
+
+  if (requireIncludedCountry && !splitMetaLocationValues(included.countries).length) {
+    return "Meta Special Ad Category campaigns require at least one included country code. Add the country or countries where the ad will run (for example, IN or US).";
+  }
+  return null;
+}
+
+export function buildMetaGeoLocationPayload(input: MetaGeoLocationInput): Record<string, unknown> {
+  const validationError = getGeoBucketError(input, "Meta locations");
+  if (validationError) throw new Error(validationError);
+
+  const normalized: Record<string, unknown> = {};
+  const countries = normalizeMetaCountryCodes(input.countries);
+  const regions = splitMetaLocationValues(input.regionKeys);
+  const cities = splitMetaLocationValues(input.cityKeys);
+  const zips = splitMetaLocationValues(input.zipKeys);
+
+  if (countries.length) normalized.countries = countries;
+  if (regions.length) normalized.regions = regions.map((key) => ({ key }));
+  if (cities.length) {
+    normalized.cities = cities.map((key) => ({
+      key,
+      radius: Number(input.cityRadius),
+      distance_unit: input.cityDistanceUnit,
+    }));
+  }
+  if (zips.length) normalized.zips = zips.map((key) => ({ key: key.toUpperCase() }));
+  return normalized;
+}

@@ -19870,12 +19870,14 @@ function CampaignBuilder({
                             Daily field prefilled with {googleAccountCurrency} {googleProfileDailyBudgetSuggestion}/day using 30.4 days per month. You can change it at any time.
                           </p>
                           {googleProfileFxRate && (
-                            <p className="mt-1 text-[11px] leading-5 text-slate-600">
-                              Rate: 1 {googleProfileFxRate.fromCurrency} = {googleProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {googleProfileFxRate.toCurrency} · Updated {googleProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={googleProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
-                            </p>
-                            <p className="mt-1 text-[11px] leading-5 text-slate-500">
-                              Daily reference rate, refreshed by the provider once per day. The monthly amount is split evenly across the selected providers; this only prefills the editable draft and does not change an ad account.
-                            </p>
+                            <>
+                              <p className="mt-1 text-[11px] leading-5 text-slate-600">
+                                Rate: 1 {googleProfileFxRate.fromCurrency} = {googleProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {googleProfileFxRate.toCurrency} · Updated {googleProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={googleProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
+                              </p>
+                              <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                                Daily reference rate, refreshed by the provider once per day. The monthly amount is split evenly across the selected providers; this only prefills the editable draft and does not change an ad account.
+                              </p>
+                            </>
                           )}
                         </div>
                       )}
@@ -20120,12 +20122,14 @@ function CampaignBuilder({
                             Daily field prefilled with {metaAccountCurrency} {metaProfileDailyBudgetSuggestion}/day using 30.4 days per month. You can change it at any time.
                           </p>
                           {metaProfileFxRate && (
-                            <p className="mt-1 text-[11px] leading-5 text-slate-600">
-                              Rate: 1 {metaProfileFxRate.fromCurrency} = {metaProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {metaProfileFxRate.toCurrency} · Updated {metaProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={metaProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
-                            </p>
-                            <p className="mt-1 text-[11px] leading-5 text-slate-500">
-                              Daily reference rate, refreshed by the provider once per day. The monthly amount is split evenly across the selected providers; this only prefills the editable draft and does not change an ad account.
-                            </p>
+                            <>
+                              <p className="mt-1 text-[11px] leading-5 text-slate-600">
+                                Rate: 1 {metaProfileFxRate.fromCurrency} = {metaProfileFxRate.rate.toLocaleString(undefined, { maximumFractionDigits: 6 })} {metaProfileFxRate.toCurrency} · Updated {metaProfileFxRate.rateUpdatedAtUtc || "date not supplied"} · <a className="font-semibold underline" href={metaProfileFxRate.providerUrl} target="_blank" rel="noreferrer">ExchangeRate-API source</a>.
+                              </p>
+                              <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                                Daily reference rate, refreshed by the provider once per day. The monthly amount is split evenly across the selected providers; this only prefills the editable draft and does not change an ad account.
+                              </p>
+                            </>
                           )}
                         </div>
                       )}

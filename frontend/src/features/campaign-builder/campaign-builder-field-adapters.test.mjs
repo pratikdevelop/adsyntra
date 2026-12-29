@@ -84,17 +84,27 @@ test("applying a field patch returns only that field's Builder state update", ()
   assert.equal(applyCampaignBuilderField("campaign.keywords", "metaAds", "CAMPAIGN", ["keyword"], snapshot).supported, false);
 });
 
-test("reads and applies the shared business objective while keeping Google mapping explicit", () => {
+test("reads a shared business objective without provider-specific side effects", () => {
   assert.deepEqual(readCampaignBuilderField("campaign.objective", "metaAds", "CAMPAIGN", snapshot), {
     supported: true, value: "SALES",
   });
+});
+
+test("applies a Meta objective without changing Google-specific marketing intent", () => {
   assert.deepEqual(applyCampaignBuilderField("campaign.objective", "metaAds", "CAMPAIGN", "ENGAGEMENT", snapshot), {
     supported: true,
-    updates: { objective: "ENGAGEMENT", googleMarketingObjective: "CONSIDERATION" },
+    updates: { objective: "ENGAGEMENT" },
   });
+});
+
+test("applies a Google objective with only Google's marketing-intent mapping", () => {
   assert.deepEqual(applyCampaignBuilderField("campaign.objective", "googleAds", "SEARCH", "LEADS", snapshot), {
     supported: true,
     updates: { objective: "LEADS", googleMarketingObjective: "LEAD" },
   });
+});
+
+test("rejects an objective outside AdSyntra's shared objective allowlist", () => {
   assert.equal(applyCampaignBuilderField("campaign.objective", "googleAds", "SEARCH", "LOCAL_STORES_VISITS", snapshot).supported, false);
+  assert.equal(applyCampaignBuilderField("campaign.objective", "metaAds", "CAMPAIGN", "LOCAL_STORES_VISITS", snapshot).supported, false);
 });

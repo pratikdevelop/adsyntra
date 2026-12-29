@@ -9098,6 +9098,7 @@ function CampaignBuilder({
   ]);
 
   const choosePlatformMode = (mode: PlatformMode) => {
+    clearFieldErrors(["platforms", "googleAccountId", "metaAccountId"]);
     setError("");
     clearPreview();
     resetPreflight();
@@ -17171,7 +17172,11 @@ function CampaignBuilder({
               </div>
             )}
 
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <div
+              className="mt-5 grid gap-3 sm:grid-cols-3"
+              ref={bindFieldRef("platforms")}
+              {...nativeFieldProps("platforms")}
+            >
               {(
                 [
                   {
@@ -17268,6 +17273,9 @@ function CampaignBuilder({
                 );
               })}
             </div>
+            {fieldError("platforms")}
+            {fieldError("googleAccountId")}
+            {fieldError("metaAccountId")}
 
             {/* <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {(
@@ -17502,7 +17510,11 @@ function CampaignBuilder({
                 </p>
               </div>
             )}
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              ref={bindFieldRef("objective")}
+              {...nativeFieldProps("objective")}
+            >
               {templateMetaLaunchEnabled && (
                 <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800 sm:col-span-2 lg:col-span-3">
                   The objective is fixed by this template so the Google and Meta provider configurations remain compatible. Choose a different template to start with another objective.
@@ -17518,6 +17530,7 @@ function CampaignBuilder({
                     objectiveTouchedRef.current = true;
                     markSharedBuilderFieldEdited("campaign.objective");
                     setObjective(item.value);
+                    clearFieldError("objective");
                     setGoogleMarketingObjective(
                       googleObjectiveFromShared[item.value],
                     );
@@ -17537,6 +17550,7 @@ function CampaignBuilder({
                 </button>
               ))}
             </div>
+            {fieldError("objective")}
           </div>
         </section>
       )}

@@ -152,6 +152,7 @@ import {
   type CampaignPatchValue,
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
+import { campaignFieldErrorId, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
 import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import type {
@@ -2856,6 +2857,72 @@ function CampaignEntry({ search }: { search: string }) {
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [submitAttemptCount, setSubmitAttemptCount] = useState(0);
+  const [lastInvalidField, setLastInvalidField] = useState<CampaignFieldKey | null>(null);
+  const fieldRefs = useRef<Partial<Record<CampaignFieldKey, HTMLElement | null>>>({});
+
+  const bindFieldRef = (key: CampaignFieldKey) => (element: HTMLElement | null) => {
+    fieldRefs.current[key] = element;
+  };
+
+  const clearFieldError = (key: CampaignFieldKey) => {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setLastInvalidField((current) => current === key ? null : current);
+  };
+
+  const clearFieldErrors = (keys: CampaignFieldKey[]) => {
+    setFieldErrors((current) => {
+      const next = { ...current };
+      keys.forEach((key) => delete next[key]);
+      return next;
+    });
+  };
+
+  const failField = (keys: CampaignFieldKey | CampaignFieldKey[], message: string) => {
+    const orderedKeys = [...new Set(Array.isArray(keys) ? keys : [keys])];
+    if (!orderedKeys.length) return false;
+    setFieldErrors((current) => ({
+      ...current,
+      ...Object.fromEntries(orderedKeys.map((key) => [key, message])),
+    }));
+    setError("");
+    setLastInvalidField(orderedKeys[0]);
+    setSubmitAttemptCount((count) => count + 1);
+    return false;
+  };
+
+  const failGlobal = (message: string) => {
+    setError(message);
+    setLastInvalidField(null);
+    setSubmitAttemptCount((count) => count + 1);
+    return false;
+  };
+
+  const handleBuilderFieldChangeCapture = (event: any) => {
+    const target = event.target as HTMLElement | null;
+    const field = target?.closest?.("[data-campaign-field-key]") as HTMLElement | null;
+    const key = field?.dataset?.campaignFieldKey as CampaignFieldKey | undefined;
+    if (key) clearFieldError(key);
+  };
+
+  useEffect(() => {
+    if (!lastInvalidField || !submitAttemptCount) return;
+    const target = fieldRefs.current[lastInvalidField];
+    if (!target) return;
+
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+    const focusTarget = target.matches("input, textarea, select, button, [tabindex]")
+      ? target
+      : target.querySelector<HTMLElement>("input, textarea, select, button, [tabindex]");
+    focusTarget?.focus({ preventScroll: true });
+  }, [submitAttemptCount, lastInvalidField]);
 
   useEffect(() => {
     let active = true;
@@ -17178,7 +17245,7 @@ function CampaignBuilder({
   };
 
   return (
-    <div className="flex flex-col p-2">
+    <div className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture}>
       <Paper
         elevation={0}
         variant="outlined"

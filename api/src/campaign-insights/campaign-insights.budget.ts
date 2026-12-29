@@ -208,10 +208,12 @@ export function buildGoogleCampaignBudgetGuidance(input: {
   const currentDailyAmount = microsToCurrency(currentBudgetMicros);
   const recommendedDailyAmount = microsToCurrency(recommendedMicros);
   if (
-    !Number.isFinite(range.minDailyAmount)
-    || !Number.isFinite(range.maxDailyAmount)
-    || range.minDailyAmount <= 0
-    || range.maxDailyAmount <= range.minDailyAmount
+    (range !== null && (
+      !Number.isFinite(range.minDailyAmount)
+      || !Number.isFinite(range.maxDailyAmount)
+      || range.minDailyAmount <= 0
+      || range.maxDailyAmount <= range.minDailyAmount
+    ))
     || !Number.isFinite(currentDailyAmount)
     || !Number.isFinite(recommendedDailyAmount)
   ) {

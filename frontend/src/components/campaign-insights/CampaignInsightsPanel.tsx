@@ -1039,7 +1039,8 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
     + uniqueSegmentOutliers.length
     + (report?.budgetGuidance?.status === "recommended"
       && report.budgetGuidance.source === "google_ads_recommendation"
-      && report.budgetGuidance.range ? 1 : 0);
+      && typeof report.budgetGuidance.currentDailyAmount === "number"
+      && typeof report.budgetGuidance.recommendedDailyAmount === "number" ? 1 : 0);
   const summary = report
     ? buildInsightsSummary({
         currentMetrics: report.current.metrics,
@@ -1699,14 +1700,16 @@ export default function CampaignInsightsPanel({ provider, campaignId, campaignNa
                   <>
                     <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "Budget planning context" : "Budget guidance"}</Typography>
                     <Alert severity="info">
-                      <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "Illustrative budget context" : report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? "Provider-native daily budget range" : "Budget recommendation unavailable"}</Typography>
+                      <Typography variant="subtitle2" fontWeight={800}>{isDemoMode ? "Illustrative budget context" : report.budgetGuidance.status === "recommended" ? report.budgetGuidance.range ? "Provider-native daily budget range" : "Provider-native daily budget recommendation" : "Budget recommendation unavailable"}</Typography>
                       {isDemoMode ? (
                         <Typography variant="body2">
                           Average daily sample spend: {formatMoney((report.current.metrics.spend ?? 0) / Math.max(1, demoDayCount(report.current.period.since, report.current.period.until)), currency)}. This is an illustrative baseline from the sample data, not a recommended budget.
                         </Typography>
-                      ) : report.budgetGuidance.status === "recommended" && report.budgetGuidance.range ? (
+                      ) : report.budgetGuidance.status === "recommended" && typeof report.budgetGuidance.recommendedDailyAmount === "number" ? (
                         <Typography variant="body2">
-                          Google Ads returned {formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency)} – {formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency)} per day.
+                          {report.budgetGuidance.range
+                            ? "Google Ads returned a daily budget range of " + formatMoney(report.budgetGuidance.range.minDailyAmount, report.budgetGuidance.currency ?? currency) + " – " + formatMoney(report.budgetGuidance.range.maxDailyAmount, report.budgetGuidance.currency ?? currency) + "."
+                            : "Google Ads returned this exact recommended daily budget: " + formatMoney(report.budgetGuidance.recommendedDailyAmount, report.budgetGuidance.currency ?? currency) + "."}
                         </Typography>
                       ) : <Typography variant="body2">{report.budgetGuidance.reason}</Typography>}
                       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{isDemoMode ? "Demo preview only. Demo recommendations cannot be applied to a live advertising account." : "No change is made until Google validates the proposal and you explicitly confirm it."}</Typography>

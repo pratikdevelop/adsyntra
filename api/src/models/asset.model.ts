@@ -333,6 +333,8 @@ export interface Asset {
     textContent: string | null;
 
     origin: AssetOrigin;
+    /** Optional owner-scoped key used to make AI Studio saves retry-safe. */
+    idempotencyKey?: string;
    
  /** AI-generated logo concepts require an explicit human decision before use. */
  reviewStatus?: AssetReviewStatus;
@@ -975,6 +977,13 @@ const assetSchema = new Schema<Asset>(
             required: true,
         },
 
+        idempotencyKey: {
+            type: String,
+            trim: true,
+            maxlength: 200,
+            select: false,
+        },
+
    reviewStatus: {
      type: String,
      enum: ASSET_REVIEW_STATUSES,
@@ -1036,6 +1045,24 @@ const assetSchema = new Schema<Asset>(
 /* -------------------------------------------------------------------------- */
 /* Indexes                                                                    */
 /* -------------------------------------------------------------------------- */
+
+// Retry-safe AI Studio saves. The partial index leaves all legacy and
+// non-AI-Studio assets outside the uniqueness constraint.
+assetSchema.index(
+    {
+        ownerUserId: 1,
+        idempotencyKey: 1,
+    },
+    {
+        unique: true,
+        name: "assets_owner_idempotency_unique",
+        partialFilterExpression: {
+            idempotencyKey: {
+                $type: "string",
+            },
+        },
+    },
+);
 
 // Main library listing: newest assets for an authenticated user.
 assetSchema.index(

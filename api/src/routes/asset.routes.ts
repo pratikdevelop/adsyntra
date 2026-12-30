@@ -1123,6 +1123,10 @@ router.post(
       const platformTargets = parsePlatformTargets(
         req.body?.platformTargets,
       );
+      const idempotencyKey =
+        typeof req.body?.idempotencyKey === "string"
+          ? req.body.idempotencyKey
+          : undefined;
 
       const prompt =
         typeof req.body?.prompt === "string"
@@ -1142,6 +1146,7 @@ router.post(
         origin: origin as AssetOrigin | undefined,
         prompt,
         platformTargets,
+        idempotencyKey,
       });
 
       return res.status(201).json({
@@ -1224,6 +1229,10 @@ router.post(
         typeof body.prompt === "string"
           ? body.prompt
           : undefined;
+      const idempotencyKey =
+        typeof body.idempotencyKey === "string"
+          ? body.idempotencyKey
+          : undefined;
 
       const asset = await createTextAsset({
         ownerUserId: userId,
@@ -1233,6 +1242,7 @@ router.post(
         platformTargets,
         googlePack,
         prompt,
+        idempotencyKey,
       });
 
       return res.status(201).json({

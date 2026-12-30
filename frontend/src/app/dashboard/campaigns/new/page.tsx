@@ -8352,6 +8352,14 @@ function CampaignBuilder({
 
     const excluded = metaLocationTargetMode === "EXCLUDE";
     const displayLabels = metaSelectedLocationOptions.map(getMetaLocationDisplayLabel).filter(Boolean);
+    const countryContexts = resolveMetaLocationCountryContexts(
+      metaSelectedLocationOptions.map((option) => ({ kind: metaLocationKind, option })),
+    );
+    if (countryContexts.length) {
+      (excluded ? setMetaExcludedCountryContexts : setMetaIncludedCountryContexts)((current) =>
+        mergeMetaLocationCountryContexts(current, countryContexts),
+      );
+    }
     if (excluded) {
       setMetaExcludedLocationLabels((current) => [...new Set([...current, ...displayLabels])]);
     } else {
@@ -8387,6 +8395,33 @@ function CampaignBuilder({
 
     setMetaSelectedLocationOptions([]);
     clearPreview();
+  };
+
+  const addMetaCountryContextAsTarget = (
+    country: MetaLocationCountryContext,
+    targetMode: MetaLocationTargetMode,
+  ) => {
+    if (!selectedPlatforms.includes("metaAds")) return;
+    markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+    (targetMode === "EXCLUDE" ? setMetaExcludedCountries : setMetaCountries)((current) =>
+      appendUniqueValues(current, [country.countryCode], ", "),
+    );
+    clearPreview();
+    setMetaLocationNotice(
+      country.countryName + " (" + country.countryCode + ") added as a country-wide " +
+      (targetMode === "EXCLUDE" ? "exclusion." : "target."),
+    );
+  };
+
+  const rememberAiMetaLocationCountryContexts = (
+    selectedMatches: Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>,
+    targetMode: MetaLocationTargetMode,
+  ) => {
+    const contexts = resolveMetaLocationCountryContexts(selectedMatches);
+    if (!contexts.length) return;
+    (targetMode === "EXCLUDE" ? setMetaExcludedCountryContexts : setMetaIncludedCountryContexts)((current) =>
+      mergeMetaLocationCountryContexts(current, contexts),
+    );
   };
 
   const findAiSuggestedMetaLocations = async (
@@ -8533,6 +8568,7 @@ function CampaignBuilder({
       );
     };
     if (current && JSON.stringify(current) === JSON.stringify(afterValue)) {
+      rememberAiMetaLocationCountryContexts(selectedMatches, targetMode);
       suggestMetaCityRadius();
       const labels = selectedMatches.map(({ option }) => getMetaLocationDisplayLabel(option)).filter(Boolean);
       if (targetMode === "EXCLUDE") setMetaExcludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
@@ -8575,6 +8611,7 @@ function CampaignBuilder({
       });
       const applied = await commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
       if (applied) {
+        rememberAiMetaLocationCountryContexts(selectedMatches, targetMode);
         suggestMetaCityRadius();
         const labels = selectedMatches.map(({ option }) => getMetaLocationDisplayLabel(option)).filter(Boolean);
         if (targetMode === "EXCLUDE") setMetaExcludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
@@ -16130,19 +16167,22 @@ function CampaignBuilder({
     clearPreview();
   };
 
-  const generateCampaignCreatives = async () => {
+  const generateCampaignCreatives = async (options?: { textOnly?: boolean }) => {
+    const textOnly = options?.textOnly ?? textOnly;
     setAiCreativeError("");
     setAiCreativeNotice("");
-    setCampaignAssetErrors([]);
-    setCampaignGeneratedAssets([]);
+    if (!textOnly) {
+      setCampaignAssetErrors([]);
+      setCampaignGeneratedAssets([]);
+      setCreativeBrandIdentity(null);
+      setCreativeVariations([]);
+      setSelectedCreativeId(null);
+      setAiCreativeMeta(null);
+    }
     setGeneratedCapabilityCopies([]);
     setAppliedCapabilityCopyKeys({});
-    setCreativeBrandIdentity(null);
-    setCreativeVariations([]);
-    setSelectedCreativeId(null);
-    setAiCreativeMeta(null);
 
-    const brief = aiCreativePrompt.trim();
+    const brief = (aiCreativePrompt.trim() || [businessName, campaignName, description, objective, templatePersonalization?.campaign?.productOrService].filter(Boolean).join(". ")).trim();
     if (brief.length < 8) {
       setAiCreativeError("Enter a creative brief with at least 8 characters.");
       return;
@@ -16300,7 +16340,7 @@ function CampaignBuilder({
                 googleMarketingObjective,
                 templateAd,
               );
-              if (!aiCreativeTextOnly) {
+              if (!textOnly) {
                 addImageRequest(capabilityId, "google-pmax-landscape-images", 1, "1.91:1", targetId);
                 addImageRequest(capabilityId, "google-pmax-square-images", 1, "1:1", targetId);
                 addImageRequest(capabilityId, "google-pmax-portrait-images", 1, "4:5", targetId);
@@ -16330,7 +16370,7 @@ function CampaignBuilder({
                 } else if (ad.format === "RESPONSIVE_DISPLAY_AD") {
                   const capabilityId = "google-display-responsive-display";
                   addTarget(capabilityId, "googleAds", "DISPLAY", "RESPONSIVE_DISPLAY", googleMarketingObjective, templateAd);
-                  if (!aiCreativeTextOnly) {
+                  if (!textOnly) {
                     addImageRequest(capabilityId, "google-display-landscape-images", 1, "1.91:1", targetId);
                     addImageRequest(capabilityId, "google-display-square-images", 1, "1:1", targetId);
                   }
@@ -16338,13 +16378,13 @@ function CampaignBuilder({
                   if (googleDemandGenFormat === "CAROUSEL") {
                     const capabilityId = "google-demand-gen-carousel";
                     addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL", googleMarketingObjective, templateAd);
-                    if (!aiCreativeTextOnly) {
+                    if (!textOnly) {
                       addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
                     }
                   } else if (googleDemandGenFormat === "MULTI_ASSET") {
                     const capabilityId = "google-demand-gen-single-image";
                     addTarget(capabilityId, "googleAds", "DEMAND_GEN", "SINGLE_IMAGE", googleMarketingObjective, templateAd);
-                    if (!aiCreativeTextOnly) {
+                    if (!textOnly) {
                       addImageRequest(capabilityId, "google-demand-gen-landscape-images", 1, "1.91:1", targetId);
                       addImageRequest(capabilityId, "google-demand-gen-square-images", 1, "1:1", targetId);
                       addImageRequest(capabilityId, "google-demand-gen-portrait-images", 1, "4:5", targetId);
@@ -16379,7 +16419,7 @@ function CampaignBuilder({
               if (ad.format === "SINGLE_IMAGE") {
                 const capabilityId = "meta-single-image";
                 addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE", metaObjective, templateAd);
-                if (!aiCreativeTextOnly) {
+                if (!textOnly) {
                   const ratios: CreativeAspectRatio[] = ["1:1", "4:5", "1.91:1", "9:16"];
                   const ratio = ratios.includes(aiCreativeAspectRatio) ? aiCreativeAspectRatio : "1:1";
                   addImageRequest(capabilityId, "meta-single-primary-image", 1, ratio, targetId);
@@ -16387,7 +16427,7 @@ function CampaignBuilder({
               } else if (ad.format === "CAROUSEL") {
                 const capabilityId = "meta-carousel";
                 addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "CAROUSEL", metaObjective, templateAd);
-                if (!aiCreativeTextOnly) {
+                if (!textOnly) {
                   addImageRequest(capabilityId, "meta-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
                 }
               } else {
@@ -16424,7 +16464,7 @@ function CampaignBuilder({
               "DISPLAY",
               "RESPONSIVE_DISPLAY",
             );
-            if (!aiCreativeTextOnly) {
+            if (!textOnly) {
               addImageRequest(
                 capabilityId,
                 "google-display-landscape-images",
@@ -16446,7 +16486,7 @@ function CampaignBuilder({
               "PERFORMANCE_MAX",
               "ASSET_GROUP",
             );
-            if (!aiCreativeTextOnly) {
+            if (!textOnly) {
               addImageRequest(
                 capabilityId,
                 "google-pmax-landscape-images",
@@ -16484,7 +16524,7 @@ function CampaignBuilder({
             if (googleDemandGenFormat === "CAROUSEL") {
               const capabilityId = "google-demand-gen-carousel";
               addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL");
-              if (!aiCreativeTextOnly) {
+              if (!textOnly) {
                 addImageRequest(
                   capabilityId,
                   "google-demand-gen-carousel-card-images",
@@ -16500,7 +16540,7 @@ function CampaignBuilder({
                 "DEMAND_GEN",
                 "SINGLE_IMAGE",
               );
-              if (!aiCreativeTextOnly) {
+              if (!textOnly) {
                 addImageRequest(
                   capabilityId,
                   "google-demand-gen-landscape-images",
@@ -16550,7 +16590,7 @@ function CampaignBuilder({
               "SINGLE_IMAGE",
               metaObjective,
             );
-            if (!aiCreativeTextOnly) {
+            if (!textOnly) {
               addImageRequest(
                 capabilityId,
                 "meta-single-primary-image",
@@ -16573,7 +16613,7 @@ function CampaignBuilder({
               "CAROUSEL",
               metaObjective,
             );
-            if (!aiCreativeTextOnly) {
+            if (!textOnly) {
               addImageRequest(
                 capabilityId,
                 "meta-carousel-card-images",
@@ -16601,7 +16641,7 @@ function CampaignBuilder({
             platform === "googleAds" || platform === "metaAds",
         ),
         numberOfVariations: aiCreativeVariationCount,
-        textOnly: aiCreativeTextOnly,
+        textOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
           productHint: templatePersonalization?.campaign?.productOrService?.trim()
@@ -16689,9 +16729,13 @@ function CampaignBuilder({
         );
       }
 
-      setCreativeVariations(validVariations);
-      setSelectedCreativeId(validVariations[0]?.id ?? null);
-      setCampaignGeneratedAssets(validAssets);
+      if (!textOnly) {
+        setCreativeVariations(validVariations);
+        setSelectedCreativeId(validVariations[0]?.id ?? null);
+        setCampaignGeneratedAssets(validAssets);
+        setCampaignAssetErrors(Array.isArray(data.assetErrors) ? data.assetErrors : []);
+        setCreativeBrandIdentity(data.brandIdentity ?? null);
+      }
       setGeneratedCapabilityCopies(validCapabilityCopies);
       for (const capabilityCopy of validCapabilityCopies) {
         for (const textItem of capabilityCopy.texts) {
@@ -16714,12 +16758,7 @@ function CampaignBuilder({
         }
       }
       const autoAppliedCopyCount = await autoApplyGeneratedCapabilityCopySuggestions(validCapabilityCopies);
-      setCreativeBrandIdentity(data.brandIdentity ?? null);
-
-      const assetErrors = Array.isArray(data.assetErrors)
-        ? data.assetErrors
-        : [];
-      setCampaignAssetErrors(assetErrors);
+      const assetErrors = Array.isArray(data.assetErrors) ? data.assetErrors : [];
 
       setAiCreativeMeta({
         model: data.model,
@@ -16738,7 +16777,9 @@ function CampaignBuilder({
       });
 
       setAiCreativeNotice([
-        data.message || `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`,
+        data.message || (textOnly
+          ? `Generated ${validCapabilityCopies.length} ad-copy suggestion group(s).`
+          : `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`),
         autoAppliedCopyCount > 0
           ? `${autoAppliedCopyCount} AI-recommended ad-copy field(s) were added to the editable campaign form. You can change any of them.`
           : "",
@@ -21217,6 +21258,19 @@ function CampaignBuilder({
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
                       <p className="text-sm font-semibold text-slate-800">Locations in this draft</p>
                       <p className="mt-1 text-xs text-slate-500">Only locations you explicitly add are included in campaign targeting.</p>
+                      {metaIncludedCountryContexts.length > 0 && (
+                        <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50/60 p-3">
+                          <p className="text-xs font-semibold text-sky-950">Country context for included cities / regions (not country-wide targeting)</p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {metaIncludedCountryContexts.map((country) => (
+                              <div key={"include:" + country.countryCode} className="flex items-center gap-2 rounded-full border border-sky-200 bg-white px-2.5 py-1">
+                                <span className="text-xs font-medium text-sky-950">{country.countryName} ({country.countryCode})</span>
+                                <button type="button" onClick={() => addMetaCountryContextAsTarget(country, "INCLUDE")} className="text-[10px] font-semibold text-blue-700 underline underline-offset-2">Add country-wide</button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {metaIncludedLocationLabels.length ? (
                         <div className="mt-2 flex flex-wrap gap-2">
                           {metaIncludedLocationLabels.map((label) => <span key={label} className="rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs font-medium text-emerald-800">{label}</span>)}
@@ -21228,6 +21282,19 @@ function CampaignBuilder({
                         <div className="mt-3">
                           <p className="text-xs font-semibold text-rose-700">Excluded from this draft</p>
                           <div className="mt-1 flex flex-wrap gap-2">{metaExcludedLocationLabels.map((label) => <span key={label} className="rounded-full border border-rose-200 bg-white px-3 py-1 text-xs font-medium text-rose-800">{label}</span>)}</div>
+                        </div>
+                      )}
+                      {metaExcludedCountryContexts.length > 0 && (
+                        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50/60 p-3">
+                          <p className="text-xs font-semibold text-rose-950">Country context for excluded cities / regions (not country-wide exclusion)</p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {metaExcludedCountryContexts.map((country) => (
+                              <div key={"exclude:" + country.countryCode} className="flex items-center gap-2 rounded-full border border-rose-200 bg-white px-2.5 py-1">
+                                <span className="text-xs font-medium text-rose-950">{country.countryName} ({country.countryCode})</span>
+                                <button type="button" onClick={() => addMetaCountryContextAsTarget(country, "EXCLUDE")} className="text-[10px] font-semibold text-rose-700 underline underline-offset-2">Exclude country-wide</button>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -24216,10 +24283,14 @@ function CampaignBuilder({
                       </div>
                     </div>
                     <div>
-                      <label className={labelClass}>
-                        Responsive Search Ad headlines * (3–15; one per line;
-                        maximum 30 characters each)
-                      </label>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <label className={labelClass}>
+                          Responsive Search Ad headlines * (3–15; one per line; maximum 30 characters each)
+                        </label>
+                        <Button size="small" variant="outlined" disabled={aiCreativeGenerating || !selectedPlatforms.includes("googleAds")} onClick={() => void generateCampaignCreatives({ textOnly: true })} sx={{ textTransform: "none", whiteSpace: "nowrap" }}>
+                          {aiCreativeGenerating ? "Generating copy…" : "Suggest ad copy with AI"}
+                        </Button>
+                      </div>
                       <textarea
                         rows={5}
                         value={googleSearchHeadlines}
@@ -26030,7 +26101,14 @@ function CampaignBuilder({
                     </p>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className={labelClass}>Primary Text {metaUseExistingPagePost ? "(from published Page post)" : "*"}</label>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <label className={labelClass}>Primary Text {metaUseExistingPagePost ? "(from published Page post)" : "*"}</label>
+                      {!metaUseExistingPagePost && (
+                        <Button size="small" variant="outlined" disabled={aiCreativeGenerating || !selectedPlatforms.includes("metaAds")} onClick={() => void generateCampaignCreatives({ textOnly: true })} sx={{ textTransform: "none", whiteSpace: "nowrap" }}>
+                          {aiCreativeGenerating ? "Generating copy…" : "Suggest ad copy with AI"}
+                        </Button>
+                      )}
+                    </div>
                     <textarea
                       rows={4}
                       value={metaPrimaryText}

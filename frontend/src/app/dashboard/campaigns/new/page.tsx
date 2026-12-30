@@ -2524,12 +2524,40 @@ function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown
   }
 }
 
+function firstSavedAiText(value: unknown): string | undefined {
+  if (typeof value === "string") return value.trim() || undefined;
+  if (Array.isArray(value)) { const first = value.find((item) => typeof item === "string" && item.trim()); return typeof first === "string" ? first.trim() : undefined; }
+  return undefined;
+}
+function uniqueAiSuggestionValues(...groups: string[][]): string[] {
+  const seen = new Set<string>();
+  return groups.flatMap((group) => group).filter((value) => {
+    const normalized = value.trim().toLocaleLowerCase();
+    if (!normalized || seen.has(normalized)) return false;
+    seen.add(normalized); return true;
+  });
+}
+function readBlueprintNamedValues(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item === "string") return item.trim() ? [item.trim()] : [];
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const name = "name" in item && typeof item.name === "string" ? item.name.trim() : "";
+    return name ? [name] : [];
+  });
+}
+
 function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithDraftModel {
   const onboardingRunId = String(run._id ?? run.runId ?? "").trim();
   if (!onboardingRunId) {
     throw new Error("The saved AI campaign draft is missing its onboarding run ID.");
   }
   const blueprint = run.aiCampaignDraft?.blueprint ?? {};
+  const blueprintTargeting = blueprint.targeting ?? {};
+  const blueprintStrategy = blueprint.strategy ?? {};
+  const blueprintMessaging = blueprint.messaging ?? {};
+  const blueprintIncludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "INCLUDE");
+  const blueprintExcludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "EXCLUDE");
   const params = new URLSearchParams();
   params.set("fromTemplate", "1");
   params.set("templateId", "saved-ai-campaign-draft");
@@ -2562,7 +2590,7 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
       appendAiDraftParam(params, "aiObjectiveUnavailableReason", blueprint.strategy?.primaryGoalRationale);
     }
   }
-  appendAiDraftParam(params, "creativePrompt", blueprint.messaging?.primaryTexts?.[0] ?? blueprint.messaging?.angles?.[0]);
+  appendAiDraftParam(params, "creativePrompt", blueprintMessaging.primaryTexts?.[0] ?? blueprintMessaging.angles?.[0]);
 
   const requestedProviders = (run.selectedProviders ?? []).map((provider) =>
     provider === "google" ? "googleAds" : provider === "meta" ? "metaAds" : provider,
@@ -2586,18 +2614,30 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   const confirmedM = (fieldPath: string) => readSavedAiConfirmedField(run, "metaAds", fieldPath);
   appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
   appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
-  const blueprintLocationSuggestions = resolveAiBlueprintLocationSuggestions(blueprint.targeting);
-  appendAiDraftParam(params, "googleLocationSuggestions", blueprintLocationSuggestions);
-  appendAiDraftParam(params, "googleAudienceSuggestions", readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"));
-  appendAiDraftParam(params, "googleLanguageSuggestions", readSavedAiReviewValues(run, "googleAds", "languages"));
-  appendAiDraftParam(params, "metaLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"));
-  appendAiDraftParam(params, "metaExcludedLocationSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.excludedGeoLocations"));
-  appendAiDraftParam(params, "metaAudienceSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.audienceThemes"));
-  appendAiDraftParam(params, "metaLanguageSuggestions", readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.locales"));
+
+  const googleLocationFieldValues = readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations");
+  const googleProviderIncludedLocations = googleLocationFieldValues.filter((value) => !/^exclude\s*:/i.test(value));
+  const googleProviderExcludedLocations = googleLocationFieldValues.filter((value) => /^exclude\s*:/i.test(value)).map((value) => value.replace(/^exclude\s*:\s*/i, "").trim()).filter(Boolean);
+  const googleIncludedLocationSuggestions = uniqueAiSuggestionValues(googleProviderIncludedLocations, blueprintIncludedLocations);
+  const googleExcludedLocationSuggestions = uniqueAiSuggestionValues(googleProviderExcludedLocations, blueprintExcludedLocations);
+  const metaIncludedLocationSuggestions = uniqueAiSuggestionValues(readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.includedGeoLocations"), blueprintIncludedLocations);
+  const metaExcludedLocationSuggestions = uniqueAiSuggestionValues(readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.excludedGeoLocations"), blueprintExcludedLocations);
+  const blueprintAudienceSuggestions = uniqueAiSuggestionValues(readBlueprintNamedValues(blueprintTargeting.audienceThemes), readBlueprintNamedValues(blueprintStrategy.audiences));
+  const blueprintLanguageSuggestions = readBlueprintNamedValues(blueprintTargeting.languageCodes);
+  appendAiDraftParam(params, "googleLocationSuggestions", googleIncludedLocationSuggestions);
+  appendAiDraftParam(params, "googleExcludedLocationSuggestions", googleExcludedLocationSuggestions);
+  appendAiDraftParam(params, "googleAudienceSuggestions", uniqueAiSuggestionValues(readSavedAiReviewValues(run, "googleAds", "adGroup.audienceThemes"), blueprintAudienceSuggestions));
+  appendAiDraftParam(params, "googleLanguageSuggestions", uniqueAiSuggestionValues(readSavedAiReviewValues(run, "googleAds", "languages"), blueprintLanguageSuggestions));
+  appendAiDraftParam(params, "metaLocationSuggestions", metaIncludedLocationSuggestions);
+  appendAiDraftParam(params, "metaExcludedLocationSuggestions", metaExcludedLocationSuggestions);
+  appendAiDraftParam(params, "metaAudienceSuggestions", uniqueAiSuggestionValues(readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.audienceThemes"), blueprintAudienceSuggestions));
+  appendAiDraftParam(params, "metaLanguageSuggestions", uniqueAiSuggestionValues(readSavedAiReviewValues(run, "metaAds", "adSets[0].targeting.locales"), blueprintLanguageSuggestions));
+  appendAiDraftParam(params, "googleNegativeKeywordThemeSuggestions", uniqueAiSuggestionValues(readSavedAiReviewValues(run, "googleAds", "keywords.negativeThemes"), readBlueprintNamedValues(blueprintStrategy.negativeKeywordThemes)));
+  appendAiDraftParam(params, "metaCallToActionSuggestions", readBlueprintNamedValues(blueprintMessaging.callToActionSuggestions));
   appendAiDraftParam(params, "metaLocaleResourceIds", confirmedM("adSets[0].targeting.locales"));
 
-  appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType"));
-  appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent"));
+  appendAiDraftParam(params, "googleCampaignType", g("campaign.channelType") ?? blueprint.providerRecommendations?.googleAds?.campaignType);
+  appendAiDraftParam(params, "googlePerformanceGoal", g("campaign.optimizationIntent") ?? blueprint.providerRecommendations?.googleAds?.optimizationIntent);
   const googleBudgetPeriod = String(g("campaign.budget.period") ?? "DAILY");
   const usesCustomGoogleBudget = googleBudgetPeriod === "CUSTOM_PERIOD";
   appendAiDraftParam(params, "googleBudgetMode", usesCustomGoogleBudget ? "CAMPAIGN_TOTAL" : "DAILY");
@@ -2621,19 +2661,18 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
-  appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl"));
+  appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl") ?? g("adCreativeDraft.finalUrl") ?? blueprint.businessProfile?.websiteUrl);
   appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
   appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
   appendAiDraftParam(params, "pmaxBusinessName", g("assetGroups[0].businessName"));
-  appendAiDraftParam(params, "googleHeadlines",
-    g("ad.headlines") ?? g("adCreativeDraft.headlines") ?? g("assetGroups[0].headlines"));
-  appendAiDraftParam(params, "googleDescriptions",
-    g("ad.descriptions") ?? g("adCreativeDraft.descriptions") ?? g("assetGroups[0].descriptions"));
+  appendAiDraftParam(params, "googleHeadlines", g("ad.headlines") ?? g("adCreativeDraft.headlines") ?? g("assetGroups[0].headlines") ?? blueprintMessaging.headlines);
+  appendAiDraftParam(params, "googleDescriptions", g("ad.descriptions") ?? g("adCreativeDraft.descriptions") ?? g("assetGroups[0].descriptions") ?? blueprintMessaging.descriptions);
   appendAiDraftParam(params, "googleBusinessName",
-    g("adCreativeDraft.businessName") ?? g("assetGroups[0].businessName"));
-  appendAiDraftParam(params, "pmaxHeadlines", g("assetGroups[0].headlines"));
-  appendAiDraftParam(params, "pmaxLongHeadline", g("assetGroups[0].longHeadlines"));
-  appendAiDraftParam(params, "pmaxDescriptions", g("assetGroups[0].descriptions"));
+    g("adCreativeDraft.businessName") ?? g("assetGroups[0].businessName") ?? blueprint.businessProfile?.businessName);
+  appendAiDraftParam(params, "pmaxHeadlines", g("assetGroups[0].headlines") ?? blueprintMessaging.headlines);
+  appendAiDraftParam(params, "pmaxLongHeadline", g("assetGroups[0].longHeadlines") ?? g("adCreativeDraft.longHeadline") ?? blueprintMessaging.longHeadlines);
+  appendAiDraftParam(params, "googleDisplayLongHeadline", firstSavedAiText(g("adCreativeDraft.longHeadline") ?? g("assetGroups[0].longHeadlines") ?? blueprintMessaging.longHeadlines));
+  appendAiDraftParam(params, "pmaxDescriptions", g("assetGroups[0].descriptions") ?? blueprintMessaging.descriptions);
   appendAiDraftParam(params, "pmaxSearchThemes", g("assetGroups[0].searchThemes"));
   appendAiDraftParam(params, "googleDemandGenFormat", g("adCreativeDraft.format"));
   appendAiDraftParam(params, "googleDemandGenLandscapeImageResources", g("adCreativeDraft.marketingImageAssetResourceNames"));
@@ -2659,17 +2698,17 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "metaDestinationType", m("adSets[0].destinationType"));
   appendAiDraftParam(params, "metaCreativeFormat", m("ads[0].creative.format"));
   appendAiDraftParam(params, "metaCallToAction", m("ads[0].creative.callToAction"));
-  appendAiDraftParam(params, "metaPrimaryText", m("ads[0].creative.primaryText"));
-  appendAiDraftParam(params, "metaHeadline", m("ads[0].creative.headline"));
-  appendAiDraftParam(params, "metaDescription", m("ads[0].creative.description"));
-  appendAiDraftParam(params, "metaUrl", m("ads[0].destination.url"));
+  appendAiDraftParam(params, "metaPrimaryText", m("ads[0].creative.primaryText") ?? blueprintMessaging.primaryTexts);
+  appendAiDraftParam(params, "metaHeadline", m("ads[0].creative.headline") ?? blueprintMessaging.headlines?.[0]);
+  appendAiDraftParam(params, "metaDescription", m("ads[0].creative.description") ?? blueprintMessaging.descriptions?.[0]);
+  appendAiDraftParam(params, "metaUrl", m("ads[0].destination.url") ?? blueprint.businessProfile?.websiteUrl);
   appendAiDraftParam(params, "metaAdSetName", m("adSets[0].name"));
-  appendAiDraftParam(params, "metaPageId", m("ads[0].identity.pageId"));
-  appendAiDraftParam(params, "metaInstagramActorId", m("ads[0].identity.instagramActorId"));
-  appendAiDraftParam(params, "metaPixelId", m("ads[0].measurement.pixelOrDatasetId"));
-  appendAiDraftParam(params, "metaConversionEvent", m("ads[0].measurement.conversionEvent"));
+  appendAiDraftParam(params, "metaPageId", confirmedM("ads[0].identity.pageId"));
+  appendAiDraftParam(params, "metaInstagramActorId", confirmedM("ads[0].identity.instagramActorId"));
+  appendAiDraftParam(params, "metaPixelId", confirmedM("ads[0].measurement.pixelOrDatasetId"));
+  appendAiDraftParam(params, "metaConversionEvent", confirmedM("ads[0].measurement.conversionEvent"));
   appendAiDraftParam(params, "metaCustomConversionId", confirmedM("ads[0].measurement.customConversionId"));
-  appendAiDraftParam(params, "metaInstantFormId", m("ads[0].destination.instantFormId"));
+  appendAiDraftParam(params, "metaInstantFormId", confirmedM("ads[0].destination.instantFormId"));
   appendAiDraftParam(params, "metaIncludedCustomAudienceIds", confirmedM("adSets[0].targeting.includedCustomAudiences"));
   appendAiDraftParam(params, "metaExcludedCustomAudienceIds", confirmedM("adSets[0].targeting.excludedCustomAudiences"));
   appendConfirmedMetaLocations(params, "meta", confirmedM("adSets[0].targeting.includedGeoResourceIds"));
@@ -3889,6 +3928,7 @@ function CampaignBuilder({
   const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName);
   const [googleKeywordLines, setGoogleKeywordLines] = useState(prefill.googleKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
   const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(prefill.googleNegativeKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
+  const googleNegativeKeywordThemeSuggestionValues = [...new Set(prefill.googleNegativeKeywordThemeSuggestions.split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean))];
   const [googleKeywordMatchType, setGoogleKeywordMatchType] =
     useState(prefill.googleKeywordMatchType || "PHRASE");
   const [keywordAiSuggestions, setKeywordAiSuggestions] = useState<Array<{
@@ -4058,6 +4098,10 @@ function CampaignBuilder({
   >("MESSENGER");
   const [metaDestinationUrl, setMetaDestinationUrl] = useState(prefill.metaUrl);
   const [metaCallToAction, setMetaCallToAction] = useState<string>(prefill.metaCallToAction);
+  const metaSupportedCallToActionValues = metaDestinationType === "INSTANT_FORM"
+    ? ["APPLY_NOW", "DOWNLOAD", "GET_QUOTE", "LEARN_MORE", "SIGN_UP", "SUBSCRIBE"]
+    : ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_QUOTE", "DOWNLOAD"];
+  const metaCallToActionSuggestionValues = [...new Set(prefill.metaCallToActionSuggestions.map((value) => value.trim().toUpperCase().replace(/[\s-]+/g, "_")).filter((value) => metaSupportedCallToActionValues.includes(value)))];
 
   // Google ad drafts are collected after the campaign's Ad Group / Asset Group.
   const [googleSearchFinalUrl, setGoogleSearchFinalUrl] = useState(prefill.googleFinalUrl || prefill.googleUrl);
@@ -4070,7 +4114,7 @@ function CampaignBuilder({
   const [googleDisplayDescriptions, setGoogleDisplayDescriptions] = useState(prefill.googleDescriptions);
   const [googleDisplayImageUrl, setGoogleDisplayImageUrl] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayImageUrl);
   const [googleDisplaySquareImageUrl, setGoogleDisplaySquareImageUrl] = useState<string>(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplaySquareImageUrl);
-  const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
+  const [googleDisplayLongHeadline, setGoogleDisplayLongHeadline] = useState(prefill.googleDisplayLongHeadline || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleDisplayLongHeadline);
   const [googleDisplayBusinessName, setGoogleDisplayBusinessName] = useState(prefill.googleBusinessName);
   const [googleDemandGenFormat, setGoogleDemandGenFormat] = useState<
     "MULTI_ASSET" | "VIDEO_RESPONSIVE" | "CAROUSEL" | "PRODUCT_FEED"
@@ -4341,10 +4385,10 @@ function CampaignBuilder({
     ["Meta language proposals", prefill.metaLanguageSuggestions],
   ].filter(([, value]) => Boolean(value));
   const googleAiLocationSuggestionValues = [...new Set(
-    prefill.googleLocationSuggestions
-      .split(/[\r\n]+/)
-      .map((value) => value.trim())
-      .filter(Boolean),
+    prefill.googleLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean),
+  )];
+  const googleExcludedLocationSuggestionValues = [...new Set(
+    prefill.googleExcludedLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean),
   )];
   const googleAiAudienceSuggestionValues = [...new Set(prefill.googleAudienceSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 10);
   const metaAiAudienceSuggestionValues = [...new Set(prefill.metaAudienceSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 8);
@@ -17282,10 +17326,16 @@ function CampaignBuilder({
           <Typography variant="caption" color="text.secondary">Draft only — nothing is published until you review and confirm.</Typography>
         </Stack>
         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.25 }}>
-          {["businessName", "websiteUrl", "businessDescription", "campaignName", "objective"].map((key) => {
+          {["businessName", "websiteUrl", "businessDescription", "campaignName", "objective", "targeting.includedLocations", "targeting.audienceSuggestions", "creative.headlines"].map((key) => {
             const field = draftField(key);
             if (!field) return null;
-            const title = ({ businessName: "Business", websiteUrl: "Website", businessDescription: "Description", campaignName: "Campaign name", objective: "Goal" } as Record<string, string>)[key] ?? key;
+            const title = ({
+              businessName: "Business", websiteUrl: "Website", businessDescription: "Description",
+              campaignName: "Campaign name", objective: "Goal",
+              "targeting.includedLocations": "AI locations",
+              "targeting.audienceSuggestions": "AI audiences",
+              "creative.headlines": "AI headlines",
+            } as Record<string, string>)[key] ?? key;
             const source = draftSourceLabels[field.source] ?? field.source;
             const status = draftStatusLabels[field.status] ?? field.status;
             return <Chip key={key} size="small" variant="outlined" label={`${title}: ${source} · ${status}`} />;
@@ -19218,44 +19268,26 @@ function CampaignBuilder({
                         )}
                         {googleAiLocationSuggestionValues.length > 0 || (!isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length)) ? (
                           <Box sx={{ mt: 1.5, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
-                            <Typography variant="subtitle2" fontWeight={700}>
-                              {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
-                                ? "Business Profile preferred locations"
-                                : "AI campaign location suggestions"}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                              {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
-                                ? "Verified matches are suggestions only. Review them and click Apply to add selected locations to this draft."
-                                : "From the saved AI campaign blueprint. Verified matches are suggestions only until you review and click Apply."}
-                            </Typography>
-                            <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                              {(!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
-                                ? savedBusinessProfile.targetLocations
-                                : googleAiLocationSuggestionValues
-                              ).slice(0, 10).map((value) => (
-                                <Chip key={value} size="small" variant="outlined" label={value} />
-                              ))}
+                            <Stack spacing={1}>
+                              <Typography variant="subtitle2" fontWeight={700}>Suggested locations to review</Typography>
+                              <Typography variant="caption" color="text.secondary">Business Profile preferences and AI campaign recommendations are separate. Verified matches stay suggestions until you choose Apply.</Typography>
+                              {savedBusinessProfile?.targetLocations?.length > 0 && <Box>
+                                <Typography variant="caption" fontWeight={700}>Business Profile preferred locations</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{savedBusinessProfile.targetLocations.slice(0, 10).map((value) => <Chip key={value} size="small" variant="outlined" label={value} />)}</Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId} onClick={() => void findAiSuggestedGoogleLocations(savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Match Business Profile locations</Button>
+                              </Box>}
+                              {googleAiLocationSuggestionValues.length > 0 && <Box>
+                                <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{googleAiLocationSuggestionValues.slice(0, 10).map((value) => <Chip key={value} size="small" color="info" variant="outlined" label={value} />)}</Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId} onClick={() => void findAiSuggestedGoogleLocations(googleAiLocationSuggestionValues, "AI")}>Match AI suggested locations</Button>
+                              </Box>}
+                              {googleExcludedLocationSuggestionValues.length > 0 && <Box>
+                                <Typography variant="caption" fontWeight={700}>AI-suggested exclusions · not applied</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{googleExcludedLocationSuggestionValues.slice(0, 10).map((value) => <Chip key={value} size="small" color="warning" variant="outlined" label={value} />)}</Stack>
+                                <Typography variant="caption" color="text.secondary">Use the Exclude control in location search below to resolve and add these. No exclusion IDs are guessed.</Typography>
+                              </Box>}
                             </Stack>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              sx={{ mt: 1.25, textTransform: "none" }}
-                              disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId}
-                              onClick={() => {
-                                const useProfileLocations = !isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length);
-                                void findAiSuggestedGoogleLocations(
-                                  useProfileLocations ? savedBusinessProfile!.targetLocations.slice(0, 10) : googleAiLocationSuggestionValues,
-                                  useProfileLocations ? "MANUAL" : "AI",
-                                );
-                              }}
-                            >
-                              {aiGoogleLocationLoading
-                                ? "Matching locations…"
-                                : !isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
-                                  ? "Refresh Business Profile matches"
-                                  : "Refresh AI location matches"}
-                            </Button>
-                            {aiGoogleLocationError && (
+{aiGoogleLocationError && (
                               <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>
                                 {aiGoogleLocationError}
                               </Typography>
@@ -20746,38 +20778,26 @@ function CampaignBuilder({
 
                         {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions || savedBusinessProfile?.targetLocations?.length > 0) && (
                           <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
-                            <Typography variant="subtitle2" fontWeight={700}>
-                              {savedBusinessProfile?.targetLocations?.length && !isOnboardingAiDraft
-                                ? "Business Profile preferred locations"
-                                : "AI campaign location suggestions"}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-                              {savedBusinessProfile?.targetLocations?.length && !isOnboardingAiDraft
-                                ? "Your saved preferred locations are matched against the selected Meta account. Review verified results and choose Apply to add them to targeting. Business address and service areas remain suggestions until you choose a provider-backed location."
-                                : "From the saved AI campaign draft. Verified matches remain suggestions until you review and choose Apply. Business address and service areas are never converted into provider IDs automatically."}
-                            </Typography>
-                            {savedBusinessProfile?.targetLocations?.length > 0 && !isOnboardingAiDraft && (
-                              <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                                {savedBusinessProfile.targetLocations.slice(0, 10).map((value) => (
-                                  <Chip key={value} size="small" variant="outlined" label={value} />
-                                ))}
+                              <Stack spacing={1.25}>
+                                <Typography variant="subtitle2" fontWeight={700}>Suggested locations to review</Typography>
+                                <Typography variant="caption" color="text.secondary">AI recommendations and saved Business Profile preferences are separate. Nothing is added until you review verified account matches and click Apply.</Typography>
+                                {savedBusinessProfile?.targetLocations?.length > 0 && <Box>
+                                  <Typography variant="caption" fontWeight={700}>Business Profile preferred locations</Typography>
+                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{savedBusinessProfile.targetLocations.slice(0, 10).map((value) => <Chip key={value} size="small" variant="outlined" label={value} />)}</Stack>
+                                  <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE", savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Match Business Profile locations</Button>
+                                </Box>}
+                                {prefill.metaLocationSuggestions && <Box>
+                                  <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
+                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{prefill.metaLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean).slice(0, 10).map((value) => <Chip key={value} size="small" color="info" variant="outlined" label={value} />)}</Stack>
+                                  <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Match AI included locations</Button>
+                                </Box>}
+                                {prefill.metaExcludedLocationSuggestions && <Box>
+                                  <Typography variant="caption" fontWeight={700}>AI-suggested excluded locations</Typography>
+                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{prefill.metaExcludedLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean).slice(0, 10).map((value) => <Chip key={value} size="small" color="warning" variant="outlined" label={value} />)}</Stack>
+                                  <Button size="small" variant="outlined" color="warning" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Match AI excluded locations</Button>
+                                </Box>}
                               </Stack>
-                            )}
-                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-                              {savedBusinessProfile?.targetLocations?.length > 0 && !isOnboardingAiDraft && (
-                                <Button size="small" variant="outlined" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE", savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Refresh Business Profile matches</Button>
-                              )}
-                              {!!prefill.metaLocationSuggestions && (
-                                <Button size="small" variant="outlined" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Refresh included matches</Button>
-                              )}
-                              {!!prefill.metaExcludedLocationSuggestions && (
-                                <Button size="small" variant="outlined" color="warning" disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                  onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Refresh excluded matches</Button>
-                              )}
-                            </Stack>
-                            {metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching location preferences with Meta…</Typography>}
+{metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching location preferences with Meta…</Typography>}
                             {metaAiLocationError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>{metaAiLocationError}</Typography>}
                             {metaAiLocationMatches.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
@@ -22016,6 +22036,23 @@ function CampaignBuilder({
                   {...nativeFieldProps("googleNegativeKeywordLines")}
                 />
                   {fieldError("googleNegativeKeywordLines")}
+                  {googleNegativeKeywordThemeSuggestionValues.length > 0 && (
+                    <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                      <p className="text-xs font-semibold text-indigo-900">AI-suggested negative keyword themes · review before use</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">{googleNegativeKeywordThemeSuggestionValues.map((value) => <span key={value} className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-xs text-indigo-900">{value}</span>)}</div>
+                      <button type="button" className="mt-2 rounded-md border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                        onClick={() => {
+                          markBuilderFieldEdited("googleAds", googleCampaignType, "keywords.negative");
+                          setGoogleNegativeKeywordLines((current) => {
+                            const existing = current.split(/[\r\n,]+/).map((value) => value.trim()).filter(Boolean);
+                            return [...new Set([...existing, ...googleNegativeKeywordThemeSuggestionValues])].join("\n");
+                          });
+                          clearPreview();
+                        }}>
+                        Add suggestions to negative keywords
+                      </button>
+                    </div>
+                  )}
                 
                         <p className="mt-1 text-xs text-slate-500">
                           {googleNegativeKeywordValidation.count} / 1,000 negative keywords.
@@ -25848,6 +25885,22 @@ function CampaignBuilder({
                           </>
                         )}
                       </select>
+                      {metaCallToActionSuggestionValues.length > 0 && (
+                        <div className="mt-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                          <p className="text-xs font-semibold text-indigo-900">AI CTA suggestions · choose one to apply</p>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {metaCallToActionSuggestionValues.map((value) => (
+                              <button key={value} type="button" onClick={() => {
+                                setMetaCallToAction(value);
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.callToAction");
+                                clearPreview();
+                              }} className="rounded-full border border-indigo-300 bg-white px-2.5 py-1 text-xs font-medium text-indigo-900 hover:bg-indigo-100">
+                                Use {value.replace(/_/g, " ")}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                   {fieldError("metaCallToAction")}
                 
                     </div>

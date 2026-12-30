@@ -40,6 +40,9 @@ function sourceFrom(value: unknown, fallback: CampaignDraftSource): CampaignDraf
   const allowed: CampaignDraftSource[] = [
     "USER_INPUT", "BUSINESS_PROFILE", "AI_DRAFT", "TEMPLATE", "ACCOUNT_LOOKUP", "DEFAULT",
   ];
+  if (value === "AI_BLUEPRINT") return "AI_DRAFT";
+  if (value === "SYSTEM_DEFAULT" || value === "PROVIDER_REGISTRY") return "DEFAULT";
+  if (value === "NONE") return fallback;
   return typeof value === "string" && allowed.includes(value as CampaignDraftSource)
     ? value as CampaignDraftSource
     : fallback;
@@ -108,6 +111,31 @@ function addSuggestedList(
   if (values.length) addField(fields, key, [...new Set(values)], source, "SUGGESTED", true);
 }
 
+function locationSuggestionLabels(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : [];
+  const labels = values.flatMap((entry) => {
+    if (typeof entry === "string") return entry.trim() ? [entry.trim()] : [];
+    if (!isRecord(entry)) return [];
+    const name = nonEmptyString(entry.name);
+    if (!name) return [];
+    const countryCode = nonEmptyString(entry.countryCode)?.toUpperCase();
+    return [countryCode ? `${name}, ${countryCode}` : name];
+  });
+  return [...new Map(labels.map((label) => [label.toLocaleLowerCase(), label])).values()];
+}
+
+function namedSuggestions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (typeof entry === "string") return entry.trim() ? [entry.trim()] : [];
+    if (isRecord(entry)) {
+      const name = nonEmptyString(entry.name);
+      return name ? [name] : [];
+    }
+    return [];
+  });
+}
+
 /** Build a provenance-aware draft from the saved onboarding AI run. */
 export function fromOnboardingAiRun(run: unknown): NormalizedCampaignDraft {
   const fields: Record<string, CampaignDraftField> = {};
@@ -117,6 +145,8 @@ export function fromOnboardingAiRun(run: unknown): NormalizedCampaignDraft {
   const business = isRecord(blueprint.businessProfile) ? blueprint.businessProfile : {};
   const defaults = isRecord(blueprint.campaignDefaults) ? blueprint.campaignDefaults : {};
   const strategy = isRecord(blueprint.strategy) ? blueprint.strategy : {};
+  const targeting = isRecord(blueprint.targeting) ? blueprint.targeting : {};
+  const messaging = isRecord(blueprint.messaging) ? blueprint.messaging : {};
   const businessFields: Array<[string, unknown]> = [
     ["businessName", business.businessName],
     ["websiteUrl", business.websiteUrl],
@@ -127,7 +157,25 @@ export function fromOnboardingAiRun(run: unknown): NormalizedCampaignDraft {
   }
   addField(fields, "campaignName", defaults.campaignName, "AI_DRAFT", "SUGGESTED", true);
   addField(fields, "objective", strategy.primaryGoal, "AI_DRAFT", "NEEDS_CONFIRMATION", true);
-  addSuggestedList(fields, "targeting.locationSuggestions", isRecord(blueprint.targeting) ? blueprint.targeting.includedLocations : undefined, "AI_DRAFT");
+
+  const includedLocations = locationSuggestionLabels(targeting.includedLocations);
+  const excludedLocations = locationSuggestionLabels(targeting.excludedLocations);
+  addSuggestedList(fields, "targeting.includedLocations", includedLocations, "AI_DRAFT");
+  addSuggestedList(fields, "targeting.excludedLocations", excludedLocations, "AI_DRAFT");
+  addSuggestedList(fields, "targeting.locationSuggestions", includedLocations, "AI_DRAFT");
+  addSuggestedList(fields, "targeting.audienceSuggestions", [
+    ...namedSuggestions(targeting.audienceThemes), ...namedSuggestions(strategy.audiences),
+  ], "AI_DRAFT");
+  addSuggestedList(fields, "targeting.keywordSuggestions", [
+    ...namedSuggestions(targeting.keywordThemes), ...namedSuggestions(strategy.keywordThemes),
+  ], "AI_DRAFT");
+  addSuggestedList(fields, "targeting.negativeKeywordSuggestions", namedSuggestions(strategy.negativeKeywordThemes), "AI_DRAFT");
+  addSuggestedList(fields, "targeting.languageSuggestions", namedSuggestions(targeting.languageCodes), "AI_DRAFT");
+  addSuggestedList(fields, "creative.headlines", namedSuggestions(messaging.headlines), "AI_DRAFT");
+  addSuggestedList(fields, "creative.longHeadlines", namedSuggestions(messaging.longHeadlines), "AI_DRAFT");
+  addSuggestedList(fields, "creative.primaryTexts", namedSuggestions(messaging.primaryTexts), "AI_DRAFT");
+  addSuggestedList(fields, "creative.descriptions", namedSuggestions(messaging.descriptions), "AI_DRAFT");
+  addSuggestedList(fields, "creative.callToActionSuggestions", namedSuggestions(messaging.callToActionSuggestions), "AI_DRAFT");
 
   const providers = isRecord(aiDraft.providerDrafts) && isRecord(aiDraft.providerDrafts.providers)
     ? aiDraft.providerDrafts.providers

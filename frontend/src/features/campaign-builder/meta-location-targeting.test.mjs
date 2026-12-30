@@ -13,7 +13,7 @@ const included = {
   regionKeys: "123\n456",
   cityKeys: "789\n987",
   zipKeys: "IN:452001\nIN:452002",
-  cityRadius: "15",
+  cityRadius: "17",
   cityDistanceUnit: "kilometer",
 };
 const excluded = {
@@ -58,11 +58,22 @@ test("rejects free-form names and invalid provider keys with actionable errors",
   );
 });
 
-test("validates city radius and special-category country requirements", () => {
+test("validates Meta city radii using the provider's unit-specific bounds", () => {
   assert.match(
-    getMetaLocationTargetingError({ ...included, cityRadius: "0" }, excluded) ?? "",
-    /radius between 1 and 80/,
+    getMetaLocationTargetingError({ ...included, cityRadius: "10" }, excluded) ?? "",
+    /between 17 and 80 km/,
   );
+  assert.match(
+    getMetaLocationTargetingError({ ...included, cityRadius: "81" }, excluded) ?? "",
+    /between 17 and 80 km/,
+  );
+  assert.equal(getMetaLocationTargetingError({ ...included, cityRadius: "80" }, excluded), null);
+  assert.match(
+    getMetaLocationTargetingError({ ...included, cityRadius: "9", cityDistanceUnit: "mile" }, excluded) ?? "",
+    /between 10 and 50 miles/,
+  );
+  assert.equal(getMetaLocationTargetingError({ ...included, cityRadius: "10", cityDistanceUnit: "mile" }, excluded), null);
+  assert.equal(getMetaLocationTargetingError({ ...included, cityRadius: "50", cityDistanceUnit: "mile" }, excluded), null);
   assert.match(
     getMetaLocationTargetingError({ ...included, countries: "" }, excluded, true) ?? "",
     /Special Ad Category campaigns require at least one included country/,
@@ -74,8 +85,8 @@ test("builds payload from the same validated values, including exclusions", () =
     countries: ["IN"],
     regions: [{ key: "123" }, { key: "456" }],
     cities: [
-      { key: "789", radius: 15, distance_unit: "kilometer" },
-      { key: "987", radius: 15, distance_unit: "kilometer" },
+      { key: "789", radius: 17, distance_unit: "kilometer" },
+      { key: "987", radius: 17, distance_unit: "kilometer" },
     ],
     zips: [{ key: "IN:452001" }, { key: "IN:452002" }],
   });

@@ -37,6 +37,7 @@ import type {
     AllowedCallToAction,
     CreativeGenerationResult,
     GeneratedCopy,
+    GeneratedGoogleExtension,
     ImageDimensions,
 
     // Campaign-aware generation
@@ -695,6 +696,10 @@ function validateCreativeRequest(
     }
 
     const textOnly = body.textOnly === true;
+
+    if (body.includeGoogleExtensions !== undefined && typeof body.includeGoogleExtensions !== "boolean") {
+        throw new Error("includeGoogleExtensions must be a boolean value.");
+    }
 
     const style = body.creativeStyle?.trim() || "Premium lifestyle";
 
@@ -1522,6 +1527,11 @@ async function generateCopyVariation(
                     ? "Also return longHeadline and longHeadlines with 2 distinct options (each max 90 characters)."
                     : "This is a responsive search ad: do not create long headlines or Meta primary text assets.",
                 "Set primaryText to an empty string, primaryTexts to an empty array, and callToAction to LEARN_MORE unless the schema requires a supported CTA value.",
+                ...(brief.includeGoogleExtensions
+                    ? [
+                        "Also return up to 6 distinct factual Google Callouts in googleCallouts, each no longer than 25 characters. Use only facts explicitly supplied in the creative brief or product description. Do not invent product features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return [] when the brief does not support a safe callout.",
+                    ]
+                    : []),
             ].join("\n")
             : [
                 "Return primaryText as one example and primaryTexts as 3 distinct options (each max 500 characters).",
@@ -1560,6 +1570,7 @@ ${fieldInstructions}
 
 Return exactly this JSON shape:
 {
+  ${target.platform === "googleAds" && brief.includeGoogleExtensions ? '"googleCallouts": [],' : ""}
   "headline": "",
   "primaryText": "",
   "longHeadline": "",
@@ -1589,7 +1600,7 @@ Variation number: ${index + 1}
 CREATIVE BRIEF
 ${brief.prompt}
 
-Generate Google headlines, long headlines, descriptions, Meta primary texts, one supported call to action, and optional Google Ads callout extensions. Respect Google headline limits of 30 characters, Google description limits of 90 characters and Meta primary text limit of 500 characters. For googleCallouts, return up to 6 unique factual callouts of at most 25 characters each, using only facts explicitly supplied in the creative brief or product description. Do not invent features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return an empty array when the supplied facts do not support a useful callout. Return exactly this JSON structure:
+Generate Google headlines, long headlines, descriptions, Meta primary texts and one supported call to action. Respect Google headline limits of 30 characters, Google description limits of 90 characters and Meta primary text limit of 500 characters. ${brief.includeGoogleExtensions ? "Also return up to 6 unique factual Google Ads callouts of at most 25 characters each, using only facts explicitly supplied in the creative brief or product description. Do not invent features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return an empty array when the supplied facts do not support a useful callout." : "Set googleCallouts to an empty array."} Return exactly this JSON structure:
 {
   "googleCallouts": [],
   "headline": "Main headline",
@@ -1807,6 +1818,7 @@ async function generateCapabilitySpecificCopies(input: {
         const results = await Promise.allSettled(tasks.map((task) => task.run()));
         const fieldIndexes = new Map<string, number>();
         const texts: GeneratedCapabilityCopyText[] = [];
+        const googleExtensions: GeneratedGoogleExtension[] = [];
 
         const appendTexts = (field: string, values: string[]) => {
             const requirementId = `${target.capabilityId}:${field.toLowerCase()}`;
@@ -1854,6 +1866,15 @@ async function generateCapabilitySpecificCopies(input: {
 
             if (target.platform === "googleAds") {
                 appendTexts("HEADLINE", copy.headlines);
+                if (input.brief.includeGoogleExtensions) {
+                    copy.googleCallouts.forEach((text, calloutIndex) => {
+                        googleExtensions.push({
+                            id: `${input.generationId}-${target.capabilityId}-${index + 1}-callout-${calloutIndex + 1}`,
+                            extensionType: "CALLOUT",
+                            text,
+                        });
+                    });
+                }
                 if (target.adFormat !== "RESPONSIVE_SEARCH") {
                     appendTexts("LONG_HEADLINE", copy.longHeadlines);
                 }
@@ -1866,7 +1887,7 @@ async function generateCapabilitySpecificCopies(input: {
             }
         });
 
-        if (texts.length > 0) {
+        if (texts.length > 0 || googleExtensions.length > 0) {
             generatedCapabilityCopies.push({
                 capabilityId: target.capabilityId,
                 ...(target.targetId ? { targetId: target.targetId } : {}),
@@ -1878,6 +1899,7 @@ async function generateCapabilitySpecificCopies(input: {
                     : {}),
                 adFormat: target.adFormat,
                 texts,
+                ...(googleExtensions.length ? { googleExtensions } : {}),
             });
         }
     }
@@ -2525,7 +2547,7 @@ export async function generateCreativeVariations(
                         ? primaryMedia?.provider ?? "gemini-omni-1.2-flash"
                         : IMAGE_PROVIDER,
 
-                ...(shouldCreateGooglePack && !campaignTargetMode
+                ...(body.includeGoogleExtensions && shouldCreateGooglePack && !campaignTargetMode
                     ? {
                         googleExtensions: copy.googleCallouts.map((text, calloutIndex) => ({
                             id: `${generationId}-${index + 1}-callout-${calloutIndex + 1}`,

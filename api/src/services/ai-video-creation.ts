@@ -82,7 +82,7 @@ export async function generateAiVideo(input: {
         resolution: "720p",
       },
       store: false,
-    } as never) as unknown as VideoInteraction;
+    }) as unknown as VideoInteraction;
 
     const output = getVideoOutput(result);
     if (!output?.data) {

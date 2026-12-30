@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
@@ -296,8 +296,8 @@ function formatCta(value: string): string {
 function sanitizeAssetFileName(value: string, extension: string): string {
   const safeName = value
     .normalize("NFKC")
-    .replace(/[\\/:*?"<>|\\u0000-\\u001F]/g, "-")
-    .replace(/\\s+/g, " ")
+    .replace(/[\\/:*?"<>|\u0000-\u001F]/g, "-")
+    .replace(/\s+/g, " ")
     .replace(/[. ]+$/g, "")
     .trim()
     .slice(0, 120);
@@ -389,6 +389,7 @@ function Page() {
   const [assetErrors, setAssetErrors] = useState<NonNullable<GenerateCreativeResponse["assetErrors"]>>([]);
   const [selectedCreativeId, setSelectedCreativeId] = useState<string | null>(null);
   const [savingAsset, setSavingAsset] = useState(false);
+  const assetSaveLockRef = useRef(false);
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
@@ -399,10 +400,11 @@ function Page() {
   );
 
   const saveSelectedVariationToAssets = async () => {
-    if (!selectedVariation || savingAsset || savedVariationIds.includes(selectedVariation.id)) {
+    if (!selectedVariation || assetSaveLockRef.current || savedVariationIds.includes(selectedVariation.id)) {
       return;
     }
 
+    assetSaveLockRef.current = true;
     setSavingAsset(true);
     setAssetSaveMessage("");
 
@@ -501,13 +503,14 @@ function Page() {
         error instanceof Error ? error.message : "Unable to save this creative.",
       );
     } finally {
+      assetSaveLockRef.current = false;
       setSavingAsset(false);
     }
   };
 
   const saveGeneratedAssetToAssets = async (asset: GeneratedCreativeAsset) => {
     if (
-      savingAsset ||
+      assetSaveLockRef.current ||
       savedGeneratedAssetIds.includes(asset.id) ||
       asset.media.isPlaceholder ||
       !asset.media.url
@@ -515,6 +518,7 @@ function Page() {
       return;
     }
 
+    assetSaveLockRef.current = true;
     setSavingAsset(true);
     setAssetSaveMessage("");
 
@@ -552,6 +556,7 @@ function Page() {
         error instanceof Error ? error.message : "Unable to save this asset.",
       );
     } finally {
+      assetSaveLockRef.current = false;
       setSavingAsset(false);
     }
   };

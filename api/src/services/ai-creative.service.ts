@@ -2248,7 +2248,10 @@ function buildMetaCreativePack(
         destinationUrl: finalUrl,
 
         mediaUrl: imageMedia?.url,
-        thumbnailUrl: imageMedia?.url,
+        thumbnailUrl:
+            imageMedia?.type === "IMAGE"
+                ? imageMedia.url
+                : imageMedia?.thumbnailUrl,
 
         carouselCards: [],
 

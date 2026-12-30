@@ -155,6 +155,7 @@ import {
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import { mergeGoogleKeywordSuggestions } from "@/features/campaign-builder/google-keyword-suggestions";
 import { mergeMetaLocationCountryContexts, resolveMetaLocationCountryContexts, type MetaLocationCountryContext } from "@/features/campaign-builder/meta-location-country-context";
+import { resolveGoogleProximityLocationPrefill } from "@/features/campaign-builder/google-location-proximity-prefill";
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
 import { buildMetaGeoLocationPayload, convertMetaCityRadiusUnit, getMetaCityRadiusBounds, getMetaCityRadiusError, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
@@ -6238,6 +6239,16 @@ function CampaignBuilder({
     if (checked && googleLocationTargetMode === "INCLUDE" && selectedOption) {
       const label = getGoogleLookupLabel(selectedOption).trim();
       if (label) googleLocationLabelsByResourceRef.current.set(resourceName, label);
+      const proximityHint = resolveGoogleProximityLocationPrefill([selectedOption]);
+      if (proximityHint.countryCode) {
+        setGoogleProximityDraft((current) => ({
+          ...current,
+          cityName: proximityHint.cityName || current.cityName,
+          provinceName: proximityHint.provinceName || current.provinceName,
+          countryCode: proximityHint.countryCode || current.countryCode,
+        }));
+        setGoogleProximityError("");
+      }
     } else if (!checked || googleLocationTargetMode === "EXCLUDE") {
       googleLocationLabelsByResourceRef.current.delete(resourceName);
     }
@@ -9078,7 +9089,7 @@ function CampaignBuilder({
     }
   };
 
-  const prepareAiLocationPatch = (
+  const prepareAiLocationPatch = async (
     resourceNames: string[],
     verifiedOptions: GoogleAdsLookupOption[] = aiGoogleLocationOptions,
     lookupAccountId: string = aiGoogleLocationLookupAccountId,
@@ -9137,7 +9148,22 @@ function CampaignBuilder({
       ? `business-profile-locations:googleAds:${accountId}`
       : `ai-blueprint-locations:${provider}:${accountId}`;
     const label = source === "MANUAL" ? "Business Profile preferred Google locations" : "AI suggested locations";
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
+    const patchApplied = await commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
+    if (patchApplied) {
+      const selectedOptions = verifiedOptions.filter((option) =>
+        verifiedResources.includes(getGoogleLookupResourceName(option, "geoTargetConstants")),
+      );
+      const proximityHint = resolveGoogleProximityLocationPrefill(selectedOptions);
+      if (proximityHint.countryCode) {
+        setGoogleProximityDraft((current) => ({
+          ...current,
+          cityName: proximityHint.cityName || current.cityName,
+          provinceName: proximityHint.provinceName || current.provinceName,
+          countryCode: proximityHint.countryCode || current.countryCode,
+        }));
+        setGoogleProximityError("");
+      }
+    }
     setAiGoogleLocationError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -19851,6 +19877,9 @@ function CampaignBuilder({
 
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
                               Enter a street address or postal code, together with the city and country. Minimum radius: 1 km (0.62 miles).
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                              When a verified Google City location is selected above, its country code (and unambiguous city/state) is prefilled here for convenience. This only fills the draft fields; click Add radius target to create a separate proximity target.
                             </Typography>
                             {googleProximityError && (
                               <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>

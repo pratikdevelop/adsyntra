@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildMetaGeoLocationPayload,
+  convertMetaCityRadiusUnit,
+  getMetaCityRadiusBounds,
+  getMetaCityRadiusError,
   getMetaLocationTargetingError,
   isRealMetaGeoResourceKey,
   normalizeMetaCountryCodes,
@@ -103,4 +106,13 @@ test("payload builder refuses malformed values instead of silently dropping them
     () => buildMetaGeoLocationPayload({ ...included, cityKeys: "Indore" }),
     /city selections are not valid Meta provider keys/,
   );
+});
+
+
+test("exposes Meta city radius bounds and preserves approximate distance when switching units", () => {
+  assert.deepEqual(getMetaCityRadiusBounds("kilometer"), { min: 17, max: 80, unitLabel: "km" });
+  assert.deepEqual(getMetaCityRadiusBounds("mile"), { min: 10, max: 50, unitLabel: "miles" });
+  assert.equal(getMetaCityRadiusError("10", "kilometer"), "City radius must be between 17 and 80 km (Meta city targeting supports 17–80 km or 10–50 miles).");
+  assert.equal(convertMetaCityRadiusUnit("17", "kilometer", "mile"), "10.6");
+  assert.equal(convertMetaCityRadiusUnit("10", "mile", "kilometer"), "16.1");
 });

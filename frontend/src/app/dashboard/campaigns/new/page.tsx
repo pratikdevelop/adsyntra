@@ -2793,6 +2793,7 @@ function CampaignEntry({ search }: { search: string }) {
   const builderAutosaveRootRef = useRef<HTMLDivElement | null>(null);
   const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const builderAutosaveRestoringRef = useRef(false);
+  const pendingBuilderAutosaveRef = useRef<ReturnType<typeof JSON.parse> | null>(null);
   const [builderAutosaveState, setBuilderAutosaveState] = useState<"idle" | "saved" | "restored">("idle");
 
   const builderStartKey = !start || start.kind === "invalid" || start.kind === "completed"
@@ -17404,23 +17405,30 @@ function CampaignBuilder({
 
   useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
-    const root = builderAutosaveRootRef.current;
-    if (!root) return;
-    const key = createCampaignBuilderAutosaveKey(decisionDraftId);
     try {
-      const raw = window.localStorage.getItem(key);
+      const raw = window.localStorage.getItem(createCampaignBuilderAutosaveKey(decisionDraftId));
       if (!raw) return;
       const snapshot: unknown = JSON.parse(raw);
-      if (!isCampaignBuilderAutosaveSnapshot(snapshot)) { window.localStorage.removeItem(key); return; }
+      if (!isCampaignBuilderAutosaveSnapshot(snapshot)) {
+        window.localStorage.removeItem(createCampaignBuilderAutosaveKey(decisionDraftId));
+        return;
+      }
+      pendingBuilderAutosaveRef.current = snapshot;
       builderAutosaveRestoringRef.current = true;
-      const count = restoreCampaignBuilderControls(root, snapshot.controls);
       setStep(snapshot.step);
       setFurthestStep(snapshot.furthestStep);
       setBuilderAutosaveState("restored");
-      window.setTimeout(() => { builderAutosaveRestoringRef.current = false; }, 0);
-      if (!count) builderAutosaveRestoringRef.current = false;
     } catch { builderAutosaveRestoringRef.current = false; }
   }, [decisionDraftId, builderStartKey, start]);
+
+  useEffect(() => {
+    const snapshot = pendingBuilderAutosaveRef.current;
+    const root = builderAutosaveRootRef.current;
+    if (!snapshot || !root || step !== snapshot.step) return;
+    restoreCampaignBuilderControls(root, snapshot.controls);
+    pendingBuilderAutosaveRef.current = null;
+    window.setTimeout(() => { builderAutosaveRestoringRef.current = false; }, 0);
+  }, [decisionDraftId, step]);
 
   useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
